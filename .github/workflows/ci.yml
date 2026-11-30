@@ -54,3 +54,38 @@ jobs:
         env:
           CI: 'true'
         run: pnpm e2e
+
+  # The release folder of each platform, and a test that it works on its own (without .NET, Node and uv on the PATH).
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g pnpm@11
+      - name: Tools of the build and the test
+        run: pip install "uv==$(python -c 'import json; print(json.load(open("packaging/versions.json"))["uv"])')" -e python
+      - name: Package
+        run: python packaging/package.py
+      - name: The release works on its own
+        run: python packaging/smoke.py dist/LabOrchestra-*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LabOrchestra-${{ runner.os }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          retention-days: 14

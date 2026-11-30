@@ -61,6 +61,7 @@ export const api = {
 	listEnvironments: () => invokeHub<EnvironmentInfo[]>('list_environments'),
 	cleanupEnvironments: (days: number) => invokeHub<EnvironmentInfo[]>('cleanup_environments', days),
 	listPythons: () => invokeHub<PythonInfo[]>('list_pythons'),
+	installPython: () => invokeHub('install_python'),
 	listDeviceFiles: () => invokeHub<DeviceFile[]>('list_device_files'),
 	describeDeviceFile: (file: string) => invokeHub<Schema>('describe_device_file', file),
 	listDrivers: () => invokeHub<DriverInfo[]>('list_drivers'),

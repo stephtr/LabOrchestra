@@ -7,7 +7,7 @@ from .procedures import procedure
 from .recording import Recording, load_recording
 from .stream import Frame
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
 from ._hub import PROTOCOL  # noqa: E402
 __all__ = [
     "Device",

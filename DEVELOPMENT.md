@@ -36,7 +36,7 @@ A device file may start with a header (PEP 723) that names what it needs; device
 # ///
 ```
 
-Environments are made once, in the data directory, and never changed afterwards: other dependencies make another environment. A Python that is not installed is not downloaded unless `uv_python_downloads` is set to `automatic`.
+Environments are made once, in the data directory, and never changed afterwards: other dependencies make another environment. Without a version wish an environment takes any Python 3.11 or newer. A Python that is not installed is not downloaded by itself: if there is none that fits, the device says so, and "Download Python" (Devices page, Python environments; hub `install_python`) fetches one with uv. `uv_python_downloads=automatic` downloads without asking, `never` switches the button off too.
 
 From a script (same machine):
 
@@ -188,3 +188,17 @@ async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60):
 ```
 
 The **Procedures** page lists them with a form made from the signature; **Run…** starts one. It shows progress, the log, **Pause** (takes effect at the next `lab.sleep`, `async for` step or device call), **Abort** (the function is cancelled, so `finally` blocks run; killed after `abort_grace_s`, 30 s by default) and the result or the error with its traceback. List the devices a procedure uses: they are reserved against other procedures while it runs, and it may call no others. A recording that a run leaves open is stopped by the server and says so in its header, together with the procedure, its source hash and parameters. From a script: `run = lab.start_procedure("detuning_scan", offsets_khz=[-100, 0, 100], duration_s=5); lab.wait_for_run(run["id"])`.
+
+## Packaging
+
+```sh
+python packaging/package.py                       # dist/LabOrchestra-<version>-<platform>/ and its archive
+python packaging/smoke.py dist/LabOrchestra-*.tar.gz   # does it work on its own? (on Windows: *.zip)
+```
+
+Builds for the platform it runs on only (pffft is native code). Needs the .NET SDK, Node with pnpm, uv and a C compiler; fails without pffft. The release folder is self-contained: the server with the .NET runtime, `client/`, `templates/`, `plugins/` (with pffft), `tools/uv` and `tools/esbuild`, `python/laborchestra-<version>-py3-none-any.whl`, `licenses/` and `release.json` (version, protocol, platform, commit, tool versions). `release.json` marks it as a release: the server then uses only what lies in the folder (`Install.cs`) and never looks for a repository around it; its default workspace is `Documents/LabOrchestra`, which it creates. It never writes into its own folder.
+
+The version is in three places that a test keeps equal: `server/Directory.Build.props`, `python/pyproject.toml`, `laborchestra.__version__`. The bundled uv is pinned in `packaging/versions.json`, esbuild by the client's lockfile.
+
+**Still needs the network** on the first start of a Python device: the dependencies of `laborchestra` (and of the device) come from PyPI, and a Python may have to be downloaded. Offline installation is not supported yet. **Not signed yet.** CI builds and smoke-tests the three packages (job `package`) and keeps them as artifacts for 14 days.
+

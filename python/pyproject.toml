@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "laborchestra"
-version = "0.0.1"
+version = "0.1.0"
 description = "Python SDK and client for LabOrchestra"
 requires-python = ">=3.11"
 dependencies = ["websockets>=14", "msgpack>=1.0"]
