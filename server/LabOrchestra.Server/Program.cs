@@ -12,7 +12,9 @@ using LabOrchestra.Server.Supervision;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.FileProviders;
 
-var builder = WebApplication.CreateBuilder(args);
+var install = Install.Current;
+// a release reads its settings from its own folder, not from whatever folder it was started in
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = install.IsRelease ? install.Root : null });
 builder.Configuration.AddEnvironmentVariables("LABORCHESTRA_"); // LABORCHESTRA_WORKSPACE, _PYTHON, _PASSPHRASE, _DATA_DIR, ...
 var config = builder.Configuration;
 
@@ -27,15 +29,17 @@ var passphrase = TokenService.LoadOrCreatePassphrase(config["passphrase"], dataD
 Workspace workspace;
 try
 {
-	workspace = Workspace.Load(Path.GetFullPath(config["workspace"] ?? FindWorkspace()));
+	var folder = Path.GetFullPath(config["workspace"] ?? install.DefaultWorkspace(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)));
+	Directory.CreateDirectory(folder); // the first start: an empty workspace, filled through the UI
+	workspace = Workspace.Load(folder);
 }
-catch (InvalidOperationException e)
+catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
 {
 	Console.Error.WriteLine(e.Message);
 	return 2;
 }
 
-var clientDir = config["client_dir"] ?? FindClientDir();
+var clientDir = config["client_dir"] ?? install.ClientDir;
 var logStore = new LogStore(Path.Combine(dataDir, "logs"));
 builder.Logging.AddProvider(new LogStoreProvider(logStore));
 builder.Services.AddSingleton(logStore);
@@ -146,26 +150,3 @@ app.Lifetime.ApplicationStarted.Register(() =>
 
 app.Run();
 return 0;
-
-/// <summary>Without a setting: the workspace/ folder of a source checkout (an example), else Documents/LabOrchestra.</summary>
-static string FindWorkspace()
-{
-	foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
-		for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
-			if (File.Exists(Path.Combine(dir.FullName, "workspace", "devices.json"))) return Path.Combine(dir.FullName, "workspace");
-	return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "LabOrchestra");
-}
-
-static string? FindClientDir()
-{
-	foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
-	{
-		var dir = new DirectoryInfo(start);
-		for (var i = 0; i < 8 && dir is not null; i++, dir = dir.Parent)
-		{
-			var candidate = Path.Combine(dir.FullName, "client", "dist");
-			if (File.Exists(Path.Combine(candidate, "index.html"))) return candidate;
-		}
-	}
-	return null;
-}

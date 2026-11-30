@@ -399,6 +399,17 @@ public sealed class ControlHub(
 	[HubMethodName("list_pythons")]
 	public Task<List<Dictionary<string, object?>>> ListPythons() => environments.ListPythonsAsync();
 
+	/// <summary>Downloads a Python for the environments (the user asked for it), then starts the devices again that failed.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("install_python")]
+	public async Task InstallPython()
+	{
+		try { await environments.InstallPythonAsync(Context.ConnectionAborted); }
+		catch (InvalidOperationException e) { throw new HubException(Errors.Json("InstallError", e.Message)); }
+		foreach (var failed in registry.All().Where(d => (string?)d.Value["status"] == "error").Select(d => d.Key).ToList())
+			await supervisor.RestartAsync(failed);
+	}
+
 	/// <summary>Creates a token for a worker on another machine. It may register the one device (which must be configured with "remote": true)
 	/// and nothing else. The token is returned here once; only its hash is kept.</summary>
 	[Authorize(Roles = Roles.Client)]

@@ -16,6 +16,11 @@ namespace LabOrchestra.Server.Supervision;
 /// </summary>
 public sealed partial class EnvironmentManager(IConfiguration config, string dataDir, LogStore logs, ILogger<EnvironmentManager> log)
 {
+	/// <summary>What laborchestra needs (requires-python of python/pyproject.toml).</summary>
+	private const string MinimumPython = ">=3.11";
+	/// <summary>What "Download Python" installs when the computer has none that fits.</summary>
+	private const string DownloadedPython = "3.13";
+	private const string NoPythonHelp = "No Python 3.11 or newer was found on this computer. Install one, or let LabOrchestra download it: Devices page, Python environments, \"Download Python\".";
 	private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new();
 	private readonly Lazy<string?> _uv = new(() => FindUv(config["uv"]));
 	private bool _warnedNoUv;
@@ -30,7 +35,7 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 
 	private static string? FindUv(string? configured)
 	{
-		foreach (var candidate in new[] { configured, "uv" }.Where(c => !string.IsNullOrWhiteSpace(c)))
+		foreach (var candidate in new[] { configured, Install.Current.BundledTool("uv"), "uv" }.Where(c => !string.IsNullOrWhiteSpace(c)))
 		{
 			try
 			{
@@ -89,7 +94,7 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 			return explicitPython ?? (OperatingSystem.IsWindows() ? "python" : "python3");
 		}
 
-		var package = config["laborchestra_package"] ?? FindPackage()
+		var package = config["laborchestra_package"] ?? Install.Current.PythonPackage
 			?? throw new InvalidOperationException("The laborchestra package was not found: set 'laborchestra_package' to its folder (or wheel)");
 		var wanted = explicitPython ?? requires; // a version such as "3.12", or the requirement of the file; null: uv chooses
 		var identity = Directory.Exists(package) ? Path.GetFullPath(package) : $"{Path.GetFileName(package)}:{Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(package)))}";
@@ -108,9 +113,14 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 			var source = $"device:{deviceId}";
 			logs.Add(source, "INFO", "environment", $"Preparing the Python environment {key} ({(dependencies.Count == 0 ? "no extra dependencies" : string.Join(", ", dependencies))})");
 			var venv = new List<string> { "venv", "--quiet" };
-			if (wanted is not null) venv.AddRange(["--python", wanted]);
+			// without a wish, any Python that laborchestra runs on: uv would otherwise take the first one it finds, which can be too old
+			venv.AddRange(["--python", wanted ?? MinimumPython]);
 			venv.Add(directory);
-			await RunAsync(uv, venv, source, cancel);
+			try { await RunAsync(uv, venv, source, cancel); }
+			catch (InvalidOperationException e) when (wanted is null && e.Message.Contains("No interpreter found"))
+			{
+				throw new InvalidOperationException(NoPythonHelp);
+			}
 			var install = new List<string> { "pip", "install", "--quiet", "--python", python };
 			if (Directory.Exists(package)) install.AddRange(["--editable", package]); else install.Add(package);
 			foreach (var dependency in dependencies)
@@ -225,11 +235,21 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 		catch (IOException) { return path; }
 	}
 
-	private async Task RunAsync(string uv, List<string> arguments, string source, CancellationToken cancel)
+	/// <summary>Downloads a Python for the environments (uv keeps it for the user's account). Only on request: this is the confirmation that
+	/// a download needs. Refused when the server is set to <c>uv_python_downloads=never</c> on purpose.</summary>
+	public async Task InstallPythonAsync(CancellationToken cancel)
+	{
+		var uv = _uv.Value ?? throw new InvalidOperationException("uv was not found, so LabOrchestra cannot download Python: install Python 3.11 or newer yourself");
+		if (config["uv_python_downloads"] == "never") throw new InvalidOperationException("Downloading Python is switched off on this server (uv_python_downloads=never): install Python 3.11 or newer yourself");
+		await RunAsync(uv, ["python", "install", DownloadedPython], "server", cancel, downloads: "manual");
+		log.LogInformation("Python {Version} was downloaded", DownloadedPython);
+	}
+
+	private async Task RunAsync(string uv, List<string> arguments, string source, CancellationToken cancel, string? downloads = null)
 	{
 		var info = new ProcessStartInfo(uv) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
 		foreach (var a in arguments) info.ArgumentList.Add(a);
-		info.Environment["UV_PYTHON_DOWNLOADS"] = config["uv_python_downloads"] ?? "never"; // downloading a Python is a decision for the user
+		info.Environment["UV_PYTHON_DOWNLOADS"] = downloads ?? config["uv_python_downloads"] ?? "never"; // downloading a Python is a decision for the user
 		using var process = new Process { StartInfo = info };
 		var output = new List<string>();
 		void Collect(string? line) { if (!string.IsNullOrWhiteSpace(line)) lock (output) output.Add(line); }
@@ -247,13 +267,4 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 			throw new InvalidOperationException($"uv {string.Join(' ', arguments.Take(2))} failed (exit code {process.ExitCode}): {string.Join(" | ", lines.TakeLast(4))}");
 	}
 
-	/// <summary>The python/ folder of a source checkout (development).</summary>
-	private static string? FindPackage()
-	{
-		foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
-			for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
-				if (File.Exists(Path.Combine(dir.FullName, "python", "pyproject.toml")) && Directory.Exists(Path.Combine(dir.FullName, "python", "src", "laborchestra")))
-					return Path.Combine(dir.FullName, "python");
-		return null;
-	}
 }

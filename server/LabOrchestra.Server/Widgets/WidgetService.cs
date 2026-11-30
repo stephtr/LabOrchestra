@@ -283,20 +283,7 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 	// --- helpers -----------------------------------------------------------------------------------------------------------
 	private static string Hash(string text) => Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text)))[..12].ToLowerInvariant();
 
-	/// <summary>The esbuild executable: the configured one, one next to the server (a release), or the one of the client's node_modules (a checkout).</summary>
-	private static string? FindEsbuild(string? configured)
-	{
-		if (!string.IsNullOrWhiteSpace(configured)) return File.Exists(configured) ? configured : null;
-		var exe = OperatingSystem.IsWindows() ? "esbuild.exe" : "esbuild";
-		var beside = Path.Combine(AppContext.BaseDirectory, exe);
-		if (File.Exists(beside)) return beside;
-		var bin = OperatingSystem.IsWindows() ? "esbuild.cmd" : "esbuild";
-		foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
-			for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
-			{
-				var candidate = Path.Combine(dir.FullName, "client", "node_modules", ".bin", bin);
-				if (File.Exists(candidate)) return candidate;
-			}
-		return null;
-	}
+	/// <summary>The esbuild executable: the configured one, the release's own, or the one of the client's node_modules (a checkout).</summary>
+	private static string? FindEsbuild(string? configured) =>
+		!string.IsNullOrWhiteSpace(configured) ? (File.Exists(configured) ? configured : null) : Install.Current.BundledTool("esbuild") ?? Install.Current.CheckoutEsbuild;
 }

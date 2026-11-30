@@ -1,0 +1,6 @@
+<Project>
+	<!-- the version of LabOrchestra: server, SDK and plugins. python/pyproject.toml and laborchestra.__version__ carry the same (a test checks it). -->
+	<PropertyGroup>
+		<Version>0.1.0</Version>
+	</PropertyGroup>
+</Project>
