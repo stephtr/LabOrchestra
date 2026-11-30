@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useState } from 'react';
 import { formatNumber, parseFrequency } from './format';
 import { useRecordingTime } from './Header';
 import { formatSI } from './OscilloscopeWidget';
+import { RecordingFolderDialog } from './RecordingFolderDialog';
 import { callAction, invokeHub, useStore } from './store';
 import { Button, Icon, IconButton, Input } from './ui';
 import { profileState, type WidgetProps } from './widgets';
@@ -158,6 +159,7 @@ export function RecordingWidget({ props }: WidgetProps) {
 	const { recording } = useStore();
 	const [name, setName] = useState('');
 	const [error, setError] = useState<string | null>(null);
+	const [choosingFolder, setChoosingFolder] = useState(false);
 	const time = useRecordingTime();
 	const call = async (method: string, ...args: unknown[]) => {
 		try {
@@ -188,7 +190,9 @@ export function RecordingWidget({ props }: WidgetProps) {
 					<Button className="!h-7 !px-2" icon="record" data-testid="record-start" disabled={!name.trim()} onClick={() => call('start_recording', name.trim(), null)}>Record</Button>
 				)}
 				<IconButton className="!size-7" icon="camera" variant="default" label="Snapshot" data-testid="snapshot" disabled={!name.trim() && !recording.active} onClick={() => call('snapshot', name.trim() || recording.name, null)} />
+				<IconButton className="!size-7" icon="folder" label="Recording folder" data-testid="record-folder" onClick={() => setChoosingFolder(true)} />
 			</div>
+			{choosingFolder && <RecordingFolderDialog onClose={() => setChoosingFolder(false)} />}
 		</Tile>
 	);
 }

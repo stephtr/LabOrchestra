@@ -59,7 +59,8 @@ public sealed class ControlHub(
 	TokenStore tokenStore,
 	Supervision.EnvironmentManager environments,
 	ActionInvoker invoker,
-	Mcp.McpSettings mcpSettings) : Hub
+	Mcp.McpSettings mcpSettings,
+	RecordingDirectory recordingDirectory) : Hub
 {
 	public override Task OnConnectedAsync()
 	{
@@ -102,6 +103,23 @@ public sealed class ControlHub(
 	{
 		try { views.Delete(id); }
 		catch (Exception e) when (e is ArgumentException or IOException) { throw Fail(e); }
+	}
+
+	[HubMethodName("get_recording_directory")]
+	public Dictionary<string, object?> GetRecordingDirectory() => recordingDirectory.Describe();
+
+	/// <summary>What a pattern would mean now: the folder, free space, placeholders without a value, or why it cannot be used.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("preview_recording_directory")]
+	public Dictionary<string, object?> PreviewRecordingDirectory(string pattern) => recordingDirectory.Describe(pattern);
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("set_recording_directory")]
+	public Dictionary<string, object?> SetRecordingDirectory(string pattern)
+	{
+		try { recordingDirectory.Set(pattern); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e); }
+		return recordingDirectory.Describe();
 	}
 
 	[HubMethodName("get_recording")]

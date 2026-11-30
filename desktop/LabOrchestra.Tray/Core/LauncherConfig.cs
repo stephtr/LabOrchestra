@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using LabOrchestra.Server;
 
 namespace LabOrchestra.Tray.Core;
@@ -56,22 +54,10 @@ public sealed class LauncherConfig
 		}
 	}
 
-	/// <summary>Writes the folders, keeping everything else in the file (comments are lost: the file is JSON that programs write).</summary>
+	/// <summary>Writes the folders, keeping everything else in the file. The recordings folder may be a pattern with placeholders.</summary>
 	public LauncherConfig Save(string workspace, string recordingsDir)
 	{
-		var json = Exists ? JsonNode.Parse(System.IO.File.ReadAllText(File), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!.AsObject() : new JsonObject();
-		json["version"] = ServerConfigFile.CurrentVersion;
-		json["workspace"] = Path.GetFullPath(workspace);
-		json["recordings_dir"] = Path.GetFullPath(recordingsDir);
-		Directory.CreateDirectory(Path.GetDirectoryName(File)!);
-		var temporary = File + ".tmp";
-		using (var stream = new MemoryStream())
-		{
-			using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true })) json.WriteTo(writer);
-			System.IO.File.WriteAllText(temporary, System.Text.Encoding.UTF8.GetString(stream.ToArray()) + "\n");
-		}
-		if (!OperatingSystem.IsWindows()) System.IO.File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite); // it may hold a passphrase
-		System.IO.File.Move(temporary, File, overwrite: true);
+		ServerConfigFile.Update(File, new Dictionary<string, string> { ["workspace"] = Path.GetFullPath(workspace), ["recordings_dir"] = Path.GetFullPath(recordingsDir) });
 		return Load(File);
 	}
 }

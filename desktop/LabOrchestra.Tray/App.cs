@@ -117,7 +117,9 @@ public sealed class App : Application
 			_state, _detail, new NativeMenuItemSeparator(),
 			_dashboard, _problem, new NativeMenuItemSeparator(),
 			Item("Open Workspace Folder", () => { Browser.OpenFolder(_supervisor.Current.Status?.Workspace ?? _server.Config.Workspace); return Task.CompletedTask; }),
-			Item("Open Recordings Folder", () => { Browser.OpenFolder(_supervisor.Current.Status?.RecordingsDir ?? _server.Config.RecordingsDir); return Task.CompletedTask; }),
+			Item("Open Recordings Folder", () => { // the server's current folder; the part before the placeholders if that one does not exist yet
+				var folder = _supervisor.Current.Status?.RecordingsDir is { } current && Directory.Exists(current) ? current : LabOrchestra.Server.ServerConfigFile.FixedPart(_server.Config.RecordingsDir);
+				Browser.OpenFolder(folder); return Task.CompletedTask; }),
 			Item("Open Log Folder", () => { Browser.OpenFolder(Path.Combine(_server.Config.DataDir, "logs")); return Task.CompletedTask; }),
 			new NativeMenuItemSeparator(),
 			_start, _restart, _stop, new NativeMenuItemSeparator(),

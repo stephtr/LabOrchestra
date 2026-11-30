@@ -18,6 +18,7 @@ export type DeviceEntry = {
 };
 export type McpInfo = { mode: 'off' | 'read_only' | 'control'; modes: string[]; url: string; local: boolean; tokens: { id: string; label: string; mode: string | null; created: number }[] };
 export type McpToken = { token: string; id: string; label: string; mode: string; url: string };
+export type RecordingFolder = { pattern: string; folder?: string; missing?: string[]; free_bytes?: number | null; exists?: boolean; fixed: string | null; problem?: string };
 export type TokenInfo = { id: string; kind: string; device: string | null; label: string; created: number };
 export type CreatedToken = { token: string; id: string; device: string; label: string };
 
@@ -77,6 +78,9 @@ export const api = {
 	setMcpMode: (mode: string) => invokeHub('set_mcp_mode', mode),
 	createMcpToken: (label: string, mode: string) => invokeHub<McpToken>('create_mcp_token', label, mode),
 	installMcp: (client: string, mode: string) => invokeHub<{ output: string; mode: string }>('install_mcp', client, mode),
+	getRecordingFolder: () => invokeHub<RecordingFolder>('get_recording_directory'),
+	previewRecordingFolder: (pattern: string) => invokeHub<RecordingFolder>('preview_recording_directory', pattern),
+	setRecordingFolder: (pattern: string) => invokeHub<RecordingFolder>('set_recording_directory', pattern),
 	listTokens: () => invokeHub<TokenInfo[]>('list_tokens'),
 	revokeToken: (id: string) => invokeHub('revoke_token', id),
 	listSecrets: () => invokeHub<string[]>('list_secrets'),

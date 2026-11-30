@@ -5,6 +5,7 @@ import { OpenFileButtons } from './OpenFileButtons';
 import { NewDeviceDialog } from './NewDeviceDialog';
 import { EnvironmentsPanel } from './EnvironmentsPanel';
 import { AiAccessPanel } from './AiAccessPanel';
+import { RecordingsPanel } from './RecordingFolderDialog';
 import { RemoteWorkersPanel } from './RemoteWorkersPanel';
 import { SecretsPanel } from './SecretsPanel';
 import { Header } from './Header';
@@ -111,6 +112,7 @@ export function DevicesPage() {
 					>
 						{renderTable(serviceIds, "No services yet. “New service…” makes one from a template.")}
 					</Section>
+					<RecordingsPanel />
 					<AiAccessPanel />
 					<RemoteWorkersPanel entries={entries} />
 					<EnvironmentsPanel />

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace LabOrchestra.Server;
 
@@ -13,6 +14,30 @@ public static class ServerConfigFile
 
 	/// <summary>Where the file is: next to the default data folder, also when data_dir moves the data elsewhere.</summary>
 	public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LabOrchestra", "config.json");
+
+	/// <summary>The part of a folder pattern before its first placeholder: the folder that exists whatever the placeholders stand for.</summary>
+	public static string FixedPart(string pattern)
+	{
+		var at = pattern.IndexOf('{');
+		if (at < 0) return pattern;
+		var cut = pattern.LastIndexOfAny(['/', '\\'], at);
+		return cut <= 0 ? pattern[..(cut + 1)] : pattern[..cut] is var head && head.EndsWith(':') ? pattern[..(cut + 1)] : pattern[..cut];
+	}
+
+	/// <summary>Changes settings in the file, keeping everything else in it (comments are lost: the file is JSON that programs write).</summary>
+	public static void Update(string file, IReadOnlyDictionary<string, string> settings)
+	{
+		var json = File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!.AsObject() : new JsonObject();
+		json["version"] = CurrentVersion;
+		foreach (var (name, value) in settings) json[name] = JsonValue.Create(value);
+		using var stream = new MemoryStream();
+		using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true })) json.WriteTo(writer);
+		Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+		var temporary = file + ".tmp";
+		File.WriteAllText(temporary, System.Text.Encoding.UTF8.GetString(stream.ToArray()) + "\n");
+		if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite); // it may hold a passphrase
+		File.Move(temporary, file, overwrite: true);
+	}
 
 	/// <summary>The settings in a file (empty if there is none). Relative folders in it are relative to the file's folder, not to wherever the
 	/// server was started. Throws with a message for the user when the file cannot be used.</summary>
