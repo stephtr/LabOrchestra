@@ -57,7 +57,7 @@ def test_an_abort_in_the_middle_restores_the_frequency_and_closes_the_recording(
     done = lab.wait_for_run(run["id"], 30)
     assert done["status"] == "aborted"
     assert lab.rf.state["channels"][0]["frequency"] == base  # back where it was
-    assert lab.get_recording() == {"active": False}
+    assert lab.get_recording()["active"] is False
     import yaml
 
     assert yaml.safe_load((server[1] / "recordings" / "cut_000.yaml").read_text())["end_time"]

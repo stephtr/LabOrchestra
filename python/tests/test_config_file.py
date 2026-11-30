@@ -19,7 +19,7 @@ def test_settings_come_from_the_file_and_the_environment_and_command_line_win(tm
     build_server()
     folder = tmp_path / "settings"
     folder.mkdir()
-    (folder / "config.json").write_text(json.dumps({"version": 1, "workspace": "my-workspace", "recordings_dir": "measured", "data_dir": str(tmp_path / "data"), "passphrase": "from-the-file"}))
+    (folder / "config.json").write_text(json.dumps({"version": 1, "workspace": "my-workspace", "recordings_dir": "measured", "data_dir": str(tmp_path / "data"), "passphrase": "from-the-file", "recording_numbering": False}))
     url = f"http://127.0.0.1:{free_port()}"
     process = start(url, tmp_path / "server.log", LABORCHESTRA_CONFIG_FILE=str(folder / "config.json"), LABORCHESTRA_PASSPHRASE=PASSPHRASE)
     try:

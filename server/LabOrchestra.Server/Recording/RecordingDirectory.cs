@@ -15,19 +15,25 @@ public sealed partial class RecordingDirectory
 	private const int MostRemembered = 500;
 
 	private readonly DeviceRegistry _registry;
-	private readonly Action<string> _save;
+	private readonly Action<string, string> _save; // (setting, value)
 	private readonly string _rememberedFile;
 	private readonly ILogger _log;
 	private readonly object _lock = new();
 	private List<string> _remembered = [];
 	private string _pattern;
+	private bool _numbering;
+
+	/// <summary>Whether the names of recordings and snapshots get a running number in front ("12 scan"): per folder, one more than the highest there.</summary>
+	public bool Numbering { get { lock (_lock) return _numbering; } }
+	/// <summary>Why numbering cannot be changed here, or null.</summary>
+	public string? NumberingFixed { get; }
 
 	/// <summary>Why it cannot be changed here (it was set when the server was started), or null.</summary>
 	public string? Fixed { get; }
 
-	public RecordingDirectory(string pattern, string? fixedBecause, Action<string> save, string dataDir, DeviceRegistry registry, ILogger log)
+	public RecordingDirectory(string pattern, string? fixedBecause, bool numbering, string? numberingFixed, Action<string, string> save, string dataDir, DeviceRegistry registry, ILogger log)
 	{
-		(_pattern, Fixed, _save, _registry, _log) = (pattern, fixedBecause, save, registry, log);
+		(_pattern, Fixed, _numbering, NumberingFixed, _save, _registry, _log) = (pattern, fixedBecause, numbering, numberingFixed, save, registry, log);
 		_rememberedFile = Path.Combine(dataDir, "recording_folders.json");
 		try { if (File.Exists(_rememberedFile)) _remembered = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(_rememberedFile)) ?? []; }
 		catch (Exception e) when (e is JsonException or IOException) { log.LogWarning("Could not read {File}: {Message}", _rememberedFile, e.Message); }
@@ -54,15 +60,7 @@ public sealed partial class RecordingDirectory
 		var folder = Placeholder().Replace(pattern ?? Pattern, match =>
 		{
 			var name = match.Groups[1].Value;
-			var value = name switch
-			{
-				"year" => day.ToString("yyyy", CultureInfo.InvariantCulture),
-				"month" => day.ToString("MM", CultureInfo.InvariantCulture),
-				"day" => day.ToString("dd", CultureInfo.InvariantCulture),
-				"date" => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-				"time" => time.ToString("HH-mm-ss", CultureInfo.InvariantCulture), // no ':' (Windows)
-				_ => FromState(name),
-			};
+			var value = Builtin(name, day, time) ?? FromState(name);
 			if (value is not null && AsFileName(value) is { Length: > 0 } usable) return usable;
 			missing.Add(name);
 			return name;
@@ -124,11 +122,60 @@ public sealed partial class RecordingDirectory
 		lock (_lock)
 		{
 			Remember(Resolve(_pattern).Folder, onlyIfThere: true); // the folder used until now stays in the list of recordings
-			_save(expanded);
+			_save("recordings_dir", expanded);
 			_pattern = expanded;
 		}
 		_log.LogInformation("Recordings go to {Pattern} from now on", expanded);
 	}
+
+	public void SetNumbering(bool numbering)
+	{
+		if (NumberingFixed is not null) throw new InvalidOperationException($"Numbering cannot be changed here: it is {NumberingFixed}");
+		lock (_lock)
+		{
+			_save("recording_numbering", numbering ? "true" : "false");
+			_numbering = numbering;
+		}
+	}
+
+	/// <summary>The number the next recording in a folder gets: one more than the highest number that a name there starts with.</summary>
+	public static int NextNumber(string folder)
+	{
+		if (!Directory.Exists(folder)) return 1;
+		var highest = Directory.EnumerateFileSystemEntries(folder)
+			.Select(entry => LeadingNumber().Match(Path.GetFileName(entry)))
+			.Where(m => m.Success && m.Groups[1].Length <= 9)
+			.Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
+			.DefaultIfEmpty(0).Max();
+		return highest + 1;
+	}
+
+	[GeneratedRegex(@"^(\d+)(?:[ .]|$)")]
+	private static partial Regex LeadingNumber();
+
+	/// <summary>A file name with its placeholders filled in (the same ones as in the folder), made of characters that a recording name may have.</summary>
+	public string ResolveName(string name, DateTime? now = null)
+	{
+		if (!name.Contains('{')) return name;
+		var time = now ?? DateTime.Now;
+		var day = time.AddHours(-DayEndsAtHour);
+		return Placeholder().Replace(name, match =>
+		{
+			var key = match.Groups[1].Value;
+			var value = Builtin(key, day, time) ?? FromState(key) ?? key;
+			return new string(value.Select(c => char.IsAsciiLetterOrDigit(c) || " _.+-".Contains(c) ? c : '-').ToArray()).Trim(' ', '.');
+		});
+	}
+
+	private static string? Builtin(string name, DateTime day, DateTime time) => name switch
+	{
+		"year" => day.ToString("yyyy", CultureInfo.InvariantCulture),
+		"month" => day.ToString("MM", CultureInfo.InvariantCulture),
+		"day" => day.ToString("dd", CultureInfo.InvariantCulture),
+		"date" => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+		"time" => time.ToString("HH-mm-ss", CultureInfo.InvariantCulture), // no ':' (Windows)
+		_ => null,
+	};
 
 	public void Remember(string folder, bool onlyIfThere = false)
 	{
@@ -170,8 +217,8 @@ public sealed partial class RecordingDirectory
 	{
 		var used = pattern?.Trim() ?? Pattern;
 		var problem = Check(used);
-		if (problem is not null) return new() { ["pattern"] = used, ["problem"] = problem, ["fixed"] = Fixed };
+		if (problem is not null) return new() { ["pattern"] = used, ["problem"] = problem, ["fixed"] = Fixed, ["numbering"] = Numbering, ["numbering_fixed"] = NumberingFixed };
 		var (folder, missing) = Resolve(used);
-		return new() { ["pattern"] = used, ["folder"] = folder, ["missing"] = missing.Cast<object?>().ToList(), ["free_bytes"] = FreeBytes(folder), ["exists"] = Directory.Exists(folder), ["fixed"] = Fixed };
+		return new() { ["pattern"] = used, ["folder"] = folder, ["missing"] = missing.Cast<object?>().ToList(), ["free_bytes"] = FreeBytes(folder), ["exists"] = Directory.Exists(folder), ["fixed"] = Fixed, ["numbering"] = Numbering, ["numbering_fixed"] = NumberingFixed, ["next_number"] = NextNumber(folder) };
 	}
 }

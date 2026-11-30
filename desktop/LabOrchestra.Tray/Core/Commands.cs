@@ -47,6 +47,11 @@ public static class Commands
 					if (command != "autostart-status") autostart.Set(command == "autostart-on");
 					Console.WriteLine(autostart.IsEnabled ? "on" : "off");
 					return 0;
+				case "browser-command": // what "Open Dashboard" would run here
+					var (program, opening) = Browser.Command(server.Config.BaseUrl + "/");
+					Console.WriteLine(program);
+					foreach (var a in opening) Console.WriteLine(a);
+					return 0;
 				case "login-url":
 					Console.WriteLine(await server.LoginUrlAsync());
 					return 0;

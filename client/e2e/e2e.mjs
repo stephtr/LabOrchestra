@@ -17,6 +17,9 @@ const dll = path.join(root, 'server/LabOrchestra.Server/bin/Release/net11.0/LabO
 const PASSPHRASE = 'e2e-passphrase';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lo-e2e-'));
+// exact recording names for most of the test; numbering is switched on in the browser where it is tested
+fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+fs.writeFileSync(path.join(dir, 'data', 'recordings.json'), '{"recording_numbering": "false"}');
 fs.mkdirSync(path.join(dir, 'workspace/devices'), { recursive: true });
 fs.copyFileSync(path.join(root, 'workspace/devices/demo_pressure.py'), path.join(dir, 'workspace/devices/demo_pressure.py'));
 fs.writeFileSync(
@@ -591,6 +594,32 @@ try {
 	await folderDialog.getByTestId('recording-folder-save').click();
 	await folderDialog.waitFor({ state: 'detached' });
 	ok('the recording folder is set from the browser, with placeholders and a preview');
+
+	// numbering is switched on in the same dialog; "for…" records for a set time through the shipped procedure
+	await page.getByTestId('record-folder').click();
+	await folderDialog.getByTestId('recording-numbering').check();
+	await folderDialog.getByTestId('recording-folder-save').click();
+	await folderDialog.waitFor({ state: 'detached' });
+	await page.getByTestId('recording-name').fill('numbered');
+	await page.getByTestId('record-start').click();
+	await page.waitForFunction(() => /^\d+ numbered$/.test(document.querySelector('[data-testid=recording-name]')?.value));
+	await page.getByTestId('record-stop').click();
+	await page.getByTestId('record-start').waitFor();
+	await page.getByTestId('recording-name').fill('');
+	assert.equal(await page.getByTestId('record-start').isDisabled(), false); // the number is name enough
+	await page.getByTestId('recording-name').fill('timed');
+	await page.getByTestId('record-for').selectOption('record_30_s');
+	await page.getByTestId('record-left').waitFor();
+	await page.waitForFunction(() => /^\d+ timed$/.test(document.querySelector('[data-testid=recording-name]')?.value));
+	await page.getByTestId('record-stop').click(); // stopped by hand: the run ends early, and well
+	await page.getByTestId('record-start').waitFor();
+	for (let i = 0; i < 100 && !script("print([r for r in lab.list_runs() if r['preset'] == 'record_30_s' and r['status'] == 'finished' and r['result'] == {'ended_early': True}] and 'yes')").includes('yes'); i++) await new Promise((r) => setTimeout(r, 200));
+	assert.ok(script("print([r['status'] for r in lab.list_runs() if r['preset'] == 'record_30_s'])").includes('finished'));
+	await page.getByTestId('record-folder').click();
+	await folderDialog.getByTestId('recording-numbering').uncheck();
+	await folderDialog.getByTestId('recording-folder-save').click();
+	await folderDialog.waitFor({ state: 'detached' });
+	ok('numbered recordings, and a timed recording started from the recording widget');
 	await page.getByTestId('recording-name').fill('widget_snap');
 	await page.getByTestId('snapshot').click();
 	await page.waitForFunction(() => !document.querySelector('[data-testid="recording-widget"]')?.getAttribute('title'));
@@ -1077,9 +1106,39 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('abort-run').click();
 	await page.waitForFunction(() => document.querySelector('[data-testid="run-status"]')?.textContent === 'aborted', null, { timeout: 30000 });
 	assert.equal(script("print(lab.pressure.state['channels'][0]['pressure'])"), '0.037'); // its finally block put the value back
-	assert.equal(await page.locator('[data-testid^="history-"]').count(), 2);
+	assert.equal(await page.locator('[data-testid^="history-"]').count(), 3); // two runs here and the timed recording from the dashboard
 	ok('procedures: a device is reserved while a run goes; an abort runs the cleanup; history');
+
+	// presets: saved from the run form, started with one click from the page and from a widget on a dashboard; timed recordings ship with some
+	await page.getByTestId('procedure-timed_recording').getByTestId('preset-record_5_min').waitFor();
+	await page.getByTestId('run-measure').click();
+	await runDialog.getByTestId('param-steps').fill('2');
+	await runDialog.getByTestId('save-as-preset').click();
+	await runDialog.getByTestId('preset-title').fill('Two quick steps');
+	await runDialog.getByTestId('preset-save').click();
+	await runDialog.getByTestId('preset-saved').waitFor();
+	await runDialog.getByRole('button', { name: 'Close', exact: true }).click();
+	await page.getByTestId('procedure-measure').getByTestId('preset-two_quick_steps').waitFor();
+	assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'workspace/presets.json'), 'utf8')).presets.two_quick_steps, { title: 'Two quick steps', procedure: 'measure', params: { steps: 2 } }); // defaults are left to the procedure
 	await page.getByTestId('nav-dashboard').click();
+	await page.getByTestId('edit-toggle').click();
+	await openPicker();
+	await page.getByTestId('add-preset-two_quick_steps').click();
+	await page.getByLabel('Close panel').click();
+	await page.getByTestId('edit-toggle').click(); // Done
+	const presetWidget = page.getByTestId('preset-widget-two_quick_steps');
+	await presetWidget.getByText('Two quick steps').waitFor();
+	await presetWidget.getByTestId('preset-run').click();
+	await presetWidget.getByTestId('preset-progress').waitFor();
+	await presetWidget.getByTestId('preset-run').waitFor({ timeout: 60000 }); // the button is back when the run is over
+	assert.ok(script("print([(r['preset'], r['status'], r['params']) for r in lab.list_runs() if r['preset'] == 'two_quick_steps'])").includes("'finished', {'steps': 2}"));
+	await page.getByTestId('edit-toggle').click();
+	const presetCell = page.locator('[data-testid^="area-"]').filter({ has: page.getByTestId('preset-widget-two_quick_steps') });
+	await presetCell.hover();
+	await presetCell.getByLabel('Remove widget').click();
+	await page.getByTestId('preset-widget-two_quick_steps').waitFor({ state: 'detached' });
+	await page.getByTestId('edit-toggle').click();
+	ok('presets: saved from the run form, started from a widget that shows the progress');
 
 	// background services: their own section, kept off the dashboards, a warning in the header when one fails
 	await page.getByTestId('nav-devices').click();

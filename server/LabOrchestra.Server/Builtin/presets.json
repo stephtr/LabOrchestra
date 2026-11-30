@@ -1,0 +1,12 @@
+{
+	"version": 1,
+	"presets": {
+		"record_30_s": { "title": "Record 30 s", "procedure": "timed_recording", "params": { "duration_s": 30 } },
+		"record_1_min": { "title": "Record 1 min", "procedure": "timed_recording", "params": { "duration_s": 60 } },
+		"record_2_5_min": { "title": "Record 2.5 min", "procedure": "timed_recording", "params": { "duration_s": 150 } },
+		"record_5_min": { "title": "Record 5 min", "procedure": "timed_recording", "params": { "duration_s": 300 } },
+		"record_10_min": { "title": "Record 10 min", "procedure": "timed_recording", "params": { "duration_s": 600 } },
+		"record_20_min": { "title": "Record 20 min", "procedure": "timed_recording", "params": { "duration_s": 1200 } },
+		"record_30_min": { "title": "Record 30 min", "procedure": "timed_recording", "params": { "duration_s": 1800 } }
+	}
+}

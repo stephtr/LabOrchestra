@@ -80,10 +80,9 @@ def test_a_broken_widget_reports_the_error_and_the_others_still_work(server):
     lab, workspace = server
     (workspace / "widgets" / "good.tsx").write_text(WIDGET.replace("VERSION", "ok"))
     (workspace / "widgets" / "broken.tsx").write_text("export default function ( {")
-    wait_for(lambda: {"good", "broken"} <= set(widgets(lab)), 30, "both widgets")
-    assert widgets(lab)["good"]["error"] is None
-    error = widgets(lab)["broken"]["error"]
-    assert error and "broken.tsx" in error
+    # wait for what is meant, not for the names alone: a file may be seen while it is still being written (an empty file compiles)
+    wait_for(lambda: {"good", "broken"} <= set(widgets(lab)) and widgets(lab)["broken"]["error"] and widgets(lab)["good"]["error"] is None, 30, "one widget built and one with its error")
+    assert "broken.tsx" in widgets(lab)["broken"]["error"]
     assert invoke(lab, "get_widget", "ws:broken")["code"] is None
     with pytest.raises(RemoteError, match="There is no widget 'ws:nothing'"):
         invoke(lab, "get_widget", "ws:nothing")

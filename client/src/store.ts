@@ -51,9 +51,10 @@ export type LogEntry = {
 	traceback: string | null;
 };
 /** The recording in progress (active: false when none). */
-export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number };
+export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number; /** names get a running number in front */ numbering?: boolean; /** who started it: ui, script, run:<id>, ... */ started_by?: string };
 /** A run of a procedure. */
 export type RunInfo = {
+	preset?: string | null;
 	id: string;
 	procedure: string;
 	file: string;

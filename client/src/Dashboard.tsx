@@ -32,6 +32,7 @@ import { NewWidgetDialog } from './NewWidgetDialog';
 import { WidgetSettingsDialog } from './WidgetSettingsDialog';
 import { DockContext } from './dock';
 import { navigate, navigateSliding, usePath } from './router';
+import { usePresets } from './presets';
 import { DeviceInfo, deleteView, isService, saveView, useStore } from './store';
 import { DeviceCard } from './DeviceCard';
 import { OscilloscopeWidget } from './OscilloscopeWidget';
@@ -604,7 +605,10 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 			.filter((d) => d.needsDevice !== false && !d.generic && d.accepts(devices[id]!) && matches(id, d.title, d.description))
 			.flatMap((d) => (d.variants?.(devices[id]!) ?? [{ label: '' }]).map((v, _, all) => ({ d, v, many: all.length > 1 })));
 	const generic = defs.filter((d) => d.generic && matches(d.title, d.description));
-	const server = defs.filter((d) => d.needsDevice === false && matches(d.title, d.description));
+	const server = defs.filter((d) => d.needsDevice === false && d.type !== 'preset' && matches(d.title, d.description));
+	// one entry per preset
+	const presetDef = defs.find((d) => d.type === 'preset')!;
+	const presets = (usePresets()?.presets ?? []).filter((p) => !p.error && matches(p.title, p.procedure_title ?? '', 'preset'));
 	const def = chosen ? defs.find((d) => d.type === chosen.type) : undefined;
 
 	let body: ReactNode;
@@ -675,6 +679,14 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 						<section className="flex flex-col gap-2">
 							<h3 className="text-sm font-medium">Whole server</h3>
 							{server.map((d) => <PreviewButton key={d.type} def={d} device="" testId={`add-${d.type}`} make={() => widget(d.type)} onClick={() => onPick(widget(d.type))} />)}
+						</section>
+					)}
+					{presets.length > 0 && (
+						<section className="flex flex-col gap-2">
+							<h3 className="text-sm font-medium">Presets</h3>
+							<div className="flex flex-wrap gap-2">
+								{presets.map((p) => <PreviewButton key={p.id} def={presetDef} device="" props={{ preset: p.id }} testId={`add-preset-${p.id}`} make={() => widget('preset', undefined, { preset: p.id })} onClick={() => onPick(widget('preset', undefined, { preset: p.id }))} />)}
+							</div>
 						</section>
 					)}
 					{ids.length > 0 && generic.length > 0 && (

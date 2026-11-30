@@ -8,6 +8,7 @@ import { OscilloscopeWidget } from './OscilloscopeWidget';
 import { TraceWidget } from './TraceWidget';
 import type { DeviceInfo } from './store';
 import type { PropSpec } from './settings';
+import { PresetWidget } from './PresetWidget';
 import { RuntimeWidget, runtimeWidgets, useRuntimeWidgets, WidgetBoundary } from './runtimeWidgets';
 
 /**
@@ -86,6 +87,7 @@ const definitions: WidgetDef[] = [
 	{ type: 'frequency', description: 'Frequency of an output, and on/off', title: 'Frequency', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'frequency_generator'), variants: perChannel('frequency_generator'), component: FrequencyWidget },
 	{ type: 'polarimeter', description: 'Polarization and power', title: 'Polarization', size: 'S', accepts: (i) => hasProfile(i, 'polarimeter'), component: PolarimeterWidget },
 	{ type: 'recording', description: 'Start and stop recordings, take snapshots', title: 'Recording', size: 'S', needsDevice: false, accepts: () => false, component: RecordingWidget },
+	{ type: 'preset', description: 'Starts a saved set of parameters of a procedure with one click, and shows its progress', title: 'Preset', size: 'S', needsDevice: false, accepts: () => false, props: [{ name: 'preset', label: 'Preset', type: 'text' }], component: PresetWidget },
 	{ type: 'value', description: 'Shows one value of a device', generic: true, title: 'Value', size: 'S', props: [{ name: 'path', label: 'State field', type: 'text' }], configure: true, accepts: () => true, component: ValueWidget },
 	{ type: 'number', description: 'A number to type, sent with an action', generic: true, title: 'Number', size: 'S', props: [{ name: 'path', label: 'State field', type: 'text' }, { name: 'action', label: 'Action', type: 'text' }, { name: 'channel', label: 'Channel (for actions that take one)', type: 'integer', min: 0 }], configure: true, accepts: () => true, component: NumberWidget },
 	{ type: 'button', description: 'Runs an action', generic: true, title: 'Button', size: 'S', props: [{ name: 'action', label: 'Action', type: 'text' }, { name: 'confirm', label: 'Ask before running', type: 'boolean' }], configure: true, accepts: () => true, component: ButtonWidget },

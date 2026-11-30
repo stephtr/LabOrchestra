@@ -292,6 +292,20 @@ class AsyncLab:
                 raise TimeoutError(f"The run {run_id} is still going after {timeout} s")
             await asyncio.sleep(0.2)
 
+    async def list_presets(self) -> list[dict]:
+        """Saved parameter sets of procedures, the shipped ones included: id, title, procedure, params, the required parameters they leave open."""
+        return (await self._hub.invoke("list_presets"))["presets"]
+
+    async def run_preset(self, preset: str, /, **params) -> dict:
+        """Starts a preset's procedure; ``params`` add to its parameters or replace them. Returns the run."""
+        return await self._hub.invoke("run_preset", preset, params)
+
+    async def save_preset(self, preset: str, procedure: str, /, title: str | None = None, **params) -> None:
+        await self._hub.invoke("save_preset", preset, title or preset.replace("_", " ").capitalize(), procedure, params)
+
+    async def delete_preset(self, preset: str) -> None:
+        await self._hub.invoke("delete_preset", preset)
+
     async def list_device_files(self) -> list[dict]:
         """Python files of the workspace with the ids of the devices that use them: {"file", "devices"}."""
         return await self._hub.invoke("list_device_files")
@@ -406,11 +420,14 @@ class _AsyncRecording:
         self._lab, self._name, self._tags = lab, name, tags
 
     async def __aenter__(self) -> AsyncLab:
-        await self._lab.start_recording(self._name, self._tags)
+        self.started = await self._lab.start_recording(self._name, self._tags)
         return self._lab
 
     async def __aexit__(self, exc_type, exc, tb) -> None:
-        await self._lab.stop_recording()
+        # only the recording that this block started: someone may have stopped it by hand, and may have started another one
+        current = await self._lab.get_recording()
+        if current.get("active") and current.get("name") == self.started.get("name") and current.get("start_time") == self.started.get("start_time"):
+            await self._lab.stop_recording()
 
 
 class _Recording:
@@ -418,11 +435,13 @@ class _Recording:
         self._lab, self._name, self._tags = lab, name, tags
 
     def __enter__(self) -> "Lab":
-        self._lab.start_recording(self._name, self._tags)
+        self.started = self._lab.start_recording(self._name, self._tags)
         return self._lab
 
     def __exit__(self, exc_type, exc, tb) -> None:
-        self._lab.stop_recording()
+        current = self._lab.get_recording()  # only the recording that this block started, see _AsyncRecording
+        if current.get("active") and current.get("name") == self.started.get("name") and current.get("start_time") == self.started.get("start_time"):
+            self._lab.stop_recording()
 
 
 class SyncDevice:
@@ -565,6 +584,18 @@ class Lab:
 
     def wait_for_run(self, run_id: str, timeout: float = 3600) -> dict:
         return self._run(self._async.wait_for_run(run_id, timeout), timeout + 5)
+
+    def list_presets(self) -> list[dict]:
+        return self._run(self._async.list_presets())
+
+    def run_preset(self, preset: str, /, **params) -> dict:
+        return self._run(self._async.run_preset(preset, **params))
+
+    def save_preset(self, preset: str, procedure: str, /, title: str | None = None, **params) -> None:
+        self._run(self._async.save_preset(preset, procedure, title=title, **params))
+
+    def delete_preset(self, preset: str) -> None:
+        self._run(self._async.delete_preset(preset))
 
     def list_device_files(self) -> list[dict]:
         return self._run(self._async.list_device_files())

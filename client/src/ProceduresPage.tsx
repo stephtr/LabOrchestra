@@ -2,10 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from './api';
 import { Header } from './Header';
 import { LogView } from './LogView';
-import { buildParams, duration, FormValues, initialValues, Procedure, ProcedureListing, ProcedureParam } from './procedureForm';
+import { duration, Procedure, ProcedureListing } from './procedureForm';
+import { usePresets } from './presets';
+import { usePresetStart } from './PresetStart';
+import { RunDialog } from './RunDialog';
 import { Section, TABLE } from './Section';
 import { onProceduresChanged, RunInfo, runIsActive, useStore } from './store';
-import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, StatusBadge } from './ui';
+import { Button, ErrorText, Icon, IconButton, StatusBadge } from './ui';
 
 const isProcedure = (p: ProcedureListing): p is Procedure => p.name !== undefined;
 const ACTIVE = runIsActive;
@@ -19,81 +22,6 @@ function useElapsed(run: RunInfo): number {
 		return () => clearInterval(timer);
 	}, [run.id, run.ended]);
 	return (run.ended ?? now) - run.started;
-}
-
-function ParamField({ param, value, error, onChange }: { param: ProcedureParam; value: string | boolean; error?: string; onChange: (v: string | boolean) => void }) {
-	const id = `param-${param.name}`;
-	if (param.type === 'bool')
-		return (
-			<label className="flex items-center gap-2 text-sm" data-testid={id}>
-				<input type="checkbox" className="size-4" checked={value === true} onChange={(e) => onChange(e.target.checked)} />
-				<span className="font-mono text-xs">{param.name}</span>
-				{param.doc && <span className="text-xs text-faint">{param.doc}</span>}
-			</label>
-		);
-	const hint = param.doc ?? (param.type === 'list' ? 'a list, separated by commas' : param.type === 'json' ? 'JSON' : undefined);
-	return (
-		<FormRow label={<>{param.name}{param.required && <span className="text-bad" title="required"> *</span>}</>} htmlFor={id} hint={hint} error={error && `${param.name} ${error}`} mono>
-			{param.type === 'json' ? (
-				<textarea id={id} data-testid={id} rows={3} className="rounded-md border border-line bg-field px-2.5 py-1.5 font-mono text-sm" value={String(value)} onChange={(e) => onChange(e.target.value)} />
-			) : (
-				<Input id={id} data-testid={id} className={param.type === 'str' ? '' : 'tabular-nums'} placeholder={param.required ? 'required' : ''} value={String(value)} onChange={(e) => onChange(e.target.value)} />
-			)}
-		</FormRow>
-	);
-}
-
-/** The form that the procedure's signature makes, and the start of a run. */
-function RunDialog({ procedure, busy, onStarted, onClose }: { procedure: Procedure; busy: string | null; onStarted: (run: RunInfo) => void; onClose: () => void }) {
-	const [values, setValues] = useState<FormValues>(() => initialValues(procedure.params));
-	const [errors, setErrors] = useState<Record<string, string>>({});
-	const [failure, setFailure] = useState<string | null>(null);
-	const [starting, setStarting] = useState(false);
-
-	async function start(close: () => void) {
-		const built = buildParams(procedure.params, values);
-		setErrors(built.errors);
-		if (Object.keys(built.errors).length > 0) return;
-		setStarting(true);
-		setFailure(null);
-		try {
-			onStarted(await api.startProcedure(procedure.name, built.params));
-			close();
-		} catch (e) {
-			setFailure((e as Error).message);
-		} finally {
-			setStarting(false);
-		}
-	}
-
-	return (
-		<Dialog title={procedure.title} testId="run-dialog" onClose={onClose}>
-			{(close) => (
-				<form className="flex min-h-0 flex-col" onSubmit={(e) => { e.preventDefault(); void start(close); }}>
-					<DialogBody>
-						{procedure.doc && <p className="whitespace-pre-wrap text-sm text-muted">{procedure.doc}</p>}
-						{procedure.devices.length > 0 && (
-							<p className="text-xs text-faint">
-								Uses <span className="font-mono">{procedure.devices.join(', ')}</span>; no other procedure can use {procedure.devices.length > 1 ? 'them' : 'it'} while this one runs.
-							</p>
-						)}
-						{busy && <ErrorText testId="busy">{busy}</ErrorText>}
-						{procedure.params.length === 0 && <p className="text-sm text-faint">This procedure has no parameters.</p>}
-						<div className="flex flex-col gap-3">
-							{procedure.params.map((p) => (
-								<ParamField key={p.name} param={p} value={values[p.name] ?? ''} error={errors[p.name]} onChange={(v) => setValues({ ...values, [p.name]: v })} />
-							))}
-						</div>
-						{failure && <ErrorText testId="dialog-error">{failure}</ErrorText>}
-					</DialogBody>
-					<DialogFooter>
-						<Button type="button" variant="ghost" onClick={close}>Cancel</Button>
-						<Button variant="primary" icon="play" data-testid="start-run" disabled={starting}>Start</Button>
-					</DialogFooter>
-				</form>
-			)}
-		</Dialog>
-	);
 }
 
 function Progress({ run }: { run: RunInfo }) {
@@ -173,6 +101,9 @@ export function ProceduresPage() {
 	const [running, setRunning] = useState<Procedure | null>(null);
 	const [selected, setSelected] = useState<string | null>(null);
 
+	const presetListing = usePresets();
+	const presets = presetListing?.presets ?? [];
+	const presetStart = usePresetStart((run) => setSelected(run.id));
 	const load = () => api.listProcedures().then((l) => { setListing(l); setError(null); }, (e: Error) => setError(e.message));
 	useEffect(() => { void load(); return onProceduresChanged(() => void load()); }, [epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -197,7 +128,8 @@ export function ProceduresPage() {
 			<Header />
 			<main className="min-h-0 flex-1 overflow-y-auto">
 				<div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6">
-					{error && <ErrorText>{error}</ErrorText>}
+					{(error ?? presetStart.error ?? presetListing?.problem) && <ErrorText>{error ?? presetStart.error ?? presetListing?.problem}</ErrorText>}
+					{presetStart.dialog}
 					<Section title="Procedures" description={<>Python functions in <code className="font-mono">procedures/</code> of the workspace (marked with <code className="font-mono">@procedure</code>). Their parameters make the form.</>}>
 						{listing === null && !error && <p className="px-4 py-4 text-sm text-muted">Looking at the files…</p>}
 						{listing !== null && procedures.length === 0 && broken.length === 0 && <p className="px-4 py-6 text-center text-sm text-muted">No procedures yet. Put a file with an <code className="font-mono">@procedure</code> async function into <code className="font-mono">procedures/</code>.</p>}
@@ -213,6 +145,16 @@ export function ProceduresPage() {
 												{p.devices.map((d) => <span key={d} className={`rounded bg-raised px-1.5 py-0.5 font-mono ${reserved.has(d) ? 'text-warn' : ''}`} title={reserved.has(d) ? 'Reserved by a run that is still going' : 'Used by this procedure'}>{d}</span>)}
 												{(p.on ?? []).map((e) => <span key={e} className="rounded bg-accent/10 px-1.5 py-0.5 font-mono text-accent" title="Starts by itself when this happens">on {e}</span>)}
 												{p.params.length > 0 && <span>{p.params.length} parameter{p.params.length > 1 ? 's' : ''}</span>}
+											</div>
+											<div className="mt-1.5 flex flex-wrap gap-1.5">
+												{presets.filter((x) => x.procedure === p.name).map((x) => (
+													<span key={x.id} className="inline-flex items-center rounded-md border border-line bg-raised" data-testid={`preset-${x.id}`}>
+														<button type="button" className="inline-flex items-center gap-1 rounded-l-md px-2 py-0.5 text-xs hover:bg-hover" title={x.missing.length ? `Asks for ${x.missing.join(', ')}` : 'Start with one click'} onClick={() => void presetStart.start(x)}>
+															<Icon name="play" size={10} /> {x.title}{x.missing.length ? '…' : ''}
+														</button>
+														<IconButton small icon="close" label={`Delete the preset ${x.title}`} onClick={() => window.confirm(`Delete the preset “${x.title}”?`) && void api.deletePreset(x.id).catch((e: Error) => setError(e.message))} />
+													</span>
+												))}
 											</div>
 										</div>
 										<Button data-testid={`run-${p.name}`} variant="primary" icon="play" title={busy ?? undefined} onClick={() => setRunning(p)}>Run…</Button>

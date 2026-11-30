@@ -199,7 +199,7 @@ def test_an_abort_runs_the_finally_block_and_closes_the_recording_with_the_run_i
     done = lab.wait_for_run(run["id"], 30)
     assert done["status"] == "aborted" and done["reason"] == "aborted by the user"
     assert lab.knob.state["value"] == -1.0  # the finally block ran: the device is in a defined state
-    assert lab.get_recording() == {"active": False}
+    assert lab.get_recording()["active"] is False
     header = recording_header(server, "scan_a")
     assert header["end_time"] and header["tags"] == {"detuning": 3}
     assert header["run"]["procedure"] == "long_scan" and header["run"]["id"] == run["id"] and header["run"]["source_hash"] == done["source_hash"]
@@ -212,14 +212,14 @@ def test_a_procedure_that_ignores_the_abort_is_killed_and_its_recording_is_still
     lab.abort_run(run["id"])
     done = lab.wait_for_run(run["id"], 30)  # the grace period of this server is 2 s
     assert done["status"] == "aborted" and "did not stop in time" in done["reason"]
-    assert lab.get_recording() == {"active": False}
+    assert lab.get_recording()["active"] is False
     assert recording_header(server, "scan_stubborn")["interrupted"] is True
 
 
 def test_a_procedure_whose_process_dies_ends_crashed_and_leaves_no_recording_open(server, lab):
     run = lab.wait_for_run(lab.start_procedure("dies")["id"], 60)
     assert run["status"] == "crashed" and "exit code 3" in run["error"]["message"]
-    assert lab.get_recording() == {"active": False}
+    assert lab.get_recording()["active"] is False
     header = recording_header(server, "scan_dies")
     assert header["interrupted"] is True and "crashed" in header["end_reason"] and header["end_time"]
 

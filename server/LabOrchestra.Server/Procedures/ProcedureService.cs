@@ -45,11 +45,13 @@ public sealed class Run
 	internal Queue<string> Tail { get; } = new();
 
 	public bool IsActive => Ended is null;
+	/// <summary>The id of the preset that started it, if one did.</summary>
+	public string? Preset { get; init; }
 
 	public Dictionary<string, object?> Snapshot() => new()
 	{
 		["id"] = Id, ["procedure"] = Procedure, ["file"] = File, ["source_hash"] = SourceHash, ["params"] = Params, ["devices"] = Devices.Cast<object?>().ToList(),
-		["caller"] = Caller, ["started"] = Started.ToUnixTimeMilliseconds() / 1000.0, ["ended"] = Ended?.ToUnixTimeMilliseconds() / 1000.0,
+		["preset"] = Preset, ["caller"] = Caller, ["started"] = Started.ToUnixTimeMilliseconds() / 1000.0, ["ended"] = Ended?.ToUnixTimeMilliseconds() / 1000.0,
 		["status"] = Status, ["progress"] = Progress, ["message"] = Message, ["error"] = Error, ["result"] = Result, ["reason"] = Reason,
 	};
 }
@@ -64,12 +66,24 @@ public sealed class ProcedureService(
 	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 	private readonly object _gate = new();
 	private readonly Dictionary<string, Run> _runs = [];
-	private readonly Dictionary<string, (long Stamp, List<Dictionary<string, object?>> Procedures, string? Error)> _described = [];
+	private readonly Dictionary<string, (long Stamp, List<Dictionary<string, object?>> Procedures, string? Error, DateTime At)> _described = [];
+	private static readonly TimeSpan RetryFailureAfter = TimeSpan.FromSeconds(15);
+
+	/// <summary>Looks at the files that could not be loaded again now (after Python was downloaded, say) and tells the clients.</summary>
+	public void ForgetFailures()
+	{
+		lock (_gate)
+			foreach (var file in _described.Where(d => d.Value.Error is not null).Select(d => d.Key).ToList()) _described.Remove(file);
+		Announce();
+	}
 	private readonly TimeSpan _abortGrace = TimeSpan.FromSeconds(double.Parse(config["abort_grace_s"] ?? "30", System.Globalization.CultureInfo.InvariantCulture));
-	private FileSystemWatcher? _watcher;
+	private FileSystemWatcher? _watcher, _presetWatcher;
 	private Timer? _debounce;
 	private string DbPath => Path.Combine(dataDir, "runs.db");
 	private string Folder => Path.Combine(workspace.Path, "procedures");
+	private static string BuiltInFolder => Path.Combine(AppContext.BaseDirectory, "builtin", "procedures");
+	private PresetStore? _presets;
+	public PresetStore Presets => _presets ??= new PresetStore(workspace.Path);
 
 	// --- lifecycle -----------------------------------------------------------------------------------------------------
 	public Task StartAsync(CancellationToken cancel)
@@ -98,6 +112,12 @@ public sealed class ProcedureService(
 		_watcher.Changed += changed;
 		_watcher.Created += changed;
 		_watcher.Deleted += changed;
+		// presets.json may be edited by hand or come with a git pull
+		_presetWatcher = new FileSystemWatcher(workspace.Path, "presets.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size, EnableRaisingEvents = true };
+		_presetWatcher.Changed += changed;
+		_presetWatcher.Created += changed;
+		_presetWatcher.Deleted += changed;
+		_presetWatcher.Renamed += (s2, e2) => changed(s2, e2);
 		_watcher.Renamed += (s, e) => changed(s, e);
 		return Task.CompletedTask;
 	}
@@ -120,37 +140,80 @@ public sealed class ProcedureService(
 		foreach (var run in active.Where(r => r.IsActive)) { try { run.Process?.Kill(entireProcessTree: true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
 	}
 
-	public void Dispose() { _watcher?.Dispose(); _debounce?.Dispose(); }
+	public void Dispose() { _watcher?.Dispose(); _presetWatcher?.Dispose(); _debounce?.Dispose(); }
+
+	// --- presets ---------------------------------------------------------------------------------------------------------
+	/// <summary>The presets with what a UI needs: the procedure's title and the required parameters a preset leaves open (they are asked at the start),
+	/// or why it cannot run (its procedure is gone).</summary>
+	public async Task<Dictionary<string, object?>> ListPresetsAsync(CancellationToken cancel)
+	{
+		var procedures = (await ListAsync(cancel)).Where(p => p.ContainsKey("name")).ToDictionary(p => (string)p["name"]!);
+		var (presets, problem) = Presets.List();
+		return new()
+		{
+			["problem"] = problem,
+			["presets"] = presets.Select(preset =>
+			{
+				var found = procedures.GetValueOrDefault(preset.Procedure);
+				var given = preset.Params.Select(p => p.Key).ToHashSet();
+				var missing = (found?["params"] as List<object?>)?.OfType<Dictionary<string, object?>>()
+					.Where(p => p.GetValueOrDefault("required") is true && !given.Contains((string)p["name"]!)).Select(p => p["name"]).ToList() ?? [];
+				return (object?)new Dictionary<string, object?>
+				{
+					["id"] = preset.Id, ["title"] = preset.Title, ["procedure"] = preset.Procedure, ["builtin"] = preset.BuiltIn,
+					["params"] = Plain.FromJson(JsonDocument.Parse(preset.Params.ToJsonString()).RootElement),
+					["procedure_title"] = found?["title"], ["missing"] = missing,
+					["error"] = found is null ? $"There is no procedure '{preset.Procedure}'" : null,
+				};
+			}).ToList(),
+		};
+	}
+
+	/// <summary>Starts the procedure of a preset with its parameters; <paramref name="more"/> adds to them or replaces them (a file name, say).</summary>
+	public Task<Dictionary<string, object?>> RunPresetAsync(string id, Dictionary<string, object?> more, string caller, CancellationToken cancel)
+	{
+		var preset = Presets.List().Presets.FirstOrDefault(p => p.Id == id) ?? throw new ArgumentException($"There is no preset '{id}'");
+		var parameters = (Dictionary<string, object?>)Plain.FromJson(JsonDocument.Parse(preset.Params.ToJsonString()).RootElement)!;
+		foreach (var (key, value) in more) parameters[key] = value;
+		return StartAsync(preset.Procedure, parameters, caller, cancel, preset.Id);
+	}
+
+	/// <summary>Tells the clients to look at procedures and presets again.</summary>
+	public void Announce() => _ = hub.Clients.All.SendAsync("procedures");
 
 	// --- finding procedures ----------------------------------------------------------------------------------------------
 	/// <summary>The procedures of the workspace: name, title, doc, devices, parameters. A file that cannot be loaded is listed with its error.</summary>
 	public async Task<List<Dictionary<string, object?>>> ListAsync(CancellationToken cancel)
 	{
 		var result = new List<Dictionary<string, object?>>();
-		if (!Directory.Exists(Folder)) return result;
-		foreach (var file in Directory.EnumerateFiles(Folder, "*.py").Where(f => !Path.GetFileName(f).StartsWith('_')).Order())
+		static IEnumerable<string> Files(string folder) => Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.py").Where(f => !Path.GetFileName(f).StartsWith('_')).Order() : [];
+		// the workspace's first: its procedure of a name replaces a shipped one
+		var names = new HashSet<string>();
+		foreach (var (file, builtIn) in Files(Folder).Select(f => (f, false)).Concat(Files(BuiltInFolder).Select(f => (f, true))))
 		{
-			var relative = $"procedures/{Path.GetFileName(file)}";
+			var relative = $"{(builtIn ? "builtin/" : "")}procedures/{Path.GetFileName(file)}";
 			var stamp = System.IO.File.GetLastWriteTimeUtc(file).Ticks;
-			(long Stamp, List<Dictionary<string, object?>> Procedures, string? Error) found;
+			(long Stamp, List<Dictionary<string, object?>> Procedures, string? Error, DateTime At) found;
 			lock (_gate) _described.TryGetValue(file, out found);
-			if (found.Procedures is null || found.Stamp != stamp)
+			// a failure is not remembered for long: it may be the computer's, not the file's (no Python yet, no network for a dependency)
+			if (found.Procedures is null || found.Stamp != stamp || (found.Error is not null && DateTime.UtcNow - found.At > RetryFailureAfter))
 			{
 				try
 				{
 					var python = await environments.GetPythonAsync("_describe", file, null, cancel);
 					var text = await catalog.RunModuleAsync(python, "laborchestra.procedure_runner", [file, "--describe"], "LABORCHESTRA-PROCEDURES ", relative, cancel);
 					var list = JsonSerializer.Deserialize<JsonElement>(text).EnumerateArray().Select(p => (Dictionary<string, object?>)Plain.FromJson(p)!).ToList();
-					found = (stamp, list, null);
+					found = (stamp, list, null, DateTime.UtcNow);
 				}
 				catch (Exception e) when (e is InvalidOperationException or JsonException)
 				{
-					found = (stamp, [], e.Message);
+					found = (stamp, [], e.Message, DateTime.UtcNow);
 				}
 				lock (_gate) _described[file] = found;
 			}
 			if (found.Error is not null) result.Add(new() { ["file"] = relative, ["error"] = found.Error });
-			foreach (var p in found.Procedures) result.Add(new Dictionary<string, object?>(p) { ["file"] = relative });
+			foreach (var p in found.Procedures)
+				if (names.Add((string)p["name"]!)) result.Add(new Dictionary<string, object?>(p) { ["file"] = relative, ["builtin"] = builtIn });
 		}
 		return result;
 	}
@@ -194,19 +257,20 @@ public sealed class ProcedureService(
 
 	/// <summary>Starts a procedure. Refused when a device it declares does not exist or is reserved by another run. The parameters are checked by the run itself
 	/// (a wrong one ends the run at once, with the message).</summary>
-	public async Task<Dictionary<string, object?>> StartAsync(string name, Dictionary<string, object?> parameters, string caller, CancellationToken cancel)
+	public async Task<Dictionary<string, object?>> StartAsync(string name, Dictionary<string, object?> parameters, string caller, CancellationToken cancel, string? preset = null)
 	{
 		if (_closing) throw new InvalidOperationException("The server is stopping: no new procedure runs");
 		var procedure = (await ListAsync(cancel)).FirstOrDefault(p => p.TryGetValue("name", out var n) && (string?)n == name)
 			?? throw new ArgumentException($"There is no procedure '{name}' (procedures: {string.Join(", ", (await ListAsync(cancel)).Where(p => p.ContainsKey("name")).Select(p => p["name"]))})");
-		var file = Path.GetFullPath(Path.Combine(workspace.Path, (string)procedure["file"]!));
+		var relativeFile = (string)procedure["file"]!;
+		var file = relativeFile.StartsWith("builtin/", StringComparison.Ordinal) ? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, relativeFile)) : Path.GetFullPath(Path.Combine(workspace.Path, relativeFile));
 		var declared = ((List<object?>)procedure["devices"]!).Cast<string>().ToArray();
 		var missing = declared.Where(d => registry.Get(d) is null).ToList();
 		if (missing.Count > 0) throw new ArgumentException($"The procedure '{name}' uses the device(s) {string.Join(", ", missing)}, which do not exist (devices: {string.Join(", ", registry.All().Keys.Order())})");
 		var run = new Run
 		{
 			Id = Guid.NewGuid().ToString("N")[..12], Procedure = name, File = (string)procedure["file"]!, SourceHash = Hash(System.IO.File.ReadAllText(file)),
-			Params = parameters, Devices = declared, Caller = caller,
+			Params = parameters, Devices = declared, Caller = caller, Preset = preset,
 		};
 		lock (_gate)
 		{

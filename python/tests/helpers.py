@@ -51,6 +51,10 @@ def launch(workspace: Path, data_dir: Path, url: str, python: str | None = sys.e
         **({"LABORCHESTRA_PYTHON": python} if python else {}),
         **(env or {}),
     }
+    # recordings get exactly the names the tests give them (numbering, on by default, has tests of its own)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    if not (data_dir / "recordings.json").exists():
+        (data_dir / "recordings.json").write_text('{"recording_numbering": "false"}')
     log = (workspace / f"server-{url.rsplit(':', 1)[1]}.log").open("w")
     process = subprocess.Popen(
         [DOTNET, str(dll), "--urls", url], env=settings, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL

@@ -130,7 +130,7 @@ def test_a_recording_that_a_crash_interrupted_in_an_earlier_folder_is_still_repa
 
 def test_it_is_saved_in_config_json_and_a_folder_given_at_the_start_cannot_be_changed(workspace, tmp_path):
     config = tmp_path / "config.json"
-    config.write_text(json.dumps({"version": 1, "recordings_dir": str(tmp_path / "from-config"), "history_interval_s": 5}))
+    config.write_text(json.dumps({"version": 1, "recordings_dir": str(tmp_path / "from-config"), "history_interval_s": 5, "recording_numbering": False}))
     lab, process, log, url = started(workspace, tmp_path / "data", env={"LABORCHESTRA_CONFIG_FILE": str(config)})
     try:
         with lab:

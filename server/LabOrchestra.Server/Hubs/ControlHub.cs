@@ -122,6 +122,16 @@ public sealed class ControlHub(
 		return recordingDirectory.Describe();
 	}
 
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("set_recording_numbering")]
+	public Dictionary<string, object?> SetRecordingNumbering(bool numbering)
+	{
+		try { recordingDirectory.SetNumbering(numbering); }
+		catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e); }
+		recordings.SettingsChanged();
+		return recordingDirectory.Describe();
+	}
+
 	[HubMethodName("get_recording")]
 	public Dictionary<string, object?> GetRecording() => recordings.Status();
 
@@ -218,6 +228,40 @@ public sealed class ControlHub(
 	// --- procedures ------------------------------------------------------------------------------------------------------
 	/// <summary>The procedures of the workspace (procedures/*.py): name, title, doc, devices and parameters; a file that cannot be loaded comes with its error.</summary>
 	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("list_presets")]
+	public Task<Dictionary<string, object?>> ListPresets() => procedures.ListPresetsAsync(Context.ConnectionAborted);
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("save_preset")]
+	public void SavePreset(string id, string title, string procedure, object? parameters)
+	{
+		try
+		{
+			var json = System.Text.Json.JsonSerializer.SerializeToNode(Plain.From(parameters) as Dictionary<string, object?> ?? new()) as System.Text.Json.Nodes.JsonObject ?? new();
+			procedures.Presets.Save(id, title, procedure, json);
+		}
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+		procedures.Announce();
+	}
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("delete_preset")]
+	public void DeletePreset(string id)
+	{
+		try { procedures.Presets.Delete(id); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+		procedures.Announce();
+	}
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("run_preset")]
+	public async Task<Dictionary<string, object?>> RunPreset(string id, object? parameters)
+	{
+		try { return await procedures.RunPresetAsync(id, Plain.From(parameters) as Dictionary<string, object?> ?? new(), Caller(), Context.ConnectionAborted); }
+		catch (LabOrchestra.Server.Procedures.ReservationException e) { throw new HubException(Errors.Json("ReservationError", e.Message)); }
+		catch (ArgumentException e) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+	}
+
 	[HubMethodName("list_procedures")]
 	public Task<List<Dictionary<string, object?>>> ListProcedures() => procedures.ListAsync(Context.ConnectionAborted);
 
@@ -424,6 +468,7 @@ public sealed class ControlHub(
 	{
 		try { await environments.InstallPythonAsync(Context.ConnectionAborted); }
 		catch (InvalidOperationException e) { throw new HubException(Errors.Json("InstallError", e.Message)); }
+		procedures.ForgetFailures();
 		foreach (var failed in registry.All().Where(d => (string?)d.Value["status"] == "error").Select(d => d.Key).ToList())
 			await supervisor.RestartAsync(failed);
 	}

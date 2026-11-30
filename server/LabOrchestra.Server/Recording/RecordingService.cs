@@ -71,18 +71,18 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 	{
 		lock (_gate)
 			return _active is null
-				? new() { ["active"] = false }
-				: new() { ["active"] = true, ["name"] = _active.Name, ["start_time"] = Iso(_active.Start), ["elapsed_s"] = Math.Round((DateTimeOffset.UtcNow - _active.Start).TotalSeconds, 1), ["events"] = Interlocked.Read(ref _active.Count), ["tags"] = _active.Tags };
+				? new() { ["active"] = false, ["numbering"] = folders.Numbering }
+				: new() { ["active"] = true, ["numbering"] = folders.Numbering, ["started_by"] = _active.By, ["name"] = _active.Name, ["start_time"] = Iso(_active.Start), ["elapsed_s"] = Math.Round((DateTimeOffset.UtcNow - _active.Start).TotalSeconds, 1), ["events"] = Interlocked.Read(ref _active.Count), ["tags"] = _active.Tags };
 	}
 
 	public Dictionary<string, object?> Start(string name, Dictionary<string, object?>? tags, string by)
 	{
-		CheckName(name);
 		lock (_gate)
 		{
 			if (_active is not null) throw new InvalidOperationException($"Already recording '{_active.Name}'");
 			var (directory, missing) = folders.Resolve();
 			if (missing.Count > 0) log.LogWarning("The recording folder uses {Missing}, which has no value now: the name stands for it", string.Join(", ", missing));
+			name = FileName(directory, name);
 			var basePath = Path.Combine(directory, name);
 			if (File.Exists(basePath + ".yaml") || Directory.Exists(basePath)) throw new InvalidOperationException($"'{name}' already exists");
 			Directory.CreateDirectory(basePath);
@@ -179,11 +179,11 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 	/// <summary>A snapshot: the state of all devices now, in one file.</summary>
 	public Dictionary<string, object?> Snapshot(string name, Dictionary<string, object?>? tags, string by)
 	{
-		CheckName(name);
 		string saved;
 		lock (_gate)
 		{
 			var (directory, _) = folders.Resolve();
+			name = FileName(directory, name);
 			var file = Path.Combine(directory, name + ".yaml");
 			if (File.Exists(file) || Directory.Exists(Path.Combine(directory, name))) throw new InvalidOperationException($"'{name}' already exists");
 			Directory.CreateDirectory(directory);
@@ -330,6 +330,22 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 	}
 
 	private static string Iso(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
+	/// <summary>The name a recording or snapshot gets in a folder: placeholders filled in, and with numbering the next number in front (then the
+	/// name may be empty).</summary>
+	private string FileName(string directory, string name)
+	{
+		name = folders.ResolveName(name.Trim());
+		if (name.Length > 0 || !folders.Numbering) CheckName(name);
+		if (!folders.Numbering) return name;
+		var number = RecordingDirectory.NextNumber(directory);
+		var numbered = name.Length > 0 ? $"{number} {name}" : $"{number}";
+		CheckName(numbered);
+		return numbered;
+	}
+
+	/// <summary>Tells the clients that a setting of recording changed.</summary>
+	public void SettingsChanged() => Notify();
 
 	private static void CheckName(string name)
 	{
