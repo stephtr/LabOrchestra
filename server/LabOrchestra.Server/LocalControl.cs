@@ -15,12 +15,12 @@ public static class LocalControl
 
 	public sealed record LoginRequest(string? Code);
 
-	public static void Map(WebApplication app, string passphrase, string recordingsDir)
+	public static void Map(WebApplication app, string passphrase)
 	{
 		var codes = new ConcurrentDictionary<string, DateTimeOffset>(); // code -> until when it may be used, once
 		var signedIn = new AuthorizeAttribute { Roles = Roles.Client };
 
-		app.MapGet("/api/status", (DeviceRegistry registry, RecordingService recordings, Procedures.ProcedureService procedures, Workspace workspace) =>
+		app.MapGet("/api/status", (DeviceRegistry registry, RecordingService recordings, RecordingDirectory folders, Procedures.ProcedureService procedures, Workspace workspace) =>
 		{
 			var devices = registry.All();
 			var recording = recordings.Status();
@@ -30,7 +30,7 @@ public static class LocalControl
 				["protocol"] = Protocol.Current,
 				["pid"] = Environment.ProcessId,
 				["workspace"] = workspace.Path,
-				["recordings_dir"] = recordingsDir,
+				["recordings_dir"] = folders.Resolve().Folder,
 				["recording"] = recording.TryGetValue("name", out var name) ? name : null,
 				["runs_active"] = procedures.List(100).Count(r => r.GetValueOrDefault("ended") is null),
 				["devices"] = devices.Count,

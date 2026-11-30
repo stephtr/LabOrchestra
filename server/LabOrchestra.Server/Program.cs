@@ -78,10 +78,18 @@ builder.Services.AddSingleton(sp => new LabOrchestra.Server.Drivers.DriverCatalo
 	[Path.Combine(AppContext.BaseDirectory, "plugins"), Path.Combine(workspace.Path, "plugins")], sp.GetRequiredService<ILogger<LabOrchestra.Server.Drivers.DriverCatalog>>()));
 // measured data belongs where people look for it and back it up, not into an application's data folder. A server with a data folder of its own
 // (tests, a second instance) and a source checkout keep everything together there.
-var recordingsDir = Path.GetFullPath(config["recordings_dir"] ?? (install.IsRelease && config["data_dir"] is null
+var defaultRecordings = install.IsRelease && config["data_dir"] is null
 	? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "LabOrchestra-Recordings")
-	: Path.Combine(dataDir, "recordings")));
-builder.Services.AddSingleton(sp => new RecordingService(recordingsDir, sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()));
+	: Path.Combine(dataDir, "recordings");
+// the browser can change the folder: saved in config.json, without one in the data folder. Set on the command line or in the environment, it stays so.
+var recordingsFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["recordings_dir"] is not null
+	? "set with the option recordings_dir (command line or LABORCHESTRA_RECORDINGS_DIR) that the server was started with" : null;
+var recordingsFile = Path.Combine(dataDir, "recordings.json");
+var recordingsPattern = config["recordings_dir"] ?? (configFile is null ? ReadSetting(recordingsFile, "recordings_dir") : null) ?? defaultRecordings;
+builder.Services.AddSingleton(sp => new RecordingDirectory(Path.GetFullPath(recordingsPattern), recordingsFixed,
+	pattern => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, string> { ["recordings_dir"] = pattern }),
+	dataDir, sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Recordings")));
+builder.Services.AddSingleton(sp => new RecordingService(sp.GetRequiredService<RecordingDirectory>(), sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()));
 builder.Services.AddSingleton(sp => new WorkerGuard(dataDir, sp.GetRequiredService<ILogger<WorkerGuard>>()));
 builder.Services.AddSingleton<WorkerSupervisor>();
 builder.Services.AddSingleton<DeviceCatalog>();
@@ -144,7 +152,7 @@ app.MapGet("/api/protocol", () => new { protocol = Protocol.Current, supported =
 app.UseAuthentication();
 app.UseAuthorization();
 LabOrchestra.Server.Mcp.McpServer.Map(app);
-LocalControl.Map(app, passphrase, recordingsDir);
+LocalControl.Map(app, passphrase);
 app.MapHub<DeviceHub>("/hub/devices");
 app.MapHub<ControlHub>("/hub/control");
 app.MapHub<StreamHub>("/hub/streaming");
@@ -178,10 +186,20 @@ app.Lifetime.ApplicationStarted.Register(() =>
 	Console.WriteLine($"\nLabOrchestra is running at {firstUrl}");
 	Console.WriteLine($"Login: {firstUrl}/#token={passphrase}");
 	Console.WriteLine($"Workspace: {workspace.Path} ({(workspace.HasDevicesFile ? $"{workspace.Devices.Count} device(s)" : "no devices.json yet")})");
-	Console.WriteLine($"Recordings: {recordingsDir}");
+	Console.WriteLine($"Recordings: {app.Services.GetRequiredService<RecordingDirectory>().Pattern}");
 	if (configFile is not null) Console.WriteLine($"Settings: {Path.GetFullPath(configFile)}{(File.Exists(configFile) ? "" : " (not there yet: defaults)")}");
 	Console.WriteLine(clientDir is null ? "No client found (build it with 'pnpm build' in client/)\n" : $"Client: {Path.GetFullPath(clientDir)}\n");
 });
 
 app.Run();
 return 0;
+
+static string? ReadSetting(string file, string name)
+{
+	try { return ServerConfigFile.Read(file).GetValueOrDefault(name); }
+	catch (InvalidOperationException e)
+	{
+		Console.Error.WriteLine(e.Message + " (it is ignored)");
+		return null;
+	}
+}

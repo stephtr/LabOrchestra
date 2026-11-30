@@ -560,6 +560,37 @@ try {
 	assert.ok(fs.existsSync(path.join(dir, 'data', 'recordings', 'widget_test.yaml')) || fs.readdirSync(path.join(dir, 'data', 'recordings')).some((f) => f.startsWith('widget_test')));
 	await page.getByTestId('record-stop').click();
 	await page.getByTestId('record-start').waitFor();
+
+	// the recording folder is set from the browser: a pattern, shown as the server would use it, applied to the next recording
+	await page.getByTestId('record-folder').click();
+	const folderDialog = page.getByTestId('recording-folder-dialog');
+	const folderInput = folderDialog.getByTestId('recording-folder');
+	await page.waitForFunction(() => document.querySelector('[data-testid=recording-folder]')?.value.length > 0);
+	const folderBefore = await folderInput.inputValue();
+	await folderInput.fill('somewhere/relative');
+	await folderDialog.getByTestId('recording-folder-problem').getByText(/full path/).waitFor();
+	assert.equal(await folderDialog.getByTestId('recording-folder-save').isDisabled(), true);
+	await folderInput.fill(path.join(dir, 'measured', '{year}', '{gone.value}'));
+	await folderDialog.getByTestId('recording-folder-preview').getByText(/measured.20\d\d.gone\.value$/).waitFor();
+	await folderDialog.getByTestId('recording-folder-missing').getByText(/gone\.value/).waitFor();
+	await folderInput.fill(path.join(dir, 'measured', '{year}'));
+	await folderDialog.getByTestId('recording-folder-preview').getByText(/measured.20\d\d$/).waitFor();
+	if (process.env.E2E_SCREENSHOT_FOLDER_DIALOG) await page.screenshot({ path: process.env.E2E_SCREENSHOT_FOLDER_DIALOG });
+	await folderDialog.getByTestId('recording-folder-save').click();
+	await folderDialog.waitFor({ state: 'detached' });
+	await page.getByTestId('recording-name').fill('in_the_new_folder');
+	await page.getByTestId('record-start').click();
+	await page.getByTestId('record-stop').click();
+	await page.getByTestId('record-start').waitFor();
+	const [yearFolder] = fs.readdirSync(path.join(dir, 'measured'));
+	assert.ok(fs.existsSync(path.join(dir, 'measured', yearFolder, 'in_the_new_folder.yaml')));
+	await page.getByTestId('record-folder').click(); // and back, for what follows
+	await page.waitForFunction(() => document.querySelector('[data-testid=recording-folder]')?.value.includes('measured'));
+	await folderInput.fill(folderBefore);
+	await folderDialog.getByTestId('recording-folder-preview').getByText(/recordings$/).waitFor();
+	await folderDialog.getByTestId('recording-folder-save').click();
+	await folderDialog.waitFor({ state: 'detached' });
+	ok('the recording folder is set from the browser, with placeholders and a preview');
 	await page.getByTestId('recording-name').fill('widget_snap');
 	await page.getByTestId('snapshot').click();
 	await page.waitForFunction(() => !document.querySelector('[data-testid="recording-widget"]')?.getAttribute('title'));

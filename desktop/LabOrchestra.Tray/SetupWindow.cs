@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using LabOrchestra.Server;
 using LabOrchestra.Tray.Core;
 
 namespace LabOrchestra.Tray;
@@ -102,8 +103,9 @@ public sealed class SetupWindow : Window
 		var text = box.Text?.Trim() ?? "";
 		if (text.Length == 0 || !Path.IsPathFullyQualified(text)) throw new InvalidOperationException($"The {what} needs a full path.");
 		var folder = Path.GetFullPath(text);
-		Directory.CreateDirectory(folder); // fails here, with a reason, not later in the server
-		var probe = Path.Combine(folder, $".laborchestra-{Guid.NewGuid():N}");
+		var start = ServerConfigFile.FixedPart(folder); // a pattern such as .../{date}: only what comes before it is made now
+		Directory.CreateDirectory(start); // fails here, with a reason, not later in the server
+		var probe = Path.Combine(start, $".laborchestra-{Guid.NewGuid():N}");
 		File.WriteAllText(probe, "");
 		File.Delete(probe);
 		return folder;

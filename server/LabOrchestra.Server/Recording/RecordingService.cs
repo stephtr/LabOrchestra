@@ -24,7 +24,7 @@ namespace LabOrchestra.Server.Recording;
 /// </code>
 /// The events file is written so that a crash loses at most the last line and the file can be repaired by closing the array.
 /// </summary>
-public sealed partial class RecordingService(string directory, DeviceRegistry registry, IHubContext<ControlHub> control, ILogger<RecordingService> log)
+public sealed partial class RecordingService(RecordingDirectory folders, DeviceRegistry registry, IHubContext<ControlHub> control, ILogger<RecordingService> log)
 {
 	public const int FormatVersion = 1;
 	private static readonly JsonSerializerOptions Json = new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
@@ -81,9 +81,12 @@ public sealed partial class RecordingService(string directory, DeviceRegistry re
 		lock (_gate)
 		{
 			if (_active is not null) throw new InvalidOperationException($"Already recording '{_active.Name}'");
+			var (directory, missing) = folders.Resolve();
+			if (missing.Count > 0) log.LogWarning("The recording folder uses {Missing}, which has no value now: the name stands for it", string.Join(", ", missing));
 			var basePath = Path.Combine(directory, name);
 			if (File.Exists(basePath + ".yaml") || Directory.Exists(basePath)) throw new InvalidOperationException($"'{name}' already exists");
 			Directory.CreateDirectory(basePath);
+			folders.Remember(directory);
 			var active = new Active { Name = name, Base = basePath, Start = DateTimeOffset.UtcNow, By = by, Tags = tags ?? new() };
 			active.Events = new StreamWriter(new FileStream(Path.Combine(basePath, "events.json"), FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { NewLine = "\n" };
 			active.Events.Write("[\n");
@@ -177,11 +180,14 @@ public sealed partial class RecordingService(string directory, DeviceRegistry re
 	public Dictionary<string, object?> Snapshot(string name, Dictionary<string, object?>? tags, string by)
 	{
 		CheckName(name);
+		string saved;
 		lock (_gate)
 		{
+			var (directory, _) = folders.Resolve();
 			var file = Path.Combine(directory, name + ".yaml");
 			if (File.Exists(file) || Directory.Exists(Path.Combine(directory, name))) throw new InvalidOperationException($"'{name}' already exists");
 			Directory.CreateDirectory(directory);
+			folders.Remember(directory);
 			var now = DateTimeOffset.UtcNow;
 			var header = new Dictionary<string, object?>
 			{
@@ -195,23 +201,24 @@ public sealed partial class RecordingService(string directory, DeviceRegistry re
 				["devices"] = Describe(registry.All()),
 			};
 			WriteYaml(file, header);
+			saved = file;
 		}
-		log.LogInformation("Snapshot '{Name}' saved", name);
-		Events?.Publish("snapshot.saved", new() { ["name"] = name, ["header"] = Path.Combine(directory, name + ".yaml"), ["tags"] = tags ?? new(), ["taken_by"] = by });
+		log.LogInformation("Snapshot '{Name}' saved to {File}", name, saved);
+		Events?.Publish("snapshot.saved", new() { ["name"] = name, ["header"] = saved, ["tags"] = tags ?? new(), ["taken_by"] = by });
 		return new() { ["name"] = name };
 	}
 
 	public List<Dictionary<string, object?>> List(int limit)
 	{
-		if (!Directory.Exists(directory)) return [];
 		var result = new List<Dictionary<string, object?>>();
-		foreach (var file in new DirectoryInfo(directory).GetFiles("*.yaml").OrderByDescending(f => f.LastWriteTimeUtc).Take(limit))
+		foreach (var file in folders.KnownFolders().SelectMany(f => new DirectoryInfo(f).GetFiles("*.yaml")).OrderByDescending(f => f.LastWriteTimeUtc).Take(limit))
 		{
 			var text = File.ReadAllText(file.FullName);
 			string? Field(string key) => Regex.Match(text, $@"^{key}: *(.*)$", RegexOptions.Multiline) is { Success: true } m ? m.Groups[1].Value.Trim().Trim('\'', '"') : null;
 			result.Add(new()
 			{
 				["name"] = Path.GetFileNameWithoutExtension(file.Name),
+				["folder"] = file.DirectoryName,
 				["kind"] = Field("kind"),
 				["start_time"] = Field("start_time") ?? Field("time"),
 				["end_time"] = Field("end_time"),
@@ -224,8 +231,7 @@ public sealed partial class RecordingService(string directory, DeviceRegistry re
 	/// <summary>Recordings that were open when the server died: close their events file and mark them as interrupted.</summary>
 	public void RepairInterrupted()
 	{
-		if (!Directory.Exists(directory)) return;
-		foreach (var file in Directory.GetFiles(directory, "*.yaml"))
+		foreach (var file in folders.KnownFolders().SelectMany(f => Directory.GetFiles(f, "*.yaml")))
 		{
 			var text = File.ReadAllText(file);
 			if (!text.Contains("\nkind: recording") || text.Contains("\nend_time:") || text.Contains("\ninterrupted:")) continue;
