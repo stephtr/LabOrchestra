@@ -1,6 +1,16 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace LabOrchestra.Tray.Core;
+
+internal sealed record StatusLine(string probe, ServerStatus? status, string? busy);
+internal sealed record WatchLine(string state, int? pid, string? error);
+
+/// <summary>The JSON of the commands, made at build time: a trimmed app cannot find the fields of a type while it runs.</summary>
+[JsonSerializable(typeof(ServerStatus))]
+[JsonSerializable(typeof(StatusLine))]
+[JsonSerializable(typeof(WatchLine))]
+internal sealed partial class CommandJson : JsonSerializerContext;
 
 /// <summary>The same actions as the tray menu, without a window: for scripts and tests. <c>LabOrchestra --command start|status|stop|watch|login-url</c>.</summary>
 public static class Commands
@@ -12,18 +22,18 @@ public static class Commands
 			switch (command)
 			{
 				case "start":
-					Console.WriteLine(JsonSerializer.Serialize(await server.StartAsync()));
+					Console.WriteLine(JsonSerializer.Serialize(await server.StartAsync(), CommandJson.Default.ServerStatus));
 					return 0;
 				case "status":
 					var (probe, status) = await server.ProbeAsync();
-					Console.WriteLine(JsonSerializer.Serialize(new { probe = probe.ToString(), status, busy = status?.Busy }));
+					Console.WriteLine(JsonSerializer.Serialize(new StatusLine(probe.ToString(), status, status?.Busy), CommandJson.Default.StatusLine));
 					return 0;
 				case "stop":
 					await server.StopAsync();
 					return 0;
 				case "watch": // supervises like the tray app does, one line per change, until stdin ends
 					var supervisor = new Supervisor(server);
-					supervisor.Changed += s => Console.WriteLine(JsonSerializer.Serialize(new { state = s.State.ToString(), pid = s.Status?.Pid, error = s.Error?.Split('\n')[0] }));
+					supervisor.Changed += s => Console.WriteLine(JsonSerializer.Serialize(new WatchLine(s.State.ToString(), s.Status?.Pid, s.Error?.Split('\n')[0]), CommandJson.Default.WatchLine));
 					await supervisor.StartAsync();
 					var end = Task.Run(() => Console.In.ReadToEnd());
 					while (!end.IsCompleted)

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace LabOrchestra.Tray.Core;
@@ -43,12 +42,17 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 	/// <summary>Whether the process this app started has ended; null: this app did not start the server.</summary>
 	public bool? OwnProcessEnded => _process?.HasExited;
 
-	private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null)
+	private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path)
 	{
 		using var request = new HttpRequestMessage(method, Config.BaseUrl + path);
 		if (Config.Passphrase is { } passphrase) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", passphrase);
-		if (body is not null) request.Content = JsonContent.Create(body);
 		return await _http.SendAsync(request);
+	}
+
+	private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
+	{
+		using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+		return document.RootElement.Clone();
 	}
 
 	public async Task<(Probe Probe, ServerStatus? Status)> ProbeAsync()
@@ -57,7 +61,7 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 		{
 			using var response = await SendAsync(HttpMethod.Get, "/api/status");
 			if (!response.IsSuccessStatusCode) return (Probe.Foreign, null);
-			var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+			var json = await ReadJsonAsync(response);
 			if (!json.TryGetProperty("protocol", out _)) return (Probe.Foreign, null);
 			string? Text(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 			int Number(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
@@ -165,7 +169,7 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 	{
 		using var response = await SendAsync(HttpMethod.Post, "/api/login-code");
 		if (response.StatusCode != HttpStatusCode.OK) return Config.BaseUrl; // the page then asks for the passphrase
-		var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+		var json = await ReadJsonAsync(response);
 		return $"{Config.BaseUrl}/#login={json.GetProperty("code").GetString()}";
 	}
 

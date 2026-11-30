@@ -10,6 +10,11 @@
 		<AssemblyName>LabOrchestra</AssemblyName>
 		<RootNamespace>LabOrchestra.Tray</RootNamespace>
 		<ApplicationIcon>Assets/icon.ico</ApplicationIcon>
+		<!-- Unlike the server, the app loads no plugins, so unused code can be removed from the release. Set here (not only when publishing) so
+		     that every build behaves like the release (e.g. JSON without reflection) and the analyzers warn. -->
+		<PublishTrimmed>true</PublishTrimmed>
+		<TrimMode>full</TrimMode>
+		<TrimmerSingleWarn>false</TrimmerSingleWarn>
 	</PropertyGroup>
 
 	<ItemGroup>
