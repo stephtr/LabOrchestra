@@ -287,6 +287,8 @@ def _events_test(server, lab):
     assert recording_header(server, "trig_rec").get("end_time") is not None
     lab.snapshot("snap_one")
     wait_for(lambda: lab.other.state["value"] == 8.0, 60)  # len("snap_one")
+    # that run still holds "other" for a moment after its action: a trigger that finds a device reserved does not start, so wait for its end
+    wait_for(lambda: all(r["status"] == "finished" for r in lab.list_runs() if r["procedure"] == "after_snapshot"), 60, "the run of the snapshot to end")
     lab.start_recording("dropped")
     lab.abort_recording(discard=True)
     wait_for(lambda: lab.other.state["value"] == 7.0, 60)  # len("dropped")
