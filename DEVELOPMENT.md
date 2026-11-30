@@ -90,7 +90,7 @@ list(rec.changes(by="script"))
 
 Files: `name.yaml` (header with tags, the state of all devices at the start and the end), `name/events.json` (JSON array, one event per line: every change of any device with its time and its cause: `device`, `ui`, `script`, `device:<id>`, `supervisor`), data streams of devices as `.npy`. A recording that the server did not get to finish (crash, power loss) is repaired when the server starts again and marked `interrupted: true`. Where changes are caused by an action, the caller of the action is named; if an action and the device's own loop change something within 50 ms, both are named.
 
-Server settings, as command-line options or `LABORCHESTRA_*` environment variables: `urls`, `workspace`, `python`, `uv`, `uv_python_downloads`, `laborchestra_package`, `passphrase`, `data_dir`, `recordings_dir` (default: `recordings` in the data directory), `allowed_origins`, `client_dir`.
+Server settings, in `config.json`, as `LABORCHESTRA_*` environment variables or as command-line options (each wins over the one before). `config.json` is a flat object with these names (and `version: 1`; relative folders count from the file's folder); a release reads it from the app data folder (`LabOrchestra/config.json`, outside the version folders), a checkout only when `config_file` names one. Without `recordings_dir` a release records to `LabOrchestra-Recordings` in the home folder (with a `data_dir` of its own, and in a checkout, to `recordings` in the data directory). The settings: `urls`, `workspace`, `python`, `uv`, `uv_python_downloads`, `laborchestra_package`, `passphrase`, `data_dir`, `recordings_dir` (default: `recordings` in the data directory), `allowed_origins`, `client_dir`.
 
 ## Tests
 

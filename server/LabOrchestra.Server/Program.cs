@@ -15,7 +15,20 @@ using Microsoft.Extensions.FileProviders;
 var install = Install.Current;
 // a release reads its settings from its own folder, not from whatever folder it was started in
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = install.IsRelease ? install.Root : null });
-builder.Configuration.AddEnvironmentVariables("LABORCHESTRA_"); // LABORCHESTRA_WORKSPACE, _PYTHON, _PASSPHRASE, _DATA_DIR, ...
+// settings, the later ones winning: config.json (see ServerConfigFile), LABORCHESTRA_WORKSPACE, _PYTHON, _PASSPHRASE, ..., the command line
+var named = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["config_file"];
+var configFile = named ?? (install.IsRelease ? ServerConfigFile.DefaultPath : null);
+if (configFile is not null)
+{
+	try { builder.Configuration.AddInMemoryCollection(ServerConfigFile.Read(Path.GetFullPath(configFile))); }
+	catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
+	{
+		Console.Error.WriteLine(e.Message);
+		return 2;
+	}
+}
+builder.Configuration.AddEnvironmentVariables("LABORCHESTRA_");
+builder.Configuration.AddCommandLine(args);
 var config = builder.Configuration;
 
 var urls = config["urls"] ?? "http://127.0.0.1:5095";
@@ -63,7 +76,11 @@ builder.Services.AddSingleton<LabOrchestra.Server.Mcp.McpServer>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.ActionInvoker>();
 builder.Services.AddSingleton(sp => new LabOrchestra.Server.Drivers.DriverCatalog(
 	[Path.Combine(AppContext.BaseDirectory, "plugins"), Path.Combine(workspace.Path, "plugins")], sp.GetRequiredService<ILogger<LabOrchestra.Server.Drivers.DriverCatalog>>()));
-var recordingsDir = Path.GetFullPath(config["recordings_dir"] ?? Path.Combine(dataDir, "recordings"));
+// measured data belongs where people look for it and back it up, not into an application's data folder. A server with a data folder of its own
+// (tests, a second instance) and a source checkout keep everything together there.
+var recordingsDir = Path.GetFullPath(config["recordings_dir"] ?? (install.IsRelease && config["data_dir"] is null
+	? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "LabOrchestra-Recordings")
+	: Path.Combine(dataDir, "recordings")));
 builder.Services.AddSingleton(sp => new RecordingService(recordingsDir, sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()));
 builder.Services.AddSingleton(sp => new WorkerGuard(dataDir, sp.GetRequiredService<ILogger<WorkerGuard>>()));
 builder.Services.AddSingleton<WorkerSupervisor>();
@@ -145,6 +162,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
 	Console.WriteLine($"Login: {firstUrl}/#token={passphrase}");
 	Console.WriteLine($"Workspace: {workspace.Path} ({(workspace.HasDevicesFile ? $"{workspace.Devices.Count} device(s)" : "no devices.json yet")})");
 	Console.WriteLine($"Recordings: {recordingsDir}");
+	if (configFile is not null) Console.WriteLine($"Settings: {Path.GetFullPath(configFile)}{(File.Exists(configFile) ? "" : " (not there yet: defaults)")}");
 	Console.WriteLine(clientDir is null ? "No client found (build it with 'pnpm build' in client/)\n" : $"Client: {Path.GetFullPath(clientDir)}\n");
 });
 
