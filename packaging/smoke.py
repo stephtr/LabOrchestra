@@ -63,7 +63,7 @@ def bare_environment(home: Path) -> dict:
     """What a computer without developer tools offers: the system's own folders on the PATH, no .NET, uv, Python or LabOrchestra settings."""
     keep = {k: v for k, v in os.environ.items() if not k.upper().startswith(("DOTNET", "LABORCHESTRA_", "UV_", "PYTHON", "VIRTUAL_ENV", "NODE"))}
     system = os.environ.get("SystemRoot", r"C:\Windows")
-    keep["PATH"] = os.pathsep.join([rf"{system}\System32", system]) if WINDOWS else "/usr/bin:/bin"
+    keep["PATH"] = os.pathsep.join([rf"{system}\System32", system]) if WINDOWS else "/usr/bin:/bin"  # what an app gets that Finder or the login started
     keep["UV_CACHE_DIR"] = str(home / "uv-cache")  # nothing that is left from the build
     keep["UV_PYTHON_INSTALL_DIR"] = str(home / "uv-python")  # a downloaded Python stays in the test's folder
     return keep

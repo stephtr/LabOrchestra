@@ -36,7 +36,7 @@ A device file may start with a header (PEP 723) that names what it needs; device
 # ///
 ```
 
-Environments are made once, in the data directory, and never changed afterwards: other dependencies make another environment. Without a version wish an environment takes any Python 3.11 or newer. A Python that is not installed is not downloaded by itself: if there is none that fits, the device says so, and "Download Python" (Devices page, Python environments; hub `install_python`) fetches one with uv. `uv_python_downloads=automatic` downloads without asking, `never` switches the button off too.
+Environments are made once, in the data directory, and never changed afterwards: other dependencies make another environment. An app started from Finder or at login has a short PATH, so the server adds the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, python.org's frameworks, `/snap/bin`; existing ones, after what is there; not on Windows) before it looks for uv, Python, an editor or `claude` (`ToolPath.cs`; `LABORCHESTRA_EXTEND_PATH=false` switches that off); devices inherit it. A Python from pyenv or conda that is only set up in a shell profile is not found this way: name it as the device's `python`. Without a version wish an environment takes any Python 3.11 or newer. A Python that is not installed is not downloaded by itself: if there is none that fits, the device says so, and "Download Python" (Devices page, Python environments; hub `install_python`) fetches one with uv. `uv_python_downloads=automatic` downloads without asking, `never` switches the button off too.
 
 From a script (same machine):
 
