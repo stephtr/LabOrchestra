@@ -12,6 +12,7 @@ using LabOrchestra.Server.Supervision;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.FileProviders;
 
+ToolPath.Apply(); // before anything looks for a program (uv, Python, an editor)
 var install = Install.Current;
 // a release reads its settings from its own folder, not from whatever folder it was started in
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = install.IsRelease ? install.Root : null });

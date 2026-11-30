@@ -187,7 +187,7 @@ def test_without_uv_and_without_the_package_the_error_says_what_to_do(tmp_path):
     shutil.copy(DEMO, workspace / "devices" / "plain.py")
     (workspace / "devices.json").write_text(json.dumps({"devices": {"plain": {"file": "devices/plain.py"}}}))
     url = f"http://127.0.0.1:{free_port()}"
-    process, log = launch(workspace, data, url, python=None, env={"LABORCHESTRA_UV": "/nonexistent/uv", "PATH": "/usr/bin:/bin"})
+    process, log = launch(workspace, data, url, python=None, env={"LABORCHESTRA_UV": "/nonexistent/uv", "PATH": "/usr/bin:/bin", "LABORCHESTRA_EXTEND_PATH": "false"})
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
             wait_for(lambda: lab.plain.status == "error" and "Install uv" in (lab.plain.error or ""), 30, "hint")

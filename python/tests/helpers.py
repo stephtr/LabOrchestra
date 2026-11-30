@@ -65,7 +65,15 @@ def launch(workspace: Path, data_dir: Path, url: str, python: str | None = sys.e
         with socket.create_connection(("127.0.0.1", port), timeout=0.5):
             return True
 
-    wait_for(up, 30, "server start")
+    try:
+        wait_for(up, 30, "server start")
+    except AssertionError as e:
+        # say why: what the server wrote, and whether it is still there; and do not leave it running
+        log.flush()
+        state = "is still running" if process.poll() is None else f"ended with code {process.returncode}"
+        process.kill()
+        tail = "\n".join(Path(log.name).read_text(errors="replace").splitlines()[-40:])
+        raise AssertionError(f"{e}: the server {state}. Its output ends with:\n{tail}") from None
     return process, log
 
 
