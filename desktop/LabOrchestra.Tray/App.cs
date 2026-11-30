@@ -1,15 +1,15 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using LabOrchestra.Tray.Core;
 
 namespace LabOrchestra.Tray;
 
-public sealed record StartupOptions(string? ConfigFile, string ServerProgram, bool Hidden, string[] Arguments);
+public sealed record StartupOptions(string? ConfigFile, string ServerProgram, bool Hidden, string[] Arguments, string? UiCheck = null);
 
 /// <summary>The tray icon and its menu. All decisions are in <see cref="Supervisor"/> and the other classes of Core; this shows them.</summary>
 public sealed class App : Application
@@ -36,7 +36,7 @@ public sealed class App : Application
 	public override void Initialize()
 	{
 		Name = "LabOrchestra";
-		Styles.Add(new FluentTheme());
+		Ui.Install(this);
 	}
 
 	public override void OnFrameworkInitializationCompleted()
@@ -45,8 +45,53 @@ public sealed class App : Application
 		_lifetime = desktop;
 		_lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown; // closing a window never ends the app
 		CreateTray();
-		Dispatcher.UIThread.Post(() => _ = BeginAsync());
+		Dispatcher.UIThread.Post(() => _ = Startup.UiCheck is { } folder ? CheckUiAsync(folder) : BeginAsync());
 		base.OnFrameworkInitializationCompleted();
+	}
+
+	/// <summary>Opens the tray icon and the windows as a user would see them, presses "Start" of the first-run dialog (which writes the settings
+	/// file named with --config), saves pictures into <paramref name="folder"/> and ends. For the release test: a trimmed app fails only when it runs.</summary>
+	private async Task CheckUiAsync(string folder)
+	{
+		try
+		{
+			Directory.CreateDirectory(folder);
+			var config = LauncherConfig.Load(Startup.ConfigFile ?? throw new InvalidOperationException("--ui-check needs --config <a file that may be written>"));
+			if (config.Exists) throw new InvalidOperationException($"--ui-check writes {config.File}: name a file that does not exist");
+			var setup = new SetupWindow(config, MakeAutostart(), firstRun: true);
+			await CheckWindowAsync(setup, Path.Combine(folder, "setup.png"), () => setup.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+			if (setup.Result is null || !File.Exists(config.File)) throw new InvalidOperationException("The first-run dialog did not save the settings");
+			var question = new MessageWindow("Stop while LabOrchestra is busy?", "A recording is going on.", accept: "Stop anyway", cancel: "Keep running");
+			await CheckWindowAsync(question, Path.Combine(folder, "question.png"), question.Close);
+			Console.WriteLine("ui ok");
+			_icon.IsVisible = false;
+			_lifetime.Shutdown(0);
+		}
+		catch (Exception e)
+		{
+			Console.Error.WriteLine(e);
+			_lifetime.Shutdown(1);
+		}
+	}
+
+	private static async Task CheckWindowAsync(Window window, string picture, Action finish)
+	{
+		var closed = new TaskCompletionSource();
+		window.Closed += (_, _) => closed.TrySetResult();
+		window.Show();
+		await Task.Delay(800);
+		var size = window.ClientSize;
+		if (size.Width < 100 || size.Height < 100) throw new InvalidOperationException($"{window.Title} has no size");
+		using (var bitmap = new RenderTargetBitmap(new PixelSize((int)(size.Width * 2), (int)(size.Height * 2)), new Vector(192, 192)))
+		{
+			bitmap.Render(window);
+#pragma warning disable CS0618 // the plain PNG save is all a test picture needs
+			bitmap.Save(picture);
+#pragma warning restore CS0618
+		}
+		Console.WriteLine($"window '{window.Title}' {size.Width:0}x{size.Height:0}, backdrop: {window.ActualTransparencyLevel}");
+		finish();
+		await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
 	}
 
 	public static WindowIcon LogoIcon() => new(new Bitmap(AssetLoader.Open(new Uri("avares://LabOrchestra/Assets/icon-64.png"))));

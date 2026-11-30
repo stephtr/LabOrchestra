@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -14,31 +15,35 @@ public sealed class SetupWindow : Window
 	/// <summary>The saved settings; null if the window was closed without saving.</summary>
 	public LauncherConfig? Result { get; private set; }
 	public bool FoldersChanged { get; private set; }
+	internal Button SaveButton { get; private set; } = null!;
 
 	private readonly TextBox _recordings = new();
 	private readonly TextBox _workspace = new();
-	private readonly TextBlock _recordingsNote = Note();
-	private readonly TextBlock _workspaceNote = Note();
-	private readonly TextBlock _error = new() { Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, IsVisible = false };
-
-	private static TextBlock Note() => new() { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
+	private readonly TextBlock _recordingsNote = Ui.Text("", 12, "LoMuted");
+	private readonly TextBlock _recordingsWarning = Ui.Text("", 12, "LoWarn");
+	private readonly TextBlock _workspaceNote = Ui.Text("", 12, "LoMuted");
+	private readonly TextBlock _workspaceWarning = Ui.Text("", 12, "LoWarn");
+	private readonly TextBlock _error = Ui.Text("", 12, "LoBad");
 
 	public SetupWindow(LauncherConfig config, Autostart autostart, bool firstRun)
 	{
 		Title = firstRun ? "Set up LabOrchestra" : "LabOrchestra Settings";
-		Width = 640;
+		Width = 600;
 		SizeToContent = SizeToContent.Height;
-		CanResize = false;
-		WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
 		_recordings.Text = config.RecordingsDir;
 		_workspace.Text = config.Workspace;
 		_recordings.TextChanged += (_, _) => Describe();
 		_workspace.TextChanged += (_, _) => Describe();
+		_error.IsVisible = false;
 
-		var atLogin = new CheckBox { Content = "Start LabOrchestra when I log in", IsChecked = autostart.IsEnabled };
-		var save = new Button { Content = firstRun ? "Start LabOrchestra" : "Save", IsDefault = true, Classes = { "accent" } };
-		var cancel = new Button { Content = firstRun ? "Quit" : "Cancel", IsCancel = true };
+		var atLogin = new ToggleSwitch { IsChecked = autostart.IsEnabled, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+		AutomationProperties.SetName(atLogin, "Start at login");
+		var save = Ui.Primary(firstRun ? "Start LabOrchestra" : "Save");
+		save.IsDefault = true;
+		SaveButton = save;
+		var cancel = Ui.Secondary(firstRun ? "Quit" : "Cancel");
+		cancel.IsCancel = true;
 		cancel.Click += (_, _) => Close();
 		save.Click += (_, _) =>
 		{
@@ -59,16 +64,36 @@ public sealed class SetupWindow : Window
 			}
 		};
 
-		var content = new StackPanel { Margin = new Thickness(24), Spacing = 18 };
-		if (firstRun)
-			content.Children.Add(new TextBlock { Text = "Two folders to choose, then LabOrchestra starts. Both can be changed later under “Settings…”.", TextWrapping = TextWrapping.Wrap });
-		content.Children.Add(FolderRow("Recordings", "Your measured data. For high data rates: a large, fast drive.", _recordings, _recordingsNote));
-		content.Children.Add(FolderRow("Workspace", "Your devices, dashboards, procedures and widgets. Choose an existing one (for example a git checkout) or a new folder.", _workspace, _workspaceNote));
-		content.Children.Add(atLogin);
-		content.Children.Add(new TextBlock { Text = "LabOrchestra is reachable from this computer only.", FontSize = 12, Opacity = 0.75 });
-		content.Children.Add(_error);
-		content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, save } });
-		Content = content;
+		var heading = new StackPanel
+		{
+			Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
+			Children =
+			{
+				Ui.Text(firstRun ? "Welcome to LabOrchestra" : "Settings", 21, weight: FontWeight.SemiBold),
+				Ui.Text(firstRun ? "Choose where your data and your lab setup live. You can change this later." : "Changing a folder restarts the server.", 13, "LoMuted"),
+			},
+		};
+		var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, Children = { Ui.Logo(48), heading } };
+		Grid.SetColumn(heading, 1);
+
+		var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, save } };
+		Ui.Dress(this, new StackPanel
+		{
+			Margin = new Thickness(28, 12, 28, 24),
+			Spacing = 16,
+			Children =
+			{
+				header,
+				Ui.Card(
+					FolderRow("Recordings", "Your measured data. For high data rates, use a large, fast drive.", _recordings, _recordingsNote, _recordingsWarning),
+					FolderRow("Workspace", "Devices, dashboards, procedures and widgets. Pick an existing one, such as a git checkout, or a new folder.", _workspace, _workspaceNote, _workspaceWarning)),
+				Ui.Card(
+					SettingRow("Start at login", "Start LabOrchestra when you sign in to this computer.", atLogin),
+					SettingRow("Network access", "Other computers cannot connect.", Ui.Text("This computer only", 13, "LoMuted"))),
+				_error,
+				buttons,
+			},
+		});
 		Describe();
 	}
 
@@ -86,32 +111,45 @@ public sealed class SetupWindow : Window
 
 	private void Describe()
 	{
-		static string Join(params string?[] parts) => string.Join(" ", parts.Where(p => !string.IsNullOrEmpty(p)));
-		static string? Synced(string folder) => FolderAdvice.SyncedBy(folder) is { } service ? $"⚠ This folder seems to be synchronized by {service}, which can disturb files while they are written." : null;
+		static void Warn(TextBlock block, string folder)
+		{
+			var service = folder.Length > 0 ? FolderAdvice.SyncedBy(folder) : null;
+			block.Text = service is null ? "" : $"⚠ {service} seems to synchronize this folder, which can disturb files while they are written.";
+			block.IsVisible = service is not null;
+		}
 		var recordings = _recordings.Text?.Trim() ?? "";
 		var workspace = _workspace.Text?.Trim() ?? "";
-		_recordingsNote.Text = recordings.Length == 0 ? "" : Join(FolderAdvice.FreeSpace(recordings) is { } free ? $"{FolderAdvice.Describe(free)} free." : null, Synced(recordings));
-		var hasDevices = workspace.Length > 0 && File.Exists(Path.Combine(workspace, "devices.json"));
-		_workspaceNote.Text = workspace.Length == 0 ? "" : Join(hasDevices ? "An existing workspace (it has a devices.json)." : Directory.Exists(workspace) ? "This folder becomes the workspace." : "A new workspace is created here.", Synced(workspace));
+		_recordingsNote.Text = recordings.Length > 0 && FolderAdvice.FreeSpace(recordings) is { } free ? $"{FolderAdvice.Describe(free)} free on this drive" : "";
+		_workspaceNote.Text = workspace.Length == 0 ? "" : File.Exists(Path.Combine(workspace, "devices.json")) ? "✓ An existing workspace" : Directory.Exists(workspace) ? "This folder becomes the workspace" : "A new workspace will be created";
+		Warn(_recordingsWarning, recordings);
+		Warn(_workspaceWarning, workspace);
 	}
 
-	private Control FolderRow(string title, string help, TextBox box, TextBlock note)
+	private Control FolderRow(string title, string help, TextBox box, TextBlock note, TextBlock warning)
 	{
-		var choose = new Button { Content = "Choose…", Margin = new Thickness(8, 0, 0, 0) };
+		AutomationProperties.SetName(box, $"{title} folder");
+		var choose = Ui.Secondary("Choose…");
 		choose.Click += async (_, _) =>
 		{
 			var start = box.Text is { Length: > 0 } text && Directory.Exists(text) ? await StorageProvider.TryGetFolderFromPathAsync(text) : null;
 			var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = $"{title} folder", SuggestedStartLocation = start, AllowMultiple = false });
 			if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } path) box.Text = path;
 		};
-		var line = new DockPanel();
-		DockPanel.SetDock(choose, Dock.Right);
-		line.Children.Add(choose);
-		line.Children.Add(box);
+		var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 6, 0, 0), Children = { box, choose } };
+		Grid.SetColumn(choose, 1);
 		return new StackPanel
 		{
-			Spacing = 6,
-			Children = { new TextBlock { Text = title, FontWeight = FontWeight.SemiBold }, new TextBlock { Text = help, FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap }, line, note },
+			Spacing = 4,
+			Children = { Ui.Text(title, 13, weight: FontWeight.SemiBold), Ui.Text(help, 12, "LoMuted"), line, note, warning },
 		};
+	}
+
+	private static Control SettingRow(string title, string help, Control control)
+	{
+		var text = new StackPanel { Spacing = 2, Children = { Ui.Text(title, 13, weight: FontWeight.SemiBold), Ui.Text(help, 12, "LoMuted") } };
+		control.VerticalAlignment = VerticalAlignment.Center;
+		var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12, Children = { text, control } };
+		Grid.SetColumn(control, 1);
+		return row;
 	}
 }

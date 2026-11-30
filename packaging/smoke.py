@@ -91,6 +91,17 @@ def check_tray(app: Path, temporary: Path, environment: dict) -> None:
     finally:
         command("stop")
     check('"probe":"Nothing"' in command("status"), "and stops it")
+    # the windows of the trimmed app: only where there is a screen (the CI's Linux machines have none)
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        print("skip  the windows of the tray app (no screen here)")
+        return
+    pictures = temporary / "pictures"
+    done = subprocess.run([str(program), "--ui-check", str(pictures), "--config", str(temporary / "ui-check.json")], capture_output=True, text=True, timeout=120, env=environment, cwd=temporary / "elsewhere")
+    print(done.stdout.strip())
+    check(done.returncode == 0 and "ui ok" in done.stdout, f"the windows of the tray app open, and the first-run dialog saves ({done.stderr.strip()[-1500:] or 'no errors'})")
+    check((temporary / "ui-check.json").exists() and all((pictures / f"{name}.png").stat().st_size > 5000 for name in ("setup", "question")), "with something to see in them")
+    if keep := os.environ.get("SMOKE_PICTURES"):
+        shutil.copytree(pictures, keep, dirs_exist_ok=True)
 
 
 def main() -> int:

@@ -65,7 +65,11 @@ public sealed class LauncherConfig
 		json["recordings_dir"] = Path.GetFullPath(recordingsDir);
 		Directory.CreateDirectory(Path.GetDirectoryName(File)!);
 		var temporary = File + ".tmp";
-		System.IO.File.WriteAllText(temporary, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+		using (var stream = new MemoryStream())
+		{
+			using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true })) json.WriteTo(writer);
+			System.IO.File.WriteAllText(temporary, System.Text.Encoding.UTF8.GetString(stream.ToArray()) + "\n");
+		}
 		if (!OperatingSystem.IsWindows()) System.IO.File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite); // it may hold a passphrase
 		System.IO.File.Move(temporary, File, overwrite: true);
 		return Load(File);

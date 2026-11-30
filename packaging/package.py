@@ -79,8 +79,9 @@ def add_tray(out: Path, rid: str, number: str) -> None:
     """The tray app: one file next to the server (Windows, Linux), on macOS an application bundle without a Dock icon."""
     project = ROOT / "desktop" / "LabOrchestra.Tray"
     with tempfile.TemporaryDirectory() as temporary:
+        # trimmed (see the project file) and not compressed: the archive is as small either way, and an uncompressed file starts without unpacking
         run("dotnet", "publish", project, "-c", "Release", "-r", rid, "--self-contained", "true", "-p:PublishSingleFile=true",
-            "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:EnableCompressionInSingleFile=true", "-p:DebugType=none", "-p:DebugSymbols=false", "-o", temporary, "--nologo", "-v", "q")
+            "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:DebugType=none", "-p:DebugSymbols=false", "-o", temporary, "--nologo", "-v", "q")
         binary = Path(temporary) / f"LabOrchestra{EXE}"
         if sys.platform != "darwin":
             shutil.copy2(binary, out / binary.name)
