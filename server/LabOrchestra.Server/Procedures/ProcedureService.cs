@@ -38,6 +38,9 @@ public sealed class Run
 	internal bool AbortRequested { get; set; }
 	internal string? PendingCommand { get; set; }
 	internal bool FinalReceived { get; set; }
+	/// <summary>How the run said it ended. It becomes the status only when its process is gone and its devices are free: until then the run is
+	/// still going for everyone who looks, so that "finished" means the devices can be used again.</summary>
+	public string? Outcome { get; set; }
 	internal CancellationTokenSource Cancel { get; } = new();
 	internal Queue<string> Tail { get; } = new();
 
@@ -261,7 +264,7 @@ public sealed class ProcedureService(
 				var message = process.ExitCode == 2 ? "The procedure could not be started: " + string.Join(" | ", tail.TakeLast(3)) : $"The procedure's process ended with exit code {process.ExitCode} without reporting how it ended" + (tail.Length > 0 ? ":\n" + string.Join('\n', tail) : "");
 				Finish(run, process.ExitCode == 2 ? "failed" : run.AbortRequested ? "aborted" : "crashed", error: process.ExitCode == 2 || !run.AbortRequested ? new() { ["type"] = process.ExitCode == 2 ? "ParameterError" : "ProcessEnded", ["message"] = message } : null, reason: run.AbortRequested ? run.Reason ?? "killed" : null);
 			}
-			else Finish(run, run.Status);
+			else Finish(run, run.Outcome ?? "failed");
 		}
 		catch (Exception e) when (e is OperationCanceledException)
 		{
@@ -316,14 +319,14 @@ public sealed class ProcedureService(
 		{
 			if (report.TryGetValue("progress", out var p) && p is Dictionary<string, object?> progress) { r.Progress = progress; throttle = DateTime.UtcNow - _lastProgress < TimeSpan.FromMilliseconds(200) && report.Count == 1; if (!throttle) _lastProgress = DateTime.UtcNow; }
 			if (report.TryGetValue("message", out var m)) r.Message = m as string;
-			if (report.TryGetValue("state", out var s) && s is string state && r.Status is "starting" or "running" or "paused") r.Status = r.AbortRequested ? "aborting" : state;
+			if (report.TryGetValue("state", out var s) && s is string state && !r.FinalReceived && r.Status is "starting" or "running" or "paused") r.Status = r.AbortRequested ? "aborting" : state;
 			if (report.TryGetValue("final", out var f) && f is Dictionary<string, object?> final)
 			{
 				r.FinalReceived = true;
 				r.Result = final.GetValueOrDefault("result");
 				r.Error = final.GetValueOrDefault("error") as Dictionary<string, object?>;
 				r.Reason = final.GetValueOrDefault("reason") as string;
-				r.Status = (string?)final.GetValueOrDefault("outcome") ?? "failed";
+				r.Outcome = (string?)final.GetValueOrDefault("outcome") ?? "failed";
 			}
 		}, announce: !throttle);
 	}

@@ -292,3 +292,13 @@ def _events_test(server, lab):
     lab.start_recording("dropped")
     lab.abort_recording(discard=True)
     wait_for(lambda: lab.other.state["value"] == 7.0, 60)  # len("dropped")
+
+
+def test_a_run_that_shows_as_finished_has_freed_its_devices(lab):
+    for _ in range(5):
+        run = lab.start_procedure("count_up", times=1, step_s=0.01)  # refused if the run before still held the knob
+        while True:
+            seen = lab.get_run(run["id"])
+            if seen["status"] in ("finished", "failed", "aborted", "crashed"):
+                break
+        assert seen["status"] == "finished" and seen["ended"] is not None and seen["result"] == {"value": 1.0}, seen
