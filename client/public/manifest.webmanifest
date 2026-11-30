@@ -1,0 +1,16 @@
+{
+	"id": "/",
+	"name": "LabOrchestra",
+	"short_name": "LabOrchestra",
+	"description": "The dashboard of your lab",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"background_color": "#13181f",
+	"theme_color": "#0e4d3a",
+	"icons": [
+		{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+		{ "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+		{ "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+	]
+}

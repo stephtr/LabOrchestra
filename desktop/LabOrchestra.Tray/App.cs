@@ -61,6 +61,8 @@ public sealed class App : Application
 			var setup = new SetupWindow(config, MakeAutostart(), firstRun: true);
 			await CheckWindowAsync(setup, Path.Combine(folder, "setup.png"), () => setup.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
 			if (setup.Result is null || !File.Exists(config.File)) throw new InvalidOperationException("The first-run dialog did not save the settings");
+			var install = new InstallAppWindow(null, _ => Task.CompletedTask, "a-passphrase");
+			await CheckWindowAsync(install, Path.Combine(folder, "install.png"), install.Close);
 			var question = new MessageWindow("Stop while LabOrchestra is busy?", "A recording is going on.", accept: "Stop anyway", cancel: "Keep running");
 			await CheckWindowAsync(question, Path.Combine(folder, "question.png"), question.Close);
 			Console.WriteLine("ui ok");
@@ -115,7 +117,7 @@ public sealed class App : Application
 		foreach (var item in new NativeMenuItemBase[]
 		{
 			_state, _detail, new NativeMenuItemSeparator(),
-			_dashboard, _problem, new NativeMenuItemSeparator(),
+			_dashboard, Item("Install Dashboard as App…", ShowInstallAsync), _problem, new NativeMenuItemSeparator(),
 			Item("Open Workspace Folder", () => { Browser.OpenFolder(_supervisor.Current.Status?.Workspace ?? _server.Config.Workspace); return Task.CompletedTask; }),
 			Item("Open Recordings Folder", () => { // the server's current folder; the part before the placeholders if that one does not exist yet
 				var folder = _supervisor.Current.Status?.RecordingsDir is { } current && Directory.Exists(current) ? current : LabOrchestra.Server.ServerConfigFile.FixedPart(_server.Config.RecordingsDir);
@@ -207,10 +209,19 @@ public sealed class App : Application
 		_stop.IsEnabled = snapshot.State is ServerState.Running or ServerState.Failed;
 	}
 
+	/// <summary>The installed app of this server's dashboard if there is one, else a browser window. (An installed app shares the sign-in of the
+	/// browser it was installed with, from the tab that was signed in there.)</summary>
 	private async Task OpenDashboardAsync()
 	{
 		if (_supervisor?.Current.State != ServerState.Running) return;
-		Browser.Open(await _server.LoginUrlAsync());
+		if (InstalledApp.Find(_server.Config.BaseUrl) is { } app) Browser.OpenApp(app, _server.Config.BaseUrl);
+		else Browser.Open(await _server.LoginUrlAsync());
+	}
+
+	private Task ShowInstallAsync()
+	{
+		if (_server is null) return Task.CompletedTask;
+		return ShowAsync(new InstallAppWindow(InstalledApp.Find(_server.Config.BaseUrl), async browser => Browser.OpenTab(await _server.LoginUrlAsync(), browser), _server.Config.Passphrase));
 	}
 
 	/// <summary>Stopping the server interrupts a recording or a procedure: asked first, with what is going on right now.</summary>

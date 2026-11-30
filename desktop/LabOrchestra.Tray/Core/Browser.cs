@@ -38,11 +38,38 @@ public static class Browser
 		return ("xdg-open", [url]);
 	}
 
+	/// <summary>The Chromium browser that app mode would use ("Microsoft Edge", "Google Chrome", ...), or null.</summary>
+	public static string? ChromiumName(Func<string, bool>? exists = null)
+	{
+		var (program, arguments) = Command("http://probe/", exists);
+		var target = OperatingSystem.IsMacOS() && arguments is ["-na", var bundle, ..] ? bundle : arguments.Length > 0 && arguments[0].StartsWith("--app=") ? program : null;
+		if (target is null) return null;
+		var name = Path.GetFileNameWithoutExtension(target);
+		return name switch { "msedge" or "microsoft-edge" => "Microsoft Edge", "chrome" or "google-chrome" => "Google Chrome", "chromium-browser" or "chromium" => "Chromium", _ => name };
+	}
+
+	/// <summary>Opens a page in a normal tab of a browser (null: the default one), where its menu can install it as an app.</summary>
+	public static void OpenTab(string url, string? browser)
+	{
+		if (OperatingSystem.IsMacOS()) { Run("/usr/bin/open", browser is null ? [url] : ["-a", browser, url], url); return; }
+		var (program, arguments) = Command(url);
+		if (browser is not null && arguments.Length > 0 && arguments[0].StartsWith("--app=")) { Run(program, [url], url); return; }
+		Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+	}
+
+	/// <summary>Opens an app that is installed (the dashboard as a web app).</summary>
+	public static void OpenApp(string app, string url) => Run("/usr/bin/open", [app], url);
+
 	/// <summary>Opens the dashboard; throws with what to do when that fails.</summary>
 	public static void Open(string url)
 	{
 		var (program, arguments) = Command(url);
 		if (OperatingSystem.IsWindows() && arguments.Length == 0) { Process.Start(new ProcessStartInfo(program) { UseShellExecute = true })?.Dispose(); return; }
+		Run(program, arguments, url);
+	}
+
+	private static void Run(string program, string[] arguments, string url)
+	{
 		// the browser's output is left alone: a pipe that this app stops reading would end a browser that writes to it
 		var viaMac = OperatingSystem.IsMacOS(); // "open" ends at once and says whether it worked
 		var info = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardError = viaMac };

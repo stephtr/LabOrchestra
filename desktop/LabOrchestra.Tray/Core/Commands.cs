@@ -52,6 +52,9 @@ public static class Commands
 					Console.WriteLine(program);
 					foreach (var a in opening) Console.WriteLine(a);
 					return 0;
+				case "installed-app": // the installed web app that "Open Dashboard" would use, or nothing
+					Console.WriteLine(InstalledApp.Find(server.Config.BaseUrl) ?? "");
+					return 0;
 				case "login-url":
 					Console.WriteLine(await server.LoginUrlAsync());
 					return 0;

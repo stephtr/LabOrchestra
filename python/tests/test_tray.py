@@ -193,3 +193,38 @@ def test_on_macos_the_browser_is_opened_through_the_system_not_as_a_part_of_this
             assert arguments == [tray.url + "/"]  # no Chromium browser: the default one
     else:
         assert program and not program.endswith(".app")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="an installed web app is a bundle on macOS only")
+def test_an_installed_web_app_is_used_only_if_it_shows_this_server(tray):
+    import plistlib
+
+    apps = tray.folder / "Applications"
+    env = {"LABORCHESTRA_APPS_DIR": str(apps)}
+    port = tray.url.rsplit(":", 1)[1]
+
+    def bundle(path, content, binary=False):
+        (apps / path / "Contents").mkdir(parents=True)
+        (apps / path / "Contents" / "Info.plist").write_bytes(plistlib.dumps(content, fmt=plistlib.FMT_BINARY if binary else plistlib.FMT_XML))
+        return str(apps / path)
+
+    def edge(path, url, **more):
+        return bundle(path, {"CFBundleIdentifier": "com.microsoft.edgemac.app.abc", "CrAppModeShortcutName": "LabOrchestra", "CrAppModeShortcutURL": url}, **more)
+
+    assert tray.run("installed-app", **env) == ""  # no folder at all
+    # what must not be opened: an app of another server with the same name (the old version in the lab), another port, a page below, other apps
+    edge("Edge Apps.localized/LabOrchestra.app", "https://lab.example.org:5095/")
+    edge("Edge Apps.localized/Other port.app", "http://127.0.0.1:1/")
+    edge("Edge Apps.localized/Below.app", f"http://127.0.0.1:{port}/devices")
+    bundle("LabOrchestra.app", {"CFBundleIdentifier": "com.laborchestra.tray", "CFBundleName": "LabOrchestra"})  # the tray app itself
+    bundle("Notes.app", {"CFBundleIdentifier": "com.example.notes", "Homepage": f"http://127.0.0.1:{port}/"})  # no web app
+    (apps / "Broken.app" / "Contents").mkdir(parents=True)
+    (apps / "Broken.app" / "Contents" / "Info.plist").write_text("not a plist")
+    assert tray.run("installed-app", **env) == ""
+    ours = edge("Edge Apps.localized/LabOrchestra 1.app", f"http://localhost:{port}/", binary=True)  # localhost is this computer too
+    assert tray.run("installed-app", **env) == ours
+    import shutil
+
+    shutil.rmtree(ours)
+    safari = bundle("My Lab.app", {"CFBundleIdentifier": "com.apple.Safari.WebApp.1234", "Manifest": {"start_url": f"http://127.0.0.1:{port}/"}})
+    assert tray.run("installed-app", **env) == safari

@@ -5,6 +5,12 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>LabOrchestra</title>
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<!-- installable as an app (Edge/Chrome "Install this site as an app", Safari "Add to Dock"): its own Dock or taskbar icon and window -->
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<!-- the title bar of the app window: the colour of the header (--color-panel) -->
+		<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#13181f" media="(prefers-color-scheme: dark)" />
 		<!-- runtime widgets import these; the files re-export the host's own modules, so that there is one React (see gen-shims.mjs) -->
 		<script type="importmap">
 			{

@@ -149,6 +149,20 @@ try {
 	await used.context().close();
 	ok('a one-time login link signs in once');
 
+	// the dashboard can be installed as an app: the browser itself checks the manifest and its icons
+	const devtools = await page.context().newCDPSession(page);
+	await page.goto(`${url}/#token=wrong`);
+	const manifest = await devtools.send('Page.getAppManifest');
+	assert.ok(manifest.url.endsWith('/manifest.webmanifest'), manifest.url);
+	assert.deepEqual(manifest.errors, []);
+	assert.equal(JSON.parse(manifest.data).name, 'LabOrchestra');
+	const { installabilityErrors } = await devtools.send('Page.getInstallabilityErrors');
+	assert.deepEqual(installabilityErrors.map((e) => e.errorId).filter((id) => id !== 'in-incognito'), []); // a test browser's window is like a private one
+	const served = await fetch(`${url}/manifest.webmanifest`);
+	assert.match(served.headers.get('content-type'), /manifest\+json/);
+	for (const icon of [...JSON.parse(manifest.data).icons.map((i) => i.src), '/apple-touch-icon.png']) assert.equal((await fetch(url + icon)).headers.get('content-type'), 'image/png', icon);
+	ok('the dashboard can be installed as an app');
+
 	await page.goto(`${url}/#token=${PASSPHRASE}`);
 	await waitText('status-pressure', 'ready');
 	assert.equal(await text('connection'), 'connected');
