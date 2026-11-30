@@ -80,7 +80,9 @@ def main() -> int:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
-    environment = {**bare_environment(temporary), "LABORCHESTRA_WORKSPACE": str(workspace), "LABORCHESTRA_DATA_DIR": str(data), "LABORCHESTRA_PASSPHRASE": PASSPHRASE}
+    # the workspace is named in a config.json (never the one of the user who runs this test)
+    (temporary / "config.json").write_text('{"version": 1, "workspace": "workspace"}')
+    environment = {**bare_environment(temporary), "LABORCHESTRA_CONFIG_FILE": str(temporary / "config.json"), "LABORCHESTRA_DATA_DIR": str(data), "LABORCHESTRA_PASSPHRASE": PASSPHRASE}
     log = (temporary / "server.log").open("w")
     server = subprocess.Popen([str(app / ("LabOrchestra.Server.exe" if WINDOWS else "LabOrchestra.Server")), "--urls", url], cwd=temporary / "elsewhere", env=environment, stdout=log, stderr=subprocess.STDOUT)
     passed = False
@@ -92,7 +94,7 @@ def main() -> int:
                 return response.read().decode()
 
         check('id="root"' in wait_for(page, "the server to answer", 60), "the server starts by itself and serves its web client")
-        check(workspace.is_dir(), "a first start makes the workspace")
+        check(workspace.is_dir(), "the settings come from config.json, and a first start makes the workspace")
         with laborchestra.connect(url, PASSPHRASE) as lab:
             def invoke(method, *args):
                 return lab._run(lab._async._hub.invoke(method, *args))
