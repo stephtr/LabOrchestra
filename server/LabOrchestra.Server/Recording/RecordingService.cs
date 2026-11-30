@@ -126,6 +126,13 @@ public sealed partial class RecordingService(string directory, DeviceRegistry re
 
 	public Dictionary<string, object?> Stop() => Finish(discard: false);
 
+	/// <summary>Closes the recording that is going on because the server stops; its header says so.</summary>
+	public void StopForShutdown()
+	{
+		try { Finish(discard: false, "the server was stopped"); }
+		catch (InvalidOperationException) { } // ended in the meantime
+	}
+
 	public Dictionary<string, object?> Abort(bool discard) => Finish(discard);
 
 	private Dictionary<string, object?> Finish(bool discard, string? endReason = null)

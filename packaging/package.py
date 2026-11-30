@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import platform
+import plistlib
 import re
 import shutil
 import subprocess
@@ -72,6 +73,34 @@ def publish_server(out: Path, rid: str, native: str) -> None:
         raise SystemExit(f"{native} was not built (is there a C compiler? native/build.sh needs bash and clang or cc). A release without it would silently use the slower FFT.")
     shutil.rmtree(out / "plugins", ignore_errors=True)
     shutil.copytree(built, out / "plugins", ignore=shutil.ignore_patterns("*.pdb", "*.lib", "*.exp"))
+
+
+def add_tray(out: Path, rid: str, number: str) -> None:
+    """The tray app: one file next to the server (Windows, Linux), on macOS an application bundle without a Dock icon."""
+    project = ROOT / "desktop" / "LabOrchestra.Tray"
+    with tempfile.TemporaryDirectory() as temporary:
+        run("dotnet", "publish", project, "-c", "Release", "-r", rid, "--self-contained", "true", "-p:PublishSingleFile=true",
+            "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:EnableCompressionInSingleFile=true", "-p:DebugType=none", "-p:DebugSymbols=false", "-o", temporary, "--nologo", "-v", "q")
+        binary = Path(temporary) / f"LabOrchestra{EXE}"
+        if sys.platform != "darwin":
+            shutil.copy2(binary, out / binary.name)
+            return
+        contents = out / "LabOrchestra.app" / "Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "Resources").mkdir()
+        shutil.copy2(binary, contents / "MacOS" / "LabOrchestra")
+        icons = Path(temporary) / "LabOrchestra.iconset"
+        icons.mkdir()
+        source = project / "Assets" / "icon-256.png"
+        for size in (16, 32, 128, 256):
+            run("sips", "-z", size, size, source, "--out", icons / f"icon_{size}x{size}.png")
+        run("iconutil", "-c", "icns", icons, "-o", contents / "Resources" / "LabOrchestra.icns")
+        (contents / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleName": "LabOrchestra", "CFBundleDisplayName": "LabOrchestra", "CFBundleIdentifier": "com.laborchestra.tray", "CFBundleExecutable": "LabOrchestra",
+            "CFBundlePackageType": "APPL", "CFBundleShortVersionString": number, "CFBundleVersion": number, "CFBundleIconFile": "LabOrchestra",
+            "LSUIElement": True,  # lives in the menu bar: no Dock icon
+            "NSHighResolutionCapable": True,
+        }))
 
 
 def add_client(out: Path, skip: bool) -> None:
@@ -135,6 +164,7 @@ def main() -> None:
     tools, licenses = out / "tools", out / "licenses"
 
     publish_server(out, rid, native)
+    add_tray(out, rid, number)
     add_client(out, args.skip_client)
     tools.mkdir()
     licenses.mkdir()

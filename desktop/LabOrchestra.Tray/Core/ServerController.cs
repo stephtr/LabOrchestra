@@ -1,0 +1,173 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace LabOrchestra.Tray.Core;
+
+/// <summary>What a running server says about itself (GET /api/status).</summary>
+public sealed record ServerStatus(string? Version, int Pid, string? Workspace, string? RecordingsDir, string? Recording, int RunsActive, int Devices, string[] DevicesFailing)
+{
+	/// <summary>What stopping the server would interrupt, in words, or null.</summary>
+	public string? Busy =>
+		Recording is not null && RunsActive > 0 ? $"The recording “{Recording}” and {RunsActive} procedure run(s) are going on."
+		: Recording is not null ? $"The recording “{Recording}” is going on."
+		: RunsActive > 0 ? $"{RunsActive} procedure run(s) are going on."
+		: null;
+}
+
+public enum Probe
+{
+	/// <summary>Nothing answers at the address.</summary>
+	Nothing,
+	/// <summary>Our server answers.</summary>
+	Running,
+	/// <summary>Something answers, but not to our passphrase: another server, or another program on the port.</summary>
+	Foreign,
+}
+
+/// <summary>Starts, watches and stops the server. It never starts a second one: a server that already answers (started by an earlier run of this
+/// app, or by hand) is taken over. The server is not a part of this app: if the app ends or crashes, the server and a recording go on.</summary>
+public sealed class ServerController(LauncherConfig config, string serverProgram) : IDisposable
+{
+	private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(4) };
+	private readonly Queue<string> _output = new();
+	private Process? _process;
+
+	public LauncherConfig Config { get; } = config;
+
+	/// <summary>The last lines the server wrote (since this app started it): what to show when it does not start.</summary>
+	public string Output { get { lock (_output) return string.Join('\n', _output); } }
+
+	/// <summary>Whether the process this app started has ended; null: this app did not start the server.</summary>
+	public bool? OwnProcessEnded => _process?.HasExited;
+
+	private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null)
+	{
+		using var request = new HttpRequestMessage(method, Config.BaseUrl + path);
+		if (Config.Passphrase is { } passphrase) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", passphrase);
+		if (body is not null) request.Content = JsonContent.Create(body);
+		return await _http.SendAsync(request);
+	}
+
+	public async Task<(Probe Probe, ServerStatus? Status)> ProbeAsync()
+	{
+		try
+		{
+			using var response = await SendAsync(HttpMethod.Get, "/api/status");
+			if (!response.IsSuccessStatusCode) return (Probe.Foreign, null);
+			var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+			if (!json.TryGetProperty("protocol", out _)) return (Probe.Foreign, null);
+			string? Text(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+			int Number(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
+			var failing = json.TryGetProperty("devices_failing", out var f) ? f.EnumerateArray().Select(x => x.GetString()!).ToArray() : [];
+			return (Probe.Running, new ServerStatus(Text("version"), Number("pid"), Text("workspace"), Text("recordings_dir"), Text("recording"), Number("runs_active"), Number("devices"), failing));
+		}
+		catch (JsonException) { return (Probe.Foreign, null); }
+		catch (Exception e) when (e is HttpRequestException or TaskCanceledException or UriFormatException or InvalidOperationException) { return (Probe.Nothing, null); }
+	}
+
+	/// <summary>Makes sure the server runs: takes over one that answers, else starts one and waits until it answers.</summary>
+	public async Task<ServerStatus> StartAsync(TimeSpan? timeout = null)
+	{
+		var (probe, status) = await ProbeAsync();
+		if (probe == Probe.Running) return status!;
+		if (probe == Probe.Foreign) throw new InvalidOperationException($"Something else answers at {Config.BaseUrl} (another LabOrchestra with another passphrase, or another program). Stop it, or set another address (urls) in {Config.File}.");
+		if (!File.Exists(serverProgram)) throw new InvalidOperationException($"The LabOrchestra server was not found: {serverProgram}");
+		if (_process is not { HasExited: false })
+		{
+			var dll = serverProgram.EndsWith(".dll", StringComparison.OrdinalIgnoreCase); // a development build, run with the installed .NET
+			var info = new ProcessStartInfo(dll ? "dotnet" : serverProgram)
+			{
+				UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+				WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(serverProgram))!,
+			};
+			if (dll) info.ArgumentList.Add(serverProgram);
+			info.ArgumentList.Add("--config_file");
+			info.ArgumentList.Add(Config.File);
+			lock (_output) _output.Clear();
+			KeepOwnHandles();
+			var process = new Process { StartInfo = info };
+			process.OutputDataReceived += (_, e) => Keep(e.Data);
+			process.ErrorDataReceived += (_, e) => Keep(e.Data);
+			process.Start();
+			process.BeginOutputReadLine();
+			process.BeginErrorReadLine();
+			_process = process;
+		}
+		var end = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(60));
+		while (DateTime.UtcNow < end)
+		{
+			(probe, status) = await ProbeAsync();
+			if (probe == Probe.Running) return status!;
+			if (_process.HasExited)
+			{
+				_process.WaitForExit(); // the last lines arrive
+				throw new InvalidOperationException($"The server ended at once (code {_process.ExitCode}):\n{Output}");
+			}
+			await Task.Delay(250);
+		}
+		throw new InvalidOperationException($"The server did not answer in time:\n{Output}");
+	}
+
+	/// <summary>Windows hands every inheritable handle to a new process. The server must not get this app's own console pipes: a script that
+	/// reads what <c>--command start</c> writes would then wait until the server ends.</summary>
+	private static void KeepOwnHandles()
+	{
+		if (!OperatingSystem.IsWindows()) return;
+		foreach (var which in new[] { -10, -11, -12 }) // input, output, errors
+		{
+			var handle = GetStdHandle(which);
+			if (handle != 0 && handle != -1) SetHandleInformation(handle, 1 /* HANDLE_FLAG_INHERIT */, 0);
+		}
+	}
+
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern nint GetStdHandle(int which);
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool SetHandleInformation(nint handle, int mask, int flags);
+
+	private void Keep(string? line)
+	{
+		if (line is null || line.Contains("#token=", StringComparison.Ordinal)) return; // the login line holds the passphrase: not kept
+		lock (_output)
+		{
+			_output.Enqueue(line);
+			while (_output.Count > 40) _output.Dequeue();
+		}
+	}
+
+	/// <summary>Ends the server in an orderly way (runs clean up, recordings are closed); kills it only if that does not happen in time.</summary>
+	public async Task StopAsync(TimeSpan? timeout = null)
+	{
+		var (probe, status) = await ProbeAsync();
+		Process? running = null;
+		if (probe == Probe.Running)
+		{
+			try { running = Process.GetProcessById(status!.Pid); }
+			catch (ArgumentException) { }
+			try { using var _ = await SendAsync(HttpMethod.Post, "/api/shutdown"); }
+			catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
+		}
+		running ??= _process is { HasExited: false } ? _process : null;
+		if (running is null) { _process = null; return; }
+		using var wait = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(45)); // longer than the time a procedure gets to clean up
+		try { await running.WaitForExitAsync(wait.Token); }
+		catch (OperationCanceledException)
+		{
+			try { running.Kill(entireProcessTree: true); }
+			catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+		}
+		_process = null;
+	}
+
+	/// <summary>An address that signs the browser in once, without the passphrase in it.</summary>
+	public async Task<string> LoginUrlAsync()
+	{
+		using var response = await SendAsync(HttpMethod.Post, "/api/login-code");
+		if (response.StatusCode != HttpStatusCode.OK) return Config.BaseUrl; // the page then asks for the passphrase
+		var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+		return $"{Config.BaseUrl}/#login={json.GetProperty("code").GetString()}";
+	}
+
+	public void Dispose() => _http.Dispose(); // the server keeps running: stopping it is a decision of its own
+}

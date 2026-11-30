@@ -144,6 +144,7 @@ app.MapGet("/api/protocol", () => new { protocol = Protocol.Current, supported =
 app.UseAuthentication();
 app.UseAuthorization();
 LabOrchestra.Server.Mcp.McpServer.Map(app);
+LocalControl.Map(app, passphrase, recordingsDir);
 app.MapHub<DeviceHub>("/hub/devices");
 app.MapHub<ControlHub>("/hub/control");
 app.MapHub<StreamHub>("/hub/streaming");
@@ -155,6 +156,22 @@ if (clientDir is not null && Directory.Exists(clientDir))
 	app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
 	app.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = files });
 }
+
+// The order of a shutdown (Ctrl+C, the tray app, the system): what needs the devices happens first, while they and the server still answer.
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+	var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Shutdown");
+	try
+	{
+		// 1. procedures are aborted: their cleanup brings devices into a safe state (and may close their recordings)
+		app.Services.GetRequiredService<LabOrchestra.Server.Procedures.ProcedureService>().AbortAllAsync().GetAwaiter().GetResult();
+		// 2. a recording that is still open is closed, with the devices' own data, and says why
+		var recordings = app.Services.GetRequiredService<RecordingService>();
+		if (recordings.Status().TryGetValue("name", out _)) recordings.StopForShutdown();
+	}
+	catch (Exception e) { log.LogError(e, "The shutdown could not finish the procedures or the recording"); }
+	finally { app.Services.GetRequiredService<WorkerSupervisor>().StopDevices(); } // 3. the devices
+});
 
 app.Lifetime.ApplicationStarted.Register(() =>
 {

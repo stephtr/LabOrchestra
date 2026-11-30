@@ -1,0 +1,220 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+using LabOrchestra.Tray.Core;
+
+namespace LabOrchestra.Tray;
+
+public sealed record StartupOptions(string? ConfigFile, string ServerProgram, bool Hidden, string[] Arguments);
+
+/// <summary>The tray icon and its menu. All decisions are in <see cref="Supervisor"/> and the other classes of Core; this shows them.</summary>
+public sealed class App : Application
+{
+	public static StartupOptions Startup { get; set; } = null!;
+
+	private IClassicDesktopStyleApplicationLifetime _lifetime = null!;
+	private ServerController _server = null!;
+	private Supervisor _supervisor = null!;
+	private DispatcherTimer? _timer;
+	private TrayIcon _icon = null!;
+	private Window? _window;
+	private bool _quitting;
+
+	private readonly NativeMenuItem _state = new("Starting…") { IsEnabled = false };
+	private readonly NativeMenuItem _detail = new("") { IsEnabled = false, IsVisible = false };
+	private readonly NativeMenuItem _dashboard = new("Open Dashboard");
+	private readonly NativeMenuItem _problem = new("Show the Problem…") { IsVisible = false };
+	private readonly NativeMenuItem _start = new("Start Server");
+	private readonly NativeMenuItem _restart = new("Restart Server");
+	private readonly NativeMenuItem _stop = new("Stop Server");
+	private readonly NativeMenuItem _autostart = new("Start at Login") { ToggleType = MenuItemToggleType.CheckBox };
+
+	public override void Initialize()
+	{
+		Name = "LabOrchestra";
+		Styles.Add(new FluentTheme());
+	}
+
+	public override void OnFrameworkInitializationCompleted()
+	{
+		if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) throw new InvalidOperationException("The tray app needs a desktop session");
+		_lifetime = desktop;
+		_lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown; // closing a window never ends the app
+		CreateTray();
+		Dispatcher.UIThread.Post(() => _ = BeginAsync());
+		base.OnFrameworkInitializationCompleted();
+	}
+
+	public static WindowIcon LogoIcon() => new(new Bitmap(AssetLoader.Open(new Uri("avares://LabOrchestra/Assets/icon-64.png"))));
+
+	private void CreateTray()
+	{
+		NativeMenuItem Item(string text, Func<Task> action)
+		{
+			var item = new NativeMenuItem(text);
+			item.Click += (_, _) => _ = Guard(action);
+			return item;
+		}
+		_dashboard.Click += (_, _) => _ = Guard(OpenDashboardAsync);
+		_problem.Click += (_, _) => _ = Guard(() => ShowAsync(new MessageWindow("LabOrchestra does not run", _supervisor.Current.Error ?? "")));
+		_start.Click += (_, _) => _ = Guard(() => _supervisor.StartAsync());
+		_restart.Click += (_, _) => _ = Guard(async () => { if (await MayInterruptAsync("Restart")) await _supervisor.RestartAsync(); });
+		_stop.Click += (_, _) => _ = Guard(async () => { if (await MayInterruptAsync("Stop")) await _supervisor.StopAsync(); });
+		_autostart.Click += (_, _) => _ = Guard(() => { var autostart = MakeAutostart(); autostart.Set(!autostart.IsEnabled); _autostart.IsChecked = autostart.IsEnabled; return Task.CompletedTask; });
+
+		var menu = new NativeMenu();
+		foreach (var item in new NativeMenuItemBase[]
+		{
+			_state, _detail, new NativeMenuItemSeparator(),
+			_dashboard, _problem, new NativeMenuItemSeparator(),
+			Item("Open Workspace Folder", () => { Browser.OpenFolder(_supervisor.Current.Status?.Workspace ?? _server.Config.Workspace); return Task.CompletedTask; }),
+			Item("Open Recordings Folder", () => { Browser.OpenFolder(_supervisor.Current.Status?.RecordingsDir ?? _server.Config.RecordingsDir); return Task.CompletedTask; }),
+			Item("Open Log Folder", () => { Browser.OpenFolder(Path.Combine(_server.Config.DataDir, "logs")); return Task.CompletedTask; }),
+			new NativeMenuItemSeparator(),
+			_start, _restart, _stop, new NativeMenuItemSeparator(),
+			Item("Settings…", ShowSettingsAsync), _autostart, new NativeMenuItemSeparator(),
+			Item("Quit LabOrchestra", QuitAsync),
+		}) menu.Items.Add(item);
+
+		_icon = new TrayIcon { Icon = LogoIcon(), ToolTipText = "LabOrchestra", Menu = menu };
+		_icon.Clicked += (_, _) => _ = Guard(OpenDashboardAsync); // Windows: a left click
+		TrayIcon.SetIcons(this, [_icon]);
+	}
+
+	private async Task Guard(Func<Task> action)
+	{
+		try { await action(); }
+		catch (Exception e) { await ShowAsync(new MessageWindow("LabOrchestra", e.Message)); }
+	}
+
+	private Autostart MakeAutostart()
+	{
+		// at the next login: the same settings and server as now, without opening anything
+		var arguments = new List<string> { "--hidden" };
+		if (Startup.ConfigFile is not null) arguments.AddRange(["--config", Path.GetFullPath(Startup.ConfigFile)]);
+		if (Startup.Arguments.Contains("--server")) arguments.AddRange(["--server", Startup.ServerProgram]);
+		return new Autostart(Environment.ProcessPath!, [.. arguments]);
+	}
+
+	/// <summary>The first start asks its questions; then the server is started (or taken over) and the dashboard opened.</summary>
+	private async Task BeginAsync()
+	{
+		LauncherConfig config;
+		try { config = LauncherConfig.Load(Startup.ConfigFile); }
+		catch (InvalidOperationException e)
+		{
+			await ShowAsync(new MessageWindow("LabOrchestra cannot read its settings", e.Message));
+			_lifetime.Shutdown(1);
+			return;
+		}
+		var first = !config.Exists;
+		if (first)
+		{
+			var setup = new SetupWindow(config, MakeAutostart(), firstRun: true);
+			await ShowAsync(setup);
+			if (setup.Result is null) { _lifetime.Shutdown(); return; } // cancelled: nothing was written, asked again next time
+			config = setup.Result;
+		}
+		Connect(config);
+		await _supervisor.StartAsync();
+		if (_supervisor.Current.State == ServerState.Running && !Startup.Hidden) await OpenDashboardAsync();
+		else if (_supervisor.Current.State == ServerState.Failed) await ShowAsync(new MessageWindow("LabOrchestra did not start", _supervisor.Current.Error ?? ""));
+	}
+
+	private void Connect(LauncherConfig config)
+	{
+		_timer?.Stop();
+		_server?.Dispose();
+		_server = new ServerController(config, Startup.ServerProgram);
+		_supervisor = new Supervisor(_server);
+		_supervisor.Changed += snapshot => Dispatcher.UIThread.Post(() => Render(snapshot));
+		_autostart.IsChecked = MakeAutostart().IsEnabled;
+		_timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+		_timer.Tick += (_, _) => { if (!_quitting) _ = _supervisor.TickAsync(); };
+		_timer.Start();
+	}
+
+	private void Render(Snapshot snapshot)
+	{
+		var status = snapshot.Status;
+		_state.Header = snapshot.State switch
+		{
+			ServerState.Running => status!.Recording is { } name ? $"● Recording “{name}”" : status.RunsActive > 0 ? "Running a procedure" : "Server is running",
+			ServerState.Starting => "Starting…",
+			ServerState.Failed => "⚠ The server does not run (trying again)",
+			_ => "Server is stopped",
+		};
+		var failing = status?.DevicesFailing ?? [];
+		_detail.IsVisible = failing.Length > 0;
+		_detail.Header = failing.Length > 0 ? $"⚠ Not working: {string.Join(", ", failing.Take(3))}{(failing.Length > 3 ? $" and {failing.Length - 3} more" : "")}" : "";
+		_icon.ToolTipText = $"LabOrchestra: {_state.Header}";
+		var running = snapshot.State == ServerState.Running;
+		_dashboard.IsEnabled = running;
+		_problem.IsVisible = snapshot.State == ServerState.Failed;
+		_start.IsEnabled = snapshot.State is ServerState.Stopped or ServerState.Failed;
+		_restart.IsEnabled = running;
+		_stop.IsEnabled = snapshot.State is ServerState.Running or ServerState.Failed;
+	}
+
+	private async Task OpenDashboardAsync()
+	{
+		if (_supervisor?.Current.State != ServerState.Running) return;
+		Browser.Open(await _server.LoginUrlAsync());
+	}
+
+	/// <summary>Stopping the server interrupts a recording or a procedure: asked first, with what is going on right now.</summary>
+	private async Task<bool> MayInterruptAsync(string verb)
+	{
+		var (_, status) = await _server.ProbeAsync();
+		if (status?.Busy is not { } busy) return true;
+		var ask = new MessageWindow($"{verb} while LabOrchestra is busy?", $"{busy}\n\n{verb}ping the server ends it. Recordings are closed properly and procedures run their cleanup, but the measurement is interrupted.", accept: $"{verb} anyway", cancel: "Keep running");
+		await ShowAsync(ask);
+		return ask.Accepted;
+	}
+
+	private async Task ShowSettingsAsync()
+	{
+		var setup = new SetupWindow(LauncherConfig.Load(Startup.ConfigFile), MakeAutostart(), firstRun: false);
+		await ShowAsync(setup);
+		_autostart.IsChecked = MakeAutostart().IsEnabled;
+		if (setup.Result is not { } saved || !setup.FoldersChanged) return;
+		// the server reads its settings at its start
+		if (!await MayInterruptAsync("Restart")) { await ShowAsync(new MessageWindow("Settings saved", "They take effect when the server is restarted.")); return; }
+		var old = _supervisor;
+		await old.StopAsync();
+		Connect(saved);
+		await _supervisor.StartAsync();
+	}
+
+	private async Task QuitAsync()
+	{
+		if (_supervisor is not null && !await MayInterruptAsync("Stop")) return;
+		_quitting = true;
+		_timer?.Stop();
+		if (_supervisor is not null)
+		{
+			_state.Header = "Stopping…";
+			await _supervisor.StopAsync();
+		}
+		_icon.IsVisible = false;
+		_lifetime.Shutdown();
+	}
+
+	/// <summary>Shows one window at a time and waits until it is closed.</summary>
+	private async Task ShowAsync(Window window)
+	{
+		if (_window is { } open) { open.Activate(); return; }
+		_window = window;
+		var closed = new TaskCompletionSource();
+		window.Icon = LogoIcon();
+		window.Closed += (_, _) => closed.TrySetResult();
+		window.Show();
+		window.Activate();
+		try { await closed.Task; }
+		finally { _window = null; }
+	}
+}

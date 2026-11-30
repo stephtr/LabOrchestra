@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- The desktop app: a tray icon that starts, watches and stops the server, opens the dashboard and asks the first-run questions.
+	     The server does not need it. -->
+	<PropertyGroup>
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net11.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<AssemblyName>LabOrchestra</AssemblyName>
+		<RootNamespace>LabOrchestra.Tray</RootNamespace>
+		<ApplicationIcon>Assets/icon.ico</ApplicationIcon>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Avalonia" Version="12.2.0" />
+		<PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+		<PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- the format of config.json is the server's: one reader -->
+		<Compile Include="../../server/LabOrchestra.Server/ServerConfigFile.cs" Link="Core/ServerConfigFile.cs" />
+		<AvaloniaResource Include="Assets/*.png" />
+	</ItemGroup>
+
+</Project>
