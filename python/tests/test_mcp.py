@@ -212,7 +212,7 @@ def test_the_installers_write_what_the_clients_read(server, tmp_path):
     claude.chmod(claude.stat().st_mode | stat.S_IEXEC)
     done = subprocess.run([*cli, "--client", "claude-code", "--claude", str(claude)], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
-    lines = record.read_text().splitlines()
+    lines = record.read_text().replace('"', "").splitlines()  # the Windows stand-in writes down the quotes around arguments too
     assert lines[0].startswith("mcp remove laborchestra") and f"mcp add --transport http --scope user laborchestra {url}/mcp --header Authorization: Bearer lo_secret" in lines[1]
     assert "lo_secret" not in done.stdout  # the token is not printed
     done = subprocess.run([*cli, "--client", "claude-code", "--claude", str(tmp_path / "missing")], capture_output=True, text=True)
