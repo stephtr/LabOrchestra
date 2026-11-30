@@ -1,0 +1,4 @@
+<Project>
+	<!-- the desktop app has the version of LabOrchestra -->
+	<Import Project="../server/Directory.Build.props" />
+</Project>

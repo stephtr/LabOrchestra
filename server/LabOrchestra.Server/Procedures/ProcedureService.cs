@@ -100,8 +100,15 @@ public sealed class ProcedureService(
 	}
 
 	/// <summary>The server ends: runs get the chance to clean up (their process sees its input end), then they are killed.</summary>
-	public async Task StopAsync(CancellationToken cancel)
+	public Task StopAsync(CancellationToken cancel) => AbortAllAsync();
+
+	private volatile bool _closing;
+
+	/// <summary>Aborts every run, as the first step of the server's shutdown: their cleanup needs the devices and the connection to the server,
+	/// which are still there. No new run starts after this (an event of the shutdown, such as a recording that ends, starts nothing).</summary>
+	public async Task AbortAllAsync()
 	{
+		_closing = true;
 		List<Run> active;
 		lock (_gate) active = _runs.Values.Where(r => r.IsActive).ToList();
 		foreach (var run in active) { run.AbortRequested = true; try { run.Process?.StandardInput.Close(); } catch (Exception e) when (e is IOException or InvalidOperationException) { } }
@@ -186,6 +193,7 @@ public sealed class ProcedureService(
 	/// (a wrong one ends the run at once, with the message).</summary>
 	public async Task<Dictionary<string, object?>> StartAsync(string name, Dictionary<string, object?> parameters, string caller, CancellationToken cancel)
 	{
+		if (_closing) throw new InvalidOperationException("The server is stopping: no new procedure runs");
 		var procedure = (await ListAsync(cancel)).FirstOrDefault(p => p.TryGetValue("name", out var n) && (string?)n == name)
 			?? throw new ArgumentException($"There is no procedure '{name}' (procedures: {string.Join(", ", (await ListAsync(cancel)).Where(p => p.ContainsKey("name")).Select(p => p["name"]))})");
 		var file = Path.GetFullPath(Path.Combine(workspace.Path, (string)procedure["file"]!));

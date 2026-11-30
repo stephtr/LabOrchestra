@@ -37,11 +37,16 @@ public sealed class WorkerSupervisor(
 	private readonly Dictionary<string, DateTime> _loaded = new(); // the time of the file each worker started from
 	private CancellationToken _stop;
 
+	private readonly CancellationTokenSource _stopDevices = new();
+
+	/// <summary>Tells every device to stop (part of the server's shutdown, after the procedures and the recording).</summary>
+	public void StopDevices() => _stopDevices.Cancel();
+
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
-		// Stop the workers as soon as the shutdown begins, not when this service's turn comes: the web server is stopped
-		// first and waits for the workers' connections, which only close once the workers have been told to stop.
-		using var combined = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lifetime.ApplicationStopping);
+		// The workers are stopped as soon as the shutdown has done what needs them (see StopDevices), not when this service's turn comes: the web
+		// server is stopped first and waits for the workers' connections, which only close once the workers have been told to stop.
+		using var combined = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, _stopDevices.Token);
 		var stop = _stop = combined.Token;
 		guard.KillLeftovers(); // before any device opens its hardware again
 		await ReconcileAsync();

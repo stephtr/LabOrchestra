@@ -133,6 +133,19 @@ try {
 	assert.match(await page.getByRole('alert').textContent(), /not accepted/);
 	ok('wrong token shows the login form');
 
+	// the tray app opens the dashboard with a one-time code instead of the passphrase
+	const { code } = await (await fetch(`${url}/api/login-code`, { method: 'POST', headers: { Authorization: `Bearer ${PASSPHRASE}` } })).json();
+	const fresh = await (await browser.newContext()).newPage();
+	await fresh.goto(`${url}/#login=${code}`);
+	await fresh.waitForFunction(() => document.querySelector('[data-testid="connection"]')?.textContent === 'connected');
+	assert.ok(!fresh.url().includes('login'), 'the code is removed from the address');
+	await fresh.context().close();
+	const used = await (await browser.newContext()).newPage();
+	await used.goto(`${url}/#login=${code}`); // once only: now the page asks for the passphrase
+	await used.getByRole('button', { name: /sign in|log in|connect/i }).waitFor();
+	await used.context().close();
+	ok('a one-time login link signs in once');
+
 	await page.goto(`${url}/#token=${PASSPHRASE}`);
 	await waitText('status-pressure', 'ready');
 	assert.equal(await text('connection'), 'connected');

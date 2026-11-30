@@ -147,13 +147,24 @@ export function useStore(): Store {
 	);
 }
 
-/** Reads a token from the address (#token=...) once, then connects with the stored token. */
-export async function start() {
-	const fromUrl = new URLSearchParams(location.hash.slice(1)).get('token');
-	if (fromUrl) {
-		localStorage.setItem(TOKEN_KEY, fromUrl);
-		history.replaceState(null, '', location.pathname + location.search);
+/** The token of a one-time login code (the tray app opens the dashboard with one, so that the passphrase is never on a command line). */
+async function redeem(code: string): Promise<string | null> {
+	try {
+		const response = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+		return response.ok ? ((await response.json()) as { token: string }).token : null;
+	} catch {
+		return null;
 	}
+}
+
+/** Reads a token (#token=...) or a one-time login code (#login=...) from the address once, then connects with the stored token. */
+export async function start() {
+	const fragment = new URLSearchParams(location.hash.slice(1));
+	const code = fragment.get('login');
+	const fromUrl = fragment.get('token') ?? (code ? await redeem(code) : null);
+	if (fromUrl) localStorage.setItem(TOKEN_KEY, fromUrl);
+	// a code that was used before (a reload, a bookmark) leaves the stored token, if any, in charge
+	if (fromUrl || code) history.replaceState(null, '', location.pathname + location.search);
 	const token = localStorage.getItem(TOKEN_KEY);
 	if (token) await connect(token);
 	else set({ connection: 'login' });

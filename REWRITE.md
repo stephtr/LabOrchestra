@@ -145,7 +145,7 @@ Track B, oscilloscope:
 - [x] MCP server at `/mcp` with tokens, modes, audit via the event log, stdio bridge and installers (Devices page and `laborchestra mcp install`); [ ] file tools, plots, `requires_confirmation`, docs
 - [ ] Scaffolding, templates, CLI, `check`, generated stubs
 - [ ] Docs: quick start, device, procedure, widget, deployment; AI docs from the same source
-- [ ] Packaging per platform [x] self-contained release folders with smoke test in CI; [ ] tray app and installer, signing, PyPI release, offline install, third-party notices of the client's npm packages
+- [ ] Packaging per platform [x] self-contained release folders with smoke test in CI; [x] tray app (first version: first run, supervision, autostart, one-time login); [ ] network access with certificate, installer, signing, PyPI release, offline install, third-party notices of the client's npm packages
 - [ ] Update check, side-by-side install, preflight, rollback; test an upgrade from the previous build in CI
 - [ ] Remove lab-specific values; example workspace with simulators only
 

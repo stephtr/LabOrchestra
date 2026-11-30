@@ -69,6 +69,30 @@ def bare_environment(home: Path) -> dict:
     return keep
 
 
+def check_tray(app: Path, temporary: Path, environment: dict) -> None:
+    """The tray app of the release finds the release's server, starts it, sees it and stops it (without its windows: no screen needed)."""
+    program = app / ("LabOrchestra.app/Contents/MacOS/LabOrchestra" if sys.platform == "darwin" else "LabOrchestra.exe" if WINDOWS else "LabOrchestra")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    config = temporary / "tray-config.json"
+    config.write_text(f'{{"version": 1, "urls": "http://127.0.0.1:{port}", "workspace": "tray-workspace", "recordings_dir": "tray-recordings", "data_dir": "tray-data"}}')
+
+    def command(name: str) -> str:
+        done = subprocess.run([str(program), "--command", name, "--config", str(config)], capture_output=True, text=True, timeout=120, env=environment, cwd=temporary / "elsewhere")
+        if done.returncode != 0:
+            raise AssertionError(f"tray {name}: {done.returncode}\n{done.stdout}\n{done.stderr}")
+        return done.stdout
+
+    try:
+        command("start")
+        check('"probe":"Running"' in command("status"), "the tray app of the release starts its server")
+        check("/#login=" in command("login-url"), "and gets a one-time login link")
+    finally:
+        command("stop")
+    check('"probe":"Nothing"' in command("status"), "and stops it")
+
+
 def main() -> int:
     source = Path(sys.argv[1]).resolve()
     temporary = Path(tempfile.mkdtemp(prefix="lo-smoke-"))
@@ -126,6 +150,7 @@ def main() -> int:
             check(not widget.get("error"), f"a widget is built by the bundled esbuild ({widget.get('error') or 'no error'})")
             css = wait_for(lambda: invoke("get_widget_css"), "the widget stylesheet", 60)
             check(len(css) > 1000, "the server compiles the stylesheet")
+        check_tray(app, temporary, bare_environment(temporary))
         passed = True
         print("\nThe release works on its own.")
         return 0
