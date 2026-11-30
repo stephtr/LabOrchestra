@@ -86,8 +86,11 @@ var recordingsFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORC
 	? "set with the option recordings_dir (command line or LABORCHESTRA_RECORDINGS_DIR) that the server was started with" : null;
 var recordingsFile = Path.Combine(dataDir, "recordings.json");
 var recordingsPattern = config["recordings_dir"] ?? (configFile is null ? ReadSetting(recordingsFile, "recordings_dir") : null) ?? defaultRecordings;
-builder.Services.AddSingleton(sp => new RecordingDirectory(Path.GetFullPath(recordingsPattern), recordingsFixed,
-	pattern => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, string> { ["recordings_dir"] = pattern }),
+var numberingFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["recording_numbering"] is not null
+	? "set with the option recording_numbering that the server was started with" : null;
+var numbering = !bool.TryParse(config["recording_numbering"] ?? (configFile is null ? ReadSetting(recordingsFile, "recording_numbering") : null), out var set) || set; // on, as before
+builder.Services.AddSingleton(sp => new RecordingDirectory(Path.GetFullPath(recordingsPattern), recordingsFixed, numbering, numberingFixed,
+	(name, value) => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, string> { [name] = value }),
 	dataDir, sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Recordings")));
 builder.Services.AddSingleton(sp => new RecordingService(sp.GetRequiredService<RecordingDirectory>(), sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()));
 builder.Services.AddSingleton(sp => new WorkerGuard(dataDir, sp.GetRequiredService<ILogger<WorkerGuard>>()));

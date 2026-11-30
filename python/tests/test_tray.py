@@ -37,7 +37,7 @@ class Tray:
         self.url = f"http://127.0.0.1:{port or free_port()}"
         self.folder = folder
         self.config = folder / "config.json"
-        self.config.write_text(json.dumps({"version": 1, "urls": self.url, "workspace": "ws", "recordings_dir": "rec", "data_dir": "data"}))
+        self.config.write_text(json.dumps({"version": 1, "urls": self.url, "workspace": "ws", "recordings_dir": "rec", "data_dir": "data", "recording_numbering": False}))
 
     def arguments(self, command):
         return [DOTNET, str(TRAY_DLL), "--command", command, "--config", str(self.config), "--server", str(SERVER_DLL)]
@@ -180,3 +180,16 @@ def test_start_at_login_writes_and_removes_the_entry(tray):
     if sys.platform == "darwin":
         assert subprocess.run(["plutil", "-lint", str(entry)], capture_output=True).returncode == 0
     assert tray.run("autostart-off", **env) == "off" and not entry.exists()
+
+
+def test_on_macos_the_browser_is_opened_through_the_system_not_as_a_part_of_this_app(tray):
+    program, *arguments = tray.run("browser-command").splitlines()
+    if sys.platform == "darwin":
+        # started as a child, a browser may not read its own profile and ends without a window
+        assert program == "/usr/bin/open", program
+        if arguments[0] == "-na":
+            assert arguments[1].endswith(".app") and arguments[2] == "--args" and arguments[3].startswith(f"--app={tray.url}")
+        else:
+            assert arguments == [tray.url + "/"]  # no Chromium browser: the default one
+    else:
+        assert program and not program.endswith(".app")

@@ -3,6 +3,8 @@ import { formatNumber, parseFrequency } from './format';
 import { useRecordingTime } from './Header';
 import { formatSI } from './OscilloscopeWidget';
 import { RecordingFolderDialog } from './RecordingFolderDialog';
+import { timedPresets, usePresets } from './presets';
+import { api } from './api';
 import { callAction, invokeHub, useStore } from './store';
 import { Button, Icon, IconButton, Input } from './ui';
 import { profileState, type WidgetProps } from './widgets';
@@ -156,7 +158,21 @@ export function PolarimeterWidget(p: WidgetProps) {
 
 /** Start and stop a recording, take a snapshot: the recording of the whole server, not of one device. */
 export function RecordingWidget({ props }: WidgetProps) {
-	const { recording } = useStore();
+	const { recording, runs } = useStore();
+	const timed = timedPresets(usePresets()?.presets ?? []);
+	// a recording of the shipped timed recording: how long it still takes
+	const timedRun = recording.active ? Object.values(runs).find((r) => recording.started_by === `run:${r.id}` && r.procedure === 'timed_recording') : undefined;
+	const total = typeof timedRun?.params.duration_s === 'number' ? timedRun.params.duration_s : null;
+	const left = total !== null && timedRun?.progress?.total ? Math.max(0, Math.ceil(total * (1 - timedRun.progress.done / timedRun.progress.total))) : null;
+	const numbered = recording.numbering === true;
+	const recordFor = async (id: string) => {
+		try {
+			await api.runPreset(id, name.trim() ? { name: name.trim() } : {});
+			setError(null);
+		} catch (e) {
+			setError((e as Error).message);
+		}
+	};
 	const [name, setName] = useState('');
 	const [error, setError] = useState<string | null>(null);
 	const [choosingFolder, setChoosingFolder] = useState(false);
@@ -175,7 +191,7 @@ export function RecordingWidget({ props }: WidgetProps) {
 				<Input
 					data-testid="recording-name"
 					aria-label="Filename"
-					placeholder="Filename"
+					placeholder={numbered ? 'Filename (numbered)' : 'Filename'}
 					className="!h-7 w-28"
 					value={recording.active ? (recording.name ?? '') : name}
 					disabled={recording.active}
@@ -183,13 +199,24 @@ export function RecordingWidget({ props }: WidgetProps) {
 				/>
 				{recording.active ? (
 					<>
-						<Button className="!h-7 !bg-bad/15 !px-2 tabular-nums !text-bad" icon="stop" data-testid="record-stop" title="Stop the recording" onClick={() => call('stop_recording')}>{time}</Button>
+						<Button className="!h-7 !bg-bad/15 !px-2 tabular-nums !text-bad" icon="stop" data-testid="record-stop" title={left === null ? 'Stop the recording' : `Stops by itself in ${left} s; stop it now`} onClick={() => call('stop_recording')}>
+							{time}
+							{left !== null && <span data-testid="record-left" className="text-xs opacity-75">−{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>}
+						</Button>
 						<IconButton className="!size-7" icon="trash" variant="danger" label="Stop and delete the recording" data-testid="record-discard" onClick={() => window.confirm('Stop and delete this recording?') && call('abort_recording', true)} />
 					</>
 				) : (
-					<Button className="!h-7 !px-2" icon="record" data-testid="record-start" disabled={!name.trim()} onClick={() => call('start_recording', name.trim(), null)}>Record</Button>
+					<>
+						<Button className="!h-7 !px-2" icon="record" data-testid="record-start" disabled={!numbered && !name.trim()} onClick={() => call('start_recording', name.trim(), null)}>Record</Button>
+						{timed.length > 0 && (
+							<select data-testid="record-for" aria-label="Record for a set time" title="Record for a set time" className="h-7 w-14 rounded-md border border-line bg-raised px-1 text-sm" value="" onChange={(e) => { if (e.target.value) void recordFor(e.target.value); }}>
+								<option value="">for…</option>
+								{timed.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+							</select>
+						)}
+					</>
 				)}
-				<IconButton className="!size-7" icon="camera" variant="default" label="Snapshot" data-testid="snapshot" disabled={!name.trim() && !recording.active} onClick={() => call('snapshot', name.trim() || recording.name, null)} />
+				<IconButton className="!size-7" icon="camera" variant="default" label="Snapshot" data-testid="snapshot" disabled={!numbered && !name.trim() && !recording.active} onClick={() => call('snapshot', name.trim() || (numbered ? '' : recording.name), null)} />
 				<IconButton className="!size-7" icon="folder" label="Recording folder" data-testid="record-folder" onClick={() => setChoosingFolder(true)} />
 			</div>
 			{choosingFolder && <RecordingFolderDialog onClose={() => setChoosingFolder(false)} />}

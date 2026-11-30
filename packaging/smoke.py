@@ -156,6 +156,11 @@ def main() -> int:
             lab.scaffolded.wait_ready(300)
             check((workspace / "devices" / "scaffolded.py").exists(), "a new device from a bundled template runs")
 
+            # what ships as a procedure: the timed recording and its presets
+            check(any(p["id"] == "record_1_min" and not p["error"] for p in lab.list_presets()), "the shipped presets are there")
+            done = lab.wait_for_run(lab.start_procedure("timed_recording", duration_s=2, name="smoke")["id"], 600)
+            check(done["status"] == "finished", f"the shipped timed recording runs ({done.get('error') or 'no error'})")
+
             invoke("scaffold_widget", "blank", "smoke_widget")
             widget = wait_for(lambda: next((w for w in invoke("list_widgets")["widgets"] if w["name"] == "ws:smoke_widget"), None), "the widget to be listed", 60)
             check(not widget.get("error"), f"a widget is built by the bundled esbuild ({widget.get('error') or 'no error'})")

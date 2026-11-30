@@ -18,7 +18,9 @@ export type DeviceEntry = {
 };
 export type McpInfo = { mode: 'off' | 'read_only' | 'control'; modes: string[]; url: string; local: boolean; tokens: { id: string; label: string; mode: string | null; created: number }[] };
 export type McpToken = { token: string; id: string; label: string; mode: string; url: string };
-export type RecordingFolder = { pattern: string; folder?: string; missing?: string[]; free_bytes?: number | null; exists?: boolean; fixed: string | null; problem?: string };
+export type Preset = { id: string; title: string; procedure: string; params: Record<string, unknown>; builtin: boolean; missing: string[]; procedure_title: string | null; error: string | null };
+export type PresetListing = { presets: Preset[]; problem: string | null };
+export type RecordingFolder = { numbering?: boolean; numbering_fixed?: string | null; next_number?: number; pattern: string; folder?: string; missing?: string[]; free_bytes?: number | null; exists?: boolean; fixed: string | null; problem?: string };
 export type TokenInfo = { id: string; kind: string; device: string | null; label: string; created: number };
 export type CreatedToken = { token: string; id: string; device: string; label: string };
 
@@ -47,6 +49,11 @@ export type PackageContents = {
 export const api = {
 	listServiceTemplates: () => invokeHub<TemplateInfo[]>('list_service_templates'),
 	scaffoldService: (template: string, id: string, python: string | null) => invokeHub<Scaffolded>('scaffold_service', template, id, python),
+	listPresets: () => invokeHub<PresetListing>('list_presets'),
+	savePreset: (id: string, title: string, procedure: string, params: Record<string, unknown>) => invokeHub('save_preset', id, title, procedure, params),
+	deletePreset: (id: string) => invokeHub('delete_preset', id),
+	runPreset: (id: string, params: Record<string, unknown>) => invokeHub<RunInfo>('run_preset', id, params),
+	setRecordingNumbering: (numbering: boolean) => invokeHub<RecordingFolder>('set_recording_numbering', numbering),
 	listProcedures: () => invokeHub<ProcedureListing[]>('list_procedures'),
 	startProcedure: (name: string, params: Record<string, unknown>) => invokeHub<RunInfo>('start_procedure', name, params),
 	abortRun: (id: string, force = false) => invokeHub('abort_run', id, force),

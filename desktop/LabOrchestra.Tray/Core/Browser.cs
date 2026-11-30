@@ -15,8 +15,11 @@ public static class Browser
 			foreach (var name in new[] { "Google Chrome", "Microsoft Edge", "Chromium" })
 				foreach (var root in new[] { "/Applications", Path.Combine(LauncherConfig.UserHome, "Applications") })
 				{
-					var program = $"{root}/{name}.app/Contents/MacOS/{name}";
-					if (exists(program)) return (program, [app]);
+					var bundle = $"{root}/{name}.app";
+					// through macOS, never the program inside the bundle: started as our child, macOS counts the browser as a part of this app and
+					// keeps it out of its own profile ("Operation not permitted"), and it ends at once without a window. -n hands --app to a
+					// browser that runs already.
+					if (exists($"{bundle}/Contents/MacOS/{name}")) return ("/usr/bin/open", ["-na", bundle, "--args", app]);
 				}
 			return ("/usr/bin/open", [url]);
 		}
@@ -35,13 +38,20 @@ public static class Browser
 		return ("xdg-open", [url]);
 	}
 
+	/// <summary>Opens the dashboard; throws with what to do when that fails.</summary>
 	public static void Open(string url)
 	{
 		var (program, arguments) = Command(url);
 		if (OperatingSystem.IsWindows() && arguments.Length == 0) { Process.Start(new ProcessStartInfo(program) { UseShellExecute = true })?.Dispose(); return; }
-		var info = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+		// the browser's output is left alone: a pipe that this app stops reading would end a browser that writes to it
+		var viaMac = OperatingSystem.IsMacOS(); // "open" ends at once and says whether it worked
+		var info = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardError = viaMac };
 		foreach (var a in arguments) info.ArgumentList.Add(a);
-		Process.Start(info)?.Dispose();
+		using var process = Process.Start(info) ?? throw new InvalidOperationException($"Could not start {program}");
+		if (!viaMac) return;
+		var errors = process.StandardError.ReadToEndAsync();
+		if (process.WaitForExit(15000) && process.ExitCode != 0)
+			throw new InvalidOperationException($"The browser could not be opened: {errors.Result.Trim()}\n\nThe dashboard is at {url.Split('#')[0]}");
 	}
 
 	public static void OpenFolder(string folder)

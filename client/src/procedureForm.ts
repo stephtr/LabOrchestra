@@ -5,6 +5,12 @@ export type Procedure = { name: string; title: string; doc: string | null; devic
 export type ProcedureListing = Procedure | { file: string; error: string; name?: undefined };
 export type FormValues = Record<string, string | boolean>;
 
+/** The values of a preset as the form shows them (only the parameters the procedure has). */
+export function presetValues(params: ProcedureParam[], given: Record<string, unknown>): FormValues {
+	const known = params.filter((p) => p.name in given).map((p) => ({ ...p, default: given[p.name] }));
+	return initialValues(known);
+}
+
 export function initialValues(params: ProcedureParam[]): FormValues {
 	return Object.fromEntries(
 		params.map((p) => {

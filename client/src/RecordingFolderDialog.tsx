@@ -16,9 +16,10 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 	const [pattern, setPattern] = useState('');
 	const [preview, setPreview] = useState<RecordingFolder | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [numbering, setNumbering] = useState(false); // not ticked before the server has said so
 
 	useEffect(() => {
-		api.getRecordingFolder().then((info) => { setCurrent(info); setPattern(info.pattern); setPreview(info); }, (e: Error) => setError(e.message));
+		api.getRecordingFolder().then((info) => { setCurrent(info); setPattern(info.pattern); setPreview(info); setNumbering(info.numbering === true); }, (e: Error) => setError(e.message));
 	}, []);
 	useEffect(() => {
 		if (!current || current.fixed) return;
@@ -31,7 +32,8 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 
 	async function save(close: () => void) {
 		try {
-			await api.setRecordingFolder(pattern);
+			if (numbering !== current!.numbering) await api.setRecordingNumbering(numbering);
+			if (pattern.trim() !== current!.pattern) await api.setRecordingFolder(pattern);
 			close();
 		} catch (e) {
 			setError((e as Error).message);
@@ -58,6 +60,15 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 							</div>
 						)}
 						{current?.fixed && <p className="text-sm text-warn" data-testid="recording-folder-fixed">It cannot be changed here: it is {current.fixed}.</p>}
+						{current && ( // only with the server’s value: never a box that shows a state nobody has set
+							<label className="flex items-start gap-2 text-sm">
+								<input type="checkbox" data-testid="recording-numbering" className="mt-0.5 size-4" checked={numbering} disabled={!!current.numbering_fixed} onChange={(e) => { setNumbering(e.target.checked); setError(null); }} />
+								<span>
+									Number the files
+									<span className="block text-xs text-faint">{current.numbering_fixed ? `It cannot be changed here: it is ${current.numbering_fixed}.` : `Each recording and snapshot gets the next number of the folder in front, such as “${checked?.next_number ?? 12} scan”. The name may then stay empty.`}</span>
+								</span>
+							</label>
+						)}
 						{checked?.problem && <p className="text-sm text-bad" data-testid="recording-folder-problem">{checked.problem}</p>}
 						{checked?.folder && (
 							<div className="rounded-md bg-ground px-3 py-2 text-sm">
@@ -73,7 +84,7 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 					</DialogBody>
 					<DialogFooter>
 						<Button type="button" variant="ghost" onClick={close}>Cancel</Button>
-						<Button type="submit" variant="primary" data-testid="recording-folder-save" disabled={!current || !!current.fixed || !!checked?.problem || pattern.trim() === current.pattern}>Save</Button>
+						<Button type="submit" variant="primary" data-testid="recording-folder-save" disabled={!current || !!checked?.problem || (pattern.trim() === current.pattern && numbering === current.numbering)}>Save</Button>
 					</DialogFooter>
 				</form>
 			)}
