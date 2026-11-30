@@ -45,6 +45,8 @@ public sealed class App : Application
 		_lifetime = desktop;
 		_lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown; // closing a window never ends the app
 		CreateTray();
+		// ⌘Q or "Quit" in the Dock (there while a window is open), and a logout or shutdown of the computer, arrive here
+		_lifetime.ShutdownRequested += OnShutdownRequested;
 		Dispatcher.UIThread.Post(() => _ = Startup.UiCheck is { } folder ? CheckUiAsync(folder) : BeginAsync());
 		base.OnFrameworkInitializationCompleted();
 	}
@@ -80,8 +82,10 @@ public sealed class App : Application
 	{
 		var closed = new TaskCompletionSource();
 		window.Closed += (_, _) => closed.TrySetResult();
+		MacPresence.WindowOpen(true);
 		window.Show();
 		await Task.Delay(800);
+		if (MacPresence.IsNormalApp == false) throw new InvalidOperationException($"{window.Title}: the app did not become a normal one");
 		var size = window.ClientSize;
 		if (size.Width < 100 || size.Height < 100) throw new InvalidOperationException($"{window.Title} has no size");
 		using (var bitmap = new RenderTargetBitmap(new PixelSize((int)(size.Width * 2), (int)(size.Height * 2)), new Vector(192, 192)))
@@ -94,6 +98,8 @@ public sealed class App : Application
 		Console.WriteLine($"window '{window.Title}' {size.Width:0}x{size.Height:0}, backdrop: {window.ActualTransparencyLevel}");
 		finish();
 		await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		MacPresence.WindowOpen(false);
+		if (MacPresence.IsNormalApp == true) throw new InvalidOperationException($"{window.Title}: the app stayed in the Dock after its window");
 	}
 
 	public static WindowIcon LogoIcon() => new(new Bitmap(AssetLoader.Open(new Uri("avares://LabOrchestra/Assets/icon-64.png"))));
@@ -262,17 +268,39 @@ public sealed class App : Application
 		_lifetime.Shutdown();
 	}
 
+	/// <summary>A quit that does not come from the menu. While a measurement runs it is held and the user is asked, also at a logout. Else the
+	/// server is stopped in order right here and the quit goes on, so that a logout is not held up. (Avalonia does not say which it is.)</summary>
+	private void OnShutdownRequested(object? sender, ShutdownRequestedEventArgs e)
+	{
+		if (_quitting || Startup.UiCheck is not null || _supervisor is null) return;
+		if (_supervisor.Current.Status?.Busy is not null)
+		{
+			e.Cancel = true;
+			_ = Guard(QuitAsync);
+			return;
+		}
+		_quitting = true;
+		_timer?.Stop();
+		var supervisor = _supervisor;
+		Task.Run(supervisor.StopAsync).Wait(TimeSpan.FromSeconds(20)); // not on this thread: it waits here
+	}
+
 	/// <summary>Shows one window at a time and waits until it is closed.</summary>
 	private async Task ShowAsync(Window window)
 	{
 		if (_window is { } open) { open.Activate(); return; }
 		_window = window;
+		MacPresence.WindowOpen(true);
 		var closed = new TaskCompletionSource();
 		window.Icon = LogoIcon();
 		window.Closed += (_, _) => closed.TrySetResult();
 		window.Show();
 		window.Activate();
 		try { await closed.Task; }
-		finally { _window = null; }
+		finally
+		{
+			_window = null;
+			MacPresence.WindowOpen(false);
+		}
 	}
 }

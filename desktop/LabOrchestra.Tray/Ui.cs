@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -115,6 +116,12 @@ public static class Ui
 			surface.Paint(Border.BackgroundProperty, translucent ? "LoTint" : "LoGround");
 		}
 		window.Opened += (_, _) => Fill();
+		// the content covers the title bar (macOS), which would leave nothing to move the window with: every place that is not a control moves it.
+		// Controls take their own clicks, so these never arrive here.
+		surface.PointerPressed += (_, e) =>
+		{
+			if (e.GetCurrentPoint(surface).Properties.IsLeftButtonPressed) window.BeginMoveDrag(e);
+		};
 		Fill();
 		window.Content = surface;
 	}
