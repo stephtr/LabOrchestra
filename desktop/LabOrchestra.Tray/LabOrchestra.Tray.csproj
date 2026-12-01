@@ -28,6 +28,8 @@
 		<Compile Include="../../server/LabOrchestra.Server/ServerConfigFile.cs" Link="Core/ServerConfigFile.cs" />
 		<Compile Include="../../server/LabOrchestra.Server/Network/NetworkNames.cs" Link="Core/NetworkNames.cs" />
 		<AvaloniaResource Include="Assets/*.png" />
+		<!-- whose signature an update needs -->
+		<EmbeddedResource Include="update-keys.json" LogicalName="update-keys.json" />
 	</ItemGroup>
 
 </Project>

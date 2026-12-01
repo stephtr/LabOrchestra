@@ -44,7 +44,7 @@ public static class Commands
 					}
 					return 0;
 				case "autostart-on" or "autostart-off" or "autostart-status":
-					var autostart = new Autostart(Environment.ProcessPath!, ["--hidden", "--config", server.Config.File]);
+					var autostart = new Autostart(InstallLayout.StartPath(Environment.ProcessPath!), ["--hidden", "--config", server.Config.File]);
 					if (command != "autostart-status") autostart.Set(command == "autostart-on");
 					Console.WriteLine(autostart.IsEnabled ? "on" : "off");
 					return 0;

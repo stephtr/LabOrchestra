@@ -5,6 +5,7 @@ on:
   pull_request:
     paths-ignore: ['spikes/**', 'legacy/**', '**.md', '.github/workflows/spikes.yml']
   workflow_dispatch:
+  workflow_call:  # a release (release.yml) runs all of it first
 # a newer run of the same branch makes an older one that is still going pointless
 concurrency:
   group: ci-${{ github.ref }}

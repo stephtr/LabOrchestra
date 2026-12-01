@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- The launcher of an installed LabOrchestra on Windows and Linux (see InstallLayout.cs in the tray app). Compiled to native code: it is
+	     there once, next to the versions, and should be small and start at once. Publishing it needs a C/C++ toolchain. -->
+	<PropertyGroup>
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net11.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<AssemblyName>LabOrchestra</AssemblyName>
+		<RootNamespace>LabOrchestra.Launcher</RootNamespace>
+		<ApplicationIcon>../LabOrchestra.Tray/Assets/icon.ico</ApplicationIcon>
+		<PublishAot>true</PublishAot>
+		<InvariantGlobalization>true</InvariantGlobalization>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Compile Include="../LabOrchestra.Tray/Core/InstallLayout.cs" Link="InstallLayout.cs" />
+	</ItemGroup>
+
+</Project>

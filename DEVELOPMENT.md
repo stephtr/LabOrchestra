@@ -10,6 +10,8 @@ Design and decisions: [CLAUDE.md](CLAUDE.md). Plan: [REWRITE.md](REWRITE.md). Th
 | `python/` | the `laborchestra` package: `Device`, `@action`, worker runner, `connect()` for scripts |
 | `client/` | Vite + React + Tailwind 4 web client |
 | `workspace/` | example workspace with simulators only: two oscilloscopes, waveplates, an RF generator, pressure gauge and turbo pumps, and `views/dashboard.json` (two oscilloscope panes with a strip of compact widgets). Its copies of drivers are checked against `drivers/` by a test |
+| `desktop/` | the tray app and the launcher of an installed LabOrchestra |
+| `packaging/` | makes and tests release packages; `sign/` signs a release |
 | `spikes/` | throwaway experiments of phase 0 |
 
 ## Run it
@@ -226,9 +228,49 @@ python packaging/package.py                       # dist/LabOrchestra-<version>-
 python packaging/smoke.py dist/LabOrchestra-*.tar.gz   # does it work on its own? (on Windows: *.zip)
 ```
 
-Builds for the platform it runs on only (pffft is native code). Needs the .NET SDK, Node with pnpm, uv and a C compiler; fails without pffft. The release folder is self-contained: the server with the .NET runtime, `client/`, `templates/`, `plugins/` (with pffft), the tray app (`LabOrchestra(.exe)` next to the server; `LabOrchestra.app` on macOS), `tools/uv` and `tools/esbuild`, `python/laborchestra-<version>-py3-none-any.whl`, `licenses/` and `release.json` (version, protocol, platform, commit, tool versions). `release.json` marks it as a release: the server then uses only what lies in the folder (`Install.cs`) and never looks for a repository around it; its default workspace is `Documents/LabOrchestra`, which it creates. It never writes into its own folder.
+Builds for the platform it runs on only (pffft is native code). Needs the .NET SDK, Node with pnpm, uv and a C compiler; fails without pffft. The package has the layout of an installed LabOrchestra (`desktop/LabOrchestra.Tray/Core/InstallLayout.cs`):
+
+```
+Windows, Linux:  LabOrchestra(.exe)   launcher (native AOT; starts the tray app of the current version)
+                 current.json         {"version": "0.1.0"}
+                 versions/0.1.0/      the release folder, with the tray app LabOrchestra(.exe) next to LabOrchestra.Server
+macOS:           LabOrchestra.app/Contents/MacOS/LabOrchestra     the tray app
+                 LabOrchestra.app/Contents/Resources/server/      the release folder
+```
+
+An update will leave the launcher (macOS: the bundle's place) where it is, so autostart and shortcuts use that. **Installed copies depend on this layout: changing it needs a new layout number.** The launcher is compiled to native code, which needs the platform's C++ toolchain (Windows: the "Desktop development with C++" tools; Linux: clang and zlib headers). A server without the tray app is `versions/<v>/LabOrchestra.Server`.
+
+The release folder is self-contained: the server with the .NET runtime, `client/`, `templates/`, `plugins/` (with pffft), `tools/uv` and `tools/esbuild`, `python/laborchestra-<version>-py3-none-any.whl`, `licenses/` and `release.json` (version, protocol, platform, commit, tool versions). `release.json` marks it as a release: the server then uses only what lies in the folder (`Install.cs`) and never looks for a repository around it; its default workspace is `Documents/LabOrchestra`, which it creates. It never writes into its own folder.
 
 The version is in three places that a test keeps equal: `server/Directory.Build.props`, `python/pyproject.toml`, `laborchestra.__version__`. The bundled uv is pinned in `packaging/versions.json`, esbuild by the client's lockfile.
 
-**Still needs the network** on the first start of a Python device: the dependencies of `laborchestra` (and of the device) come from PyPI, and a Python may have to be downloaded. Offline installation is not supported yet. **Not signed yet.** CI builds and smoke-tests the three packages (job `package`) and keeps them as artifacts for 14 days.
+## Releasing
+
+How updates work: CLAUDE.md, "Updates". A version file, signed with a key that only the person who releases has, tells installed copies what the newest version is. (The check and the installation are not built yet.) This is **not** Apple or Windows code signing.
+
+**Once: make the keys** (in your own terminal; it asks for a passphrase for each key and shows nothing while you type):
+
+```sh
+dotnet run --project packaging/sign -- keys
+```
+
+The encrypted private keys go to `~/.laborchestra-signing/` (`--folder` for another place, never inside a repository). Back up `release.key.pem` and its passphrase; move `spare.key.pem` offline and delete it from the computer. Commit `desktop/LabOrchestra.Tray/update-keys.json`. Released copies believe only these two keys: without both, they cannot be updated and have to be installed again by hand. If the release key is lost or stolen, sign the next release with the spare, and give that release new keys. Never give a private key or passphrase to CI or to a coding agent.
+
+**Each release:**
+
+1. Set the version (three places, below), commit, then `git tag v0.1.0 && git push origin v0.1.0`. The workflow `release` runs all tests, builds and smoke-tests the three packages and makes a **draft** release. It stops if the tag is not the version or there are no keys.
+2. Get the packages into a new, empty folder and sign them there:
+
+   ```sh
+   gh release download v0.1.0 --dir ~/release-0.1.0
+   dotnet run --project packaging/sign -- sign --packages ~/release-0.1.0 --notes ~/notes.md \
+       --base-url https://github.com/stephtr/LabOrchestra/releases/download/v0.1.0
+   ```
+
+   The tool wants all three platforms from one commit, shows their checksums and compares the commit with your local tag. A version with a suffix (`0.2.0-rc.1`) is signed for the channel `preview` (`preview.json`), which installed copies do not take for a stable one.
+3. Upload and publish: `gh release upload v0.1.0 ~/release-0.1.0/stable.json`, then publish the draft on GitHub (or `gh release edit v0.1.0 --draft=false`). Check a published one with `dotnet run --project packaging/sign -- verify stable.json --packages ~/release-0.1.0`.
+
+**What the signature does not prove:** that the packages were built from the sources. They come from GitHub's machines, and the commit in a package is only what the package says. Someone who controls the GitHub account could change a draft before you sign it. So protect that account (two-factor sign-in), and sign only a draft made by a run for a tag that you pushed.
+
+**Still needs the network** on the first start of a Python device: the dependencies of `laborchestra` (and of the device) come from PyPI, and a Python may have to be downloaded. Offline installation is not supported yet. **No code signing yet.** CI builds and smoke-tests the three packages (job `package`) and keeps them as artifacts for 14 days.
 

@@ -162,7 +162,7 @@ public sealed class App : Application
 		var arguments = new List<string> { "--hidden" };
 		if (Startup.ConfigFile is not null) arguments.AddRange(["--config", Path.GetFullPath(Startup.ConfigFile)]);
 		if (Startup.Arguments.Contains("--server")) arguments.AddRange(["--server", Startup.ServerProgram]);
-		return new Autostart(Environment.ProcessPath!, [.. arguments]);
+		return new Autostart(InstallLayout.StartPath(Environment.ProcessPath!), [.. arguments]);
 	}
 
 	/// <summary>The first start asks its questions; then the server is started (or taken over) and the dashboard opened.</summary>
