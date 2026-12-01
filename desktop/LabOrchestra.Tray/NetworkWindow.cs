@@ -19,10 +19,11 @@ public sealed class NetworkWindow : Window
 	private readonly StackPanel _content = new() { Spacing = 16 };
 	private readonly Func<Task<NetworkStatus>> _renew;
 	private readonly Func<Task<byte[]>> _certificate;
+	private readonly string? _passphrase;
 
-	public NetworkWindow(NetworkStatus? network, Func<Task<NetworkStatus>> renew, Func<Task<byte[]>> certificate)
+	public NetworkWindow(NetworkStatus? network, Func<Task<NetworkStatus>> renew, Func<Task<byte[]>> certificate, string? passphrase)
 	{
-		(_renew, _certificate) = (renew, certificate);
+		(_renew, _certificate, _passphrase) = (renew, certificate, passphrase);
 		Title = "Network Access";
 		Width = 600;
 		SizeToContent = SizeToContent.Height;
@@ -67,7 +68,8 @@ public sealed class NetworkWindow : Window
 				Row(network.Urls.Length > 1 ? "Addresses" : "Address", Selectable(string.Join('\n', network.Urls)), Copy("Copy", url)),
 				Row("Certificate fingerprint (SHA-256)", Selectable(TwoLines(fingerprint)), Copy("Copy", fingerprint)),
 				Row("On a computer with Python or uv", Ui.Text("One command trusts this server there, only if the fingerprint matches.", 12, "LoMuted"), Copy("Copy command", $"uvx --from laborchestra laborchestra trust --url {url} --fingerprint {fingerprint}")),
-				Row("Browser only", Ui.Text("Bring the certificate file there and add it as trusted. Compare the fingerprint it shows.", 12, "LoMuted"), SaveButton())));
+				Row("Browser only", Ui.Text("Bring the certificate file there and add it as trusted. Compare the fingerprint it shows.", 12, "LoMuted"), SaveButton()),
+				Row("Signing in", Ui.Text("The dashboard and scripts on other computers ask for the passphrase. It gives full control: share it only with people who may operate the lab.", 12, "LoMuted"), Copy("Copy passphrase", _passphrase))));
 
 			var renew = Ui.Secondary("Renew certificate…");
 			var sure = false;
@@ -126,12 +128,13 @@ public sealed class NetworkWindow : Window
 	private static SelectableTextBlock Selectable(string text) =>
 		new SelectableTextBlock { Text = text, FontSize = 12, FontFamily = new FontFamily("Menlo, Consolas, monospace"), TextWrapping = TextWrapping.Wrap }.Paint(TextBlock.ForegroundProperty, "LoMuted");
 
-	private Button Copy(string label, string text)
+	private Button Copy(string label, string? text)
 	{
 		var button = Ui.Secondary(label);
+		button.IsEnabled = text is not null;
 		button.Click += async (_, _) =>
 		{
-			if (Clipboard is null) return;
+			if (Clipboard is null || text is null) return;
 			await Clipboard.SetTextAsync(text);
 			button.Content = "Copied";
 		};
