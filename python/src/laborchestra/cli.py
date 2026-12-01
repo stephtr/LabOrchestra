@@ -4,6 +4,7 @@
     laborchestra mcp serve   --url https://lab-pc:5095            a local MCP server (stdio) that forwards to the server's /mcp
     laborchestra mcp install --url https://lab-pc:5095 --token .. sets up Claude Code / Claude Desktop / a project file on this computer
     laborchestra dev devices/gauge.py                              runs a device of the server in this process, to debug it
+    laborchestra new plugin Camera                                 a project for a C# plugin in the workspace of the server on this computer
 
 The token is made on the Devices page of LabOrchestra (AI access) and can be given as ``--token`` or in ``LABORCHESTRA_MCP_TOKEN``.
 Everything the AI may do is decided by the server (its mode and the token's); this program only carries messages.
@@ -24,6 +25,7 @@ import urllib.request
 from pathlib import Path
 
 from . import PROTOCOL, __version__, _tls
+from .errors import LabOrchestraError
 from . import trust as _trust
 
 NAME = "laborchestra"
@@ -195,6 +197,11 @@ def main(argv: list[str] | None = None) -> int:
     install_parser.add_argument("--project", help="folder for --client project (default: here)")
     install_parser.add_argument("--claude", help="path of the claude program (default: found on the PATH)")
     install_parser.add_argument("--desktop-config", help="claude_desktop_config.json (default: where Claude Desktop keeps it)")
+    new = top.add_parser("new", help="make something new in the workspace of the server on this computer").add_subparsers(dest="what", required=True)
+    plugin = new.add_parser("plugin", help="a project for a C# plugin (devices that run inside the server)")
+    plugin.add_argument("name", help="its name, like a C# class: Camera")
+    plugin.add_argument("--url", help="the server (default: the one on this computer)")
+    plugin.add_argument("--token", help="its passphrase (default: read from the server's data folder)")
     top.add_parser("dev", help="run a device of the server in this process, for debugging (see laborchestra dev --help)", add_help=False)
     trusting = top.add_parser("trust", help="trust the certificate of a LabOrchestra server on this computer")
     trusting.add_argument("--url", required=True, help="the server, e.g. https://lab-pc:5443")
@@ -207,6 +214,22 @@ def main(argv: list[str] | None = None) -> int:
 
         return dev.main(given[1:])
     args = parser.parse_args(argv)
+    if args.command == "new":
+        from ._local import find_server
+        from .lab import Lab
+
+        try:
+            url, token = find_server(args.url, args.token)
+            with Lab(url, token, name="cli") as lab:
+                made = lab._run(lab._async._hub.invoke("scaffold_plugin", args.name))
+        except LabOrchestraError as e:
+            print(getattr(e, "message", None) or e, file=sys.stderr)
+            return 1
+        print(f"Created {made['project']}\n\n"
+              f"  cd \"{made['path']}\" && dotnet build     (needs the .NET SDK)\n"
+              f"  The plugin lands in {made['output']}, which the server watches: the driver '{made['driver']}' is there at once.\n"
+              f"  README.md in that folder says how to add the device, replace the plugin while the server runs, and debug it.")
+        return 0
     if args.command == "trust":
         try:
             if args.remove:

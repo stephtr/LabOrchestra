@@ -59,6 +59,7 @@ public static class DriverSchema
 	public static Dictionary<string, object?> Build(string id, Type driver)
 	{
 		var (optionsType, _) = TypesOf(driver);
+		var json = Wire.NewJson();
 		var defaults = Activator.CreateInstance(optionsType)!;
 		var config = optionsType.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanWrite).Select(p =>
 		{
@@ -67,7 +68,7 @@ public static class DriverSchema
 			{
 				["name"] = Wire.Name(p.Name),
 				["type"] = TypeName(p.PropertyType),
-				["default"] = required ? null : Plain.FromJson(JsonSerializer.SerializeToElement(p.GetValue(defaults), Wire.Json)),
+				["default"] = required ? null : Plain.FromJson(JsonSerializer.SerializeToElement(p.GetValue(defaults), json)),
 				["required"] = required,
 			};
 		}).ToList();
@@ -82,7 +83,7 @@ public static class DriverSchema
 			{
 				["name"] = Wire.Name(p.Name!),
 				["type"] = TypeName(p.ParameterType),
-				["default"] = p.HasDefaultValue && p.DefaultValue is not null ? Plain.FromJson(JsonSerializer.SerializeToElement(p.DefaultValue, Wire.Json)) : null,
+				["default"] = p.HasDefaultValue && p.DefaultValue is not null ? Plain.FromJson(JsonSerializer.SerializeToElement(p.DefaultValue, json)) : null,
 				["required"] = !p.HasDefaultValue,
 			}).ToList(),
 		}).ToList();

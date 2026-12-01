@@ -69,7 +69,7 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		Mutate(id, false, e =>
 		{
 			e.Status = status; e.Error = error; e.ActionFailures = 0; e.DegradedBy = null;
-			if (!IsUp(status)) e.ConnectionId = null;
+			if (!IsUp(status)) (e.ConnectionId, e.LocalCall, e.Streams, e.LocalDevice) = (null, null, null, null); // a device of a plugin must not be kept in memory by this
 			return true;
 		});
 

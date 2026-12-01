@@ -109,3 +109,40 @@ def test_the_running_server_starts_all_the_same_and_the_device_says_why(built, p
             assert "SomeLab.Camera.dll needs SDK" in camera()["error"]
     finally:
         stop_server(process, log, tmp_path / "ws", url)
+
+
+def test_a_plugin_builds_against_the_nuget_package_and_loads(built, tmp_path):  # noqa: F811
+    """The package that is to be published: an author who has only it (no repository) can build a plugin, and the server takes it."""
+    import zipfile
+
+    feed = tmp_path / "feed"
+    build(SDK.parent / "LabOrchestra.Sdk", "--no-incremental")
+    done = subprocess.run([DOTNET, "pack", str(SDK), "-c", "Release", "-o", str(feed), "-v", "q", "--nologo"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    package = next(feed.glob("LabOrchestra.Sdk.*.nupkg"))
+    major, minor, _ = sdk_version()
+    assert package.name == f"LabOrchestra.Sdk.{major}.{minor}.0.nupkg"
+    with zipfile.ZipFile(package) as z:
+        names = z.namelist()
+        spec = next(z.read(n).decode() for n in names if n.endswith(".nuspec"))
+    assert any(n.endswith("lib/net11.0/LabOrchestra.Sdk.dll") for n in names) and "README.md" in names and any(n.endswith(".xml") for n in names)
+    assert "<license type=\"expression\">Apache-2.0</license>" in spec and "<authors>LabOrchestra contributors</authors>" in spec
+    assert "@" not in spec.split("<authors>")[0] + spec.split("</authors>")[1].split("<description>")[0]  # nobody's address in it
+
+    project = tmp_path / "plugin"
+    project.mkdir()
+    (project / "SomeLab.Camera.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><RestoreSources>{feed};https://api.nuget.org/v3/index.json</RestoreSources></PropertyGroup>
+  <ItemGroup><PackageReference Include="LabOrchestra.Sdk" Version="{major}.{minor}.0" /></ItemGroup>
+</Project>""")
+    (project / "Camera.cs").write_text(PLUGIN)
+    build(project / "SomeLab.Camera.csproj")
+    plugin_dll = project / "bin" / "Release" / "net11.0" / "SomeLab.Camera.dll"
+    assert plugin_dll.exists()
+    config = workspace_with(tmp_path, plugin_dll)
+    # a copy of the SDK may travel with a plugin (a package reference can copy it): the server uses its own, and the copy is no plugin
+    package_copy = plugin_dll.parent / "LabOrchestra.Sdk.dll"
+    if package_copy.exists():
+        shutil.copy(package_copy, tmp_path / "ws" / "plugins" / "LabOrchestra.Sdk.dll")
+    problems = preflight(config)
+    assert problems == {}, problems

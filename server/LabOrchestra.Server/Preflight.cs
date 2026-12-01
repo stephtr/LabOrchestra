@@ -74,7 +74,8 @@ public static class Preflight
 		if (new PresetStore(folder).List().Problem is { } presets) problems.Add(new("presets", presets));
 
 		var warnings = new Warnings();
-		var drivers = new DriverCatalog([Path.Combine(AppContext.BaseDirectory, "plugins"), Path.Combine(folder, "plugins")], new Logger<DriverCatalog>(warnings));
+		var drivers = new DriverCatalog([new(Path.Combine(AppContext.BaseDirectory, "plugins"), false), new(Path.Combine(folder, "plugins"), false),
+			.. (config["plugin_dirs"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(d => new PluginFolder(Path.GetFullPath(d, folder), false))], new Logger<DriverCatalog>(warnings));
 		problems.AddRange(drivers.Failed.Select(f => new Problem($"plugin:{f.Plugin}", f.Message)));
 
 		var environments = new EnvironmentManager(config, dataDir, logs, new Logger<EnvironmentManager>(warnings));

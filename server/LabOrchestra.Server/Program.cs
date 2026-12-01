@@ -99,8 +99,11 @@ builder.Services.AddSingleton<DeviceRegistry>();
 builder.Services.AddSingleton(sp => new LabOrchestra.Server.Mcp.McpSettings(dataDir));
 builder.Services.AddSingleton<LabOrchestra.Server.Mcp.McpServer>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.ActionInvoker>();
-builder.Services.AddSingleton(sp => new LabOrchestra.Server.Drivers.DriverCatalog(
-	[Path.Combine(AppContext.BaseDirectory, "plugins"), Path.Combine(workspace.Path, "plugins")], sp.GetRequiredService<ILogger<LabOrchestra.Server.Drivers.DriverCatalog>>()));
+// plugins: the server's own folder is loaded as it is; the workspace's and those of plugin_dirs (more folders, separated by ";", for example the
+// build output of a plugin) are watched: a plugin that appears is loaded, and with plugin_reload one that changes is replaced while the server runs
+builder.Services.AddSingleton(sp => new LabOrchestra.Server.Drivers.DriverCatalog(PluginFolders(config, workspace.Path), sp.GetRequiredService<ILogger<LabOrchestra.Server.Drivers.DriverCatalog>>(),
+	reload: bool.TryParse(config["plugin_reload"], out var reloadPlugins) && reloadPlugins, shadowRoot: Path.Combine(dataDir, "plugin-copies")));
+builder.Services.AddHostedService<LabOrchestra.Server.Drivers.PluginReloader>();
 // measured data belongs where people look for it and back it up, not into an application's data folder. A server with a data folder of its own
 // (tests, a second instance) and a source checkout keep everything together there.
 var defaultRecordings = install.IsRelease && config["data_dir"] is null
@@ -242,6 +245,13 @@ app.Lifetime.ApplicationStarted.Register(() =>
 
 app.Run();
 return 0;
+
+static List<LabOrchestra.Server.Drivers.PluginFolder> PluginFolders(IConfiguration config, string workspacePath) =>
+[
+	new(Path.Combine(AppContext.BaseDirectory, "plugins"), Dynamic: false),
+	new(Path.GetFullPath(Path.Combine(workspacePath, "plugins")), Dynamic: true),
+	.. (config["plugin_dirs"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(d => new LabOrchestra.Server.Drivers.PluginFolder(Path.GetFullPath(d, workspacePath), Dynamic: true)),
+];
 
 static string[] WithoutUrls(string[] args)
 {

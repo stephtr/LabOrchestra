@@ -1,0 +1,29 @@
+# {{name}}
+
+A LabOrchestra plugin: the C# driver `{{driver}}` (in `{{name}}Device.cs`). It runs inside the server, for speed; it looks like any other device.
+
+## Build and use
+
+```sh
+dotnet build
+```
+
+This puts `{{name}}.dll` into the `plugins` folder of the workspace. The server watches that folder: a new plugin is loaded at once. Add the device on the Devices page (**Add existing…** with the driver `{{driver}}`) or in `devices.json`:
+
+```json
+{"devices": {"my_{{driver}}": {"driver": "{{driver}}"}}}
+```
+
+## Replacing it while the server runs
+
+Add `"plugin_reload": true` to the server's `config.json`. A plugin that is built again is then replaced: its devices stop, the old code is unloaded, the new one is loaded and they start again. Without it a changed plugin needs a restart of the server. Only a recording going on holds a replacement back. The server loads a copy of the plugin's folder, so a build is never blocked by a file in use.
+
+A vendor library with native code stays loaded until the server ends, and loading a second copy of it may not work for every driver: for those, restart the server.
+
+## Debugging
+
+C# devices run in the server, so the debugger attaches to the server: open this folder in VS Code (with the C# extension), build in Debug (the default: it writes `{{name}}.pdb` next to the dll), start the server, and run the configuration **Attach to LabOrchestra server**. Breakpoints in `{{name}}Device.cs` work; with `plugin_reload` a rebuilt plugin is reloaded and the breakpoints bind again. Errors of a device are in its log on the Devices page, and in the server's console.
+
+## SDK
+
+`sdk/LabOrchestra.Sdk.dll` is the SDK of the LabOrchestra that made this project (Apache-2.0). The server has its own; this one is only to compile against. A plugin built for SDK 1.x works with the later 1.x; a new major version of the SDK needs a rebuild, and the server says so before it is installed. To use a newer SDK, copy the new `LabOrchestra.Sdk.dll` here (it lies next to the server) and build again.
