@@ -26,6 +26,7 @@
 	<ItemGroup>
 		<!-- the format of config.json is the server's: one reader -->
 		<Compile Include="../../server/LabOrchestra.Server/ServerConfigFile.cs" Link="Core/ServerConfigFile.cs" />
+		<Compile Include="../../server/LabOrchestra.Server/Network/NetworkNames.cs" Link="Core/NetworkNames.cs" />
 		<AvaloniaResource Include="Assets/*.png" />
 	</ItemGroup>
 

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, McpInfo, McpToken } from './api';
+import { CopyBlock } from './CopyBlock';
+import { trustCommand, useNetwork } from './network';
 import { Section, TABLE } from './Section';
 import { useStore } from './store';
 import { Button, IconButton, Input, Segmented } from './ui';
@@ -10,27 +12,13 @@ const MODES = [
 	{ value: 'control', label: 'Control', title: 'AI clients can also act: call actions, run procedures, record', testId: 'ai-mode-control' },
 ] as const;
 
-/** A command in a box with a button that copies it. */
-function CopyBlock({ testId, text, note }: { testId: string; text: string; note?: string }) {
-	const [copied, setCopied] = useState(false);
-	return (
-		<div className="mt-2">
-			{note && <p className="mb-1 text-xs text-muted">{note}</p>}
-			<div className="flex items-start gap-2 rounded-md bg-ground p-2.5">
-				<pre data-testid={testId} className="min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs">{text}</pre>
-				<IconButton small icon="copy" label="Copy" onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => undefined)} />
-				{copied && <span className="text-xs text-good">Copied</span>}
-			</div>
-		</div>
-	);
-}
-
 const isLoopback = (address: string) => /^https?:\/\/(localhost|127\.|\[::1\])/i.test(address);
 
 /** What AI clients (Claude and others, over MCP) may do, and how to connect one: on this computer with one click when the browser runs on the
  *  server's computer, on another computer with a command. The server enforces the mode for every call; tokens are shown once and can be revoked. */
 export function AiAccessPanel() {
 	const { epoch } = useStore();
+	const network = useNetwork();
 	const [info, setInfo] = useState<McpInfo | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
@@ -58,6 +46,7 @@ export function AiAccessPanel() {
 
 	const base = (address || info?.url || '').replace(/\/+$/, '');
 	const mcp = `${base}/mcp`;
+	const ownCertificate = network?.fingerprint && network.urls.includes(base) ? network.fingerprint : null;
 	const token = created?.token ?? '';
 	const installMode = info?.mode === 'control' ? 'control' : 'read_only';
 	return (
@@ -114,8 +103,9 @@ export function AiAccessPanel() {
 						<label className="text-xs text-muted" htmlFor="ai-address">Address of this server, as the other computer reaches it</label>
 						<Input id="ai-address" data-testid="ai-address" className="w-72" value={address} onChange={(e) => setAddress(e.target.value)} />
 					</div>
-					{isLoopback(base) && <p className="mt-1 text-xs text-warn">This address only works on this computer: use the name or address of the lab PC, e.g. https://lab-pc:5095.</p>}
+					{isLoopback(base) && <p className="mt-1 text-xs text-warn">This address only works on this computer. For another one, switch network access on (see above) and use that address.</p>}
 					{!isLoopback(base) && base.startsWith('http://') && <p className="mt-1 text-xs text-warn">Not encrypted: outside this computer the token travels in the clear. Use https (TLS) and never expose this to the internet.</p>}
+					{ownCertificate && <CopyBlock testId="ai-cmd-trust" note="First, on the other computer: trust this server’s certificate. For Claude Code connected directly (the second and third way), also set NODE_EXTRA_CA_CERTS to the file that this command names." text={trustCommand(base, ownCertificate)} />}
 					<CopyBlock testId="ai-cmd-installer" note="On the other computer (sets up Claude Code and Claude Desktop where they are installed; needs uv):" text={`uvx --from laborchestra laborchestra mcp install --url ${base} --token ${token} --bridge uvx`} />
 					<CopyBlock testId="ai-cmd-claude" note="Or only Claude Code, without installing anything:" text={`claude mcp add --transport http --scope user laborchestra ${mcp} --header "Authorization: Bearer ${token}"`} />
 					<CopyBlock testId="ai-cmd-mcpjson" note="Or in a project (.mcp.json; the token stays in an environment variable):" text={`{ "mcpServers": { "laborchestra": { "type": "http", "url": "${mcp}", "headers": { "Authorization": "Bearer \${LABORCHESTRA_MCP_TOKEN}" } } } }\nLABORCHESTRA_MCP_TOKEN=${token}`} />

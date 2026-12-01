@@ -12,7 +12,6 @@ import inspect
 import itertools
 import json
 import logging
-import os
 import ssl
 import traceback
 from typing import Any, Awaitable, Callable
@@ -22,6 +21,7 @@ import msgpack
 import websockets
 from websockets.exceptions import InvalidStatus, WebSocketException
 
+from . import _tls
 from .errors import AuthError, ConnectionLost, RemoteError
 
 log = logging.getLogger("laborchestra.hub")
@@ -68,11 +68,10 @@ def _ws_url(url: str) -> str:
 
 
 def _tls_context(url: str):
-    """For wss://: the system's trust, plus the certificate authority (or self-signed certificate) of the lab's server when
-    LABORCHESTRA_CA_FILE names it. None for ws:// (websockets then does not use TLS)."""
+    """For wss://: see :mod:`laborchestra._tls`. None for ws:// (websockets then does not use TLS)."""
     if not url.startswith("wss://"):
         return None
-    return ssl.create_default_context(cafile=os.environ.get("LABORCHESTRA_CA_FILE") or None)
+    return _tls.context(url)
 
 
 def error_text(exc: BaseException) -> str:
@@ -187,10 +186,7 @@ class Hub:
                         for task in background:
                             task.cancel()
             except ssl.SSLCertVerificationError as e:  # waiting will not make the certificate trusted
-                self.fatal = ConnectionError(
-                    f"The server's certificate is not trusted ({e.verify_message}). If the lab uses its own certificate or authority, "
-                    "set LABORCHESTRA_CA_FILE to that certificate file."
-                )
+                self.fatal = ConnectionError(_tls.not_trusted(e.verify_message, self.url))
                 self._connected.set()
                 return
             except InvalidStatus as e:

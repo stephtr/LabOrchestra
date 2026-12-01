@@ -1,4 +1,5 @@
 using LabOrchestra.Server;
+using LabOrchestra.Server.Network;
 
 namespace LabOrchestra.Tray.Core;
 
@@ -54,10 +55,29 @@ public sealed class LauncherConfig
 		}
 	}
 
-	/// <summary>Writes the folders, keeping everything else in the file. The recordings folder may be a pattern with placeholders.</summary>
-	public LauncherConfig Save(string workspace, string recordingsDir)
+	public bool NetworkEnabled => bool.TryParse(Value("network"), out var on) && on;
+	public string? NetworkNamesText => Value("network_names");
+
+	/// <summary>The name of this computer as others would likely use it, for the first-run dialog; empty if it is not usable.</summary>
+	public static string SuggestedNetworkName()
 	{
-		ServerConfigFile.Update(File, new Dictionary<string, string> { ["workspace"] = Path.GetFullPath(workspace), ["recordings_dir"] = Path.GetFullPath(recordingsDir) });
+		try
+		{
+			var name = System.Net.Dns.GetHostName();
+			if (OperatingSystem.IsMacOS() && !name.Contains('.')) name += ".local"; // how a Mac is found on its network
+			return NetworkNames.Parse(name)[0];
+		}
+		catch (Exception e) when (e is InvalidOperationException or System.Net.Sockets.SocketException) { return ""; }
+	}
+
+	/// <summary>Writes what the dialog asks for, keeping everything else in the file. The recordings folder may be a pattern with placeholders.
+	/// The names stay in the file when network access is switched off.</summary>
+	public LauncherConfig Save(string workspace, string recordingsDir, bool network = false, string? networkNames = null)
+	{
+		var settings = new Dictionary<string, string> { ["workspace"] = Path.GetFullPath(workspace), ["recordings_dir"] = Path.GetFullPath(recordingsDir) };
+		if (network || _values.ContainsKey("network")) settings["network"] = network ? "true" : "false";
+		if (network) settings["network_names"] = string.Join(", ", NetworkNames.Parse(networkNames));
+		ServerConfigFile.Update(File, settings);
 		return Load(File);
 	}
 }

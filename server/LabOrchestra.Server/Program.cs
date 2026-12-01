@@ -7,6 +7,7 @@ using LabOrchestra.Server.Recording;
 using LabOrchestra.Server.Streaming;
 using LabOrchestra.Server.Hubs;
 using LabOrchestra.Server.Logging;
+using LabOrchestra.Server.Network;
 using Microsoft.AspNetCore.SignalR;
 using LabOrchestra.Server.Supervision;
 using Microsoft.AspNetCore.Authentication;
@@ -33,12 +34,19 @@ builder.Configuration.AddCommandLine(args);
 var config = builder.Configuration;
 
 var urls = config["urls"] ?? "http://127.0.0.1:5095";
-builder.WebHost.UseUrls(urls);
 var firstUrl = urls.Split(';')[0];
 var workerUrl = Regex.Replace(firstUrl, @"://(\*|\+|0\.0\.0\.0|\[::\])", "://127.0.0.1").TrimEnd('/');
 
 var dataDir = config["data_dir"] ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LabOrchestra");
 var passphrase = TokenService.LoadOrCreatePassphrase(config["passphrase"], dataDir);
+
+// access for other computers is a listener of its own, HTTPS only; the local one stays as it is
+var network = new NetworkAccess(config, dataDir, passphrase, urls);
+builder.WebHost.UseUrls(network.Active ? $"{urls};https://*:{network.Port}" : urls);
+if (network.Active) builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureHttpsDefaults(https => https.ServerCertificateSelector = (_, _) => network.Certificate));
+builder.Services.AddSingleton(network);
+// ASP.NET Core logs every request with its full address, and a browser's WebSocket has the token in it (?access_token=)
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 
 Workspace workspace;
 try
@@ -156,6 +164,19 @@ app.MapGet("/api/protocol", () => new { protocol = Protocol.Current, supported =
 app.UseAuthentication();
 app.UseAuthorization();
 LabOrchestra.Server.Mcp.McpServer.Map(app);
+// the public part of the certificate, for a computer that wants to trust it (what makes that safe is comparing the fingerprint)
+app.MapGet("/api/certificate", (NetworkAccess access) => access.Certificate is { } certificate
+	? Results.File(System.Text.Encoding.ASCII.GetBytes(certificate.ExportCertificatePem() + "\n"), "application/x-pem-file", "laborchestra.crt")
+	: Results.NotFound());
+{
+	var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Network");
+	if (network.Problem is { } problem) log.LogError("Network access does not work, so this computer only: {Problem}", problem);
+	if (network.NewCertificate is { } why) log.LogWarning("A new certificate for the network was made ({Why}). Other computers have to trust it again. Fingerprint: {Fingerprint}", why, ServerCertificate.Fingerprint(network.Certificate!));
+	if (network.Describe()["expires_soon"] is true) log.LogWarning("The certificate for the network runs out on {Date}: renew it and trust the new one on the other computers", network.Certificate!.NotAfter.ToString("yyyy-MM-dd"));
+	foreach (var address in urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+		if (Uri.TryCreate(Regex.Replace(address, @"://(\*|\+)", "://0.0.0.0"), UriKind.Absolute, out var uri) && uri.Scheme == "http" && !uri.IsLoopback)
+			log.LogWarning("The setting urls makes {Address} reachable without encryption: tokens travel readable over the network. Use network access instead", address);
+}
 LocalControl.Map(app, passphrase);
 app.MapHub<DeviceHub>("/hub/devices");
 app.MapHub<ControlHub>("/hub/control");
@@ -189,6 +210,12 @@ app.Lifetime.ApplicationStarted.Register(() =>
 {
 	Console.WriteLine($"\nLabOrchestra is running at {firstUrl}");
 	Console.WriteLine($"Login: {firstUrl}/#token={passphrase}");
+	if (network.Active)
+	{
+		Console.WriteLine($"Other computers: {string.Join(", ", network.Names.Select(n => NetworkNames.Url(n, network.Port)))}");
+		Console.WriteLine($"Certificate fingerprint (SHA-256): {ServerCertificate.Fingerprint(network.Certificate!)}");
+	}
+	else if (network.Problem is not null) Console.WriteLine($"Network access does not work: {network.Problem}");
 	Console.WriteLine($"Workspace: {workspace.Path} ({(workspace.HasDevicesFile ? $"{workspace.Devices.Count} device(s)" : "no devices.json yet")})");
 	Console.WriteLine($"Recordings: {app.Services.GetRequiredService<RecordingDirectory>().Pattern}");
 	if (configFile is not null) Console.WriteLine($"Settings: {Path.GetFullPath(configFile)}{(File.Exists(configFile) ? "" : " (not there yet: defaults)")}");

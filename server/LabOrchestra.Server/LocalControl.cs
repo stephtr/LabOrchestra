@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using LabOrchestra.Server.Auth;
 using LabOrchestra.Server.Devices;
+using LabOrchestra.Server.Network;
 using LabOrchestra.Server.Recording;
 using Microsoft.AspNetCore.Authorization;
 
@@ -20,7 +21,7 @@ public static class LocalControl
 		var codes = new ConcurrentDictionary<string, DateTimeOffset>(); // code -> until when it may be used, once
 		var signedIn = new AuthorizeAttribute { Roles = Roles.Client };
 
-		app.MapGet("/api/status", (DeviceRegistry registry, RecordingService recordings, RecordingDirectory folders, Procedures.ProcedureService procedures, Workspace workspace) =>
+		app.MapGet("/api/status", (DeviceRegistry registry, RecordingService recordings, RecordingDirectory folders, Procedures.ProcedureService procedures, Workspace workspace, NetworkAccess network) =>
 		{
 			var devices = registry.All();
 			var recording = recordings.Status();
@@ -34,6 +35,7 @@ public static class LocalControl
 				["recording"] = recording.TryGetValue("name", out var name) ? name : null,
 				["runs_active"] = procedures.List(100).Count(r => r.GetValueOrDefault("ended") is null),
 				["devices"] = devices.Count,
+				["network"] = network.Describe(),
 				["devices_failing"] = devices.Where(d => (string?)d.Value["status"] is "error" or "degraded").Select(d => d.Key).Order().ToList(),
 			});
 		}).RequireAuthorization(signedIn);
@@ -44,6 +46,15 @@ public static class LocalControl
 			log.LogInformation("Shutdown requested through /api/shutdown");
 			_ = Task.Run(lifetime.StopApplication); // answered at once; the caller then waits for the process to end
 			return Results.Accepted();
+		}).RequireAuthorization(signedIn);
+
+		app.MapPost("/api/certificate/renew", (HttpContext http, NetworkAccess network, ILogger<Program> log) =>
+		{
+			if (!IsLocal(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+			try { network.Renew(); }
+			catch (InvalidOperationException e) { return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status409Conflict); }
+			log.LogWarning("The certificate for the network was renewed: other computers have to trust the new one");
+			return Results.Json(network.Describe());
 		}).RequireAuthorization(signedIn);
 
 		app.MapPost("/api/login-code", (HttpContext http) =>

@@ -8,6 +8,7 @@ internal sealed record WatchLine(string state, int? pid, string? error);
 
 /// <summary>The JSON of the commands, made at build time: a trimmed app cannot find the fields of a type while it runs.</summary>
 [JsonSerializable(typeof(ServerStatus))]
+[JsonSerializable(typeof(NetworkStatus))]
 [JsonSerializable(typeof(StatusLine))]
 [JsonSerializable(typeof(WatchLine))]
 internal sealed partial class CommandJson : JsonSerializerContext;

@@ -26,13 +26,16 @@ fs.writeFileSync(
 	path.join(dir, 'workspace/devices.json'),
 	JSON.stringify({ devices: { pressure: { file: 'devices/demo_pressure.py', config: { noise: 0 } } } }),
 );
-const port = await new Promise((resolve) => {
+const freePort = () => new Promise((resolve) => {
 	const s = net.createServer().listen(0, '127.0.0.1', () => {
 		const p = s.address().port;
 		s.close(() => resolve(p));
 	});
 });
+const port = await freePort();
 const url = `http://127.0.0.1:${port}`;
+const networkPort = await freePort();
+const networkUrl = `https://localhost:${networkPort}`; // what another computer would use
 
 // "Open in editor" starts a program on the server's computer: a stand-in that writes down what it was asked to open
 const editorLog = path.join(dir, 'editor.log');
@@ -52,6 +55,9 @@ function startServer() {
 			LABORCHESTRA_CLAUDE_DESKTOP_CONFIG: path.join(dir, 'claude_desktop_config.json'), // "Set up Claude Desktop" writes here, not into the real settings
 			LABORCHESTRA_CLAUDE: editor, // and a stand-in for the `claude` program
 			LABORCHESTRA_HISTORY_INTERVAL_S: '0.3', // the history widgets have something to show within a test
+			LABORCHESTRA_NETWORK: 'true',
+			LABORCHESTRA_NETWORK_NAMES: 'localhost',
+			LABORCHESTRA_NETWORK_PORT: String(networkPort),
 		},
 		stdio: ['ignore', 'pipe', 'pipe'],
 	});
@@ -308,6 +314,8 @@ try {
 	await page.getByTestId('token-create').click();
 	const command = await text('token-command');
 	assert.match(command, /--id far_gauge .*--token lo_/);
+	assert.ok(command.includes(`--url ${networkUrl} `), command); // the address that works from the other machine, not the local one
+	assert.ok((await text('token-trust')).includes(`laborchestra trust --url ${networkUrl} --fingerprint `));
 	assert.ok(!fs.readFileSync(path.join(dir, 'data', 'tokens.json'), 'utf8').includes(command.split('--token ')[1].trim())); // only a hash is kept
 	const tokenRow = page.locator('[data-testid^="token-"]', { hasText: 'lab PC 2' }).first();
 	await tokenRow.waitFor();
@@ -651,6 +659,7 @@ try {
 	await addWidget('positioner', 'stages', 1);
 	await addWidget('frequency', 'rf', 0);
 	await addWidget('turbo_pump', 'turbo', 1);
+	script('lab.stages.wait_ready(60)'); // typing into a stage that is still starting would be refused
 	const positionInput = page.getByTestId('positioner-input-stages-1');
 	await positionInput.fill('42.5');
 	await positionInput.press('Enter');
@@ -1192,6 +1201,27 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('row-gauge_upload').waitFor({ state: 'detached' });
 	ok('background services: own section, off the dashboards, a warning in the header when one fails');
 
+	// network access: the panel says what another computer needs, and the dashboard works over the encrypted address
+	await page.getByTestId('nav-devices').click();
+	assert.equal(await text('network-urls'), networkUrl);
+	const fingerprint = (await text('network-fingerprint')).trim();
+	assert.match(fingerprint, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+	assert.ok((await text('network-trust')).includes(`--url ${networkUrl} --fingerprint ${fingerprint}`));
+	const certificate = await (await fetch(`${url}${await page.getByTestId('network-download').getAttribute('href')}`)).text();
+	assert.match(certificate, /^-----BEGIN CERTIFICATE-----/);
+	assert.equal(await page.getByTestId('network-warning').count(), 0);
+	// (this test's browser does not trust the certificate; what is looked at here is that page, hubs and the origin check work over https)
+	const elsewhere = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+	const sockets = [];
+	elsewhere.on('websocket', (socket) => sockets.push(socket.url()));
+	await elsewhere.goto(`${networkUrl}/#token=${PASSPHRASE}`);
+	await elsewhere.getByTestId('edit-toggle').waitFor();
+	await elsewhere.getByTestId('nav-devices').click();
+	await elsewhere.getByTestId('row-pressure').waitFor();
+	assert.ok(sockets.some((s) => s.startsWith(`wss://localhost:${networkPort}/hub/control`)), sockets.join(' '));
+	await elsewhere.context().close();
+	ok('network access: address, fingerprint and certificate for other computers; the dashboard works over https');
+
 	// AI access: off by default; one click sets up an AI client on this computer; a command for another computer; the server holds the line
 	await page.getByTestId('nav-devices').click();
 	const mcpCall = async (token, method = 'tools/list') => fetch(`${url}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method }) });
@@ -1211,7 +1241,9 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('ai-token-create').click();
 	await page.getByTestId('ai-created').waitFor();
 	const installer = await text('ai-cmd-installer');
-	assert.match(installer, /^uvx --from laborchestra laborchestra mcp install --url http:\/\/127\.0\.0\.1:\d+ --token lo_\S+ --bridge uvx$/);
+	assert.match(installer, /^uvx --from laborchestra laborchestra mcp install --url https:\/\/localhost:\d+ --token lo_\S+ --bridge uvx$/); // the network address, offered by itself
+	assert.match(await text('ai-cmd-trust'), /laborchestra trust --url https:\/\/localhost:\d+ --fingerprint [0-9A-F:]{95}$/);
+	await page.getByTestId('ai-address').fill(url);
 	assert.match(await text('ai-cmd-claude'), /claude mcp add --transport http --scope user laborchestra http:\/\/127\.0\.0\.1:\d+\/mcp --header "Authorization: Bearer lo_/);
 	assert.match(await page.getByTestId('ai-created').textContent(), /only works on this computer/); // the address must be changed for another computer
 	await page.getByTestId('ai-address').fill('https://lab-pc:5095');

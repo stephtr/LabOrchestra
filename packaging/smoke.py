@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -76,7 +77,11 @@ def check_tray(app: Path, temporary: Path, environment: dict) -> None:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     config = temporary / "tray-config.json"
-    config.write_text(f'{{"version": 1, "urls": "http://127.0.0.1:{port}", "workspace": "tray-workspace", "recordings_dir": "tray-recordings", "data_dir": "tray-data"}}')
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        network_port = s.getsockname()[1]
+    config.write_text(f'{{"version": 1, "urls": "http://127.0.0.1:{port}", "workspace": "tray-workspace", "recordings_dir": "tray-recordings", "data_dir": "tray-data", '
+                      f'"network": "true", "network_names": "localhost", "network_port": "{network_port}"}}')
 
     def command(name: str) -> str:
         done = subprocess.run([str(program), "--command", name, "--config", str(config)], capture_output=True, text=True, timeout=120, env=environment, cwd=temporary / "elsewhere")
@@ -88,6 +93,11 @@ def check_tray(app: Path, temporary: Path, environment: dict) -> None:
         command("start")
         check('"probe":"Running"' in command("status"), "the tray app of the release starts its server")
         check("/#login=" in command("login-url"), "and gets a one-time login link")
+        # the network listener of the release, with the certificate it made itself (each system loads and serves it in its own way)
+        certificate = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/certificate", timeout=20).read().decode()
+        believing_only_it = ssl.create_default_context(cadata=certificate)
+        with urllib.request.urlopen(f"https://localhost:{network_port}/api/protocol", timeout=30, context=believing_only_it) as response:
+            check(response.status == 200, "it serves other computers over https with its own certificate")
     finally:
         command("stop")
     check('"probe":"Nothing"' in command("status"), "and stops it")

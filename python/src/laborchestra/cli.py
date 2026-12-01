@@ -1,5 +1,6 @@
-"""The ``laborchestra`` command: connects AI clients to a LabOrchestra server over MCP.
+"""The ``laborchestra`` command: trusts a server's certificate, and connects AI clients to a LabOrchestra server over MCP.
 
+    laborchestra trust       --url https://lab-pc:5443 --fingerprint AB:CD:..   trust the server's certificate (once per computer)
     laborchestra mcp serve   --url https://lab-pc:5095            a local MCP server (stdio) that forwards to the server's /mcp
     laborchestra mcp install --url https://lab-pc:5095 --token .. sets up Claude Code / Claude Desktop / a project file on this computer
 
@@ -20,6 +21,9 @@ import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from . import _tls
+from . import trust as _trust
 
 NAME = "laborchestra"
 TOKEN_ENV = "LABORCHESTRA_MCP_TOKEN"
@@ -65,13 +69,14 @@ def forward(url: str, token: str, line: str, context: ssl.SSLContext | None = No
         why = {401: "The token was not accepted: make a new one on the Devices page of LabOrchestra (AI access).", 403: str(detail)}.get(e.code, f"HTTP {e.code}: {detail}")
         return [json.dumps(_error(message_id, -32000, why))] if message_id is not None else []
     except (urllib.error.URLError, OSError) as e:
-        text = f"Cannot reach LabOrchestra at {url}: {getattr(e, 'reason', e)}"
+        reason = getattr(e, "reason", e)
+        text = _tls.not_trusted(reason.verify_message, url) if isinstance(reason, ssl.SSLCertVerificationError) else f"Cannot reach LabOrchestra at {url}: {reason}"
         return [json.dumps(_error(message_id, -32000, text))] if message_id is not None else []
 
 
 def serve(url: str, token: str, ca_file: str | None = None, stdin=None, stdout=None) -> int:
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
-    context = ssl.create_default_context(cafile=ca_file or os.environ.get("LABORCHESTRA_CA_FILE")) if url.startswith("https") else None
+    context = _tls.context(url, ca_file) if url.startswith("https") else None
     lock = threading.Lock()
     workers: list[threading.Thread] = []
 
@@ -188,7 +193,25 @@ def main(argv: list[str] | None = None) -> int:
     install_parser.add_argument("--project", help="folder for --client project (default: here)")
     install_parser.add_argument("--claude", help="path of the claude program (default: found on the PATH)")
     install_parser.add_argument("--desktop-config", help="claude_desktop_config.json (default: where Claude Desktop keeps it)")
+    trusting = top.add_parser("trust", help="trust the certificate of a LabOrchestra server on this computer")
+    trusting.add_argument("--url", required=True, help="the server, e.g. https://lab-pc:5443")
+    trusting.add_argument("--fingerprint", help="SHA-256 fingerprint, as the LabOrchestra computer shows it")
+    trusting.add_argument("--remove", action="store_true", help="stop trusting it")
+    trusting.add_argument("--python-only", action="store_true", help="do not change the system's trust (browsers)")
     args = parser.parse_args(argv)
+    if args.command == "trust":
+        try:
+            if args.remove:
+                _trust.untrust(args.url, system=not args.python_only)
+            elif not args.fingerprint:
+                print("--fingerprint is needed: read it on the LabOrchestra computer (tray menu, Network Access).", file=sys.stderr)
+                return 2
+            else:
+                _trust.trust(args.url, args.fingerprint, system=not args.python_only)
+        except (_trust.TrustError, ValueError, OSError) as e:
+            print(e, file=sys.stderr)
+            return 1
+        return 0
     if args.action == "serve":
         token = args.token or os.environ.get(TOKEN_ENV)
         if not token:
