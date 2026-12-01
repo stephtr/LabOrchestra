@@ -35,6 +35,7 @@ public sealed class WorkerSupervisor(
 	private readonly Dictionary<string, Runner> _runners = new();
 	private readonly SemaphoreSlim _gate = new(1, 1);
 	private readonly Dictionary<string, DateTime> _loaded = new(); // the time of the file each worker started from
+	private readonly HashSet<string> _held = new(); // devices that run in an editor: no worker of ours, and nothing restarts them
 	private CancellationToken _stop;
 
 	private readonly CancellationTokenSource _stopDevices = new();
@@ -58,6 +59,55 @@ public sealed class WorkerSupervisor(
 		log.LogInformation("All workers stopped");
 	}
 
+	private bool IsHeldCore(string id) { lock (_held) return _held.Contains(id); }
+
+	public bool IsHeld(string id) => IsHeldCore(id);
+
+	/// <summary>The device is to run in an editor (see EditorSessions): its worker ends and nothing starts a new one until <see cref="ReleaseAsync"/>.
+	/// What the editor then connects as is the device; the server does not tell the two apart.</summary>
+	public async Task HoldAsync(string id)
+	{
+		await _gate.WaitAsync();
+		try
+		{
+			if (!_runners.TryGetValue(id, out var runner)) throw new InvalidOperationException($"There is no device '{id}'");
+			lock (_held) if (!_held.Add(id)) throw new InvalidOperationException($"The device '{id}' runs in an editor already");
+			await StopRunnerAsync(id); // its hardware is free when this returns
+			var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stop);
+			_runners[id] = new Runner(runner.Config, runner.Signature, cancel, Task.Run(() => SuperviseHeldAsync(id, cancel.Token), CancellationToken.None));
+			registry.SetHeld(id, true);
+			logs.Add($"device:{id}", "INFO", "supervisor", "The device runs in an editor now: the server does not start a worker of its own");
+		}
+		finally { _gate.Release(); }
+	}
+
+	/// <summary>The editor is done: the server starts the device again from devices.json.</summary>
+	public async Task ReleaseAsync(string id)
+	{
+		await _gate.WaitAsync();
+		try
+		{
+			lock (_held) if (!_held.Remove(id)) return;
+			await StopRunnerAsync(id);
+			tokens.RevokeDeviceTokens(id);
+			registry.SetHeld(id, false);
+			if (!workspace.Devices.TryGetValue(id, out var device)) { registry.Remove(id); return; }
+			logs.Add($"device:{id}", "INFO", "supervisor", "The editor is done: starting the device again");
+			StartRunner(id, device, SignatureOf(device));
+		}
+		finally { _gate.Release(); }
+	}
+
+	private static string SignatureOf(DeviceConfig device) => JsonSerializer.Serialize(device with { Description = null, AutoRestart = null }); // neither restarts anything
+
+	private async Task SuperviseHeldAsync(string id, CancellationToken stop)
+	{
+		registry.Declare(id);
+		registry.SetStatus(id, "waiting", "Waiting for the editor: start the device with “laborchestra dev” (or its debug configuration in VS Code)");
+		try { await Task.Delay(Timeout.Infinite, stop); } catch (OperationCanceledException) { }
+		registry.SetStatus(id, "stopped");
+	}
+
 	/// <summary>Notices when a device's file changed after its worker started; with auto_restart the device starts again.</summary>
 	private async Task WatchSourcesAsync(CancellationToken stop)
 	{
@@ -70,6 +120,7 @@ public sealed class WorkerSupervisor(
 			{
 				foreach (var (id, runner) in _runners)
 				{
+					if (IsHeldCore(id)) continue; // the editor has its own copy of the file
 					if (runner.Config.File is null || !_loaded.TryGetValue(id, out var loaded)) continue;
 					var path = Path.GetFullPath(runner.Config.File, workspace.Path);
 					var now = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : loaded;
@@ -98,13 +149,16 @@ public sealed class WorkerSupervisor(
 			var wanted = workspace.Devices;
 			foreach (var id in _runners.Keys.Except(wanted.Keys).ToList())
 			{
+				lock (_held) _held.Remove(id);
+				registry.SetHeld(id, false);
 				await StopRunnerAsync(id);
 				registry.Remove(id);
 				log.LogInformation("Device {Device} removed", id);
 			}
 			foreach (var (id, device) in wanted)
 			{
-				var signature = JsonSerializer.Serialize(device with { Description = null, AutoRestart = null }); // neither restarts anything
+				var signature = SignatureOf(device);
+				if (IsHeldCore(id)) continue; // what the device is when the editor is done is read then
 				if (_runners.TryGetValue(id, out var running))
 				{
 					if (running.Signature == signature) continue;
@@ -123,6 +177,7 @@ public sealed class WorkerSupervisor(
 		try
 		{
 			if (!_runners.TryGetValue(id, out var runner)) return false;
+			if (IsHeldCore(id)) throw new InvalidOperationException($"The device '{id}' runs in an editor: end that first (the debugger, or “Stop editing” on its card)");
 			logs.Add($"device:{id}", "INFO", "supervisor", "Restart requested");
 			await StopRunnerAsync(id);
 			StartRunner(id, runner.Config, runner.Signature);
@@ -262,7 +317,7 @@ public sealed class WorkerSupervisor(
 	}
 
 	/// <summary>The options as JSON; {"secret": "name"} is replaced by the secret's value.</summary>
-	private string ResolveConfig(DeviceConfig device)
+	public string ResolveConfig(DeviceConfig device)
 	{
 		var resolved = new Dictionary<string, object?>();
 		foreach (var (key, value) in device.Config ?? [])

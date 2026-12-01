@@ -44,6 +44,8 @@ public sealed class ControlHub(
 	DeviceRegistry registry,
 	Network.NetworkAccess network,
 	UpdateNotices updates,
+	EditorSessions editor,
+	VsCodeSetup vsCode,
 	LogStore logs,
 	SecretStore secrets,
 	DeviceCatalog catalog,
@@ -175,8 +177,62 @@ public sealed class ControlHub(
 	[HubMethodName("restart_device")]
 	public async Task RestartDevice(string device)
 	{
-		if (!await supervisor.RestartAsync(device))
-			throw new HubException(Errors.Json("LookupError", $"Device '{device}' does not exist"));
+		try
+		{
+			if (!await supervisor.RestartAsync(device))
+				throw new HubException(Errors.Json("LookupError", $"Device '{device}' does not exist"));
+		}
+		catch (InvalidOperationException e) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+	}
+
+	// --- a device that runs in an editor (laborchestra dev; see EditorSessions) -----------------------------------------
+	private void RequireLocal()
+	{
+		if (!IsLocalCaller()) throw new HubException(Errors.Json("PermissionError", "A device runs in an editor on this server's own computer only"));
+	}
+
+	private static HubException EditorError(Exception e) => new(Errors.Json(e is ArgumentException ? "ValueError" : "RuntimeError", e.Message));
+
+	/// <summary>Which device a file is, and the Python that runs it (the environment is made if needed). Changes nothing.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("prepare_editor_session")]
+	public async Task<Dictionary<string, object?>> PrepareEditorSession(string? file, string? id)
+	{
+		RequireLocal();
+		try { return await editor.PrepareAsync(file, id, Context.ConnectionAborted); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw EditorError(e); }
+	}
+
+	/// <summary>The device is run by the editor's process <paramref name="pid"/> from now on; the server's own worker stops.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("begin_editor_session")]
+	public async Task<Dictionary<string, object?>> BeginEditorSession(string id, int pid)
+	{
+		RequireLocal();
+		try { return await editor.BeginAsync(id, pid); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw EditorError(e); }
+	}
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("end_editor_session")]
+	public async Task EndEditorSession(string id)
+	{
+		RequireLocal();
+		await editor.EndAsync(id, "ended on request", waitForEditor: true);
+	}
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("editor_session_active")]
+	public bool EditorSessionActive(string id) => editor.IsActive(id);
+
+	/// <summary>Writes the debug configurations of the Python devices into the workspace's .vscode/launch.json.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("setup_vscode")]
+	public async Task<Dictionary<string, object?>> SetupVsCode()
+	{
+		RequireLocal();
+		try { return await vsCode.WriteAsync(Context.ConnectionAborted); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw EditorError(e); }
 	}
 
 	private static HubException DeviceFileError(Exception e) => new(Errors.Json(e is ArgumentException ? "ValueError" : "DeviceFileError", e.Message));

@@ -276,6 +276,17 @@ try {
 	assert.ok(!('second_gauge' in devicesFile()) && 'pressure' in devicesFile());
 	ok('device removed');
 
+	// a device that runs in an editor ("laborchestra dev", which a debugger starts): the page says so, and ending it brings the server's worker back
+	const editor = spawn(python, ['-m', 'laborchestra.dev', '--id', 'pressure', '--url', url, '--token', PASSPHRASE], { stdio: 'ignore' });
+	const editorEnded = new Promise((resolve) => editor.once('exit', resolve));
+	await page.getByTestId('row-in-editor-pressure').waitFor({ timeout: 60_000 });
+	await waitText('row-status-pressure', 'ready');
+	script("lab._run(lab._async._hub.invoke('end_editor_session', 'pressure'))"); // "Stop editing"
+	await editorEnded;
+	await page.getByTestId('row-in-editor-pressure').waitFor({ state: 'detached' });
+	await waitText('row-status-pressure', 'ready');
+	ok('a device that runs in an editor is marked, and the server takes it back when that ends');
+
 	// "New device": a file from a template, registered, running simulated
 	await page.getByTestId('new-device').click();
 	await page.getByTestId('template-frequency_generator').check();

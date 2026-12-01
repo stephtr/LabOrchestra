@@ -35,6 +35,8 @@ export type DeviceInfo = {
 	revision: number;
 	/** The device file changed after the device started. */
 	changed?: boolean;
+	/** The device runs in somebody's editor (laborchestra dev), not in a worker of the server. */
+	in_editor?: boolean;
 	/** Counts every change on the server; a snapshot that is older than what we have is ignored. */
 	version?: number;
 };

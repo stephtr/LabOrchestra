@@ -61,6 +61,17 @@ See `drivers/` for real ones and `workspace/devices/demo_pressure.py` for the sm
 - `self.lab["other"].state`, `self.lab["other"].some_action(...)` (blocks until done), `.wait_ready()`, `.wait_for(lambda state: ...)` talk to other devices; the same works in scripts.
 - Offer `simulate = False` so that the device can run without its instrument; say so in the state (`simulated`).
 
+### Debugging a Python device in an editor
+
+`laborchestra dev devices/gauge.py` runs the device **in your own process**, attached to the running server (on the server's own computer): a debugger can stop in it, and its prints and tracebacks appear in that terminal. This is also what a coding agent runs to see an error at once. The server's own worker of that device stops meanwhile (a port cannot be opened twice), nothing restarts it, the dashboard marks it "in editor" (with "stop editing"), and when the process ends, also when it is killed, the server starts its worker again. The options (secrets resolved) and saved settings are the device's; the device runs in the Python environment the server made for it (`dev` starts that one if it was started with another).
+
+```sh
+laborchestra dev devices/gauge.py          # --id <device> if several devices use the file, or no file with --id
+laborchestra dev --setup-vscode            # a "LabOrchestra: debug <id>" configuration per Python device in <workspace>/.vscode/launch.json
+```
+
+In VS Code: Run and Debug, pick the configuration, F5. The configurations name the device's interpreter (an absolute path: do not commit `.vscode/` to a shared repository). A `launch.json` with comments is not rewritten (the entries to add are printed). The server finds its address and passphrase from the settings file of the tray app (`LABORCHESTRA_CONFIG_FILE`, or `--url` and `--token`, for another place). While the debugger is stopped, the server may drop the connection (its pings are not answered): the device shows "reconnecting" and registers again when you go on. Code: `python/src/laborchestra/dev.py`, server `Supervision/EditorSessions.cs` and `VsCodeSetup.cs`. A C# device runs inside the server: attach the debugger to the server.
+
 ## C# devices, streams and the oscilloscope
 
 **The SDK's version** (`server/LabOrchestra.Sdk/LabOrchestra.Sdk.csproj`) is its own and is what a built plugin depends on. Changing the SDK means choosing: an addition that leaves built plugins working (new members that have a default; **not** a changed signature, an added optional parameter or a new abstract member) raises the **minor**; anything else raises the **major**, and every plugin has to be rebuilt, which users are told before they update (say it in the release notes too). Leave the version alone if the SDK did not change. Nothing checks this choice yet. Until the first public release the SDK stays 1.0.0 while it changes.
