@@ -663,7 +663,10 @@ try {
 	const positionInput = page.getByTestId('positioner-input-stages-1');
 	await positionInput.fill('42.5');
 	await positionInput.press('Enter');
-	await page.waitForFunction(() => document.querySelector('[data-testid="positioner-input-stages-1"]')?.value === '42.5');
+	await page.waitForFunction(() => document.querySelector('[data-testid="positioner-input-stages-1"]')?.value === '42.5').catch((e) => {
+		console.log('the stage, when its widget did not show the new position:', script('print(lab.stages.state)'), script("print(lab.events('stages', 'action')[-3:])"));
+		throw e;
+	});
 	assert.equal(script("print(lab.stages.state['channels'][1]['target_position'])"), '42.5');
 	await page.getByLabel('Step up').click();
 	await page.waitForFunction(() => document.querySelector('[data-testid="positioner-input-stages-1"]')?.value === '43.5');

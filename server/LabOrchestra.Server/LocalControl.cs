@@ -15,6 +15,7 @@ public static class LocalControl
 	private static readonly TimeSpan CodeLifetime = TimeSpan.FromSeconds(60);
 
 	public sealed record LoginRequest(string? Code);
+	public sealed record FolderRequest(string? Pattern);
 
 	public static void Map(WebApplication app, string passphrase)
 	{
@@ -48,6 +49,14 @@ public static class LocalControl
 			return Results.Accepted();
 		}).RequireAuthorization(signedIn);
 
+		// the tray app wrote new settings: taken over without a restart, so devices, recordings and local connections stay as they are
+		app.MapPost("/api/network/reload", async (HttpContext http, NetworkReload reload, ILogger<Program> log) =>
+		{
+			if (!IsLocal(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+			try { return Results.Json(await reload.ApplyAsync(log)); }
+			catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException) { return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status409Conflict); }
+		}).RequireAuthorization(signedIn);
+
 		app.MapPost("/api/certificate/renew", (HttpContext http, NetworkAccess network, ILogger<Program> log) =>
 		{
 			if (!IsLocal(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -55,6 +64,18 @@ public static class LocalControl
 			catch (InvalidOperationException e) { return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status409Conflict); }
 			log.LogWarning("The certificate for the network was renewed: other computers have to trust the new one");
 			return Results.Json(network.Describe());
+		}).RequireAuthorization(signedIn);
+
+		// the same as in the browser, for the tray app's settings
+		app.MapPost("/api/recordings-folder", (HttpContext http, FolderRequest request, RecordingDirectory folders) =>
+		{
+			if (!IsLocal(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+			try
+			{
+				folders.Set(request.Pattern ?? "");
+				return Results.Json(folders.Describe());
+			}
+			catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status409Conflict); }
 		}).RequireAuthorization(signedIn);
 
 		app.MapPost("/api/login-code", (HttpContext http) =>

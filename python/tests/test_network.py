@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import laborchestra
-from helpers import DEVICES, PASSPHRASE, build_server, free_port, launch
+from helpers import DEVICES, PASSPHRASE, build_server, free_port, launch, wait_for
 from laborchestra import _tls, cli, trust
 
 
@@ -39,7 +39,7 @@ class Server:
         self.process = None
 
     def __enter__(self):
-        env = {f"LABORCHESTRA_{name.upper()}": value for name, value in self.settings.items()}
+        env = {f"LABORCHESTRA_{name.upper()}": value for name, value in self.settings.items() if value}  # an empty one would override config.json
         self.process, self.log = launch(self.workspace, self.data, self.local, env=env)
         return self
 
@@ -127,6 +127,68 @@ def test_the_certificate_is_not_an_authority_and_is_kept_until_it_has_to_change(
         assert trust.fingerprint(trust.fetch(server.url)) == renewed["fingerprint"], "served at once, without a restart"
         with pytest.raises(Exception, match="not trusted"):
             laborchestra.connect(server.url, PASSPHRASE, timeout=10)
+
+
+def test_network_settings_apply_while_running_without_disturbing_anything(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text('{"version": 1}')
+    with Server(tmp_path, network="", network_names="", network_port="", config_file=str(config)) as server:
+        def apply(**settings) -> dict:
+            config.write_text(json.dumps({"version": 1, **settings}))
+            return server.call("/api/network/reload", "POST")
+
+        def reachable(port) -> bool:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                return True
+            except OSError:
+                return False
+
+        with laborchestra.connect(server.local, PASSPHRASE) as lab:
+            lab.counter.wait_ready(30)
+            lab.counter.increment()
+            def undisturbed(count):
+                assert lab.counter.state["count"] == count and lab.counter.state["scratch"] == count, "the device was not restarted (scratch does not survive that)"
+                assert lab._async._hub.connects == 1, "the local connection was never lost"
+                assert server.output().count("Started the worker of counter") == 1
+
+            first, second = free_port(), free_port()
+            assert not reachable(first)
+            on = apply(network="true", network_names="localhost", network_port=str(first))
+            assert on["active"] and on["urls"] == [f"https://localhost:{first}"] and reachable(first), "listening when the call returns"
+            undisturbed(1)
+            url = on["urls"][0]
+            trust.trust(url, on["fingerprint"], system=False)
+            remote = laborchestra.connect(url, PASSPHRASE)
+            try:
+                assert remote.counter.state["count"] == 1
+                # a name is added: new certificate, same port, nobody is thrown out
+                renamed = apply(network="true", network_names="localhost, lab-pc.test", network_port=str(first))
+                assert renamed["active"] and renamed["fingerprint"] != on["fingerprint"] and reachable(first)
+                remote.counter.increment()
+                assert remote.counter.state["count"] == 2
+                undisturbed(2)
+
+                moved = apply(network="true", network_names="localhost, lab-pc.test", network_port=str(second))
+                assert moved["active"] and moved["port"] == second and reachable(second) and not reachable(first)
+                bad = apply(network="true", network_names="not a name!", network_port=str(second))
+                assert not bad["active"] and "not a computer name" in bad["problem"] and not reachable(second)
+                undisturbed(2)
+
+                back = apply(network="true", network_names="localhost, lab-pc.test", network_port=str(first))
+                assert back["fingerprint"] == renamed["fingerprint"], "the certificate is kept"
+            finally:
+                remote.close()
+            trust.trust(url, back["fingerprint"], system=False)
+            with laborchestra.connect(url, PASSPHRASE) as remote:
+                remote.counter.wait_ready(30)
+                off = apply(network="false")
+                assert not off["wanted"] and not off["active"] and not reachable(first)
+                # switched off means off: whoever was connected from the network is not any more
+                wait_for(lambda: not remote._async._hub._connected.is_set(), 40, "the remote connection to end")
+            undisturbed(2)
+            lab.counter.increment()
+            assert lab.counter.state["count"] == 3
 
 
 @pytest.mark.parametrize(

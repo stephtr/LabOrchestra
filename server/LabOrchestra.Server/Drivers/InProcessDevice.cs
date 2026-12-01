@@ -16,7 +16,7 @@ public sealed class DeviceActionException(string type, string message, string? t
 
 /// <summary>Runs one C# device inside the server and makes it look like any other device: registers it with its schema, publishes its
 /// state as patches (collected for 50 ms, with the caller of the action that caused them), answers actions, writes its log.</summary>
-public sealed class InProcessDevice(string id, DeviceConfig config, Type driver, DeviceRegistry registry, LogStore logs)
+public sealed class InProcessDevice(string id, DeviceConfig config, Type driver, DeviceRegistry registry, LogStore logs, SettingsStore settings)
 {
 	public const string ConnectionPrefix = "local:";
 	private static readonly AsyncLocal<string?> Caller = new();
@@ -29,6 +29,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private Device _device = null!;
 	private Dictionary<string, object?> _sent = new();
 	private int _dirtyFlag;
+	private string? _savedSettings;
 
 	public Device Device => _device;
 
@@ -44,6 +45,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 
 		await _device.ConnectAsync(stop);
 		schema["streams"] = _device.Streams.Names().Cast<object?>().ToList();
+		RestoreSettings();
 		_sent = Snapshot();
 		registry.Registered(id, _connection, schema, _sent);
 		registry.SetLocalCall(id, _connection, Invoke, _device.Streams, _device);
@@ -94,6 +96,45 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		return state;
 	}
 
+	/// <summary>The settings as JSON, or null if the device keeps none (or cannot say).</summary>
+	private string? CurrentSettings()
+	{
+		try
+		{
+			lock (_device.StateLock) return _device.SaveSettings() is { } values ? JsonSerializer.Serialize(values, values.GetType(), Wire.Json) : null;
+		}
+		catch (Exception e)
+		{
+			logs.Add($"device:{id}", "ERROR", "supervisor", $"The settings could not be read for saving: {e.Message}", e.ToString());
+			return null;
+		}
+	}
+
+	private void RestoreSettings()
+	{
+		try
+		{
+			if (settings.Load(id) is { } text)
+			{
+				using var document = JsonDocument.Parse(text);
+				_device.LoadSettings(document.RootElement);
+			}
+		}
+		catch (Exception e) { logs.Add($"device:{id}", "WARNING", "supervisor", $"Not all saved settings could be restored: {e.Message}", e.ToString()); }
+		_savedSettings = CurrentSettings(); // written again only after a change
+	}
+
+	private void KeepSettings()
+	{
+		if (CurrentSettings() is not { } now || now == _savedSettings) return;
+		try
+		{
+			settings.Save(id, (Dictionary<string, object?>)Plain.FromJson(JsonSerializer.Deserialize<JsonElement>(now))!);
+			_savedSettings = now;
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException) { logs.Add($"device:{id}", "ERROR", "supervisor", $"The settings could not be saved: {e.Message}", null); }
+	}
+
 	private void OnChanged()
 	{
 		if (Caller.Value is { } caller) lock (_callers) _callers.Add(caller);
@@ -123,6 +164,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 			if (patch is null) return;
 			registry.StatePatched(id, _connection, patch, by);
 			_sent = now;
+			KeepSettings();
 		}
 		finally { _flushGate.Release(); }
 	}

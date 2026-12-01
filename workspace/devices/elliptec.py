@@ -1,13 +1,13 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["elliptec"]
+# dependencies = ["elliptec>=0.1,<0.2"]  # what the driver expects of its replies was read in this version
 # ///
 """Thorlabs Elliptec stages (rotation, linear, slider) on one serial bus.
 
-The bus times out when it is asked too often, and it times out now and then even when it is not. That is why the actual
-positions are read only every `poll_seconds` (20 s) and not after every move (a lock that corrects every second would
-otherwise double the accesses), and why every access is tried `attempts` times before it counts as failed. Moves are
-absolute and reads change nothing, so trying again is safe."""
+The bus is slow, times out when it is asked too often, and times out now and then even when it is not. That is why the
+positions are read only every `poll_seconds` (20 s), and why every access is tried `attempts` times before it counts as
+failed. Moves are absolute and reads change nothing, so trying again is safe. The reply to a move says where the stage
+is, so after a move the actual position is known without asking the bus again."""
 
 import time
 
@@ -40,6 +40,7 @@ class _Simulated:
         self._access()
         time.sleep(0.05)
         self.position = float(target)
+        return self.position
 
 
 class _Axis:
@@ -47,8 +48,21 @@ class _Axis:
 
     def __init__(self, library, controller, kind, address):
         motor = {"rotation": library.Rotator, "linear": library.Linear, "slider": library.Slider}[kind](controller, address, False)
-        self.read = {"rotation": motor.get_angle, "linear": motor.get_distance, "slider": motor.get_slot}[kind]
-        self.move = {"rotation": motor.set_angle, "linear": motor.set_distance, "slider": motor.set_slot}[kind]
+        self._read = {"rotation": motor.get_angle, "linear": motor.get_distance, "slider": motor.get_slot}[kind]
+        self._move = {"rotation": motor.set_angle, "linear": motor.set_distance, "slider": motor.set_slot}[kind]
+
+    def read(self):
+        return self._position(self._read())
+
+    def move(self, target):
+        return self._position(self._move(target))
+
+    @staticmethod
+    def _position(reply):
+        # the library raises nothing when the bus times out or the stage answers with a status instead: it returns None
+        if reply is None:
+            raise TimeoutError("no position in the reply (the bus timed out, or the stage answered with an error status)")
+        return reply
 
 
 class Elliptec(Device):
@@ -60,7 +74,6 @@ class Elliptec(Device):
     channels = [{"type": "rotation", "address": "0"}]  # one entry per stage, in the order of the channels below
     simulate = False  # no hardware: the stages move instantly
     poll_seconds = 20.0  # how often the actual positions are read; the bus times out when it is asked too often
-    read_after_move = False  # also read the position right after a move: one more access each time, see above
     attempts = 3  # tries per access before it counts as failed
     retry_delay_s = 0.2
     simulate_timeouts = 0  # with `simulate`: every access times out this many times first (to see how the dashboard copes)
@@ -104,16 +117,14 @@ class Elliptec(Device):
 
     @action
     def set_position(self, channel: int, position: float):
-        """Move a channel and wait until it got there. The actual position follows at the next poll."""
+        """Move a channel and wait until it got there; the actual position is the one the stage reports back."""
         state = self._channel(channel)
         state["target_position"] = position
         try:
             with self.lock:
                 axis = self._axes[channel]
                 scale = SCALE[state["type"]]
-                self._attempt(f"Channel {channel}: move", lambda: axis.move(position / scale))
-                if self.read_after_move:
-                    state["actual_position"] = self._attempt(f"Channel {channel}: reading the position", axis.read) * scale
+                state["actual_position"] = self._attempt(f"Channel {channel}: move", lambda: axis.move(position / scale)) * scale
             state["status"] = "ok"
         except Exception:
             state["status"] = "error"

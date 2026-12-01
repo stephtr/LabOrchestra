@@ -71,6 +71,15 @@ public abstract class Device
 	/// <summary>The long-running loop; returns when cancelled. An exception means the device failed and is restarted.</summary>
 	public virtual Task RunAsync(CancellationToken cancel) => Task.CompletedTask;
 
+	/// <summary>The settings made while the device runs that should survive a restart (of the device, the server or the computer), as an object
+	/// that serializes to a JSON object (snake_case), or null for none. Asked after state changes; saved by the server when the result differs.
+	/// Leave out what must not come back by itself, such as an output that is switched on.</summary>
+	public virtual object? SaveSettings() => null;
+
+	/// <summary>Applies what <see cref="SaveSettings"/> returned earlier, after <see cref="ConnectAsync"/> and before <see cref="RunAsync"/>.
+	/// The values come from a file: check them like any input. A failure is logged and the device goes on.</summary>
+	public virtual void LoadSettings(System.Text.Json.JsonElement saved) { }
+
 	/// <summary>Release hardware after RunAsync ended.</summary>
 	public virtual Task CloseAsync() => Task.CompletedTask;
 

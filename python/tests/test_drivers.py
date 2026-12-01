@@ -25,7 +25,6 @@ def drivers_server(tmp_path_factory):
     devices = {
         "elliptec": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS, "poll_seconds": 1}},
         "elliptec_quiet": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600}},
-        "elliptec_checked": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600, "read_after_move": True}},
         "elliptec_linear": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": [{"type": "linear", "address": "7"}, {"type": "rotation", "address": "A"}], "poll_seconds": 3600}},
         "elliptec_flaky": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600, "simulate_timeouts": 2, "attempts": 3, "retry_delay_s": 0.01}},
         "elliptec_hopeless": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "simulate_timeouts": 3, "attempts": 2, "retry_delay_s": 0.01}},
@@ -51,7 +50,7 @@ def drivers_server(tmp_path_factory):
 @pytest.fixture()
 def lab(drivers_server):
     with laborchestra.connect(drivers_server[0], PASSPHRASE) as lab:
-        for name in ("elliptec", "elliptec_linear", "elliptec_quiet", "elliptec_checked", "elliptec_flaky", "tweezer_polarization", "real_polarimeter", "polarization_lock", "pressure", "pressure_faulty", "stage", "rf", "turbo"):
+        for name in ("elliptec", "elliptec_linear", "elliptec_quiet", "elliptec_flaky", "tweezer_polarization", "real_polarimeter", "polarization_lock", "pressure", "pressure_faulty", "stage", "rf", "turbo"):
             lab[name].wait_ready(30)
         yield lab
 
@@ -78,14 +77,9 @@ def test_elliptec_moves_channels_and_keeps_its_state_honest(lab):
 
 def test_the_bus_is_not_asked_after_every_move_unless_requested(lab):
     # the Elliptec bus times out when it is asked too often: by default only the poll reads positions
-    lab.elliptec_quiet.set_position(0, 12.5)
-    assert lab.elliptec_quiet.state["channels"][0]["target_position"] == 12.5
-    assert lab.elliptec_quiet.state["channels"][0]["actual_position"] == 0.0  # not read yet
-    lab.elliptec_quiet.update_positions()
-    assert lab.elliptec_quiet.state["channels"][0]["actual_position"] == 12.5
-
-    lab.elliptec_checked.set_position(0, 7.0)  # read_after_move: the position is there at once
-    assert lab.elliptec_checked.state["channels"][0]["actual_position"] == 7.0
+    lab.elliptec_quiet.set_position(0, 12.5)  # never polled again here: the position is the one in the move's reply
+    channel = lab.elliptec_quiet.state["channels"][0]
+    assert (channel["target_position"], channel["actual_position"]) == (12.5, 12.5)
 
 
 def test_timeouts_of_the_bus_are_ridden_out_and_counted(lab):
@@ -550,3 +544,29 @@ def test_channel_names_come_from_the_framework_and_the_driver_knows_nothing_abou
     snapshot = plain(device.state)
     name_channels(snapshot, device.channel_names)  # what the worker sends
     assert [c["name"] for c in snapshot["channels"]] == ["Fore vacuum", "Chamber"]
+
+
+def test_a_reply_without_a_position_from_the_elliptec_library_is_a_failed_access():
+    """The library returns None, without raising, when the bus times out: that has to be tried again, not taken for done."""
+    import types
+
+    spec = importlib.util.spec_from_file_location("elliptec_driver", ROOT / "drivers" / "elliptec.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    replies = []
+
+    class Motor:
+        def __init__(self, controller, address, debug):
+            pass
+
+        def __getattr__(self, name):
+            return lambda *args: replies.pop(0)
+
+    axis = module._Axis(types.SimpleNamespace(Rotator=Motor, Linear=Motor, Slider=Motor), None, "rotation", "0")
+    replies.extend([12.5, None, 0.0, None])
+    assert axis.move(12.5) == 12.5
+    with pytest.raises(TimeoutError, match="no position in the reply"):
+        axis.move(30.0)
+    assert axis.read() == 0.0, "zero is a position"
+    with pytest.raises(TimeoutError):
+        axis.read()

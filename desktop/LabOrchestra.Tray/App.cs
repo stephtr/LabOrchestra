@@ -65,9 +65,13 @@ public sealed class App : Application
 			setup.NetworkSwitch.IsChecked = true;
 			await CheckWindowAsync(setup, Path.Combine(folder, "setup.png"), () => setup.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
 			if (setup.Result is null || !File.Exists(config.File)) throw new InvalidOperationException("The first-run dialog did not save the settings");
+			// the settings of a running server, on the network tab, with an example of what other computers need
 			var example = new NetworkStatus(true, true, null, ["https://lab-pc:5443"], string.Join(':', Enumerable.Repeat("A1", 32)), "2029-02-28T12:00:00Z", 800, false);
-			var network = new NetworkWindow(example, () => Task.FromResult(example), () => Task.FromResult(Array.Empty<byte>()), "a-passphrase");
-			await CheckWindowAsync(network, Path.Combine(folder, "network.png"), network.Close);
+			var actions = new ServerActions(() => Task.FromResult<NetworkStatus?>(example), () => Task.FromResult(example), () => Task.FromResult(Array.Empty<byte>()),
+				() => "a-passphrase", (_, _, _) => Task.FromResult<NetworkStatus?>(example));
+			var settings = new SetupWindow(LauncherConfig.Load(config.File), MakeAutostart(), firstRun: false, actions, example);
+			settings.Tabs.SelectedIndex = SetupWindow.NetworkTab;
+			await CheckWindowAsync(settings, Path.Combine(folder, "network.png"), settings.Close);
 			var install = new InstallAppWindow(null, _ => Task.CompletedTask, "a-passphrase");
 			await CheckWindowAsync(install, Path.Combine(folder, "install.png"), install.Close);
 			var question = new MessageWindow("Stop while LabOrchestra is busy?", "A recording is going on.", accept: "Stop anyway", cancel: "Keep running");
@@ -119,7 +123,7 @@ public sealed class App : Application
 		}
 		_dashboard.Click += (_, _) => _ = Guard(OpenDashboardAsync);
 		_problem.Click += (_, _) => _ = Guard(() => ShowAsync(new MessageWindow("LabOrchestra does not run", _supervisor.Current.Error ?? "")));
-		_networkWarning.Click += (_, _) => _ = Guard(ShowNetworkAsync);
+		_networkWarning.Click += (_, _) => _ = Guard(() => ShowSettingsAsync(SetupWindow.NetworkTab));
 		_start.Click += (_, _) => _ = Guard(() => _supervisor.StartAsync());
 		_restart.Click += (_, _) => _ = Guard(async () => { if (await MayInterruptAsync("Restart")) await _supervisor.RestartAsync(); });
 		_stop.Click += (_, _) => _ = Guard(async () => { if (await MayInterruptAsync("Stop")) await _supervisor.StopAsync(); });
@@ -137,7 +141,7 @@ public sealed class App : Application
 			Item("Open Log Folder", () => { Browser.OpenFolder(Path.Combine(_server.Config.DataDir, "logs")); return Task.CompletedTask; }),
 			new NativeMenuItemSeparator(),
 			_start, _restart, _stop, new NativeMenuItemSeparator(),
-			Item("Network Access…", ShowNetworkAsync), Item("Settings…", ShowSettingsAsync), _autostart, new NativeMenuItemSeparator(),
+			Item("Network Access…", () => ShowSettingsAsync(SetupWindow.NetworkTab)), Item("Settings…", () => ShowSettingsAsync()), _autostart, new NativeMenuItemSeparator(),
 			Item("Quit LabOrchestra", QuitAsync),
 		}) menu.Items.Add(item);
 
@@ -185,7 +189,7 @@ public sealed class App : Application
 		if (_supervisor.Current.State == ServerState.Running && !Startup.Hidden) await OpenDashboardAsync();
 		else if (_supervisor.Current.State == ServerState.Failed) await ShowAsync(new MessageWindow("LabOrchestra did not start", _supervisor.Current.Error ?? ""));
 		// just set up for the network: show what the other computers need (or why it does not work); at any start, say that it does not work
-		if (_supervisor.Current.Status?.Network is { } network && ((first && network.Wanted) || (network.Wanted && !network.Active))) await ShowNetworkAsync();
+		if (_supervisor.Current.Status?.Network is { } network && ((first && network.Wanted) || (network.Wanted && !network.Active))) await ShowSettingsAsync(SetupWindow.NetworkTab);
 	}
 
 	private void Connect(LauncherConfig config)
@@ -241,16 +245,6 @@ public sealed class App : Application
 		return ShowAsync(new InstallAppWindow(InstalledApp.Find(_server.Config.BaseUrl), async browser => Browser.OpenTab(await _server.LoginUrlAsync(), browser), _server.Config.Passphrase));
 	}
 
-	private async Task ShowNetworkAsync()
-	{
-		if (_server is null) return;
-		var server = _server;
-		var (_, status) = await server.ProbeAsync();
-		var window = new NetworkWindow(status?.Network, server.RenewCertificateAsync, server.CertificateAsync, server.Config.Passphrase);
-		await ShowAsync(window);
-		if (window.WantsSettings) await ShowSettingsAsync();
-	}
-
 	/// <summary>Stopping the server interrupts a recording or a procedure: asked first, with what is going on right now.</summary>
 	private async Task<bool> MayInterruptAsync(string verb)
 	{
@@ -261,19 +255,34 @@ public sealed class App : Application
 		return ask.Accepted;
 	}
 
-	private async Task ShowSettingsAsync()
+	private async Task ShowSettingsAsync(int tab = SetupWindow.GeneralTab)
 	{
-		var setup = new SetupWindow(LauncherConfig.Load(Startup.ConfigFile), MakeAutostart(), firstRun: false);
+		if (_server is null) return;
+		var server = _server;
+		var (probe, status) = await server.ProbeAsync();
+		var actions = probe != Probe.Running ? null : new ServerActions(
+			async () => (await server.ProbeAsync()).Status?.Network,
+			server.RenewCertificateAsync, server.CertificateAsync, () => server.Config.Passphrase,
+			async (saved, network, recordings) =>
+			{
+				server.Config = saved;
+				if (recordings) await server.SetRecordingsFolderAsync(saved.RecordingsDir);
+				return network ? await server.ReloadNetworkAsync() : null;
+			});
+		var setup = new SetupWindow(LauncherConfig.Load(Startup.ConfigFile), MakeAutostart(), firstRun: false, actions, status?.Network);
+		setup.Tabs.SelectedIndex = tab;
 		await ShowAsync(setup);
 		_autostart.IsChecked = MakeAutostart().IsEnabled;
-		if (setup.Result is not { } saved || !setup.ServerSettingsChanged) return;
-		// the server reads its settings at its start
-		if (!await MayInterruptAsync("Restart")) { await ShowAsync(new MessageWindow("Settings saved", "They take effect when the server is restarted.")); return; }
+		if (setup.Result is not { } changed) return;
+		server.Config = changed;
+		if (!setup.NeedsRestart) return;
+		// another workspace: the server reads it at its start
+		if (!await MayInterruptAsync("Restart")) { await ShowAsync(new MessageWindow("Settings saved", "The new workspace is used after the server is restarted.")); return; }
 		var old = _supervisor;
 		await old.StopAsync();
-		Connect(saved);
+		Connect(changed);
 		await _supervisor.StartAsync();
-		if (setup.NetworkChanged && saved.NetworkEnabled && _supervisor.Current.State == ServerState.Running) await ShowNetworkAsync();
+		if (setup.NetworkChanged && changed.NetworkEnabled && _supervisor.Current.State == ServerState.Running) await ShowSettingsAsync(SetupWindow.NetworkTab);
 	}
 
 	private async Task QuitAsync()

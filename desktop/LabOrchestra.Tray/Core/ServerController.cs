@@ -53,7 +53,8 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 	private readonly Queue<string> _output = new();
 	private Process? _process;
 
-	public LauncherConfig Config { get; } = config;
+	/// <summary>The settings; replaced when they are changed while the server runs.</summary>
+	public LauncherConfig Config { get; set; } = config;
 
 	/// <summary>The last lines the server wrote (since this app started it): what to show when it does not start.</summary>
 	public string Output { get { lock (_output) return string.Join('\n', _output); } }
@@ -61,9 +62,10 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 	/// <summary>Whether the process this app started has ended; null: this app did not start the server.</summary>
 	public bool? OwnProcessEnded => _process?.HasExited;
 
-	private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path)
+	private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? json = null)
 	{
 		using var request = new HttpRequestMessage(method, Config.BaseUrl + path);
+		if (json is not null) request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
 		if (Config.Passphrase is { } passphrase) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", passphrase);
 		return await _http.SendAsync(request);
 	}
@@ -192,12 +194,31 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 		return await response.Content.ReadAsByteArrayAsync();
 	}
 
-	public async Task<NetworkStatus> RenewCertificateAsync()
+	public async Task<NetworkStatus> RenewCertificateAsync() => NetworkStatus.From(await PostAsync("/api/certificate/renew"));
+
+	/// <summary>Has the running server read the network settings again: no restart.</summary>
+	public async Task<NetworkStatus> ReloadNetworkAsync() => NetworkStatus.From(await PostAsync("/api/network/reload"));
+
+	public async Task SetRecordingsFolderAsync(string pattern)
 	{
-		using var response = await SendAsync(HttpMethod.Post, "/api/certificate/renew");
-		var json = await ReadJsonAsync(response);
-		if (!response.IsSuccessStatusCode) throw new InvalidOperationException(json.TryGetProperty("error", out var error) ? error.GetString() : $"The server refused ({(int)response.StatusCode}).");
-		return NetworkStatus.From(json);
+		using var body = new MemoryStream();
+		using (var writer = new Utf8JsonWriter(body))
+		{
+			writer.WriteStartObject();
+			writer.WriteString("pattern", pattern);
+			writer.WriteEndObject();
+		}
+		await PostAsync("/api/recordings-folder", System.Text.Encoding.UTF8.GetString(body.ToArray()));
+	}
+
+	private async Task<JsonElement> PostAsync(string path, string? body = null)
+	{
+		using var response = await SendAsync(HttpMethod.Post, path, body);
+		JsonElement json = default;
+		try { json = await ReadJsonAsync(response); }
+		catch (JsonException) { }
+		if (!response.IsSuccessStatusCode) throw new InvalidOperationException(json.ValueKind == JsonValueKind.Object && json.TryGetProperty("error", out var error) ? error.GetString() : $"The server refused ({(int)response.StatusCode}).");
+		return json;
 	}
 
 	/// <summary>An address that signs the browser in once, without the passphrase in it.</summary>

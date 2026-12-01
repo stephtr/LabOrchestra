@@ -10,20 +10,26 @@ using LabOrchestra.Tray.Core;
 
 namespace LabOrchestra.Tray;
 
-/// <summary>The questions of the first start (and later "Settings…"): where recordings go, which workspace, whether other computers may connect,
-/// and whether to start at login. Everything else has a good default.</summary>
+/// <summary>The questions of the first start (and later "Settings…"), on two tabs: General (where recordings go, which workspace, start at login)
+/// and Network (whether other computers may connect, and what they need for it). Everything else has a good default. With a running server,
+/// saving applies at once what needs no restart, and the window stays open to show what came of the network settings.</summary>
 public sealed class SetupWindow : Window
 {
 	/// <summary>The saved settings; null if the window was closed without saving.</summary>
 	public LauncherConfig? Result { get; private set; }
-	/// <summary>Something that the server reads at its start was changed.</summary>
-	public bool ServerSettingsChanged { get; private set; }
+	/// <summary>The workspace was changed: the server reads it at its start only.</summary>
+	public bool NeedsRestart { get; private set; }
 	public bool NetworkChanged { get; private set; }
+	internal TabControl Tabs { get; } = new();
 	internal Button SaveButton { get; private set; } = null!;
 	internal ToggleSwitch NetworkSwitch { get; } = new() { OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
 
 	private readonly TextBox _names = new();
 	private readonly TextBlock _namesNote = Ui.Text("", 12, "LoMuted");
+	private readonly TextBlock _addressWarning = Ui.Text("⚠ An IP address in this list works only as long as this computer keeps it. If it changes, you add the new one and every other computer has to trust a new certificate. A name is better.", 12, "LoWarn");
+	private readonly TextBlock _unsaved = Ui.Text("Save to apply. Devices, recordings and this computer’s dashboard are not interrupted; switching off disconnects other computers.", 12, "LoMuted");
+	private readonly NetworkPanel? _panel;
+	private LauncherConfig _saved;
 
 	private readonly TextBox _recordings = new();
 	private readonly TextBox _workspace = new();
@@ -33,8 +39,17 @@ public sealed class SetupWindow : Window
 	private readonly TextBlock _workspaceWarning = Ui.Text("", 12, "LoWarn");
 	private readonly TextBlock _error = Ui.Text("", 12, "LoBad");
 
-	public SetupWindow(LauncherConfig config, Autostart autostart, bool firstRun)
+	public const int GeneralTab = 0, NetworkTab = 1;
+
+	/// <param name="server">The running server, or null (first start, or it is stopped).</param>
+	public SetupWindow(LauncherConfig config, Autostart autostart, bool firstRun, ServerActions? server = null, NetworkStatus? network = null)
 	{
+		_saved = config;
+		if (server is not null)
+		{
+			_panel = new NetworkPanel(server);
+			_panel.Show(network);
+		}
 		Title = firstRun ? "Set up LabOrchestra" : "LabOrchestra Settings";
 		Width = 600;
 		SizeToContent = SizeToContent.Height;
@@ -59,19 +74,37 @@ public sealed class SetupWindow : Window
 		var cancel = Ui.Secondary(firstRun ? "Quit" : "Cancel");
 		cancel.IsCancel = true;
 		cancel.Click += (_, _) => Close();
-		save.Click += (_, _) =>
+		save.Click += async (_, _) =>
 		{
+			save.IsEnabled = false;
+			_error.IsVisible = false;
 			try
 			{
 				var recordings = Folder(_recordings, "recordings folder");
 				var workspace = Folder(_workspace, "workspace folder");
-				var network = NetworkSwitch.IsChecked == true;
-				var names = network ? string.Join(", ", NetworkNames.Parse(_names.Text)) : null;
-				NetworkChanged = network != config.NetworkEnabled || (network && names != config.NetworkNamesText);
-				ServerSettingsChanged = firstRun || NetworkChanged || recordings != Path.GetFullPath(config.RecordingsDir) || workspace != Path.GetFullPath(config.Workspace);
-				var saved = ServerSettingsChanged ? config.Save(workspace, recordings, network, names) : config;
+				var on = NetworkSwitch.IsChecked == true;
+				var names = on ? string.Join(", ", NetworkNames.Parse(_names.Text)) : null;
+				var networkChanged = on != _saved.NetworkEnabled || (on && names != _saved.NetworkNamesText);
+				var recordingsChanged = recordings != Path.GetFullPath(_saved.RecordingsDir);
+				NeedsRestart = !firstRun && workspace != Path.GetFullPath(_saved.Workspace);
+				if (firstRun || networkChanged || recordingsChanged || NeedsRestart) _saved = _saved.Save(workspace, recordings, on, names);
 				if (atLogin.IsChecked == true != autostart.IsEnabled) autostart.Set(atLogin.IsChecked == true);
-				Result = saved;
+				Result = _saved;
+				NetworkChanged = firstRun ? on : networkChanged;
+				if (server is not null && !NeedsRestart && (networkChanged || recordingsChanged))
+				{
+					var after = await server.Apply(_saved, networkChanged, recordingsChanged);
+					if (networkChanged)
+					{
+						// stays open: the address and fingerprint, or why it does not work, are what the user needs now
+						if (on) _names.Text = names;
+						_panel!.Show(after);
+						Tabs.SelectedIndex = NetworkTab;
+						cancel.Content = "Close";
+						Describe();
+						return;
+					}
+				}
 				Close();
 			}
 			catch (Exception e)
@@ -79,6 +112,7 @@ public sealed class SetupWindow : Window
 				_error.Text = e.Message;
 				_error.IsVisible = true;
 			}
+			finally { save.IsEnabled = true; }
 		};
 
 		var heading = new StackPanel
@@ -87,29 +121,34 @@ public sealed class SetupWindow : Window
 			Children =
 			{
 				Ui.Text(firstRun ? "Welcome to LabOrchestra" : "Settings", 21, weight: FontWeight.SemiBold),
-				Ui.Text(firstRun ? "Choose where your data and your lab setup live. You can change this later." : "Changing a folder or the network restarts the server.", 13, "LoMuted"),
+				Ui.Text(firstRun ? "Choose where your data and your lab setup live. You can change this later." : "Changes apply at once. Only another workspace restarts the server.", 13, "LoMuted"),
 			},
 		};
 		var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, Children = { Ui.Logo(48), heading } };
 		Grid.SetColumn(heading, 1);
 
 		var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, save } };
+		TabItem Tab(string title, params Control[] rows)
+		{
+			var stack = new StackPanel { Spacing = 14, Margin = new Thickness(0, 12, 0, 0) };
+			stack.Children.AddRange(rows);
+			return new TabItem { Header = title, Content = stack, FontSize = 15, Padding = new Thickness(0, 0, 20, 0), MinHeight = 36 };
+		}
+		var networkRows = new List<Control> { Ui.Card(NetworkRow()) };
+		if (_panel is not null) networkRows.Add(_panel);
+		Tabs.Padding = default; // the cards line up with the header and the buttons
+		Tabs.Items.Add(Tab("General",
+			Ui.Card(
+				FolderRow("Recordings", "Your measured data. For high data rates, use a large, fast drive.", _recordings, _recordingsNote, _recordingsWarning),
+				FolderRow("Workspace", "Devices, dashboards, procedures and widgets. Pick an existing one, such as a git checkout, or a new folder.", _workspace, _workspaceNote, _workspaceWarning)),
+			Ui.Card(SettingRow("Start at login", "Start LabOrchestra when you sign in to this computer.", atLogin))));
+		Tabs.Items.Add(Tab("Network", [.. networkRows]));
+
 		var content = new StackPanel
 		{
 			Margin = new Thickness(28, 12, 28, 24),
 			Spacing = 16,
-			Children =
-			{
-				header,
-				Ui.Card(
-					FolderRow("Recordings", "Your measured data. For high data rates, use a large, fast drive.", _recordings, _recordingsNote, _recordingsWarning),
-					FolderRow("Workspace", "Devices, dashboards, procedures and widgets. Pick an existing one, such as a git checkout, or a new folder.", _workspace, _workspaceNote, _workspaceWarning)),
-				Ui.Card(
-					SettingRow("Start at login", "Start LabOrchestra when you sign in to this computer.", atLogin),
-					NetworkRow()),
-				_error,
-				buttons,
-			},
+			Children = { header, Tabs, _error, buttons },
 		};
 		Ui.Dress(this, new ScrollViewer { Content = content });
 		// on a small screen (1080p at 150 % leaves about 700) the dialog scrolls, so that its buttons can always be reached
@@ -126,10 +165,10 @@ public sealed class SetupWindow : Window
 		var details = new StackPanel
 		{
 			Spacing = 4,
-			Children = { Ui.Text("Names or IP addresses under which they reach this computer, separated by commas. The first one is shown to others.", 12, "LoMuted"), _names, _namesNote },
+			Children = { Ui.Text("Names or IP addresses under which they reach this computer, separated by commas. The first one is shown to others.", 12, "LoMuted"), _names, _namesNote, _addressWarning },
 		};
 		details.Bind(IsVisibleProperty, NetworkSwitch.GetObservable(ToggleSwitch.IsCheckedProperty, on => on == true));
-		return new StackPanel { Spacing = 10, Children = { row, details } };
+		return new StackPanel { Spacing = 10, Children = { row, details, _unsaved } };
 	}
 
 	private static string Folder(TextBox box, string what)
@@ -157,6 +196,12 @@ public sealed class SetupWindow : Window
 		var workspace = _workspace.Text?.Trim() ?? "";
 		_recordingsNote.Text = recordings.Length > 0 && FolderAdvice.FreeSpace(recordings) is { } free ? $"{FolderAdvice.Describe(free)} free on this drive" : "";
 		_workspaceNote.Text = workspace.Length == 0 ? "" : File.Exists(Path.Combine(workspace, "devices.json")) ? "✓ An existing workspace" : Directory.Exists(workspace) ? "This folder becomes the workspace" : "A new workspace will be created";
+		var chosen = NetworkSwitch.IsChecked == true;
+		// what is shown below belongs to the saved settings: it makes way while they are being changed
+		var edited = chosen != _saved.NetworkEnabled || (chosen && _names.Text?.Trim() != (_saved.NetworkNamesText ?? ""));
+		_unsaved.IsVisible = edited && _panel is not null;
+		if (_panel is not null) _panel.IsVisible = !edited;
+		_addressWarning.IsVisible = (_names.Text ?? "").Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries).Any(n => System.Net.IPAddress.TryParse(n.Trim('[', ']'), out _) && n.Any(c => c is '.' or ':'));
 		try
 		{
 			_namesNote.Text = $"Others will open {NetworkNames.Url(NetworkNames.Parse(_names.Text)[0], NetworkNames.DefaultPort)} (the port can be changed in config.json). If a firewall asks, allow it.";

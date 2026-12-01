@@ -16,7 +16,8 @@ using Microsoft.Extensions.FileProviders;
 ToolPath.Apply(); // before anything looks for a program (uv, Python, an editor)
 var install = Install.Current;
 // a release reads its settings from its own folder, not from whatever folder it was started in
-var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = install.IsRelease ? install.Root : null });
+// (the framework keeps its own copy of the command line, and would take an address in it for one more to listen on: see Listeners)
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = WithoutUrls(args), ContentRootPath = install.IsRelease ? install.Root : null });
 // settings, the later ones winning: config.json (see ServerConfigFile), LABORCHESTRA_WORKSPACE, _PYTHON, _PASSPHRASE, ..., the command line
 var named = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["config_file"];
 var configFile = named ?? (install.IsRelease ? ServerConfigFile.DefaultPath : null);
@@ -42,9 +43,19 @@ var passphrase = TokenService.LoadOrCreatePassphrase(config["passphrase"], dataD
 
 // access for other computers is a listener of its own, HTTPS only; the local one stays as it is
 var network = new NetworkAccess(config, dataDir, passphrase, urls);
-builder.WebHost.UseUrls(network.Active ? $"{urls};https://*:{network.Port}" : urls);
-if (network.Active) builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureHttpsDefaults(https => https.ServerCertificateSelector = (_, _) => network.Certificate));
+var listeners = new Listeners(urls, network.ListeningPort);
+((IConfigurationBuilder)builder.Configuration).Add(listeners);
+builder.Configuration[WebHostDefaults.ServerUrlsKey] = ""; // they are among the listeners now; else Kestrel warns that it overrides them
+// the network's certificate, asked for at every connection (a renewed one counts at once); not where the user's urls have https of their own
+if (!urls.Contains("https:", StringComparison.OrdinalIgnoreCase)) builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureHttpsDefaults(https => https.ServerCertificateSelector = (_, _) => network.Certificate));
 builder.Services.AddSingleton(network);
+// reads the settings again as at the start (config.json, then the environment, then the command line) and applies what can change while running
+builder.Services.AddSingleton(new NetworkReload(network, listeners, () =>
+{
+	var now = new ConfigurationBuilder();
+	if (configFile is not null) now.AddInMemoryCollection(ServerConfigFile.Read(Path.GetFullPath(configFile)));
+	return now.AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build();
+}));
 // ASP.NET Core logs every request with its full address, and a browser's WebSocket has the token in it (?access_token=)
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 
@@ -170,9 +181,7 @@ app.MapGet("/api/certificate", (NetworkAccess access) => access.Certificate is {
 	: Results.NotFound());
 {
 	var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Network");
-	if (network.Problem is { } problem) log.LogError("Network access does not work, so this computer only: {Problem}", problem);
-	if (network.NewCertificate is { } why) log.LogWarning("A new certificate for the network was made ({Why}). Other computers have to trust it again. Fingerprint: {Fingerprint}", why, ServerCertificate.Fingerprint(network.Certificate!));
-	if (network.Describe()["expires_soon"] is true) log.LogWarning("The certificate for the network runs out on {Date}: renew it and trust the new one on the other computers", network.Certificate!.NotAfter.ToString("yyyy-MM-dd"));
+	NetworkReload.Report(network, log);
 	foreach (var address in urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
 		if (Uri.TryCreate(Regex.Replace(address, @"://(\*|\+)", "://0.0.0.0"), UriKind.Absolute, out var uri) && uri.Scheme == "http" && !uri.IsLoopback)
 			log.LogWarning("The setting urls makes {Address} reachable without encryption: tokens travel readable over the network. Use network access instead", address);
@@ -224,6 +233,15 @@ app.Lifetime.ApplicationStarted.Register(() =>
 
 app.Run();
 return 0;
+
+static string[] WithoutUrls(string[] args)
+{
+	var kept = new List<string>();
+	for (var i = 0; i < args.Length; i++)
+		if (args[i].Equals("--urls", StringComparison.OrdinalIgnoreCase)) i++;
+		else if (!args[i].StartsWith("--urls=", StringComparison.OrdinalIgnoreCase)) kept.Add(args[i]);
+	return [.. kept];
+}
 
 static string? ReadSetting(string file, string name)
 {
