@@ -102,6 +102,15 @@ def check_tray(app: Path, temporary: Path, environment: dict) -> None:
         command("start")
         check('"probe":"Running"' in command("status"), "the tray app of the release starts its server")
         check("/#login=" in command("login-url"), "and gets a one-time login link")
+        # the update check knows what is installed, and a released app listens to its own keys only, whatever the environment says
+        pretend = temporary / "pretend-release.json"
+        pretend.write_text('{"version": "99.0.0", "platform": "linux-x64"}')
+        environment["LABORCHESTRA_UPDATE_RELEASE_JSON"] = str(pretend)
+        environment["LABORCHESTRA_UPDATE_KEYS"] = str(temporary / "no-such-file.json")  # reading it would fail the command
+        environment["LABORCHESTRA_UPDATE_URL"] = f"http://127.0.0.1:{port}/no-version-file"
+        answer = json.loads(command("check-update"))
+        number = json.loads((release_folder(app) / "release.json").read_text())["version"]
+        check(answer["installed"] == number and answer["state"] == "Failed", f"the update check knows what is installed ({answer['problem']})")
         if not WINDOWS:  # (on Windows this would be the registry of whoever runs the test)
             environment["LABORCHESTRA_AUTOSTART_DIR"] = str(temporary / "autostart")
             command("autostart-on")
@@ -124,7 +133,7 @@ def check_tray(app: Path, temporary: Path, environment: dict) -> None:
     done = subprocess.run([str(program), "--ui-check", str(pictures), "--config", str(temporary / "ui-check.json")], capture_output=True, text=True, timeout=120, env=environment, cwd=temporary / "elsewhere")
     print(done.stdout.strip())
     check(done.returncode == 0 and "ui ok" in done.stdout, f"the windows of the tray app open, and the first-run dialog saves ({done.stderr.strip()[-1500:] or 'no errors'})")
-    check((temporary / "ui-check.json").exists() and all((pictures / f"{name}.png").stat().st_size > 5000 for name in ("setup", "question")), "with something to see in them")
+    check((temporary / "ui-check.json").exists() and all((pictures / f"{name}.png").stat().st_size > 5000 for name in ("setup", "update", "question")), "with something to see in them")
     if keep := os.environ.get("SMOKE_PICTURES"):
         shutil.copytree(pictures, keep, dirs_exist_ok=True)
 

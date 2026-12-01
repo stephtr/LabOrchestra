@@ -49,6 +49,7 @@ builder.Configuration[WebHostDefaults.ServerUrlsKey] = ""; // they are among the
 // the network's certificate, asked for at every connection (a renewed one counts at once); not where the user's urls have https of their own
 if (!urls.Contains("https:", StringComparison.OrdinalIgnoreCase)) builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureHttpsDefaults(https => https.ServerCertificateSelector = (_, _) => network.Certificate));
 builder.Services.AddSingleton(network);
+builder.Services.AddSingleton<UpdateNotices>();
 // reads the settings again as at the start (config.json, then the environment, then the command line) and applies what can change while running
 builder.Services.AddSingleton(new NetworkReload(network, listeners, () =>
 {
@@ -170,6 +171,7 @@ var controlHub = app.Services.GetRequiredService<IHubContext<ControlHub>>();
 var views = app.Services.GetRequiredService<ViewStore>();
 views.Watch();
 views.Changed += all => _ = controlHub.Clients.All.SendAsync("views", ViewStore.AsText(all));
+app.Services.GetRequiredService<UpdateNotices>().Changed += notice => _ = controlHub.Clients.All.SendAsync("update", notice);
 logStore.Added += entry => _ = controlHub.Clients.Group("logs:" + entry["source"]).SendAsync("log", entry);
 app.MapGet("/api/protocol", () => new { protocol = Protocol.Current, supported = Protocol.Supported.Where(p => p >= 1) });
 app.UseAuthentication();

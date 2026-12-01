@@ -43,6 +43,7 @@ public static class Errors
 public sealed class ControlHub(
 	DeviceRegistry registry,
 	Network.NetworkAccess network,
+	UpdateNotices updates,
 	LogStore logs,
 	SecretStore secrets,
 	DeviceCatalog catalog,
@@ -502,6 +503,10 @@ public sealed class ControlHub(
 
 	/// <summary>How other computers reach this server, and whether the certificate needs attention.</summary>
 	[Authorize(Roles = Roles.Client)]
+	/// <summary>A newer version of LabOrchestra, if the tray app on the server's computer found one.</summary>
+	[HubMethodName("get_update")]
+	public Dictionary<string, object?>? GetUpdate() => updates.Describe();
+
 	[HubMethodName("get_network")]
 	public Dictionary<string, object?> GetNetwork() => network.Describe();
 
