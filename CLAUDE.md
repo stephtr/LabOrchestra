@@ -376,7 +376,7 @@ What is left, by when it is needed (updated 2026-12-01; the grouping is a propos
 - [ ] New README (it describes the old version)
 - [ ] User documentation: installation, devices, procedures, widgets, network access, AI access (both ways for an operator's notebook, see MCP)
 - [ ] Windows installer (also opens the firewall); macOS signing and notarization; third-party notices of the client's npm packages
-- [ ] `laborchestra` on PyPI (the `uvx` commands the app shows do not work before): **prepared** (metadata, README, Apache-2.0 license, `0.1.0a1`, built and tried from wheel and sdist in clean environments, `twine check` passes); the author uploads it (DEVELOPMENT.md "Python package on PyPI")
+- [x] `laborchestra` on PyPI: `0.1.0a1` is online (2026-12-01; checked from the index: same files, `pip install --pre` and `uvx --from laborchestra` work, so the commands the app shows work). Open: a project-only token instead of the account-wide one, publish every release with the number of its tag, trusted publishing from CI maybe later, the npm and NuGet names
 - [ ] Updates: the author makes and commits the signing keys; review the SDK 1.0 surface (with a first camera design: can it take image streams?); install, go back and a failed update by hand with the real menu on Windows and macOS; check that Claude Desktop and Claude Code still work after an update (their environment belongs to the old version and may be cleaned up)
 - [ ] End-to-end review of errors and logging (server, client, workers, procedures); not done as a whole
 - [ ] Checked by a person: the network certificate in browsers (macOS, Windows, Firefox), tray windows, quitting during a recording, the dashboard installed as a web app
