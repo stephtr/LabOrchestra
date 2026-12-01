@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using LabOrchestra.Sdk;
 
@@ -31,6 +32,7 @@ public sealed class DriverCatalog
 		foreach (var folder in pluginFolders.Where(Directory.Exists))
 			foreach (var dll in Directory.GetFiles(folder, "*.dll"))
 			{
+				if (IsNativeLibrary(dll)) continue; // such as pffft.dll, which a plugin brings along: nothing to look for drivers in
 				try { Add(new PluginLoadContext(dll).LoadFromAssemblyPath(Path.GetFullPath(dll)), log); }
 				catch (Exception e) when (e is BadImageFormatException or FileLoadException or ReflectionTypeLoadException)
 				{
@@ -39,6 +41,17 @@ public sealed class DriverCatalog
 				}
 			}
 		log.LogInformation("{Count} driver(s): {Names}", _drivers.Count, string.Join(", ", _drivers.Keys.Order()));
+	}
+
+	/// <summary>A Windows library that is not .NET code. (A file that is no library at all is not one either: it is tried, and reported.)</summary>
+	private static bool IsNativeLibrary(string file)
+	{
+		try
+		{
+			using var image = new PEReader(File.OpenRead(file));
+			return !image.HasMetadata;
+		}
+		catch (Exception e) when (e is BadImageFormatException or IOException or UnauthorizedAccessException) { return false; }
 	}
 
 	private void Add(Assembly assembly, ILogger log)
