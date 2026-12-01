@@ -150,7 +150,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 		if (!SnakeCase().IsMatch(id)) throw new ArgumentException($"The id '{id}' must be snake_case (lowercase letters, digits, underscores)");
 		if (config.Driver is not null)
 		{
-			if (drivers.Find(config.Driver) is null) throw new ArgumentException($"There is no driver '{config.Driver}' (drivers: {string.Join(", ", drivers.Names)})");
+			if (drivers.Find(config.Driver) is null) throw new ArgumentException(drivers.Missing(config.Driver));
 			return;
 		}
 		if (config.Remote == true) return; // no file: the worker runs elsewhere

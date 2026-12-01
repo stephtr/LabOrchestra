@@ -63,6 +63,8 @@ See `drivers/` for real ones and `workspace/devices/demo_pressure.py` for the sm
 
 ## C# devices, streams and the oscilloscope
 
+**The SDK's version** (`server/LabOrchestra.Sdk/LabOrchestra.Sdk.csproj`) is its own and is what a built plugin depends on. Changing the SDK means choosing: an addition that leaves built plugins working (new members that have a default; **not** a changed signature, an added optional parameter or a new abstract member) raises the **minor**; anything else raises the **major**, and every plugin has to be rebuilt, which users are told before they update (say it in the release notes too). Leave the version alone if the SDK did not change. Nothing checks this choice yet. Until the first public release the SDK stays 1.0.0 while it changes.
+
 A device that cannot afford a process boundary is written in C# against `server/LabOrchestra.Sdk` (see `server/Plugins/Demo/DemoCounter.cs`): options and state are classes with public properties, actions are methods marked `[Action]`, and the class is marked `[Driver("name")]`. Build it into the `plugins/` folder (the two plugins of this repository are built there by the server build) and use it with `{"driver": "name", "config": {...}}` in `devices.json`, or on the Devices page's API (`lab.add_device("osc", driver="simulated_oscilloscope")`). `lab.list_drivers()` and `lab.describe_driver(name)` say what is installed.
 
 Streams (traces, spectra) come over their own connection and are never faster than the receiver:

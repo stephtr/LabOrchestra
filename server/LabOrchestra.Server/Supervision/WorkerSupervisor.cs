@@ -169,7 +169,7 @@ public sealed class WorkerSupervisor(
 			try
 			{
 				registry.SetStatus(id, "starting");
-				var type = drivers.Find(device.Driver!) ?? throw new InvalidOperationException($"There is no driver '{device.Driver}' (drivers: {string.Join(", ", drivers.Names)})");
+				var type = drivers.Find(device.Driver!) ?? throw new InvalidOperationException(drivers.Missing(device.Driver!));
 				logs.Add($"device:{id}", "INFO", "supervisor", $"Starting the driver '{device.Driver}'");
 				await new Drivers.InProcessDevice(id, device, type, registry, logs, settings).RunAsync(stop);
 				break; // stopped

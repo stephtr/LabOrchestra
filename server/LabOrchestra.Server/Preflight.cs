@@ -91,7 +91,7 @@ public static class Preflight
 			{
 				if (device.Driver is not null)
 				{
-					var type = drivers.Find(device.Driver) ?? throw new InvalidOperationException($"There is no driver '{device.Driver}'");
+					var type = drivers.Find(device.Driver) ?? throw new InvalidOperationException(drivers.Missing(device.Driver));
 					DriverSchema.Build(device.Driver, type); // a plugin built against another version of the SDK fails here
 					return;
 				}

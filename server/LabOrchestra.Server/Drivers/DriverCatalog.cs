@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using LabOrchestra.Sdk;
 
@@ -23,6 +22,7 @@ public sealed class DriverCatalog
 {
 	private readonly Dictionary<string, Type> _drivers = new();
 	private readonly List<(string Plugin, string Message)> _failed = [];
+	private readonly Dictionary<string, string> _refused = new(); // driver -> why its plugin is not used
 
 	/// <summary>The plugin files that could not be loaded, and why.</summary>
 	public IReadOnlyList<(string Plugin, string Message)> Failed => _failed;
@@ -32,7 +32,16 @@ public sealed class DriverCatalog
 		foreach (var folder in pluginFolders.Where(Directory.Exists))
 			foreach (var dll in Directory.GetFiles(folder, "*.dll"))
 			{
-				if (IsNativeLibrary(dll)) continue; // such as pffft.dll, which a plugin brings along: nothing to look for drivers in
+				var file = PluginFile.Read(dll);
+				if (file.IsNative) continue; // such as pffft.dll, which a plugin brings along: nothing to look for drivers in
+				if (file.Sdk is { } needs && PluginFile.WhyNot(needs, PluginFile.ServerSdk) is { } why)
+				{
+					var reason = $"The plugin {Path.GetFileName(dll)} {why}.";
+					log.LogWarning("{Reason}", reason);
+					_failed.Add((Path.GetFileName(dll), reason));
+					foreach (var driver in file.Drivers) _refused[driver] = reason;
+					continue;
+				}
 				try { Add(new PluginLoadContext(dll).LoadFromAssemblyPath(Path.GetFullPath(dll)), log); }
 				catch (Exception e) when (e is BadImageFormatException or FileLoadException or ReflectionTypeLoadException)
 				{
@@ -41,17 +50,6 @@ public sealed class DriverCatalog
 				}
 			}
 		log.LogInformation("{Count} driver(s): {Names}", _drivers.Count, string.Join(", ", _drivers.Keys.Order()));
-	}
-
-	/// <summary>A Windows library that is not .NET code. (A file that is no library at all is not one either: it is tried, and reported.)</summary>
-	private static bool IsNativeLibrary(string file)
-	{
-		try
-		{
-			using var image = new PEReader(File.OpenRead(file));
-			return !image.HasMetadata;
-		}
-		catch (Exception e) when (e is BadImageFormatException or IOException or UnauthorizedAccessException) { return false; }
 	}
 
 	private void Add(Assembly assembly, ILogger log)
@@ -64,6 +62,11 @@ public sealed class DriverCatalog
 	}
 
 	public Type? Find(string name) => _drivers.GetValueOrDefault(name);
+
+	/// <summary>What to say when a driver is not there: why its plugin is not used, if that is the reason.</summary>
+	public string Missing(string name) => _refused.TryGetValue(name, out var why)
+		? $"The driver '{name}' cannot be used. {why}"
+		: $"There is no driver '{name}' (drivers: {string.Join(", ", Names)})";
 
 	public IReadOnlyList<string> Names => _drivers.Keys.Order().ToList();
 
