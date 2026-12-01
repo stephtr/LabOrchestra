@@ -54,6 +54,8 @@ function editIdleMs(): number {
 const NO_DEVICE: DeviceInfo = { status: 'ready', error: null, schema: null, state: null, revision: 0 };
 
 type DropTarget = { pane: string; side: Side | 'swap' } | { area: string; index: number } | { dock: string; index: number } | { edge: Side } | null;
+/** The id of the stand-in for a widget that is being set up in the picker: drawn where it will be, never saved. */
+const SETUP_ID = 'widget-being-set-up';
 type Chosen = { type: string; device: string; /** Where it was dropped (without: at the end). */ place?: Place };
 type Place = (view: View, w: WidgetInstance) => View;
 type Ctx = {
@@ -79,6 +81,12 @@ function WidgetView({ instance }: { instance: WidgetInstance }) {
 	useWidgetDefs(); // a widget of the workspace may be built or changed
 	const def = widgetDef(instance.type);
 	const info = instance.device ? devices[instance.device] : undefined;
+	if (instance.id === SETUP_ID)
+		return (
+			<div data-testid="setup-placeholder" className="flex h-full min-h-10 items-center justify-center rounded-lg border border-dashed border-accent bg-accent/5 p-2 text-center text-xs text-accent">
+				{def?.title ?? instance.type}: set it up in the panel on the right
+			</div>
+		);
 	if (def?.needsDevice === false) return <def.component id={instance.id} device="" info={NO_DEVICE} props={instance.props ?? {}} />;
 	let problem: string | null = null;
 	if (!def) problem = /^(ws|pkg):/.test(instance.type) && !runtimeWidgetsReady() ? 'Loading the widgets…' : `Unknown widget "${instance.type}".`;
@@ -105,7 +113,7 @@ function halfIndex(e: React.DragEvent, i: number, vertical: boolean): number {
 const isCompact = (w: WidgetInstance) => (widgetDef(w.type)?.size ?? 'main') !== 'main';
 
 function dragProps(w: () => WidgetInstance, ctx: Ctx, image?: (from: HTMLElement) => Element | null) {
-	return ctx.editing
+	return ctx.editing && w().id !== SETUP_ID
 		? {
 				draggable: true,
 				onDragStart: (e: React.DragEvent<HTMLElement>) => {
@@ -150,7 +158,7 @@ function Pane({ instance }: { instance: WidgetInstance }) {
 	const over = ctx.drop && 'pane' in ctx.drop && ctx.drop.pane === instance.id ? ctx.drop.side : null;
 	return (
 		<div data-testid={`pane-${instance.id}`} className="relative flex h-full flex-col">
-			{ctx.editing && (
+			{ctx.editing && instance.id !== SETUP_ID && (
 				<div className="z-10 flex flex-none items-center gap-1 border-b border-line bg-panel px-1 py-0.5 text-xs text-muted">
 					<span {...dragProps(() => instance, ctx)} className="flex flex-1 cursor-grab select-none items-center gap-1 active:cursor-grabbing" title="Drag to move" data-testid={`handle-${instance.id}`}>
 						<Icon name="grip" /> {widgetDef(instance.type)?.title ?? instance.type}{instance.device ? ` · ${instance.device}` : ''}
@@ -162,7 +170,7 @@ function Pane({ instance }: { instance: WidgetInstance }) {
 			<div className="min-h-0 flex-1 overflow-auto">
 				<WidgetView instance={instance} />
 			</div>
-			{ctx.editing && ctx.dragging && ctx.dragging.id !== instance.id && (
+			{ctx.editing && ctx.dragging && ctx.dragging.id !== instance.id && instance.id !== SETUP_ID && (
 				<div
 					className="absolute inset-0 z-20"
 					data-dropzone
@@ -386,7 +394,7 @@ function Dock({ paneWidgetId }: { paneWidgetId: string }) {
 					{...(ctx.editing ? accept(i) : {})}
 				>
 					<WidgetView instance={w} />
-					{ctx.editing && (
+					{ctx.editing && w.id !== SETUP_ID && (
 						<span className="absolute right-px top-px flex rounded-tr-lg bg-panel opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
 							<IconButton small icon="settings" label="Widget settings" data-testid={`settings-${w.id}`} onClick={() => ctx.configure(w)} />
 							<IconButton small icon="close" variant="danger" label="Remove widget" onClick={() => ctx.apply((v) => removeWidget(v, w.id))} />
@@ -494,7 +502,7 @@ function AreaView({ node, onMeasure }: { node: Extract<Node, { kind: 'area' }>; 
 							{...(ctx.editing ? acceptDrop(i) : {})}
 						>
 							<WidgetView instance={w} />
-							{ctx.editing && (
+							{ctx.editing && w.id !== SETUP_ID && (
 								<span className="absolute right-px top-px flex rounded-tr-lg bg-panel opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
 									<IconButton small icon="settings" label="Widget settings" data-testid={`settings-${w.id}`} onClick={() => ctx.configure(w)} />
 									<IconButton small icon="close" variant="danger" label="Remove widget" onClick={() => ctx.apply((v) => removeWidget(v, w.id))} />
@@ -934,9 +942,13 @@ export function Dashboard() {
 		};
 	}, [dragging]);
 
-	const dockApi = useMemo(() => ({ render: renderDock, count: (id: string) => mains(view.root).find((m) => m.widget.id === id)?.dock?.length ?? 0 }), [view]);
-	const ctx: Ctx = { editing, devices, dragging, setDragging, drop, setDrop, apply, dropped, view, configure: setConfiguring };
-	const empty = !view.root;
+	// A widget that is being set up in the picker is drawn where it will be (a placeholder, never saved: `apply` works on the stored view). While
+	// something is dragged it is left out, so that the places that can be dropped on are those of the stored view.
+	const setUp = chosen && picking && !dragging ? (chosen.place ?? atTheEnd)(view, { id: SETUP_ID, type: chosen.type, device: chosen.device }) : null;
+	const shown = setUp ?? view;
+	const dockApi = useMemo(() => ({ render: renderDock, count: (id: string) => mains(shown.root).find((m) => m.widget.id === id)?.dock?.length ?? 0 }), [shown]);
+	const ctx: Ctx = { editing, devices, dragging, setDragging, drop, setDrop, apply, dropped, view: shown, configure: setConfiguring };
+	const empty = !shown.root;
 	return (
 		<DockContext.Provider value={dockApi}>
 		<DashboardContext.Provider value={ctx}>
@@ -1055,7 +1067,7 @@ export function Dashboard() {
 				<div className="flex min-h-0 flex-1">
 					<div className="flex min-w-0 flex-1 flex-col" style={{ viewTransitionName: 'dashboard-content' }}>
 				<div
-							{...(editing && dragging && !view.root && !noViews
+							{...(editing && dragging && !shown.root && !noViews
 								? {
 										'data-testid': 'drop-empty',
 										onDragOver: (e: React.DragEvent) => e.preventDefault(),
@@ -1065,12 +1077,12 @@ export function Dashboard() {
 										},
 									}
 								: {})}
-							className={`min-h-0 flex-1 ${editing && dragging && !view.root && !noViews ? 'rounded-lg outline-2 -outline-offset-8 outline-dashed outline-accent' : ''} ${noViews ? 'overflow-auto' : 'overflow-hidden'}`}>
+							className={`min-h-0 flex-1 ${editing && dragging && !shown.root && !noViews ? 'rounded-lg outline-2 -outline-offset-8 outline-dashed outline-accent' : ''} ${noViews ? 'overflow-auto' : 'overflow-hidden'}`}>
 					{noViews && connection === 'connected' && Object.keys(devices).length > 0 ? (
 						<AutoGrid devices={devices} />
-					) : view.root ? (
+					) : shown.root ? (
 						<div className="relative h-full">
-							<NodeView node={view.root} />
+							<NodeView node={shown.root} />
 							{editing && dragging && <EdgeRails />}
 						</div>
 					) : (

@@ -884,6 +884,9 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.getByTestId('add-oscilloscope-scope').dragTo(panes.first(), { targetPosition: { x: 80, y: paneBox.height / 2 } });
 	await page.waitForFunction((n) => document.querySelectorAll('[data-testid^="pane-"]').length === n + 1, paneCount);
 	await page.getByTestId('add-summary').dragTo(page.getByTestId('area-' + view.strip[0].id), { targetPosition: { x: 30, y: 20 } });
+	// dropped: a stand-in is where the widget will be (in that strip), before the device is chosen
+	await page.locator('[data-testid="area"]').filter({ has: page.getByTestId('setup-placeholder') }).getByTestId('area-' + view.strip[0].id).waitFor();
+	assert.equal(await page.locator('[data-testid="setup-placeholder"]').count(), 1);
 	await page.getByTestId('pick-device').selectOption('rf');
 	await page.getByTestId('pick-add').click();
 	view = await waitView((v) => v.strip[0].type === 'summary', 'the summary where it was dropped');
@@ -1301,10 +1304,15 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('edit-toggle').click();
 	await openPicker();
 	await page.getByTestId('add-trace').click();
+	await page.getByTestId('setup-placeholder').waitFor(); // where it will be, while it is being set up
+	const stored = () => fs.readFileSync(path.join(dir, 'workspace/views/dashboard.json'), 'utf8');
+	assert.ok(!stored().includes('widget-being-set-up'), 'the stand-in is never saved');
 	await page.getByTestId('pick-device').selectOption('pressure');
 	await page.getByTestId('custom-path').selectOption('channels.1.pressure');
 	await page.getByTestId('picker-preview').getByTestId('trace-value-pressure-channels.1.pressure').waitFor(); // the preview is live, too
+	assert.equal(await page.getByTestId('setup-placeholder').count(), 1);
 	await page.getByTestId('custom-create').click();
+	await page.getByTestId('setup-placeholder').waitFor({ state: 'detached' }); // replaced by the widget itself
 	await page.getByLabel('Close panel').click();
 	await page.getByTestId('trace-svg-pressure-channels.1.pressure').waitFor({ timeout: 60000 });
 	await page.waitForFunction(() => Number(document.querySelector('[data-testid="trace-svg-pressure-channels.1.pressure"]')?.getAttribute('data-points')) >= 2);
