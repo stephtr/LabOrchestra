@@ -141,7 +141,7 @@ public sealed class App : Application
 			Item("Open Log Folder", () => { Browser.OpenFolder(Path.Combine(_server.Config.DataDir, "logs")); return Task.CompletedTask; }),
 			new NativeMenuItemSeparator(),
 			_start, _restart, _stop, new NativeMenuItemSeparator(),
-			Item("Network Access…", () => ShowSettingsAsync(SetupWindow.NetworkTab)), Item("Settings…", () => ShowSettingsAsync()), _autostart, new NativeMenuItemSeparator(),
+			Item("Settings…", () => ShowSettingsAsync()), _autostart, new NativeMenuItemSeparator(),
 			Item("Quit LabOrchestra", QuitAsync),
 		}) menu.Items.Add(item);
 

@@ -204,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.remove:
                 _trust.untrust(args.url, system=not args.python_only)
             elif not args.fingerprint:
-                print("--fingerprint is needed: read it on the LabOrchestra computer (tray menu, Network Access).", file=sys.stderr)
+                print("--fingerprint is needed: read it on the LabOrchestra computer (tray menu, Settings, Network tab).", file=sys.stderr)
                 return 2
             else:
                 _trust.trust(args.url, args.fingerprint, system=not args.python_only)
