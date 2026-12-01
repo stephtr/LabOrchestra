@@ -21,6 +21,10 @@ public sealed class PluginLoadContext(string path) : AssemblyLoadContext(Path.Ge
 public sealed class DriverCatalog
 {
 	private readonly Dictionary<string, Type> _drivers = new();
+	private readonly List<(string Plugin, string Message)> _failed = [];
+
+	/// <summary>The plugin files that could not be loaded, and why.</summary>
+	public IReadOnlyList<(string Plugin, string Message)> Failed => _failed;
 
 	public DriverCatalog(IEnumerable<string> pluginFolders, ILogger<DriverCatalog> log)
 	{
@@ -31,6 +35,7 @@ public sealed class DriverCatalog
 				catch (Exception e) when (e is BadImageFormatException or FileLoadException or ReflectionTypeLoadException)
 				{
 					log.LogWarning("The plugin {Plugin} could not be loaded: {Message}", Path.GetFileName(dll), e.Message);
+					_failed.Add((Path.GetFileName(dll), e.Message));
 				}
 			}
 		log.LogInformation("{Count} driver(s): {Names}", _drivers.Count, string.Join(", ", _drivers.Keys.Order()));

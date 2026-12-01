@@ -205,7 +205,10 @@ def main() -> None:
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     # release.json marks the folder as a release: the server then uses only what lies in it (see Install.cs)
     (release / "release.json").write_text(json.dumps({
-        "name": "LabOrchestra", "version": number, "protocol": protocol(), "layout": layout(), "platform": rid, "commit": commit,
+        "name": "LabOrchestra", "version": number, "protocol": protocol(), "layout": layout(), "platform": rid,
+        
+        "preflight": 1,  # the server answers "--preflight" (an older one would just start): asked only of versions that say so
+        "commit": commit,
         "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "tools": used,
     }, indent="\t") + "\n")
 

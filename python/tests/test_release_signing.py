@@ -161,6 +161,10 @@ def test_only_a_whole_release_of_one_commit_is_signed(keys, tmp_path):
     (partial / "LabOrchestra-1.2.0-win-x64.zip").unlink()
     assert "a package each" in sign(keys, partial, ok=False)
     assert not (mixed / "stable.json").exists() and not (partial / "stable.json").exists()
+    incomplete = make_packages(tmp_path / "incomplete")
+    with zipfile.ZipFile(incomplete / "LabOrchestra-1.2.0-win-x64.zip", "w") as z:
+        z.writestr("x/versions/1.2.0/release.json", json.dumps({"name": "LabOrchestra", "version": "1.2.0", "platform": "win-x64", "protocol": 1, "layout": 1}))
+    assert "does not say its 'commit'" in sign(keys, incomplete, ok=False)
     whole = make_packages(tmp_path / "whole")
     assert "Wrong passphrase" in sign(keys, whole, ok=False, passphrase="not the passphrase at all")
     assert not (whole / "stable.json").exists()

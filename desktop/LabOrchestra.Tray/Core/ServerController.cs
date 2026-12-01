@@ -142,7 +142,7 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 
 	/// <summary>Windows hands every inheritable handle to a new process. The server must not get this app's own console pipes: a script that
 	/// reads what <c>--command start</c> writes would then wait until the server ends.</summary>
-	private static void KeepOwnHandles()
+	internal static void KeepOwnHandles()
 	{
 		if (!OperatingSystem.IsWindows()) return;
 		foreach (var which in new[] { -10, -11, -12 }) // input, output, errors

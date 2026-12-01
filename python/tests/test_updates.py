@@ -2,11 +2,14 @@
 server for the dashboard. (``LabOrchestra --command check-update`` and ``watch`` use the same code as the tray menu.)"""
 
 import json
+import stat
 import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -180,3 +183,76 @@ def test_the_watching_app_tells_the_server_also_after_the_server_was_restarted(b
         watching.stdin.close()
         watching.wait(30)
         tray.run("stop")
+
+
+def test_a_backup_puts_the_settings_back_as_they_were(built, tmp_path):  # noqa: F811
+    tray = Tray(tmp_path)
+    workspace, data = tmp_path / "ws", tmp_path / "data"
+    for folder in (workspace / "views", data / "settings", data / "logs", data / "envs" / "abc"):
+        folder.mkdir(parents=True)
+    before = {workspace / "devices.json": b'{"version": 1}', workspace / "views" / "main.json": b'{"version": 2}', workspace / "presets.json": b"{}",
+              data / "tokens.json": b"[]", data / "settings" / "scope.json": b'{"fft": 1}', data / "events.db": b"the old database", data / "passphrase": b"secret-passphrase"}
+    for file, content in before.items():
+        file.write_bytes(content)
+    (data / "passphrase").chmod(0o600)
+    for file in (data / "logs" / "server.log", data / "envs" / "abc" / "big", workspace / "devices.py"):
+        file.write_bytes(b"not a setting")
+    backup = Path(tray.run("backup"))
+    assert backup.parent == data / "backups"
+    if sys.platform != "win32":
+        assert stat.S_IMODE(backup.stat().st_mode) == 0o700  # it holds the passphrase
+        assert stat.S_IMODE(next(backup.glob("*-passphrase")).stat().st_mode) == 0o600
+    kept = sorted(line.split("\t")[1] for line in (backup / "files.txt").read_text().splitlines())
+    assert kept == sorted(str(f.resolve()) for f in [*before, tray.config])
+
+    # what a newer version might do: change, convert, and leave a journal beside its database
+    for file in before:
+        file.write_bytes(b"changed by a newer version")
+    (data / "events.db-wal").write_bytes(b"journal of the new database")
+    (workspace / "views" / "main.json").unlink()
+    (workspace / "new_file.json").write_text("{}")
+    tray.run("restore", folder=str(backup))
+    assert {file: file.read_bytes() for file in before} == before
+    assert not (data / "events.db-wal").exists()  # it must not be applied to the old database
+    assert (workspace / "new_file.json").exists()  # nothing is deleted that was not saved
+    assert "not a backup" in tray.run("restore", ok=False, folder=str(tmp_path))
+
+
+def preflight(config):
+    done = subprocess.run([DOTNET, str(SERVER_DLL), "--preflight", "--config_file", str(config)], capture_output=True, text=True, timeout=600, env=clean_environment(LABORCHESTRA_PYTHON=sys.executable))
+    assert done.returncode == 0, done.stdout + done.stderr
+    answer = json.loads(next(line for line in done.stdout.splitlines() if line.startswith("LABORCHESTRA-PREFLIGHT ")).split(" ", 1)[1])
+    assert answer["format"] == 1
+    return {p["what"]: p["message"] for p in answer["problems"]}
+
+
+def test_the_check_before_an_update_names_what_does_not_work_and_starts_and_changes_nothing(built, tmp_path):  # noqa: F811
+    workspace = tmp_path / "ws"
+    for folder in ("devices", "views", "procedures"):
+        (workspace / folder).mkdir(parents=True)
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"version": 1, "workspace": "ws", "data_dir": "data", "urls": f"http://127.0.0.1:{free_port()}"}))
+    # started, the device would leave a file behind
+    (workspace / "devices" / "good.py").write_text("from pathlib import Path\nfrom laborchestra import Device\n\n\n"
+                                                   "class Good(Device):\n    def run(self):\n        Path('it-was-started').write_text('')\n")
+    (workspace / "devices" / "broken.py").write_text("import a_library_that_is_not_there\n")
+    (workspace / "procedures" / "wrong.py").write_text("this is not Python\n")
+    (workspace / "procedures" / "_helper.py").write_text("this one is not looked at\n")
+    (workspace / "views" / "newer.json").write_text('{"version": 99}')
+    (workspace / "presets.json").write_text('{"version": 99, "presets": {}}')
+    (workspace / "devices.json").write_text(json.dumps({"version": 1, "devices": {
+        "good": {"file": "devices/good.py"}, "broken": {"file": "devices/broken.py"}, "scope": {"driver": "simulated_oscilloscope"},
+        "gone": {"driver": "a_driver_nobody_has"}, "elsewhere": {"remote": True}}}))
+
+    def contents():
+        return {str(f.relative_to(workspace)): f.read_bytes() for f in workspace.rglob("*") if f.is_file()}
+
+    before = contents()
+    problems = preflight(config)
+    assert set(problems) == {"device:broken", "device:gone", "procedure:wrong.py", "view:newer", "presets"}, problems
+    assert "a_library_that_is_not_there" in problems["device:broken"] and "a_driver_nobody_has" in problems["device:gone"]
+    assert contents() == before  # nothing started, nothing written (no __pycache__ either)
+    assert not (tmp_path / "data" / "passphrase").exists() and not (tmp_path / "data" / "events.db").exists()  # the server itself did not start
+
+    (workspace / "devices.json").write_text('{"version": 99, "devices": {}}')
+    assert set(preflight(config)) == {"workspace"}

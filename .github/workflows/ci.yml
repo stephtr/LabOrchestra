@@ -63,7 +63,7 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -83,6 +83,8 @@ jobs:
         run: python packaging/package.py
       - name: The release works on its own
         run: python packaging/smoke.py dist/LabOrchestra-*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
+      - name: The release updates itself, goes back, and recovers from a broken version
+        run: python packaging/update_test.py dist/LabOrchestra-*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
       - uses: actions/upload-artifact@v4
         with:
           name: LabOrchestra-${{ runner.os }}
