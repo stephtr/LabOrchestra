@@ -1225,6 +1225,12 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await elsewhere.context().close();
 	ok('network access: address, fingerprint and certificate for other computers; the dashboard works over https');
 
+	// the version is somewhere to be read: at the end of the Devices page and in the tooltip of the logo
+	const wanted = (await import('node:fs')).readFileSync(new URL('../../server/Directory.Build.props', import.meta.url), 'utf8').match(/<Version>([^<]+)<\/Version>/)[1];
+	await page.getByTestId('nav-devices').click();
+	assert.equal(await text('version'), `LabOrchestra ${wanted}`);
+	assert.equal(await page.getByTestId('nav-logo').getAttribute('title'), `LabOrchestra ${wanted}: the first dashboard`);
+
 	// a newer version: the tray app (here: this test, in its place) tells the server, and every dashboard says so until it is taken back
 	assert.equal(await page.getByTestId('update-notice').count(), 0);
 	const tellUpdate = async (version, notes) => {

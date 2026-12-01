@@ -26,6 +26,7 @@ public sealed class App : Application
 	private Window? _window;
 	private bool _quitting;
 
+	private readonly NativeMenuItem _version = new($"LabOrchestra {AppVersion.Text}") { IsEnabled = false };
 	private readonly NativeMenuItem _state = new("Starting…") { IsEnabled = false };
 	private readonly NativeMenuItem _detail = new("") { IsEnabled = false, IsVisible = false };
 	private readonly NativeMenuItem _networkWarning = new("") { IsVisible = false };
@@ -159,7 +160,7 @@ public sealed class App : Application
 		var menu = new NativeMenu();
 		foreach (var item in new NativeMenuItemBase[]
 		{
-			_state, _detail, _networkWarning, new NativeMenuItemSeparator(),
+			_version, _state, _detail, _networkWarning, new NativeMenuItemSeparator(),
 			_dashboard, Item("Install Dashboard as App…", ShowInstallAsync), _problem, new NativeMenuItemSeparator(),
 			Item("Open Workspace Folder", () => { Browser.OpenFolder(_supervisor.Current.Status?.Workspace ?? _server.Config.Workspace); return Task.CompletedTask; }),
 			Item("Open Recordings Folder", () => { // the server's current folder; the part before the placeholders if that one does not exist yet
@@ -172,7 +173,7 @@ public sealed class App : Application
 			Item("Quit LabOrchestra", QuitAsync),
 		}) menu.Items.Add(item);
 
-		_icon = new TrayIcon { Icon = LogoIcon(), ToolTipText = "LabOrchestra", Menu = menu };
+		_icon = new TrayIcon { Icon = LogoIcon(), ToolTipText = $"LabOrchestra {AppVersion.Text}", Menu = menu };
 		_icon.Clicked += (_, _) => _ = Guard(OpenDashboardAsync); // Windows: a left click
 		TrayIcon.SetIcons(this, [_icon]);
 	}
@@ -331,7 +332,7 @@ public sealed class App : Application
 		var network = status?.Network?.Warning;
 		_networkWarning.IsVisible = network is not null;
 		_networkWarning.Header = network is null ? "" : $"⚠ {network}…";
-		_icon.ToolTipText = $"LabOrchestra: {_state.Header}";
+		_icon.ToolTipText = $"LabOrchestra {AppVersion.Text}: {_state.Header}";
 		var running = snapshot.State == ServerState.Running;
 		_dashboard.IsEnabled = running;
 		_problem.IsVisible = snapshot.State == ServerState.Failed;

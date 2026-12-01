@@ -7,7 +7,7 @@ from .procedures import procedure
 from .recording import Recording, load_recording
 from .stream import Frame
 
-__version__ = "0.1.0"
+__version__ = "0.1.0a1"  # PEP 440; the server and the release say 0.1.0-alpha.1, the same version
 from ._hub import PROTOCOL  # noqa: E402
 __all__ = [
     "Device",

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 
 namespace LabOrchestra.Server;
@@ -21,6 +22,10 @@ public sealed class Install
 	}
 
 	public static Install Current { get; } = new(AppContext.BaseDirectory);
+
+	/// <summary>The version of LabOrchestra as people read it (0.1.0-alpha.1): the one in Directory.Build.props, without the commit that the build adds.</summary>
+	public static string VersionText { get; } = typeof(Install).Assembly.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+		?? typeof(Install).Assembly.GetName().Version?.ToString(3) ?? "unknown";
 
 	/// <summary>The built web client (a folder with index.html), or null.</summary>
 	public string? ClientDir =>

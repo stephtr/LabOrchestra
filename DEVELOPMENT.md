@@ -246,7 +246,7 @@ An update will leave the launcher (macOS: the bundle's place) where it is, so au
 
 The release folder is self-contained: the server with the .NET runtime, `client/`, `templates/`, `plugins/` (with pffft), `tools/uv` and `tools/esbuild`, `python/laborchestra-<version>-py3-none-any.whl`, `licenses/` and `release.json` (version, protocol, platform, commit, tool versions). `release.json` marks it as a release: the server then uses only what lies in the folder (`Install.cs`) and never looks for a repository around it; its default workspace is `Documents/LabOrchestra`, which it creates. It never writes into its own folder.
 
-The version is in three places that a test keeps equal: `server/Directory.Build.props`, `python/pyproject.toml`, `laborchestra.__version__`. The bundled uv is pinned in `packaging/versions.json`, esbuild by the client's lockfile.
+The version is in three places that a test keeps equal: `server/Directory.Build.props` (semantic versioning, `0.1.0-alpha.1`), `python/pyproject.toml` and `laborchestra.__version__` (PEP 440, `0.1.0a1`: the same version spelled the way Python wants it; `package.py` and `test_version.py` check it). It is shown in the tray menu (and `LabOrchestra --command version`), at the end of the Devices page and in the tooltip of the logo, and by `laborchestra --version`. The bundled uv is pinned in `packaging/versions.json`, esbuild by the client's lockfile.
 
 ## Releasing
 
@@ -273,6 +273,19 @@ The encrypted private keys go to `~/.laborchestra-signing/` (`--folder` for anot
 
    The tool wants all three platforms from one commit, shows their checksums and compares the commit with your local tag. A version with a suffix (`0.2.0-rc.1`) is signed for the channel `preview` (`preview.json`), which installed copies do not take for a stable one.
 3. Upload and publish: `gh release upload v0.1.0 ~/release-0.1.0/stable.json`, then publish the draft on GitHub (or `gh release edit v0.1.0 --draft=false`). Check a published one with `dotnet run --project packaging/sign -- verify stable.json --packages ~/release-0.1.0`.
+
+## Python package on PyPI
+
+`python/` is the package `laborchestra` (Apache-2.0, `python/LICENSE`; README, metadata and URLs are in `python/`). The release folder brings its own wheel, so a lab does not need PyPI; PyPI serves scripts and notebooks on other computers, remote workers, and the `uvx` commands the app shows. It is published **by the author, from their own terminal** (a token must never go to a chat, a repository or CI):
+
+```sh
+cd python && rm -rf dist && uv build && uvx twine check dist/*
+uv publish --publish-url https://test.pypi.org/legacy/ --token pypi-…   # optional rehearsal on TestPyPI (its own account and token)
+uv publish --token pypi-…                                                 # the real one; or set UV_PUBLISH_TOKEN
+uvx --from laborchestra==0.1.0a1 laborchestra --version                  # check it from the index (pip needs --pre)
+```
+
+The first upload creates the project, so it needs an account-wide token; make a token for the project alone afterwards and delete the first. A version can never be uploaded twice (a mistake means the next number; "yank" hides a version). Publish a version that has the number of a tag. Pre-releases (`a1`, `b1`, `rc1`) are not installed unless asked for (`pip install --pre`; `uv` takes them while there is nothing else). Not done: trusted publishing from CI (no token at all), which can come later.
 
 **What the signature does not prove:** that the packages were built from the sources. They come from GitHub's machines, and the commit in a package is only what the package says. Someone who controls the GitHub account could change a draft before you sign it. So protect that account (two-factor sign-in), and sign only a draft made by a run for a tag that you pushed.
 

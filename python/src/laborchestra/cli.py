@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import _tls
+from . import PROTOCOL, __version__, _tls
 from . import trust as _trust
 
 NAME = "laborchestra"
@@ -179,6 +179,7 @@ def install(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="laborchestra", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--version", action="version", version=f"laborchestra {__version__} (protocol {PROTOCOL})")
     top = parser.add_subparsers(dest="command", required=True)
     mcp = top.add_parser("mcp", help="connect an AI client to LabOrchestra").add_subparsers(dest="action", required=True)
     for action, help_text in (("serve", "a local MCP server (stdio) that forwards to LabOrchestra"), ("install", "set up an AI client on this computer")):

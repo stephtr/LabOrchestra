@@ -102,6 +102,9 @@ public static class Commands
 					return 0;
 				case "update" or "rollback": // as the tray menu does it, without windows; the switching goes on after this command has ended
 					return await ChangeVersionAsync(command, server, configFile, arguments);
+				case "version":
+					Console.WriteLine(AppVersion.Text);
+					return 0;
 				case "backup": // the copy of the settings that an update makes before it changes versions
 					Console.WriteLine(Backup.Create(server.Config, "manual", DateTime.Now).Folder);
 					return 0;
@@ -135,7 +138,7 @@ public static class Commands
 					Console.WriteLine(await server.LoginUrlAsync());
 					return 0;
 				default:
-					Console.Error.WriteLine($"Unknown command '{command}' (start, status, stop, watch, login-url, check-update, update, rollback, backup, restore, autostart-on, autostart-off, autostart-status)");
+					Console.Error.WriteLine($"Unknown command '{command}' (start, status, stop, watch, login-url, version, check-update, update, rollback, backup, restore, autostart-on, autostart-off, autostart-status)");
 					return 2;
 			}
 		}
