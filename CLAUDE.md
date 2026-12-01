@@ -367,7 +367,6 @@ What is left, by when it is needed (updated 2026-12-01; the grouping is a propos
 - [ ] Parity with the old dashboard: voltage outputs and lock buttons are missing; decide whether Verdi and Innolas are needed before the switch
 - [ ] Service templates against the real Slack, OpenAI and upload target
 - [ ] Convert settings; a week of real measurements with the old version at hand
-- [ ] If the lab PC has no internet: offline installation of Python environments (below)
 
 ### Before the first public release
 
@@ -377,7 +376,6 @@ What is left, by when it is needed (updated 2026-12-01; the grouping is a propos
 - [ ] User documentation: installation, devices, procedures, widgets, network access, AI access (both ways for an operator's notebook, see MCP)
 - [ ] Windows installer (also opens the firewall); macOS signing and notarization; third-party notices of the client's npm packages
 - [ ] `laborchestra` on PyPI (the `uvx` commands the app shows do not work before)
-- [ ] Offline installation: a bundled Python and the wheels of `laborchestra`'s dependencies; a way to bring a device's own dependencies along
 - [ ] Updates: the author makes and commits the signing keys; review the SDK 1.0 surface (with a first camera design: can it take image streams?); install, go back and a failed update by hand with the real menu on Windows and macOS; check that Claude Desktop and Claude Code still work after an update (their environment belongs to the old version and may be cleaned up)
 - [ ] End-to-end review of errors and logging (server, client, workers, procedures); not done as a whole
 - [ ] Checked by a person: the network certificate in browsers (macOS, Windows, Firefox), tray windows, quitting during a recording, the dashboard installed as a web app
@@ -394,6 +392,7 @@ What is left, by when it is needed (updated 2026-12-01; the grouping is a propos
 - [ ] Scaffolding: procedure templates, duplicate a device, `laborchestra new` and `laborchestra check`, editor setup (venv and settings), generated Python stubs and TS types
 - [ ] MCP: reading and writing procedure and device files, plots, `requires_confirmation`, resources and prompts
 - [ ] AI docs (`AGENTS.md`, skills, `get_docs`), "Copy for AI" on errors
+- [ ] Offline installation of Python environments (**not needed now**: the author's lab PC has internet; decided 2026-12-01). Today a fresh computer downloads Python (if none fits), `websockets` and `msgpack`, and a device's own libraries; the release brings only `uv` and the `laborchestra` wheel. Needed: a bundled Python, a wheelhouse for `laborchestra`'s dependencies, a way to bring a device's libraries along (for the lab PC's system, processor and Python), and a test without network. Meanwhile a prepared interpreter can be named with the `python` option (untested offline)
 - [ ] Catalog of installable device packages; widgets of a package whose device is not configured
 - [ ] Camera support; lab notebook; sensor website; more devices (Innolas, Verdi) and templates
 
