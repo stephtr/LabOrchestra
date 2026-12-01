@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, CreatedToken, DeviceEntry, TokenInfo } from './api';
+import { CopyBlock } from './CopyBlock';
+import { trustCommand, useNetwork } from './network';
 import { Section, TABLE } from './Section';
 import { useStore } from './store';
 import { Button, IconButton, Input, Select } from './ui';
@@ -14,6 +16,7 @@ export function RemoteWorkersPanel({ entries }: { entries: Record<string, Device
 	const [error, setError] = useState<string | null>(null);
 
 	const { epoch } = useStore();
+	const network = useNetwork();
 	const refresh = () => api.listTokens().then((t) => { setTokens(t.filter((x) => x.kind === 'worker')); setError(null); }, (e: Error) => setError(e.message));
 	useEffect(() => void refresh(), [epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 	useEffect(() => {
@@ -31,11 +34,12 @@ export function RemoteWorkersPanel({ entries }: { entries: Record<string, Device
 		}
 	}
 
+	const url = network?.urls[0] ?? location.origin;
 	const command = created
-		? `python -m laborchestra.worker path/to/${created.device}.py --id ${created.device} --url ${location.origin} --token ${created.token}`
+		? `python -m laborchestra.worker path/to/${created.device}.py --id ${created.device} --url ${url} --token ${created.token}`
 		: '';
 	return (
-		<Section testId="remote-workers" title="Remote workers" description="Devices that run on another machine connect with a token that works for that device only. Use TLS when the machine is not this one.">
+		<Section testId="remote-workers" title="Remote workers" description="Devices that run on another machine connect with a token that works for that device only, over the network address (see Network access).">
 			{remote.length === 0 && tokens.length === 0 && <p className="px-4 py-4 text-sm text-muted">No remote devices yet. Add one with “Add existing…”, kind “Remote”.</p>}
 			{tokens.length > 0 && (
 				<table className={TABLE}>
@@ -66,7 +70,9 @@ export function RemoteWorkersPanel({ entries }: { entries: Record<string, Device
 			{created && (
 				<div data-testid="token-created" className="border-t border-line bg-warn/10 px-4 py-3 text-sm">
 					<p className="mb-2 font-medium">Copy this now: the token is not shown again.</p>
-					<pre className="overflow-x-auto rounded-md bg-ground p-2.5 font-mono text-xs" data-testid="token-command">{command}</pre>
+					{network?.active && network.fingerprint && <CopyBlock testId="token-trust" note="Once on that machine: trust this server’s certificate." text={trustCommand(url, network.fingerprint)} />}
+					{network && !network.active && /^https?:\/\/(localhost|127\.|\[::1\])/i.test(url) && <p className="text-xs text-warn">Network access is off, so this address only works on this computer.</p>}
+					<CopyBlock testId="token-command" text={command} />
 					<Button variant="ghost" className="mt-2" onClick={() => setCreated(null)}>Hide</Button>
 				</div>
 			)}

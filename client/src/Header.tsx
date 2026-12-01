@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react';
+import { networkWarning, useNetwork } from './network';
 import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
 import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
 import { navigate, usePath } from './router';
@@ -46,6 +47,7 @@ export function Header({ children, actions }: { children?: ReactNode; actions?: 
 	const failing = Object.entries(devices).filter(([, d]) => isService(d) && (d.status === 'error' || d.status === 'degraded'));
 	const running = Object.values(runs).filter(runIsActive);
 	const time = useRecordingTime();
+	const network = networkWarning(useNetwork());
 	return (
 		<header className="flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-3 py-1.5">
 			<a href="/" data-testid="nav-logo" title="The first dashboard" className="flex-none rounded-md" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
@@ -72,6 +74,20 @@ export function Header({ children, actions }: { children?: ReactNode; actions?: 
 				>
 					<Icon name="warning" size={13} />
 					{failing.length === 1 ? `${failing[0]![0]} is not working` : `${failing.length} services are not working`}
+				</a>
+			)}
+			{network && (
+				<a
+					href="/devices"
+					data-testid="network-warning"
+					className="inline-flex items-center gap-1.5 rounded-md bg-warn/10 px-2 py-1 text-sm text-warn hover:bg-warn/20"
+					onClick={(e) => {
+						e.preventDefault();
+						navigate('/devices');
+					}}
+				>
+					<Icon name="warning" size={13} />
+					{network}
 				</a>
 			)}
 			{running.length > 0 && (

@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace LabOrchestra.Tray.Core;
 
 /// <summary>What a running server says about itself (GET /api/status).</summary>
-public sealed record ServerStatus(string? Version, int Pid, string? Workspace, string? RecordingsDir, string? Recording, int RunsActive, int Devices, string[] DevicesFailing)
+public sealed record ServerStatus(string? Version, int Pid, string? Workspace, string? RecordingsDir, string? Recording, int RunsActive, int Devices, string[] DevicesFailing, NetworkStatus? Network = null)
 {
 	/// <summary>What stopping the server would interrupt, in words, or null.</summary>
 	public string? Busy =>
@@ -14,6 +14,25 @@ public sealed record ServerStatus(string? Version, int Pid, string? Workspace, s
 		: Recording is not null ? $"The recording “{Recording}” is going on."
 		: RunsActive > 0 ? $"{RunsActive} procedure run(s) are going on."
 		: null;
+}
+
+/// <summary>How other computers reach the server.</summary>
+public sealed record NetworkStatus(bool Wanted, bool Active, string? Problem, string[] Urls, string? Fingerprint, string? NotAfter, int? DaysLeft, bool ExpiresSoon)
+{
+	/// <summary>What somebody has to look at, in words, or null.</summary>
+	public string? Warning =>
+		Wanted && !Active ? "Network access does not work"
+		: ExpiresSoon ? DaysLeft < 0 ? "The network certificate has run out" : $"The network certificate runs out in {DaysLeft} days"
+		: null;
+
+	internal static NetworkStatus From(JsonElement json)
+	{
+		bool Flag(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+		string? Text(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+		var urls = json.TryGetProperty("urls", out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().Select(u => u.GetString()!).ToArray() : [];
+		int? days = json.TryGetProperty("days_left", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetInt32() : null;
+		return new(Flag("wanted"), Flag("active"), Text("problem"), urls, Text("fingerprint"), Text("not_after"), days, Flag("expires_soon"));
+	}
 }
 
 public enum Probe
@@ -66,7 +85,8 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 			string? Text(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 			int Number(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
 			var failing = json.TryGetProperty("devices_failing", out var f) ? f.EnumerateArray().Select(x => x.GetString()!).ToArray() : [];
-			return (Probe.Running, new ServerStatus(Text("version"), Number("pid"), Text("workspace"), Text("recordings_dir"), Text("recording"), Number("runs_active"), Number("devices"), failing));
+			return (Probe.Running, new ServerStatus(Text("version"), Number("pid"), Text("workspace"), Text("recordings_dir"), Text("recording"), Number("runs_active"), Number("devices"), failing,
+				json.TryGetProperty("network", out var network) && network.ValueKind == JsonValueKind.Object ? NetworkStatus.From(network) : null));
 		}
 		catch (JsonException) { return (Probe.Foreign, null); }
 		catch (Exception e) when (e is HttpRequestException or TaskCanceledException or UriFormatException or InvalidOperationException) { return (Probe.Nothing, null); }
@@ -162,6 +182,22 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 			catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
 		}
 		_process = null;
+	}
+
+	/// <summary>The public part of the network certificate (PEM).</summary>
+	public async Task<byte[]> CertificateAsync()
+	{
+		using var response = await SendAsync(HttpMethod.Get, "/api/certificate");
+		if (!response.IsSuccessStatusCode) throw new InvalidOperationException("The server has no certificate: network access is not running.");
+		return await response.Content.ReadAsByteArrayAsync();
+	}
+
+	public async Task<NetworkStatus> RenewCertificateAsync()
+	{
+		using var response = await SendAsync(HttpMethod.Post, "/api/certificate/renew");
+		var json = await ReadJsonAsync(response);
+		if (!response.IsSuccessStatusCode) throw new InvalidOperationException(json.TryGetProperty("error", out var error) ? error.GetString() : $"The server refused ({(int)response.StatusCode}).");
+		return NetworkStatus.From(json);
 	}
 
 	/// <summary>An address that signs the browser in once, without the passphrase in it.</summary>

@@ -42,6 +42,7 @@ public static class Errors
 [Authorize(Roles = $"{Roles.Client},{Roles.Device},{Roles.Run}")]
 public sealed class ControlHub(
 	DeviceRegistry registry,
+	Network.NetworkAccess network,
 	LogStore logs,
 	SecretStore secrets,
 	DeviceCatalog catalog,
@@ -499,6 +500,11 @@ public sealed class ControlHub(
 		if (!tokenStore.Revoke(id)) throw new HubException(Errors.Json("LookupError", $"There is no token '{id}'"));
 	}
 
+	/// <summary>How other computers reach this server, and whether the certificate needs attention.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("get_network")]
+	public Dictionary<string, object?> GetNetwork() => network.Describe();
+
 	// --- AI access (MCP) -------------------------------------------------------------------------------------------------
 	/// <summary>The base address under which the caller reached the server ("https://lab-pc:5095"), for the address that an AI client is given.</summary>
 	private string BaseUrl() => Context.GetHttpContext() is { } http ? $"{http.Request.Scheme}://{http.Request.Host}" : "";
@@ -513,7 +519,8 @@ public sealed class ControlHub(
 	{
 		["mode"] = mcpSettings.Mode,
 		["modes"] = Mcp.McpSettings.Modes,
-		["url"] = BaseUrl(),
+		// on the server's own computer the browser uses the local address, which means nothing on another computer
+		["url"] = network.Active && IsLocalCaller() ? Network.NetworkNames.Url(network.Names[0], network.Port) : BaseUrl(),
 		["local"] = IsLocalCaller(),
 		["tokens"] = tokenStore.List().Where(t => t.Kind == "mcp").Select(t => new Dictionary<string, object?> { ["id"] = t.Id, ["label"] = t.Label, ["mode"] = t.Mode, ["created"] = t.Created.ToUnixTimeSeconds() }).ToList(),
 	};

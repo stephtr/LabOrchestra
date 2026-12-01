@@ -72,6 +72,19 @@ def post(url, path, body=None, token=None):
         return e.code, None
 
 
+def test_the_status_says_how_other_computers_connect(tray):
+    tray.run("start")
+    assert tray.status()["status"]["Network"]["Wanted"] is False
+    tray.run("stop")
+    port = free_port()
+    settings = json.loads(tray.config.read_text()) | {"network": "true", "network_names": "localhost", "network_port": str(port)}
+    tray.config.write_text(json.dumps(settings))
+    tray.run("start")
+    network = tray.status()["status"]["Network"]
+    assert network["Active"] and network["Urls"] == [f"https://localhost:{port}"] and len(network["Fingerprint"]) == 95
+    assert network["DaysLeft"] > 700 and not network["ExpiresSoon"]
+
+
 def test_the_server_is_started_once_outlives_the_app_and_is_stopped_in_an_orderly_way(tray):
     assert tray.status()["probe"] == "Nothing"
     first = json.loads(tray.run("start"))  # this process of the app has ended when we get its answer

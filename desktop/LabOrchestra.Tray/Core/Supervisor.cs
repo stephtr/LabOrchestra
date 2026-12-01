@@ -38,7 +38,7 @@ public sealed class Supervisor(ServerController server, Func<DateTime>? clock = 
 		Changed?.Invoke(snapshot);
 	}
 
-	private static string Describe(ServerStatus? s) => s is null ? "" : $"{s.Pid}|{s.Recording}|{s.RunsActive}|{s.Devices}|{string.Join(',', s.DevicesFailing)}";
+	private static string Describe(ServerStatus? s) => s is null ? "" : $"{s.Pid}|{s.Recording}|{s.RunsActive}|{s.Devices}|{string.Join(',', s.DevicesFailing)}|{s.Network?.Fingerprint}|{s.Network?.Warning}";
 
 	public Task StartAsync() => ExclusiveAsync(async () =>
 	{

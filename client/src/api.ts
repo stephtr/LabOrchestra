@@ -16,6 +16,7 @@ export type DeviceEntry = {
 	package?: string | null;
 	entry?: string | null;
 };
+export type NetworkInfo = { wanted: boolean; active: boolean; problem: string | null; port: number; names: string[]; urls: string[]; fingerprint: string | null; not_after: string | null; days_left: number | null; expires_soon: boolean };
 export type McpInfo = { mode: 'off' | 'read_only' | 'control'; modes: string[]; url: string; local: boolean; tokens: { id: string; label: string; mode: string | null; created: number }[] };
 export type McpToken = { token: string; id: string; label: string; mode: string; url: string };
 export type Preset = { id: string; title: string; procedure: string; params: Record<string, unknown>; builtin: boolean; missing: string[]; procedure_title: string | null; error: string | null };
@@ -81,6 +82,7 @@ export const api = {
 	removeDevice: (id: string) => invokeHub('remove_device', id),
 	restartDevice: (id: string) => invokeHub('restart_device', id),
 	createToken: (device: string, label: string) => invokeHub<CreatedToken>('create_token', device, label),
+	getNetwork: () => invokeHub<NetworkInfo>('get_network'),
 	getMcp: () => invokeHub<McpInfo>('get_mcp'),
 	setMcpMode: (mode: string) => invokeHub('set_mcp_mode', mode),
 	createMcpToken: (label: string, mode: string) => invokeHub<McpToken>('create_mcp_token', label, mode),
