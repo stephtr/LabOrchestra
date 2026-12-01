@@ -7,47 +7,70 @@ namespace LabOrchestra.Server.Network;
 
 /// <summary>
 /// Access for other computers: an HTTPS listener next to the local one, off by default (settings <c>network</c>, <c>network_names</c>,
-/// <c>network_port</c>). When it cannot be set up (a bad name, a taken port, ...), the server runs for this computer only and says why:
-/// a lab computer must not stop measuring because of the network.
+/// <c>network_port</c>), switched on, off or changed while the server runs. When it cannot be set up (a bad name, a taken port, ...), the server
+/// runs for this computer only and says why: a lab computer must not stop measuring because of the network.
 /// </summary>
 public sealed class NetworkAccess
 {
 	private const int ShortestPassphrase = 12;
-	private readonly string _dataDir;
-	private volatile X509Certificate2? _certificate;
+	private readonly string _dataDir, _passphrase;
+	private readonly bool _ownHttps;
+	private readonly object _apply = new();
+
+	/// <summary>What is in force, replaced as a whole: readers on other threads see one or the other.</summary>
+	private sealed record Current(bool Wanted, int Port, string[] Names, string? Problem, X509Certificate2? Certificate);
+	private volatile Current _current = new(false, NetworkNames.DefaultPort, [], null, null);
 
 	/// <summary>Asked for in the settings.</summary>
-	public bool Wanted { get; }
-	public int Port { get; } = NetworkNames.DefaultPort;
-	public string[] Names { get; } = [];
+	public bool Wanted => _current.Wanted;
+	public int Port => _current.Port;
+	public string[] Names => _current.Names;
 	/// <summary>Why it does not work although it is wanted.</summary>
-	public string? Problem { get; }
-	/// <summary>Why the certificate is a new one since this start (other computers then have to trust it again).</summary>
+	public string? Problem => _current.Problem;
+	/// <summary>Why the last change of the settings made a new certificate (other computers then have to trust it again).</summary>
 	public string? NewCertificate { get; private set; }
-	public X509Certificate2? Certificate => _certificate;
-	public bool Active => _certificate is not null;
+	public X509Certificate2? Certificate => _current.Certificate;
+	public bool Active => _current.Certificate is not null;
+	/// <summary>The port the web server should listen on for the network, or none.</summary>
+	public int? ListeningPort => Active ? Port : null;
 
 	public NetworkAccess(IConfiguration config, string dataDir, string passphrase, string localUrls)
 	{
-		_dataDir = dataDir;
-		var wanted = config["network"];
-		if (string.IsNullOrWhiteSpace(wanted)) return;
-		if (!bool.TryParse(wanted, out var on)) { Wanted = true; Problem = $"The setting network must be true or false, not '{wanted}'."; return; }
-		if (!(Wanted = on)) return;
-		try
+		(_dataDir, _passphrase) = (dataDir, passphrase);
+		_ownHttps = localUrls.Split(';').Any(u => u.TrimStart().StartsWith("https:", StringComparison.OrdinalIgnoreCase));
+		Apply(config);
+	}
+
+	/// <summary>Takes the settings as they are now. The caller then tells the web server (<see cref="ListeningPort"/>).</summary>
+	public void Apply(IConfiguration config)
+	{
+		lock (_apply)
 		{
-			if (config["network_port"] is { Length: > 0 } text)
-				Port = int.TryParse(text, out var port) && port is > 0 and < 65536 ? port : throw new InvalidOperationException($"network_port must be a port number, not '{text}'.");
-			Names = NetworkNames.Parse(config["network_names"]);
-			if (localUrls.Split(';').Any(u => u.TrimStart().StartsWith("https:", StringComparison.OrdinalIgnoreCase)))
-				throw new InvalidOperationException("The setting urls has an https address of its own: use either that or network access.");
-			if (passphrase.Length < ShortestPassphrase)
-				throw new InvalidOperationException($"The passphrase is too short to be reachable from the network (at least {ShortestPassphrase} characters). Without the setting passphrase, a long random one is used.");
-			CheckPortIsFree(Port);
-			_certificate = ServerCertificate.LoadOrCreate(dataDir, Names, out var why);
-			NewCertificate = why;
+			NewCertificate = null;
+			var wanted = config["network"];
+			if (string.IsNullOrWhiteSpace(wanted)) { _current = new(false, NetworkNames.DefaultPort, [], null, null); return; }
+			if (!bool.TryParse(wanted, out var on)) { _current = new(true, NetworkNames.DefaultPort, [], $"The setting network must be true or false, not '{wanted}'.", null); return; }
+			if (!on) { _current = new(false, NetworkNames.DefaultPort, [], null, null); return; }
+			var port = NetworkNames.DefaultPort;
+			string[] names = [];
+			try
+			{
+				if (config["network_port"] is { Length: > 0 } text)
+					port = int.TryParse(text, out var number) && number is > 0 and < 65536 ? number : throw new InvalidOperationException($"network_port must be a port number, not '{text}'.");
+				names = NetworkNames.Parse(config["network_names"]);
+				if (_ownHttps) throw new InvalidOperationException("The setting urls has an https address of its own: use either that or network access.");
+				if (_passphrase.Length < ShortestPassphrase)
+					throw new InvalidOperationException($"The passphrase is too short to be reachable from the network (at least {ShortestPassphrase} characters). Without the setting passphrase, a long random one is used.");
+				if (!(Active && port == Port)) CheckPortIsFree(port); // a port that we are listening on is taken, by us
+				var certificate = ServerCertificate.LoadOrCreate(_dataDir, names, out var why);
+				NewCertificate = why;
+				_current = new(true, port, names, null, certificate);
+			}
+			catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException)
+			{
+				_current = new(true, port, names, e.Message, null);
+			}
 		}
-		catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException) { Problem = e.Message; }
 	}
 
 	/// <summary>Kestrel would not start at all with a taken port, so this is looked at before. Both kinds of addresses: on macOS another program
@@ -73,23 +96,27 @@ public sealed class NetworkAccess
 	/// <summary>A new certificate with a new key, served from the next connection on (running ones go on).</summary>
 	public void Renew()
 	{
-		if (!Active) throw new InvalidOperationException("Network access is not running.");
-		_certificate = ServerCertificate.Create(_dataDir, Names); // the old one is not disposed: a connection may be using it right now
-		NewCertificate = "it was renewed";
+		lock (_apply)
+		{
+			if (!Active) throw new InvalidOperationException("Network access is not running.");
+			// the old one is not disposed: a connection may be using it right now
+			_current = _current with { Certificate = ServerCertificate.Create(_dataDir, Names) };
+			NewCertificate = "it was renewed";
+		}
 	}
 
 	public Dictionary<string, object?> Describe()
 	{
-		var certificate = _certificate;
+		var (wanted, port, names, problem, certificate) = _current;
 		var daysLeft = certificate is null ? (int?)null : (int)Math.Floor((certificate.NotAfter.ToUniversalTime() - DateTime.UtcNow).TotalDays);
 		return new()
 		{
-			["wanted"] = Wanted,
+			["wanted"] = wanted,
 			["active"] = certificate is not null,
-			["problem"] = Problem,
-			["port"] = Port,
-			["names"] = Names,
-			["urls"] = certificate is null ? [] : Names.Select(n => NetworkNames.Url(n, Port)).ToArray(),
+			["problem"] = problem,
+			["port"] = port,
+			["names"] = names,
+			["urls"] = certificate is null ? [] : names.Select(n => NetworkNames.Url(n, port)).ToArray(),
 			["fingerprint"] = certificate is null ? null : ServerCertificate.Fingerprint(certificate),
 			["not_after"] = certificate?.NotAfter.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
 			["days_left"] = daysLeft,

@@ -12,8 +12,8 @@ export function NetworkPanel() {
 		<Section testId="network-access" title="Network access" description="Lets other computers open this dashboard and connect scripts, remote workers and AI clients, encrypted (HTTPS) with this server’s own certificate.">
 			<div className="px-4 py-3 text-sm">
 				{!info && '…'}
-				{info && !info.wanted && <p data-testid="network-off" className="text-muted">Only this computer can connect. Switch network access on in the LabOrchestra tray app (Settings), or with the settings <code className="font-mono">network</code> and <code className="font-mono">network_names</code> in config.json.</p>}
-				{warning && <p role="alert" className={info?.active ? 'mb-2 text-warn' : 'text-bad'}>{warning}{info?.problem ? `: ${info.problem}` : info?.active ? ': renew it in the tray app (Network Access) and trust the new one on the other computers.' : ''}</p>}
+				{info && !info.wanted && <p data-testid="network-off" className="text-muted">Only this computer can connect. Switch network access on in the LabOrchestra tray app (Settings, Network), or with the settings <code className="font-mono">network</code> and <code className="font-mono">network_names</code> in config.json.</p>}
+				{warning && <p role="alert" className={info?.active ? 'mb-2 text-warn' : 'text-bad'}>{warning}{info?.problem ? `: ${info.problem}` : info?.active ? ': renew it in the tray app (Settings, Network) and trust the new one on the other computers.' : ''}</p>}
 				{info?.active && url && info.fingerprint && (
 					<>
 						<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
@@ -27,7 +27,7 @@ export function NetworkPanel() {
 						<p className="mt-3 font-medium">Once on each other computer</p>
 						<CopyBlock testId="network-trust" note="With Python or uv (sets up scripts, remote workers, the AI bridge and the browsers):" text={trustCommand(url, info.fingerprint)} />
 						<p className="mt-2 text-xs text-muted">
-							Browser only: <a className="text-accent underline" href="/api/certificate" download="laborchestra.crt" data-testid="network-download">download the certificate</a>, bring it to that computer, and open it there to add it as trusted for websites. Check that the fingerprint it shows is the one above. Then open the address and sign in with the passphrase (on this computer: tray menu, Network Access, “Copy passphrase”).
+							Browser only: <a className="text-accent underline" href="/api/certificate" download="laborchestra.crt" data-testid="network-download">download the certificate</a>, bring it to that computer, and open it there to add it as trusted for websites. Check that the fingerprint it shows is the one above. Then open the address and sign in with the passphrase (on this computer: tray menu, Network Access…, “Copy passphrase”).
 						</p>
 						<p className="mt-1 text-xs text-faint">The other computer must be able to find the name. If a firewall asks on this computer, allow LabOrchestra on the lab network. Never expose it to the internet.</p>
 					</>

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using LabOrchestra.Sdk;
 using Microsoft.Extensions.Logging;
 
@@ -201,6 +202,60 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		CloseHardware();
 		foreach (var ring in _rings.Concat(_recordingRings)) ring.Dispose();
 		_rings = _recordingRings = [];
+	}
+
+	// --- settings that survive a restart --------------------------------------------------------------------------
+	// (not saved: whether it runs, which is the option auto_start, and whether the generator's output is on: no restart switches an output on)
+	private sealed record SavedChannel(bool ChannelActive, int RangeInMillivolts, string Coupling);
+	private sealed record SavedGeneratorChannel(double Frequency, double Power);
+	private sealed record SavedSettings(string DisplayMode, double FftFrequency, int FftLength, string FftWindowFunction, string FftAveragingMode,
+		int FftAveragingDurationMs, SavedChannel[] Channels, SavedGeneratorChannel[]? Generator);
+
+	public override object? SaveSettings() => Read(s => new SavedSettings(s.DisplayMode, s.FftFrequency, s.FftLength, s.FftWindowFunction, s.FftAveragingMode,
+		s.FftAveragingDurationMs, [.. s.Channels.Select(c => new SavedChannel(c.ChannelActive, c.RangeInMillivolts, c.Coupling))],
+		s.Generator?.Channels.Select(c => new SavedGeneratorChannel(c.Frequency, c.Power)).ToArray()));
+
+	/// <summary>Through the same setters as the actions, which check the values and program the hardware; one that is refused (say, a range that
+	/// this unit does not have) does not keep the others from being restored.</summary>
+	public override void LoadSettings(JsonElement saved)
+	{
+		var refused = new List<string>();
+		void Restore(string what, JsonElement from, Action<JsonElement> apply)
+		{
+			if (!from.TryGetProperty(what, out var value) || value.ValueKind == JsonValueKind.Null) return;
+			try { apply(value); }
+			catch (Exception e) { refused.Add($"{what} ({e.Message})"); }
+		}
+		Restore("fft_frequency", saved, v =>
+		{
+			var frequency = v.GetDouble();
+			if (frequency <= 0) throw new ArgumentException("The frequency must be positive");
+			Update(s => s.FftFrequency = frequency);
+		});
+		Restore("fft_length", saved, v => SetFftBinCount(v.GetInt32()));
+		Restore("fft_window_function", saved, v => SetFftWindowFunction(v.GetString()!));
+		Restore("fft_averaging_mode", saved, v => SetAveragingMode(v.GetString()!));
+		Restore("fft_averaging_duration_ms", saved, v => SetFftAveragingDuration(v.GetInt32()));
+		Restore("display_mode", saved, v => SetDisplayMode(v.GetString()!));
+		Restore("channels", saved, list =>
+		{
+			var channel = 0;
+			foreach (var item in list.EnumerateArray().Take(_active.Length)) // fewer channels now: the others' settings are left over
+			{
+				var c = channel++;
+				Restore("coupling", item, v => SetCoupling(c, v.GetString()!));
+				Restore("range_in_millivolts", item, v => SetRange(c, v.GetInt32()));
+				Restore("channel_active", item, v => SetChannelActive(c, v.GetBoolean()));
+			}
+		});
+		Restore("generator", saved, list =>
+		{
+			var count = Read(s => s.Generator?.Channels.Count ?? 0);
+			var channel = 0;
+			foreach (var item in list.EnumerateArray().Take(count))
+				SetGenerator(channel++, frequency: item.GetProperty("frequency").GetDouble(), power: item.GetProperty("power").GetDouble());
+		});
+		if (refused.Count > 0) Log.LogWarning("Saved settings that were not restored: {Settings}", string.Join("; ", refused));
 	}
 
 	// --- actions -------------------------------------------------------------------------------------------------

@@ -278,3 +278,70 @@ def test_only_picoscopes_with_a_signal_generator_offer_one(lab):
     assert names(ps5) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(ps5)
     assert names(ps4) == ["oscilloscope"] and not {"set_frequency", "set_power", "set_on"} & actions(ps4)
     assert {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}.items() <= ps5["units"].items()
+
+
+def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_path):
+    build_server()
+    workspace, data = tmp_path / "workspace", tmp_path / "data"
+    workspace.mkdir()
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"osc": {"driver": "simulated_oscilloscope"}}}))
+    url = f"http://127.0.0.1:{free_port()}"
+
+    def server_run(work):
+        process, log = launch(workspace, data, url)
+        try:
+            with laborchestra.connect(url, PASSPHRASE) as lab:
+                lab.osc.wait_ready(30)
+                return work(lab)
+        finally:
+            stop_server(process, log, workspace, url)
+
+    def change(lab):
+        osc = lab.osc
+        osc.set_range(1, 200)
+        osc.set_coupling(1, "DC")
+        osc.set_channel_active(3, True)
+        osc.set_channel_active(0, False)
+        osc.set_fft_bin_count(4096)
+        osc.set_fft_window_function("hann")
+        osc.set_averaging_mode("prefer-display")
+        osc.set_fft_averaging_duration(500)
+        osc.set_fft_frequency(2.5e6)
+        osc.set_display_mode("time")
+        osc.set_frequency(0, 250e3)
+        osc.set_power(0, -10)
+        osc.set_on(0, False)  # the simulation's default is on: a restart goes back to it, it does not remember this
+        osc.stop()
+        return dict(osc.state)
+
+    kept = ["display_mode", "fft_frequency", "fft_length", "fft_window_function", "fft_averaging_mode", "fft_averaging_duration_ms"]
+    before = server_run(change)
+    file = data / "settings" / "osc.json"
+    assert file.is_file()
+
+    def check(lab):
+        wait_for(lambda: lab.osc.state["running"], 20, "started by itself again (auto_start), whatever it did before")
+        state = lab.osc.state
+        assert {k: state[k] for k in kept} == {k: before[k] for k in kept}
+        settings = lambda channels: [(c["channel_active"], c["range_in_millivolts"], c["coupling"]) for c in channels]
+        assert settings(state["channels"]) == settings(before["channels"])
+        assert state["sample_rate"] == 5e6, "and acquires with them"
+        generator = state["generator"]["channels"][0]
+        assert (generator["frequency"], generator["power"]) == (250e3, -10)
+        assert generator["is_on"] is True, "on or off is not saved"
+
+    server_run(check)
+
+    # a value in the file that cannot be applied is said so, and keeps nothing else from being restored
+    saved = json.loads(file.read_text())
+    saved["channels"][1]["range_in_millivolts"] = -5
+    saved["fft_window_function"] = "no such window"
+    file.write_text(json.dumps(saved))
+
+    def check_partial(lab):
+        state = lab.osc.state
+        assert state["fft_length"] == 4096 and state["channels"][1]["coupling"] == "DC"
+        assert state["channels"][1]["range_in_millivolts"] == 1000 and state["fft_window_function"] == "blackman"
+        wait_for(lambda: any("were not restored" in entry["message"] and "range_in_millivolts" in entry["message"] for entry in lab.logs("device:osc")), 10, "the warning")
+
+    server_run(check_partial)
