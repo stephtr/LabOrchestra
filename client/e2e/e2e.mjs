@@ -1225,6 +1225,24 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await elsewhere.context().close();
 	ok('network access: address, fingerprint and certificate for other computers; the dashboard works over https');
 
+	// a newer version: the tray app (here: this test, in its place) tells the server, and every dashboard says so until it is taken back
+	assert.equal(await page.getByTestId('update-notice').count(), 0);
+	const tellUpdate = async (version, notes) => {
+		const answer = await fetch(`${url}/api/update-notice`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${PASSPHRASE}` }, body: JSON.stringify({ version, notes }) });
+		assert.equal(answer.status, 200, await answer.text());
+	};
+	await tellUpdate('9.8.7', '- cameras\n- <img src=x onerror=alert(1)>');
+	await page.getByTestId('update-notice').waitFor();
+	assert.equal(await text('update-notice'), 'Version 9.8.7 available');
+	await page.getByTestId('update-notice').click();
+	assert.equal(await page.getByTestId('update-notes').textContent(), '- cameras\n- <img src=x onerror=alert(1)>'); // shown as written
+	await page.getByTestId('update-dialog').getByRole('button', { name: 'Close', exact: true }).click();
+	await page.reload();
+	await page.getByTestId('update-notice').waitFor(); // asked for, not only announced
+	await tellUpdate(null, null);
+	await page.getByTestId('update-notice').waitFor({ state: 'detached' });
+	ok('update notice: shown on every page with its notes as plain text, gone when taken back');
+
 	// AI access: off by default; one click sets up an AI client on this computer; a command for another computer; the server holds the line
 	await page.getByTestId('nav-devices').click();
 	const mcpCall = async (token, method = 'tools/list') => fetch(`${url}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method }) });

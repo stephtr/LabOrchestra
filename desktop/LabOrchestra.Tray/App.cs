@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using LabOrchestra.Tray.Core;
+using LabOrchestra.Tray.Core.Updates;
 
 namespace LabOrchestra.Tray;
 
@@ -32,6 +33,8 @@ public sealed class App : Application
 	private readonly NativeMenuItem _start = new("Start Server");
 	private readonly NativeMenuItem _restart = new("Restart Server");
 	private readonly NativeMenuItem _stop = new("Stop Server");
+	private readonly NativeMenuItem _update = new("Check for Updates…") { IsVisible = false };
+	private UpdateWatcher? _updates; // null in a source checkout: nothing to update
 	private readonly NativeMenuItem _autostart = new("Start at Login") { ToggleType = MenuItemToggleType.CheckBox };
 
 	public override void Initialize()
@@ -74,6 +77,8 @@ public sealed class App : Application
 			await CheckWindowAsync(settings, Path.Combine(folder, "network.png"), settings.Close);
 			var install = new InstallAppWindow(null, _ => Task.CompletedTask, "a-passphrase");
 			await CheckWindowAsync(install, Path.Combine(folder, "install.png"), install.Close);
+			var update = new UpdateWindow(new UpdateResult(UpdateState.Available, "0.1.0", "0.2.0", "- cameras\n- fixes", "https://example.org/LabOrchestra.zip"), _ => { });
+			await CheckWindowAsync(update, Path.Combine(folder, "update.png"), update.Close);
 			var question = new MessageWindow("Stop while LabOrchestra is busy?", "A recording is going on.", accept: "Stop anyway", cancel: "Keep running");
 			await CheckWindowAsync(question, Path.Combine(folder, "question.png"), question.Close);
 			Console.WriteLine("ui ok");
@@ -123,6 +128,7 @@ public sealed class App : Application
 		}
 		_dashboard.Click += (_, _) => _ = Guard(OpenDashboardAsync);
 		_problem.Click += (_, _) => _ = Guard(() => ShowAsync(new MessageWindow("LabOrchestra does not run", _supervisor.Current.Error ?? "")));
+		_update.Click += (_, _) => _ = Guard(ShowUpdateAsync);
 		_networkWarning.Click += (_, _) => _ = Guard(() => ShowSettingsAsync(SetupWindow.NetworkTab));
 		_start.Click += (_, _) => _ = Guard(() => _supervisor.StartAsync());
 		_restart.Click += (_, _) => _ = Guard(async () => { if (await MayInterruptAsync("Restart")) await _supervisor.RestartAsync(); });
@@ -141,7 +147,7 @@ public sealed class App : Application
 			Item("Open Log Folder", () => { Browser.OpenFolder(Path.Combine(_server.Config.DataDir, "logs")); return Task.CompletedTask; }),
 			new NativeMenuItemSeparator(),
 			_start, _restart, _stop, new NativeMenuItemSeparator(),
-			Item("Settings…", () => ShowSettingsAsync()), _autostart, new NativeMenuItemSeparator(),
+			Item("Settings…", () => ShowSettingsAsync()), _autostart, _update, new NativeMenuItemSeparator(),
 			Item("Quit LabOrchestra", QuitAsync),
 		}) menu.Items.Add(item);
 
@@ -185,6 +191,13 @@ public sealed class App : Application
 			config = setup.Result;
 		}
 		Connect(config);
+		// before the server is started, and independent of it: an update may be what a server that does not start needs
+		if (UpdateSource.Create(Startup.ServerProgram, config.UpdateUrl) is { } checker)
+		{
+			_updates = new UpdateWatcher(checker);
+			_updates.Changed += () => Dispatcher.UIThread.Post(RenderUpdate);
+			_update.IsVisible = true;
+		}
 		await _supervisor.StartAsync();
 		if (_supervisor.Current.State == ServerState.Running && !Startup.Hidden) await OpenDashboardAsync();
 		else if (_supervisor.Current.State == ServerState.Failed) await ShowAsync(new MessageWindow("LabOrchestra did not start", _supervisor.Current.Error ?? ""));
@@ -201,8 +214,33 @@ public sealed class App : Application
 		_supervisor.Changed += snapshot => Dispatcher.UIThread.Post(() => Render(snapshot));
 		_autostart.IsChecked = MakeAutostart().IsEnabled;
 		_timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-		_timer.Tick += (_, _) => { if (!_quitting) _ = _supervisor.TickAsync(); };
+		_timer.Tick += (_, _) => { if (!_quitting) _ = TickAsync(); };
 		_timer.Start();
+	}
+
+	private async Task TickAsync()
+	{
+		await _supervisor.TickAsync();
+		if (_updates is null) return;
+		var server = _server;
+		var enabled = server.Config.UpdateCheckEnabled;
+		await _updates.TickAsync(enabled);
+		if (_supervisor.Current is { State: ServerState.Running, Status: { } status }) await _updates.TellAsync(server, status, enabled);
+	}
+
+	private void RenderUpdate() => _update.Header = _updates?.Available is { } found ? $"⬆ Version {found.Version} Is Available…" : "Check for Updates…";
+
+	/// <summary>The newer version if one is known, else a check now, with its answer.</summary>
+	private async Task ShowUpdateAsync()
+	{
+		if (_updates is null) return;
+		var update = _updates.Available ?? await _updates.CheckNowAsync();
+		await ShowAsync(update.State switch
+		{
+			UpdateState.Available => new UpdateWindow(update, Browser.Open),
+			UpdateState.UpToDate => new MessageWindow("LabOrchestra is up to date", $"{update.Installed} is the newest version."),
+			_ => new MessageWindow("Could not check for updates", update.Problem ?? ""),
+		});
 	}
 
 	private void Render(Snapshot snapshot)
@@ -275,6 +313,7 @@ public sealed class App : Application
 		_autostart.IsChecked = MakeAutostart().IsEnabled;
 		if (setup.Result is not { } changed) return;
 		server.Config = changed;
+		if (!changed.UpdateCheckEnabled) _updates?.Forget();
 		if (!setup.NeedsRestart) return;
 		// another workspace: the server reads it at its start
 		if (!await MayInterruptAsync("Restart")) { await ShowAsync(new MessageWindow("Settings saved", "The new workspace is used after the server is restarted.")); return; }

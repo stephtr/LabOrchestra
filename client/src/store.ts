@@ -74,7 +74,10 @@ export type RunInfo = {
 /** A run that has not reached an outcome yet (its process may still be shutting down for a moment after that). */
 export const runIsActive = (run: RunInfo) => ['preparing', 'starting', 'running', 'paused', 'aborting'].includes(run.status);
 export type ServerInfo = { workspace: string; devices_file: boolean; version: string };
+/** A newer version of LabOrchestra than the running one. */
+export type UpdateNotice = { version: string; notes: string };
 type Store = {
+	update: UpdateNotice | null;
 	info: ServerInfo | null;
 	connection: ConnectionState;
 	devices: Record<string, DeviceInfo>;
@@ -102,7 +105,7 @@ export function onProceduresChanged(listener: () => void): () => void {
 
 const TOKEN_KEY = 'laborchestra.token';
 export const getToken = () => localStorage.getItem(TOKEN_KEY) ?? '';
-let store: Store = { info: null, connection: 'connecting', devices: {}, logs: {}, views: {}, recording: { active: false }, runs: {}, epoch: 0, loginError: null };
+let store: Store = { update: null, info: null, connection: 'connecting', devices: {}, logs: {}, views: {}, recording: { active: false }, runs: {}, epoch: 0, loginError: null };
 const subscribedLogs = new Set<string>();
 const listeners = new Set<() => void>();
 let hub: HubConnection | null = null;
@@ -239,6 +242,7 @@ async function connect(token: string) {
 	connection.on('procedures', () => proceduresListeners.forEach((l) => l()));
 	connection.on('recording', (recording: RecordingStatus) => set({ recording }));
 	connection.on('views', (views: Record<string, string>) => set({ views }));
+	connection.on('update', (update: UpdateNotice | null) => set({ update }));
 	connection.on('log', (entry: LogEntry) => {
 		if (!subscribedLogs.has(entry.source)) return;
 		set({ logs: { ...store.logs, [entry.source]: mergeLogs(store.logs[entry.source] ?? [], [entry]) } });
@@ -282,6 +286,7 @@ async function sync(connection: HubConnection) {
 		connection.invoke<RecordingStatus>('get_recording'),
 	]);
 	set({ connection: 'connected', devices, info, views, recording, epoch: store.epoch + 1 });
+	connection.invoke<UpdateNotice | null>('get_update').then((update) => set({ update }), () => undefined);
 	connection.invoke<RunInfo[]>('list_runs', 50).then((list) => set({ runs: Object.fromEntries(list.map((r) => [r.id, r])) }), () => undefined);
 	connection.invoke('list_widgets').then((listing) => widgetsHandler?.(listing), () => undefined);
 	await Promise.all([...subscribedLogs].map((source) => loadLogs(connection, source)));

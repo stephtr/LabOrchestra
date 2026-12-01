@@ -68,6 +68,8 @@ public sealed class SetupWindow : Window
 
 		var atLogin = new ToggleSwitch { IsChecked = autostart.IsEnabled, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
 		AutomationProperties.SetName(atLogin, "Start at login");
+		var checkUpdates = new ToggleSwitch { IsChecked = config.UpdateCheckEnabled, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+		AutomationProperties.SetName(checkUpdates, "Check for updates");
 		var save = Ui.Primary(firstRun ? "Start LabOrchestra" : "Save");
 		save.IsDefault = true;
 		SaveButton = save;
@@ -87,7 +89,8 @@ public sealed class SetupWindow : Window
 				var networkChanged = on != _saved.NetworkEnabled || (on && names != _saved.NetworkNamesText);
 				var recordingsChanged = recordings != Path.GetFullPath(_saved.RecordingsDir);
 				NeedsRestart = !firstRun && workspace != Path.GetFullPath(_saved.Workspace);
-				if (firstRun || networkChanged || recordingsChanged || NeedsRestart) _saved = _saved.Save(workspace, recordings, on, names);
+				var updates = checkUpdates.IsChecked == true;
+				if (firstRun || networkChanged || recordingsChanged || NeedsRestart || updates != _saved.UpdateCheckEnabled) _saved = _saved.Save(workspace, recordings, on, names, updates);
 				if (atLogin.IsChecked == true != autostart.IsEnabled) autostart.Set(atLogin.IsChecked == true);
 				Result = _saved;
 				NetworkChanged = firstRun ? on : networkChanged;
@@ -141,7 +144,9 @@ public sealed class SetupWindow : Window
 			Ui.Card(
 				FolderRow("Recordings", "Your measured data. For high data rates, use a large, fast drive.", _recordings, _recordingsNote, _recordingsWarning),
 				FolderRow("Workspace", "Devices, dashboards, procedures and widgets. Pick an existing one, such as a git checkout, or a new folder.", _workspace, _workspaceNote, _workspaceWarning)),
-			Ui.Card(SettingRow("Start at login", "Start LabOrchestra when you sign in to this computer.", atLogin))));
+			Ui.Card(
+				SettingRow("Start at login", "Start LabOrchestra when you sign in to this computer.", atLogin),
+				SettingRow("Check for updates", "Once a day, ask laborchestra.com whether there is a new version. Nothing about your lab is sent, and nothing is installed by itself.", checkUpdates))));
 		Tabs.Items.Add(Tab("Network", [.. networkRows]));
 
 		var content = new StackPanel

@@ -16,13 +16,14 @@ public static class LocalControl
 
 	public sealed record LoginRequest(string? Code);
 	public sealed record FolderRequest(string? Pattern);
+	public sealed record NoticeRequest(string? Version, string? Notes);
 
 	public static void Map(WebApplication app, string passphrase)
 	{
 		var codes = new ConcurrentDictionary<string, DateTimeOffset>(); // code -> until when it may be used, once
 		var signedIn = new AuthorizeAttribute { Roles = Roles.Client };
 
-		app.MapGet("/api/status", (DeviceRegistry registry, RecordingService recordings, RecordingDirectory folders, Procedures.ProcedureService procedures, Workspace workspace, NetworkAccess network) =>
+		app.MapGet("/api/status", (DeviceRegistry registry, RecordingService recordings, RecordingDirectory folders, Procedures.ProcedureService procedures, Workspace workspace, NetworkAccess network, UpdateNotices updates) =>
 		{
 			var devices = registry.All();
 			var recording = recordings.Status();
@@ -37,6 +38,7 @@ public static class LocalControl
 				["runs_active"] = procedures.List(100).Count(r => r.GetValueOrDefault("ended") is null),
 				["devices"] = devices.Count,
 				["network"] = network.Describe(),
+				["update"] = updates.Version,
 				["devices_failing"] = devices.Where(d => (string?)d.Value["status"] is "error" or "degraded").Select(d => d.Key).Order().ToList(),
 			});
 		}).RequireAuthorization(signedIn);
@@ -76,6 +78,15 @@ public static class LocalControl
 				return Results.Json(folders.Describe());
 			}
 			catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status409Conflict); }
+		}).RequireAuthorization(signedIn);
+
+		// from the tray app, which checks for new versions
+		app.MapPost("/api/update-notice", (HttpContext http, NoticeRequest request, UpdateNotices updates) =>
+		{
+			if (!IsLocal(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+			try { updates.Set(request.Version, request.Notes); }
+			catch (ArgumentException e) { return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status400BadRequest); }
+			return Results.Json(new { });
 		}).RequireAuthorization(signedIn);
 
 		app.MapPost("/api/login-code", (HttpContext http) =>

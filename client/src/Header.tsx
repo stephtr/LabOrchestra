@@ -5,6 +5,7 @@ import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
 import { navigate, usePath } from './router';
 import { isService, logout, runIsActive, useStore } from './store';
 import { Icon, IconButton } from './ui';
+import { UpdateIndicator } from './UpdateIndicator';
 
 function NavLink({ to, children }: { to: string; children: string }) {
 	const path = usePath();
@@ -107,6 +108,7 @@ export function Header({ children, actions }: { children?: ReactNode; actions?: 
 					{running.length > 1 ? <span>+{running.length - 1}</span> : null}
 				</a>
 			)}
+			<UpdateIndicator />
 			{actions}
 			{(children || actions) && <span className="h-5 w-px bg-line" />}
 			<nav className="flex gap-0.5" aria-label="Pages">

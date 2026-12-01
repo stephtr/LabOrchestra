@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace LabOrchestra.Tray.Core;
 
 /// <summary>What a running server says about itself (GET /api/status).</summary>
-public sealed record ServerStatus(string? Version, int Pid, string? Workspace, string? RecordingsDir, string? Recording, int RunsActive, int Devices, string[] DevicesFailing, NetworkStatus? Network = null)
+public sealed record ServerStatus(string? Version, int Pid, string? Workspace, string? RecordingsDir, string? Recording, int RunsActive, int Devices, string[] DevicesFailing, NetworkStatus? Network = null, string? Update = null)
 {
 	/// <summary>What stopping the server would interrupt, in words, or null.</summary>
 	public string? Busy =>
@@ -53,6 +53,9 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 	private readonly Queue<string> _output = new();
 	private Process? _process;
 
+	/// <summary>The server's program: what is started.</summary>
+	public string Program => serverProgram;
+
 	/// <summary>The settings; replaced when they are changed while the server runs.</summary>
 	public LauncherConfig Config { get; set; } = config;
 
@@ -88,7 +91,7 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 			int Number(string name) => json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
 			var failing = json.TryGetProperty("devices_failing", out var f) ? f.EnumerateArray().Select(x => x.GetString()!).ToArray() : [];
 			return (Probe.Running, new ServerStatus(Text("version"), Number("pid"), Text("workspace"), Text("recordings_dir"), Text("recording"), Number("runs_active"), Number("devices"), failing,
-				json.TryGetProperty("network", out var network) && network.ValueKind == JsonValueKind.Object ? NetworkStatus.From(network) : null));
+				json.TryGetProperty("network", out var network) && network.ValueKind == JsonValueKind.Object ? NetworkStatus.From(network) : null, Text("update")));
 		}
 		catch (JsonException) { return (Probe.Foreign, null); }
 		catch (Exception e) when (e is HttpRequestException or TaskCanceledException or UriFormatException or InvalidOperationException) { return (Probe.Nothing, null); }
@@ -209,6 +212,20 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 			writer.WriteEndObject();
 		}
 		await PostAsync("/api/recordings-folder", System.Text.Encoding.UTF8.GetString(body.ToArray()));
+	}
+
+	/// <summary>Tells the server about a newer version (null: there is none), so that the dashboard can say it.</summary>
+	public async Task SetUpdateNoticeAsync(string? version, string? notes)
+	{
+		using var body = new MemoryStream();
+		using (var writer = new Utf8JsonWriter(body))
+		{
+			writer.WriteStartObject();
+			writer.WriteString("version", version);
+			writer.WriteString("notes", notes);
+			writer.WriteEndObject();
+		}
+		await PostAsync("/api/update-notice", System.Text.Encoding.UTF8.GetString(body.ToArray()));
 	}
 
 	private async Task<JsonElement> PostAsync(string path, string? body = null)

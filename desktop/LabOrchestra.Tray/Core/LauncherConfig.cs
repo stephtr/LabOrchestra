@@ -58,6 +58,10 @@ public sealed class LauncherConfig
 	public bool NetworkEnabled => bool.TryParse(Value("network"), out var on) && on;
 	public string? NetworkNamesText => Value("network_names");
 
+	/// <summary>Whether to look for new versions once a day: yes, unless switched off.</summary>
+	public bool UpdateCheckEnabled => !(bool.TryParse(Value("update_check"), out var on) && !on);
+	public string UpdateUrl => Value("update_url") ?? Updates.UpdateChecker.DefaultAddress;
+
 	/// <summary>The name of this computer as others would likely use it, for the first-run dialog; empty if it is not usable.</summary>
 	public static string SuggestedNetworkName()
 	{
@@ -72,11 +76,12 @@ public sealed class LauncherConfig
 
 	/// <summary>Writes what the dialog asks for, keeping everything else in the file. The recordings folder may be a pattern with placeholders.
 	/// The names stay in the file when network access is switched off.</summary>
-	public LauncherConfig Save(string workspace, string recordingsDir, bool network = false, string? networkNames = null)
+	public LauncherConfig Save(string workspace, string recordingsDir, bool network = false, string? networkNames = null, bool updateCheck = true)
 	{
 		var settings = new Dictionary<string, string> { ["workspace"] = Path.GetFullPath(workspace), ["recordings_dir"] = Path.GetFullPath(recordingsDir) };
 		if (network || _values.ContainsKey("network")) settings["network"] = network ? "true" : "false";
 		if (network) settings["network_names"] = string.Join(", ", NetworkNames.Parse(networkNames));
+		if (!updateCheck || _values.ContainsKey("update_check")) settings["update_check"] = updateCheck ? "true" : "false";
 		ServerConfigFile.Update(File, settings);
 		return Load(File);
 	}
