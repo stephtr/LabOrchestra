@@ -228,7 +228,7 @@ def preflight(config):
 
 def test_the_check_before_an_update_names_what_does_not_work_and_starts_and_changes_nothing(built, tmp_path):  # noqa: F811
     workspace = tmp_path / "ws"
-    for folder in ("devices", "views", "procedures"):
+    for folder in ("devices", "views", "procedures", "plugins"):
         (workspace / folder).mkdir(parents=True)
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"version": 1, "workspace": "ws", "data_dir": "data", "urls": f"http://127.0.0.1:{free_port()}"}))
@@ -236,6 +236,7 @@ def test_the_check_before_an_update_names_what_does_not_work_and_starts_and_chan
     (workspace / "devices" / "good.py").write_text("from pathlib import Path\nfrom laborchestra import Device\n\n\n"
                                                    "class Good(Device):\n    def run(self):\n        Path('it-was-started').write_text('')\n")
     (workspace / "devices" / "broken.py").write_text("import a_library_that_is_not_there\n")
+    (workspace / "plugins" / "damaged.dll").write_bytes(b"not a library")  # (the native pffft.dll among the server's own plugins is no problem)
     (workspace / "procedures" / "wrong.py").write_text("this is not Python\n")
     (workspace / "procedures" / "_helper.py").write_text("this one is not looked at\n")
     (workspace / "views" / "newer.json").write_text('{"version": 99}')
@@ -249,7 +250,7 @@ def test_the_check_before_an_update_names_what_does_not_work_and_starts_and_chan
 
     before = contents()
     problems = preflight(config)
-    assert set(problems) == {"device:broken", "device:gone", "procedure:wrong.py", "view:newer", "presets"}, problems
+    assert set(problems) == {"device:broken", "device:gone", "procedure:wrong.py", "view:newer", "presets", "plugin:damaged.dll"}, problems
     assert "a_library_that_is_not_there" in problems["device:broken"] and "a_driver_nobody_has" in problems["device:gone"]
     assert contents() == before  # nothing started, nothing written (no __pycache__ either)
     assert not (tmp_path / "data" / "passphrase").exists() and not (tmp_path / "data" / "events.db").exists()  # the server itself did not start
