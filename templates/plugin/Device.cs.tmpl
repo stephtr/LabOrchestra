@@ -1,0 +1,59 @@
+using LabOrchestra.Sdk;
+
+namespace {{name}}Plugin;
+
+/// <summary>The options of the device: devices.json, or the form of the Devices page. A property with <c>required</c> must be given.</summary>
+public sealed class Options
+{
+	/// <summary>No hardware: the values are made up. Set it to false in the device's options when the real code below works.</summary>
+	public bool Simulate { get; set; } = true;
+
+	// Connection options go here, for example:  public string Port { get; set; } = "";
+}
+
+/// <summary>Everything in here is shown live and recorded when it changes (names are snake_case on the wire: SetValue becomes set_value).</summary>
+public sealed class State
+{
+	public bool Simulated { get; set; }
+	public double Value { get; set; }
+}
+
+[Driver("{{driver}}", Description = "{{name}}: a starting point (simulated until it is filled in)")]
+public sealed class {{name}}Device : Device<Options, State>
+{
+	/// <summary>Called when the device starts. Open the connection here; an exception shows up as the device's error (and it is tried again).</summary>
+	public override Task ConnectAsync(CancellationToken cancel)
+	{
+		Update(s => s.Simulated = Options.Simulate);
+		if (!Options.Simulate) throw new NotImplementedException("TODO: open the connection to the instrument, or keep 'simulate' on");
+		return Task.CompletedTask;
+	}
+
+	/// <summary>An action is a public method with [Action]: callable from the dashboard, scripts and other devices. When it returns, its effects
+	/// are in the state that the caller sees.</summary>
+	[Action]
+	public void SetValue(double value)
+	{
+		if (!Options.Simulate) throw new NotImplementedException("TODO: send the value to the instrument");
+		Update(s => s.Value = value);
+	}
+
+	/// <summary>The loop of the device: runs until it is stopped (cancel). Read the instrument here and put the results into the state.</summary>
+	public override async Task RunAsync(CancellationToken cancel)
+	{
+		var random = new Random();
+		try
+		{
+			while (true)
+			{
+				await Task.Delay(1000, cancel);
+				if (Options.Simulate) Update(s => s.Value += (random.NextDouble() - 0.5) * 0.02);
+				// else: Update(s => s.Value = read the instrument);
+			}
+		}
+		catch (OperationCanceledException) { }
+	}
+
+	/// <summary>Release the hardware (after RunAsync ended).</summary>
+	public override Task CloseAsync() => Task.CompletedTask;
+}

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- A LabOrchestra plugin: C# devices (drivers) that run inside the server. Build it with `dotnet build`: the result goes to the plugins folder of
+	     the workspace, which the server watches, so a new plugin is loaded while it runs (and with "plugin_reload": true in config.json a rebuilt
+	     one replaces the old one, see README.md). -->
+	<PropertyGroup>
+		<TargetFramework>{{framework}}</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<AssemblyName>{{name}}</AssemblyName>
+		<RootNamespace>{{name}}Plugin</RootNamespace>
+		<OutputPath>$(MSBuildProjectDirectory)/../../plugins/</OutputPath>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<GenerateDependencyFile>true</GenerateDependencyFile>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- the SDK of the LabOrchestra this was made with (the server brings its own: Private=false keeps it out of the output). A plugin built
+		     for one major version of the SDK works with the later versions of it; another major version needs a rebuild. -->
+		<Reference Include="LabOrchestra.Sdk">
+			<HintPath>sdk/LabOrchestra.Sdk.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="{{logging_version}}" />
+	</ItemGroup>
+
+</Project>

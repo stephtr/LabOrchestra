@@ -257,6 +257,11 @@ public sealed class ControlHub(
 	[HubMethodName("list_drivers")]
 	public List<Dictionary<string, object?>> ListDrivers() => drivers.List();
 
+	/// <summary>The plugin files: what they offer, whether they can be replaced while the server runs, which failed and why.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("list_plugins")]
+	public Dictionary<string, object?> ListPlugins() => new() { ["plugins"] = drivers.Plugins(), ["still_loaded"] = drivers.StillLoaded };
+
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("describe_driver")]
 	public Dictionary<string, object?> DescribeDriver(string driver) =>
@@ -427,6 +432,16 @@ public sealed class ControlHub(
 	{
 		try { return await scaffolder.CreateWidgetAsync(template, name); }
 		catch (ArgumentException e) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+	}
+
+	/// <summary>A project for a C# plugin in the workspace (plugin_src/&lt;Name&gt;). Never overwrites.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("scaffold_plugin")]
+	public Dictionary<string, object?> ScaffoldPlugin(string name)
+	{
+		RequireLocal();
+		try { return scaffolder.CreatePlugin(name); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
 	}
 
 	/// <summary>Makes devices/&lt;id&gt;.py from a template, registers it and starts it (simulated). Never overwrites.</summary>

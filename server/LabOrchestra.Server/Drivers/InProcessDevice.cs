@@ -22,6 +22,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private static readonly AsyncLocal<string?> Caller = new();
 
 	private readonly string _connection = $"{ConnectionPrefix}{id}:{Guid.NewGuid():N}";
+	private readonly JsonSerializerOptions _json = Wire.NewJson();
 	private readonly SemaphoreSlim _flushGate = new(1, 1);
 	private readonly SemaphoreSlim _dirty = new(0);
 	private readonly HashSet<string> _callers = new();
@@ -79,7 +80,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		{
 			// channel_names is the host's (it names the channels in the state for every device), not an option of the driver
 			var json = config.Config is null ? "{}" : JsonSerializer.Serialize(config.Config.Where(kv => kv.Key != ChannelNames.Option).ToDictionary(kv => kv.Key, kv => kv.Value));
-			return JsonSerializer.Deserialize(json, optionsType, Wire.Json)!;
+			return JsonSerializer.Deserialize(json, optionsType, _json)!;
 		}
 		catch (JsonException e)
 		{
@@ -90,7 +91,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private Dictionary<string, object?> Snapshot()
 	{
 		JsonElement element;
-		lock (_device.StateLock) element = JsonSerializer.SerializeToElement(_device.StateObject, Wire.Json);
+		lock (_device.StateLock) element = JsonSerializer.SerializeToElement(_device.StateObject, _json);
 		var state = (Dictionary<string, object?>)Plain.FromJson(element)!;
 		ChannelNames.Apply(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.Option, out var names) ? names : null);
 		return state;
@@ -101,7 +102,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	{
 		try
 		{
-			lock (_device.StateLock) return _device.SaveSettings() is { } values ? JsonSerializer.Serialize(values, values.GetType(), Wire.Json) : null;
+			lock (_device.StateLock) return _device.SaveSettings() is { } values ? JsonSerializer.Serialize(values, values.GetType(), _json) : null;
 		}
 		catch (Exception e)
 		{
@@ -185,7 +186,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 				result = task.GetType().IsGenericType ? task.GetType().GetProperty("Result")!.GetValue(task) : null;
 			}
 			await FlushAsync();
-			return result is null ? null : Plain.FromJson(JsonSerializer.SerializeToElement(result, Wire.Json));
+			return result is null ? null : Plain.FromJson(JsonSerializer.SerializeToElement(result, _json));
 		}
 		catch (Exception e)
 		{
@@ -214,7 +215,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 				try
 				{
 					var json = JsonSerializer.SerializeToElement(Plain.From(given[next]));
-					result[i] = JsonSerializer.Deserialize(json, parameter.ParameterType, Wire.Json);
+					result[i] = JsonSerializer.Deserialize(json, parameter.ParameterType, _json);
 				}
 				catch (JsonException)
 				{

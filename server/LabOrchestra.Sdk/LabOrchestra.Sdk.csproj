@@ -12,4 +12,21 @@
 		<Version>1.0.0</Version>
 	</PropertyGroup>
 
+	<!-- the NuGet package (dotnet pack): what an author of a plugin builds against -->
+	<PropertyGroup>
+		<PackageId>LabOrchestra.Sdk</PackageId>
+		<Description>The SDK of LabOrchestra: write devices (drivers) in C# that run inside the LabOrchestra server, as plugins.</Description>
+		<Authors>LabOrchestra contributors</Authors>
+		<PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+		<PackageReadmeFile>README.md</PackageReadmeFile>
+		<PackageProjectUrl>https://laborchestra.com</PackageProjectUrl>
+		<RepositoryUrl>https://github.com/stephtr/LabOrchestra</RepositoryUrl>
+		<PackageTags>laboratory;instrument-control;automation;plugin</PackageTags>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+		<NoWarn>$(NoWarn);CS1591</NoWarn>
+	</PropertyGroup>
+	<ItemGroup>
+		<None Include="README.md" Pack="true" PackagePath="/" />
+	</ItemGroup>
+
 </Project>

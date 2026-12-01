@@ -36,6 +36,7 @@ public sealed class WorkerSupervisor(
 	private readonly SemaphoreSlim _gate = new(1, 1);
 	private readonly Dictionary<string, DateTime> _loaded = new(); // the time of the file each worker started from
 	private readonly HashSet<string> _held = new(); // devices that run in an editor: no worker of ours, and nothing restarts them
+	private readonly HashSet<string> _suspended = new(); // devices that are stopped for a moment (their plugin is replaced)
 	private CancellationToken _stop;
 
 	private readonly CancellationTokenSource _stopDevices = new();
@@ -59,7 +60,7 @@ public sealed class WorkerSupervisor(
 		log.LogInformation("All workers stopped");
 	}
 
-	private bool IsHeldCore(string id) { lock (_held) return _held.Contains(id); }
+	private bool IsHeldCore(string id) { lock (_held) return _held.Contains(id) || _suspended.Contains(id); }
 
 	public bool IsHeld(string id) => IsHeldCore(id);
 
@@ -100,10 +101,52 @@ public sealed class WorkerSupervisor(
 
 	private static string SignatureOf(DeviceConfig device) => JsonSerializer.Serialize(device with { Description = null, AutoRestart = null }); // neither restarts anything
 
-	private async Task SuperviseHeldAsync(string id, CancellationToken stop)
+	/// <summary>Stops these devices for a moment, with a status that says why (their plugin is replaced). They keep their place; <see cref="ResumeAsync"/> starts them.</summary>
+	public async Task SuspendAsync(IEnumerable<string> ids, string message)
+	{
+		await _gate.WaitAsync();
+		try
+		{
+			foreach (var id in ids)
+			{
+				if (!_runners.TryGetValue(id, out var runner)) continue;
+				lock (_held) if (_held.Contains(id) || !_suspended.Add(id)) continue;
+				await StopRunnerAsync(id);
+				var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stop);
+				_runners[id] = new Runner(runner.Config, runner.Signature, cancel, Task.Run(() => SuperviseHeldAsync(id, cancel.Token, message), CancellationToken.None));
+				logs.Add($"device:{id}", "INFO", "supervisor", message);
+			}
+		}
+		finally { _gate.Release(); }
+	}
+
+	public async Task ResumeAsync(IEnumerable<string> ids)
+	{
+		await _gate.WaitAsync();
+		try
+		{
+			foreach (var id in ids)
+			{
+				lock (_held) if (!_suspended.Remove(id)) continue;
+				await StopRunnerAsync(id);
+				if (workspace.Devices.TryGetValue(id, out var device)) StartRunner(id, device, SignatureOf(device));
+				else registry.Remove(id);
+			}
+		}
+		finally { _gate.Release(); }
+	}
+
+	/// <summary>Devices with a C# driver of this name that are in the status "error": started again at once (a plugin has appeared that provides it).</summary>
+	public async Task RestartFailedDriverDevicesAsync(IReadOnlyCollection<string> drivers)
+	{
+		foreach (var (id, device) in workspace.Devices.Where(d => d.Value.Driver is not null && drivers.Contains(d.Value.Driver)).ToList())
+			if (registry.Get(id)?.Status is "error" or "stopped") await RestartAsync(id);
+	}
+
+	private async Task SuperviseHeldAsync(string id, CancellationToken stop, string? message = null)
 	{
 		registry.Declare(id);
-		registry.SetStatus(id, "waiting", "Waiting for the editor: start the device with “laborchestra dev” (or its debug configuration in VS Code)");
+		registry.SetStatus(id, "waiting", message ?? "Waiting for the editor: start the device with “laborchestra dev” (or its debug configuration in VS Code)");
 		try { await Task.Delay(Timeout.Infinite, stop); } catch (OperationCanceledException) { }
 		registry.SetStatus(id, "stopped");
 	}
@@ -149,7 +192,7 @@ public sealed class WorkerSupervisor(
 			var wanted = workspace.Devices;
 			foreach (var id in _runners.Keys.Except(wanted.Keys).ToList())
 			{
-				lock (_held) _held.Remove(id);
+				lock (_held) { _held.Remove(id); _suspended.Remove(id); }
 				registry.SetHeld(id, false);
 				await StopRunnerAsync(id);
 				registry.Remove(id);

@@ -22,6 +22,56 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 	[GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
 	private static partial Regex SnakeCase();
 
+	[GeneratedRegex("^[A-Z][A-Za-z0-9]{0,39}$")]
+	private static partial Regex PascalCase();
+
+	/// <summary>Where the files of a new plugin project go, and where each comes from (templates/plugin).</summary>
+	private static readonly (string Template, string Target)[] PluginFiles =
+	[
+		("Plugin.csproj.tmpl", "{name}.csproj"), ("Device.cs.tmpl", "{name}Device.cs"), ("README.md.tmpl", "README.md"), ("gitignore.tmpl", ".gitignore"),
+		("vscode-launch.json.tmpl", ".vscode/launch.json"), ("vscode-tasks.json.tmpl", ".vscode/tasks.json"),
+	];
+
+	/// <summary>A project for a C# plugin in <c>plugin_src/&lt;Name&gt;</c> of the workspace: one driver, simulated until it is filled in, that builds into
+	/// the workspace's plugins folder (which the server watches), with the SDK this server has beside it and what VS Code needs to build and attach.
+	/// Never overwrites.</summary>
+	public Dictionary<string, object?> CreatePlugin(string name)
+	{
+		name = name.Trim();
+		if (!PascalCase().IsMatch(name)) throw new ArgumentException("A plugin is named like a C# class: letters and digits, starting with a capital (for example Camera, or SmarActMcs2)");
+		var driver = SnakeCase().IsMatch(name.ToLowerInvariant()) && name.All(char.IsLetterOrDigit)
+			? string.Concat(name.Select((c, i) => char.IsUpper(c) && i > 0 && (char.IsLower(name[i - 1]) || (i + 1 < name.Length && char.IsLower(name[i + 1]) && char.IsUpper(name[i - 1]))) ? "_" + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString())) : name.ToLowerInvariant();
+		var folder = Path.Combine(workspace.Path, "plugin_src", name);
+		if (Directory.Exists(folder)) throw new ArgumentException($"{folder} exists already: nothing was changed");
+		var sdk = typeof(LabOrchestra.Sdk.Device).Assembly.Location;
+		if (!File.Exists(sdk)) throw new InvalidOperationException("The SDK file of this server was not found, so there is nothing to build a plugin against");
+		var framework = $"net{Environment.Version.Major}.0";
+		var values = new Dictionary<string, string> { ["name"] = name, ["driver"] = driver, ["framework"] = framework, ["logging_version"] = $"{Environment.Version.Major}.0.*-*" };
+		var templates = Path.Combine(AppContext.BaseDirectory, "templates", "plugin");
+		var made = new List<string>();
+		try
+		{
+			foreach (var (template, target) in PluginFiles)
+			{
+				var text = File.ReadAllText(Path.Combine(templates, template));
+				foreach (var (key, value) in values) text = text.Replace("{{" + key + "}}", value);
+				var path = Path.Combine(folder, target.Replace("{name}", name).Replace('/', Path.DirectorySeparatorChar));
+				Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+				using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+				made.Add(path);
+			}
+			Directory.CreateDirectory(Path.Combine(folder, "sdk"));
+			File.Copy(sdk, Path.Combine(folder, "sdk", "LabOrchestra.Sdk.dll"));
+		}
+		catch
+		{
+			try { Directory.Delete(folder, recursive: true); } catch (IOException) { } // nothing is left half made
+			throw;
+		}
+		log.LogInformation("Plugin project {Name} created in {Folder}", name, folder);
+		return new() { ["path"] = folder, ["driver"] = driver, ["project"] = Path.Combine(folder, name + ".csproj"), ["output"] = Path.Combine(workspace.Path, "plugins"), ["files"] = made };
+	}
+
 	private sealed record Template(string Id, string Title, string Description, string? Profile, string Source, string Path);
 
 	/// <summary>The templates of a kind: "device" (*.py.tmpl) or "widget" (*.tsx.tmpl).</summary>

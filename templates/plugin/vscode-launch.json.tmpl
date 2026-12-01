@@ -1,0 +1,17 @@
+{
+	"version": "0.2.0",
+	"configurations": [
+		{
+			"name": "Attach to LabOrchestra server",
+			"type": "coreclr",
+			"request": "attach",
+			"processName": "LabOrchestra.Server"
+		},
+		{
+			"name": "Attach to a process…",
+			"type": "coreclr",
+			"request": "attach",
+			"processId": "${command:pickProcess}"
+		}
+	]
+}
