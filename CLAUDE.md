@@ -355,24 +355,47 @@ Layered, so a Python-only device author gets a UI without touching JavaScript:
 
 ## To do
 
-- [ ] Proper exception management and logging: server, client, device workers, procedures
-- [x] Naming rule (snake_case checked at registration, C# converted) and unit metadata (Python profiles; units for C# devices with the C# profiles)
-- [x] Profiles with schema export from code (Python classes; C# drivers name them with `[Profile]`, units with `[Unit]`)
-- [ ] Procedures, recording service, event triggers; port the detuning scan
-- [x] MCP server (first version, see above); [ ] user docs for the operator's notebook, file tools, plots
-- [ ] Updates, rollback, compatibility policy
-- [ ] Authentication: tokens, roles, no localhost bypass
-- [ ] Packaging, workspace folder, file watching, esbuild widgets
-- [ ] Scaffolding for devices, procedures, widgets
-- [ ] AI docs, generated stubs, error/log feedback tools
+What is left, by when it is needed (updated 2026-12-01; the grouping is a proposal). **This is the one list of open work**: keep it current in the same commit as the work. [REWRITE.md](REWRITE.md) keeps the order and the history.
 
-## Before open-sourcing (checklist)
+**Built** (parts still untested on hardware or by a person, listed below): device management and profiles, streaming and oscilloscope, dashboards and widgets, recordings, procedures with triggers and presets, background services, MCP (first version), authentication (tokens, roles, no localhost bypass), network access, release packages, tray app, updates (check, install, rollback), plugin SDK versions, new-device and new-widget scaffolding.
 
-- [ ] `server/.env` **is tracked in git** (history: 13ca498, cef83eb, 5d52adc). The author confirms it never held real keys. Replace it with `.env.example`.
-- [ ] Remove lab-specific values from code: `C:\Users\Cavity\...` Python path, `glaser.exp.univie.ac.at` CORS origins, `pressure.cavity.at`, device serials, COM ports, IPs. Move to config.
-- [ ] Check redistribution rights for `server/ffts-dlls/` binaries; otherwise fetch at build time.
-- [ ] Add a top-level LICENSE.
-- [ ] Fix the README: it says Blazor and .NET 8, actual stack is Next.js and .NET 9 (also Python >= 3.13 requirement will change with per-device interpreters).
+### Before the lab switches over
+
+- [ ] Hardware: PicoScope, SmarAct, SMA100B, Elliptec (try long moves: the library waits 2 s for a reply), turbo pumps
+- [ ] Load test: 200 MB/s recording for 10 minutes without gaps, with a slow client connected and flat memory
+- [ ] Reference data from the old version (confirm first that all of the lab PC's local code is saved in git); compare FFT results; check analysis scripts against new recordings
+- [ ] Parity with the old dashboard: voltage outputs and lock buttons are missing; decide whether Verdi and Innolas are needed before the switch
+- [ ] Service templates against the real Slack, OpenAI and upload target
+- [ ] Convert settings; a week of real measurements with the old version at hand
+- [ ] If the lab PC has no internet: offline installation of Python environments (below)
+
+### Before the first public release
+
+- [ ] Ownership with the university; then top-level LICENSE (and the SDKs'), plugin exception, CLA text and bot, name policy
+- [ ] Repository: `server/.env` is still on `main` (gone on `next`; the author confirms it never held real keys); secret scan including the history; ffts binaries (`legacy/server/ffts-dlls/`, also on `main`): check redistribution rights or remove; lab-specific values (paths, host names, serials, ports, IPs; not scanned systematically yet); GitHub's dependency warnings on `main`
+- [ ] New README (it describes the old version)
+- [ ] User documentation: installation, devices, procedures, widgets, network access, AI access (both ways for an operator's notebook, see MCP)
+- [ ] Windows installer (also opens the firewall); macOS signing and notarization; third-party notices of the client's npm packages
+- [ ] `laborchestra` on PyPI (the `uvx` commands the app shows do not work before)
+- [ ] Offline installation: a bundled Python and the wheels of `laborchestra`'s dependencies; a way to bring a device's own dependencies along
+- [ ] Updates: the author makes and commits the signing keys; review the SDK 1.0 surface (with a first camera design: can it take image streams?); install, go back and a failed update by hand with the real menu on Windows and macOS; check that Claude Desktop and Claude Code still work after an update (their environment belongs to the old version and may be cleaned up)
+- [ ] End-to-end review of errors and logging (server, client, workers, procedures); not done as a whole
+- [ ] Checked by a person: the network certificate in browsers (macOS, Windows, Firefox), tray windows, quitting during a recording, the dashboard installed as a web app
+- [ ] Unexplained: one browser-test failure while waiting for a stage's position
+- [ ] Windows and Linux: test everything committed since the last CI run (at the time of writing, the plugin SDK version, `74d5ae6`)
+
+### Once there is a release
+
+- [ ] CI keeps the SDK's promise within a major (API comparison with the released SDK; compiled plugins of released versions run on the new server)
+- [ ] CI tests an update from the previous release
+
+### Developer tools and later (decide what belongs in 0.1)
+
+- [ ] Scaffolding: procedure templates, duplicate a device, `laborchestra new` and `laborchestra check`, editor setup (venv and settings), generated Python stubs and TS types
+- [ ] MCP: reading and writing procedure and device files, plots, `requires_confirmation`, resources and prompts
+- [ ] AI docs (`AGENTS.md`, skills, `get_docs`), "Copy for AI" on errors
+- [ ] Catalog of installable device packages; widgets of a package whose device is not configured
+- [ ] Camera support; lab notebook; sensor website; more devices (Innolas, Verdi) and templates
 
 ## Order of work
 

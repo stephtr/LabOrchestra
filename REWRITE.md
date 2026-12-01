@@ -1,6 +1,6 @@
 # Rewrite plan
 
-How and in which order to build what [CLAUDE.md](CLAUDE.md) describes. CLAUDE.md holds the design, this file the sequence. Each phase ends in something that runs; do not start the next one before its exit criteria hold.
+How and in which order to build what [CLAUDE.md](CLAUDE.md) describes. CLAUDE.md holds the design and the one current list of open work ("To do"), this file the sequence. Each phase ends in something that runs; do not start the next one before its exit criteria hold.
 
 ## Strategy
 
