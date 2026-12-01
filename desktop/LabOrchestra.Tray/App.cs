@@ -66,7 +66,7 @@ public sealed class App : Application
 			await CheckWindowAsync(setup, Path.Combine(folder, "setup.png"), () => setup.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
 			if (setup.Result is null || !File.Exists(config.File)) throw new InvalidOperationException("The first-run dialog did not save the settings");
 			var example = new NetworkStatus(true, true, null, ["https://lab-pc:5443"], string.Join(':', Enumerable.Repeat("A1", 32)), "2029-02-28T12:00:00Z", 800, false);
-			var network = new NetworkWindow(example, () => Task.FromResult(example), () => Task.FromResult(Array.Empty<byte>()));
+			var network = new NetworkWindow(example, () => Task.FromResult(example), () => Task.FromResult(Array.Empty<byte>()), "a-passphrase");
 			await CheckWindowAsync(network, Path.Combine(folder, "network.png"), network.Close);
 			var install = new InstallAppWindow(null, _ => Task.CompletedTask, "a-passphrase");
 			await CheckWindowAsync(install, Path.Combine(folder, "install.png"), install.Close);
@@ -246,7 +246,7 @@ public sealed class App : Application
 		if (_server is null) return;
 		var server = _server;
 		var (_, status) = await server.ProbeAsync();
-		var window = new NetworkWindow(status?.Network, server.RenewCertificateAsync, server.CertificateAsync);
+		var window = new NetworkWindow(status?.Network, server.RenewCertificateAsync, server.CertificateAsync, server.Config.Passphrase);
 		await ShowAsync(window);
 		if (window.WantsSettings) await ShowSettingsAsync();
 	}
