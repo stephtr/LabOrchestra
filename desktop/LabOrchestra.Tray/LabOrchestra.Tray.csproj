@@ -15,6 +15,7 @@
 		<PublishTrimmed>true</PublishTrimmed>
 		<TrimMode>full</TrimMode>
 		<TrimmerSingleWarn>false</TrimmerSingleWarn>
+		<UpdateKeysFile Condition="'$(UpdateKeysFile)' == ''">update-keys.json</UpdateKeysFile>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -29,7 +30,8 @@
 		<Compile Include="../../server/LabOrchestra.Server/Network/NetworkNames.cs" Link="Core/NetworkNames.cs" />
 		<AvaloniaResource Include="Assets/*.png" />
 		<!-- whose signature an update needs -->
-		<EmbeddedResource Include="update-keys.json" LogicalName="update-keys.json" />
+		<!-- Another file only for the test of an update between two releases (packaging/update_test.py): never for a release that is given out -->
+		<EmbeddedResource Include="$(UpdateKeysFile)" LogicalName="update-keys.json" />
 	</ItemGroup>
 
 </Project>

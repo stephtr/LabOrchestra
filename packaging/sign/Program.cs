@@ -198,6 +198,8 @@ void Sign()
 	foreach (var archive in Packages(folder))
 	{
 		var info = ReleaseInfo(archive);
+		foreach (var needed in new[] { "version", "platform", "protocol", "layout", "commit" })
+			if (!info.TryGetProperty(needed, out _)) throw new InvalidOperationException($"{Path.GetFileName(archive)}: its release.json does not say its '{needed}'");
 		var platform = info.GetProperty("platform").GetString()!;
 		var package = new UpdatePackage($"{baseUrl}/{Path.GetFileName(archive)}", new FileInfo(archive).Length, Hash(archive));
 		SignedManifest.Check(package);

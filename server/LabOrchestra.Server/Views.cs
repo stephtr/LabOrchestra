@@ -42,11 +42,21 @@ public sealed partial class ViewStore : IDisposable
 		lock (_gate) return new Dictionary<string, JsonNode>(_views);
 	}
 
-	private Dictionary<string, JsonNode> Read()
+	/// <summary>The view files of a workspace that this version cannot use, and why (for the check before an update).</summary>
+	public static List<(string Id, string Message)> Problems(string workspacePath)
+	{
+		var problems = new List<(string, string)>();
+		Read(Path.Combine(workspacePath, "views"), (id, message) => problems.Add((id, message)));
+		return problems;
+	}
+
+	private Dictionary<string, JsonNode> Read() => Read(_folder, (id, message) => _log.LogError("views/{File} was not loaded: {Message}", id + ".json", message));
+
+	private static Dictionary<string, JsonNode> Read(string folder, Action<string, string> problem)
 	{
 		var views = new Dictionary<string, JsonNode>();
-		if (!Directory.Exists(_folder)) return views;
-		foreach (var file in Directory.EnumerateFiles(_folder, "*.json").Order())
+		if (!Directory.Exists(folder)) return views;
+		foreach (var file in Directory.EnumerateFiles(folder, "*.json").Order())
 		{
 			var id = Path.GetFileNameWithoutExtension(file);
 			try
@@ -59,7 +69,7 @@ public sealed partial class ViewStore : IDisposable
 			}
 			catch (Exception e) when (e is InvalidOperationException or JsonException or IOException)
 			{
-				_log.LogError("views/{File} was not loaded: {Message}", Path.GetFileName(file), e.Message);
+				problem(id, e.Message);
 			}
 		}
 		return views;

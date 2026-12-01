@@ -24,7 +24,11 @@ public enum UpdateState { UpToDate, Available, Failed }
 
 /// <summary>What a check found. <see cref="Version"/> is the newest version the file names; notes and download only if it is newer than the
 /// installed one, the problem only if the check failed.</summary>
-public sealed record UpdateResult(UpdateState State, string Installed, string? Version = null, string? Notes = null, string? Download = null, string? Problem = null);
+public sealed record UpdateResult(UpdateState State, string Installed, string? Version = null, string? Notes = null, UpdatePackage? Package = null, string? Problem = null, int Layout = 0)
+{
+	/// <summary>Where this computer's package is, or null if there is none for it.</summary>
+	public string? Download => Package?.Url;
+}
 
 /// <summary>Asks whether there is a newer version: gets the signed version file and believes it only if the signature is good. The request
 /// says nothing about the lab or this computer, not even which version is installed.</summary>
@@ -54,7 +58,7 @@ public sealed class UpdateChecker(InstalledRelease installed, IReadOnlyList<Upda
 			var manifest = SignedManifest.Verify(await response.Content.ReadAsStringAsync(), keys, "stable");
 			// never back to an older version: an old (and correctly signed) file must not undo an update
 			if (ReleaseVersion.Compare(manifest.Version, installed.Version) <= 0) return new(UpdateState.UpToDate, installed.Version, manifest.Version);
-			return new(UpdateState.Available, installed.Version, manifest.Version, manifest.Notes, manifest.Packages.GetValueOrDefault(installed.Platform)?.Url);
+			return new(UpdateState.Available, installed.Version, manifest.Version, manifest.Notes, manifest.Packages.GetValueOrDefault(installed.Platform), Layout: manifest.Layout);
 		}
 		catch (UpdateException e) { return Failed(e.Message); }
 		catch (TaskCanceledException) { return Failed($"{address} did not answer in time."); }

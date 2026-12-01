@@ -17,6 +17,9 @@ ToolPath.Apply(); // before anything looks for a program (uv, Python, an editor)
 var install = Install.Current;
 // a release reads its settings from its own folder, not from whatever folder it was started in
 // (the framework keeps its own copy of the command line, and would take an address in it for one more to listen on: see Listeners)
+// "--preflight" asks whether this version would work with the setup, and ends (see Preflight)
+var preflight = args.Contains(Preflight.Option);
+args = [.. args.Where(a => a != Preflight.Option)];
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = WithoutUrls(args), ContentRootPath = install.IsRelease ? install.Root : null });
 // settings, the later ones winning: config.json (see ServerConfigFile), LABORCHESTRA_WORKSPACE, _PYTHON, _PASSPHRASE, ..., the command line
 var named = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["config_file"];
@@ -39,6 +42,7 @@ var firstUrl = urls.Split(';')[0];
 var workerUrl = Regex.Replace(firstUrl, @"://(\*|\+|0\.0\.0\.0|\[::\])", "://127.0.0.1").TrimEnd('/');
 
 var dataDir = config["data_dir"] ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LabOrchestra");
+if (preflight) return await Preflight.RunAsync(config, dataDir, install); // before anything is written
 var passphrase = TokenService.LoadOrCreatePassphrase(config["passphrase"], dataDir);
 
 // access for other computers is a listener of its own, HTTPS only; the local one stays as it is

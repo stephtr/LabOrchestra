@@ -61,9 +61,12 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 		RunModuleAsync(python, "laborchestra.worker", arguments, marker, what, cancel);
 
 	/// <summary>Like <see cref="RunWorkerAsync"/> for any module of the laborchestra package (the procedure runner, too).</summary>
-	internal async Task<string> RunModuleAsync(string python, string module, string[] arguments, string marker, string what, CancellationToken cancel)
+	internal Task<string> RunModuleAsync(string python, string module, string[] arguments, string marker, string what, CancellationToken cancel) =>
+		RunModuleAsync(workspace.Path, python, module, arguments, marker, what, cancel);
+
+	internal static async Task<string> RunModuleAsync(string workingFolder, string python, string module, string[] arguments, string marker, string what, CancellationToken cancel)
 	{
-		var info = new ProcessStartInfo(python) { WorkingDirectory = workspace.Path, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+		var info = new ProcessStartInfo(python) { WorkingDirectory = workingFolder, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
 		foreach (var a in new[] { "-u", "-m", module }.Concat(arguments)) info.ArgumentList.Add(a);
 		using var process = Process.Start(info)!;
 		var output = process.StandardOutput.ReadToEndAsync(cancel);

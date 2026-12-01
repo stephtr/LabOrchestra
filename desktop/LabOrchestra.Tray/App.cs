@@ -10,7 +10,8 @@ using LabOrchestra.Tray.Core.Updates;
 
 namespace LabOrchestra.Tray;
 
-public sealed record StartupOptions(string? ConfigFile, string ServerProgram, bool Hidden, string[] Arguments, string? UiCheck = null);
+/// <param name="Report">Started by the updater after it switched to this version: where to say whether the server runs.</param>
+public sealed record StartupOptions(string? ConfigFile, string ServerProgram, bool Hidden, string[] Arguments, string? UiCheck = null, string? Report = null);
 
 /// <summary>The tray icon and its menu. All decisions are in <see cref="Supervisor"/> and the other classes of Core; this shows them.</summary>
 public sealed class App : Application
@@ -35,6 +36,10 @@ public sealed class App : Application
 	private readonly NativeMenuItem _stop = new("Stop Server");
 	private readonly NativeMenuItem _update = new("Check for Updates…") { IsVisible = false };
 	private UpdateWatcher? _updates; // null in a source checkout: nothing to update
+	private Installation? _installation; // null if this copy cannot be updated, then:
+	private string? _whyNotInstallable;
+	private readonly DateTime _startedAt = DateTime.UtcNow;
+	private bool _tidied;
 	private readonly NativeMenuItem _autostart = new("Start at Login") { ToggleType = MenuItemToggleType.CheckBox };
 
 	public override void Initialize()
@@ -77,8 +82,19 @@ public sealed class App : Application
 			await CheckWindowAsync(settings, Path.Combine(folder, "network.png"), settings.Close);
 			var install = new InstallAppWindow(null, _ => Task.CompletedTask, "a-passphrase");
 			await CheckWindowAsync(install, Path.Combine(folder, "install.png"), install.Close);
-			var update = new UpdateWindow(new UpdateResult(UpdateState.Available, "0.1.0", "0.2.0", "- cameras\n- fixes", "https://example.org/LabOrchestra.zip"), _ => { });
+			var newer = new UpdateResult(UpdateState.Available, "0.1.0", "0.2.0", "- cameras\n- fixes", new("https://example.org/LabOrchestra.zip", 1, new string('0', 64)));
+			var update = new UpdateWindow(UpdateOffer.Newer(newer, (_, _) => Task.FromResult(new Prepared("update", "0.1.0", "0.2.0", "", new([new("device:pressure", "an example")], []))), _ => Task.FromResult<string?>("A recording is going on."), null), _ => { });
 			await CheckWindowAsync(update, Path.Combine(folder, "update.png"), update.Close);
+			// the same, clicked through: prepare, the warning of what would stop working, and a refusal at the last step
+			var installing = new UpdateWindow(UpdateOffer.Newer(newer, (_, _) => Task.FromResult(new Prepared("update", "0.1.0", "0.2.0", "", new([new("device:pressure", "an example")], []))), _ => Task.FromResult<string?>("A recording is going on."), null), _ => { });
+			await CheckWindowAsync(installing, Path.Combine(folder, "install_ready.png"), installing.Close, async () =>
+			{
+				void Expect(string said, string part) { if (!said.Contains(part, StringComparison.Ordinal)) throw new InvalidOperationException($"The update window does not say '{part}': {said}"); }
+				var ready = await installing.PressAsync("Install…");
+				Expect(ready, "would stop working with 0.2.0");
+				Expect(ready, "device pressure: an example");
+				Expect(await installing.PressAsync("Install and restart anyway"), "A recording is going on.");
+			});
 			var question = new MessageWindow("Stop while LabOrchestra is busy?", "A recording is going on.", accept: "Stop anyway", cancel: "Keep running");
 			await CheckWindowAsync(question, Path.Combine(folder, "question.png"), question.Close);
 			Console.WriteLine("ui ok");
@@ -92,7 +108,7 @@ public sealed class App : Application
 		}
 	}
 
-	private static async Task CheckWindowAsync(Window window, string picture, Action finish)
+	private static async Task CheckWindowAsync(Window window, string picture, Action finish, Func<Task>? use = null)
 	{
 		var closed = new TaskCompletionSource();
 		window.Closed += (_, _) => closed.TrySetResult();
@@ -100,6 +116,11 @@ public sealed class App : Application
 		window.Show();
 		await Task.Delay(800);
 		if (MacPresence.IsNormalApp == false) throw new InvalidOperationException($"{window.Title}: the app did not become a normal one");
+		if (use is not null)
+		{
+			await use();
+			await Task.Delay(500); // laid out again
+		}
 		var size = window.ClientSize;
 		if (size.Width < 100 || size.Height < 100) throw new InvalidOperationException($"{window.Title} has no size");
 		using (var bitmap = new RenderTargetBitmap(new PixelSize((int)(size.Width * 2), (int)(size.Height * 2)), new Vector(192, 192)))
@@ -178,6 +199,7 @@ public sealed class App : Application
 		try { config = LauncherConfig.Load(Startup.ConfigFile); }
 		catch (InvalidOperationException e)
 		{
+			if (Startup.Report is { } failed) { HandoverReport.Write(failed, false, 0, e.Message); _lifetime.Shutdown(1); return; }
 			await ShowAsync(new MessageWindow("LabOrchestra cannot read its settings", e.Message));
 			_lifetime.Shutdown(1);
 			return;
@@ -197,8 +219,16 @@ public sealed class App : Application
 			_updates = new UpdateWatcher(checker);
 			_updates.Changed += () => Dispatcher.UIThread.Post(RenderUpdate);
 			_update.IsVisible = true;
+			(_installation, _whyNotInstallable) = Installation.Detect(Environment.ProcessPath!);
 		}
 		await _supervisor.StartAsync();
+		if (Startup.Report is { } report)
+		{
+			// the updater waits for this: it puts the version before back if the server does not run
+			var running = _supervisor.Current.State == ServerState.Running;
+			HandoverReport.Write(report, running, running ? _supervisor.Current.Status!.Pid : 0, running ? null : _supervisor.Current.Error);
+			return;
+		}
 		if (_supervisor.Current.State == ServerState.Running && !Startup.Hidden) await OpenDashboardAsync();
 		else if (_supervisor.Current.State == ServerState.Failed) await ShowAsync(new MessageWindow("LabOrchestra did not start", _supervisor.Current.Error ?? ""));
 		// just set up for the network: show what the other computers need (or why it does not work); at any start, say that it does not work
@@ -226,6 +256,25 @@ public sealed class App : Application
 		var enabled = server.Config.UpdateCheckEnabled;
 		await _updates.TickAsync(enabled);
 		if (_supervisor.Current is { State: ServerState.Running, Status: { } status }) await _updates.TellAsync(server, status, enabled);
+		TellOutcome();
+		Tidy();
+	}
+
+	/// <summary>After an update or a way back, whether it worked: said once, by the version that then runs.</summary>
+	private void TellOutcome()
+	{
+		if (_window is not null || UpdateOutcome.Unshown(_server.Config.DataDir, _updates!.Installed.Version) is not { } outcome) return;
+		(outcome with { Shown = true }).Write(_server.Config.DataDir);
+		_ = Guard(() => ShowAsync(new MessageWindow(outcome.Title, outcome.Text)));
+	}
+
+	/// <summary>Removes what an update left in its staging folder, a while after the start (the installer may still be running from there).</summary>
+	private void Tidy()
+	{
+		if (_tidied || _installation is null || _window is not null || DateTime.UtcNow - _startedAt < TimeSpan.FromMinutes(5)) return;
+		_tidied = true;
+		try { Installation.Remove(_installation.Staging); }
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
 	}
 
 	private void RenderUpdate() => _update.Header = _updates?.Available is { } found ? $"⬆ Version {found.Version} Is Available…" : "Check for Updates…";
@@ -235,12 +284,35 @@ public sealed class App : Application
 	{
 		if (_updates is null) return;
 		var update = _updates.Available ?? await _updates.CheckNowAsync();
-		await ShowAsync(update.State switch
+		var running = _updates.Installed.Version;
+		var installer = _installation is null ? null : new UpdateInstaller(_installation, _updates.Installed, _server.Config);
+		if (update.State == UpdateState.Available)
 		{
-			UpdateState.Available => new UpdateWindow(update, Browser.Open),
-			UpdateState.UpToDate => new MessageWindow("LabOrchestra is up to date", $"{update.Installed} is the newest version."),
-			_ => new MessageWindow("Could not check for updates", update.Problem ?? ""),
-		});
+			var possible = installer is not null && update.Package is not null && update.Layout <= InstallLayout.Version;
+			var why = _whyNotInstallable ?? "This version cannot be installed over yours.";
+			await ShowAsync(new UpdateWindow(UpdateOffer.Newer(update, possible ? (progress, cancel) => installer!.PrepareUpdateAsync(update, progress, cancel) : null, possible ? SwitchAsync : null, why), Browser.Open));
+			return;
+		}
+		var (title, text) = update.State == UpdateState.UpToDate ? ("LabOrchestra is up to date", $"{running} is the newest version.") : ("Could not check for updates", update.Problem ?? "");
+		// going back is offered here, also without an answer from the update address: it needs nothing from outside
+		var earlier = _installation?.Kept(running).FirstOrDefault(v => ReleaseVersion.Compare(v, running) < 0);
+		if (earlier is null) { await ShowAsync(new MessageWindow(title, text)); return; }
+		var ask = new MessageWindow(title, $"{text}\n\nThe version before, {earlier}, is still on this computer.", accept: $"Go back to {earlier}…", cancel: "Close");
+		await ShowAsync(ask);
+		if (ask.Accepted) await ShowAsync(new UpdateWindow(UpdateOffer.Back(running, earlier, (progress, cancel) => installer!.PrepareRollbackAsync(earlier, progress, cancel), SwitchAsync), Browser.Open));
+	}
+
+	/// <summary>Hands over to the installer and ends this app, leaving the server to the installer. Returns why not, if not now.</summary>
+	private async Task<string?> SwitchAsync(Prepared prepared)
+	{
+		var (_, status) = await _server.ProbeAsync();
+		if (status?.Busy is { } busy) return $"{busy} Try again when it has ended.";
+		new UpdateInstaller(_installation!, _updates!.Installed, _server.Config).HandOver(prepared, Startup.ConfigFile, headless: false, hidden: true);
+		_quitting = true;
+		_timer?.Stop();
+		_icon.IsVisible = false;
+		_lifetime.Shutdown();
+		return null;
 	}
 
 	private void Render(Snapshot snapshot)

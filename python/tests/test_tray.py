@@ -42,8 +42,8 @@ class Tray:
     def arguments(self, command):
         return [DOTNET, str(TRAY_DLL), "--command", command, "--config", str(self.config), "--server", str(SERVER_DLL)]
 
-    def run(self, command, ok=True, **env):
-        done = subprocess.run(self.arguments(command), capture_output=True, text=True, timeout=120, env=clean_environment(**env))
+    def run(self, command, ok=True, folder=None, **env):
+        done = subprocess.run([*self.arguments(command), *(["--folder", folder] if folder else [])], capture_output=True, text=True, timeout=120, env=clean_environment(**env))
         assert (done.returncode == 0) == ok, f"{command}: {done.returncode}\n{done.stdout}\n{done.stderr}"
         return done.stdout.strip() if ok else done.stderr.strip()
 
