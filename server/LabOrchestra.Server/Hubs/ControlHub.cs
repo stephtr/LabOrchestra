@@ -204,7 +204,7 @@ public sealed class ControlHub(
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("describe_driver")]
 	public Dictionary<string, object?> DescribeDriver(string driver) =>
-		drivers.Find(driver) is { } type ? Drivers.DriverSchema.Build("describe", type) : throw new HubException(Errors.Json("LookupError", $"There is no driver '{driver}' (drivers: {string.Join(", ", drivers.Names)})"));
+		drivers.Find(driver) is { } type ? Drivers.DriverSchema.Build("describe", type) : throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
 
 	/// <summary>Looks inside a package (builds its environment the first time, which can take a while): the devices and widgets it offers, and the
 	/// options and actions of the chosen device.</summary>
