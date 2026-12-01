@@ -350,6 +350,7 @@ Layered, so a Python-only device author gets a UI without touching JavaScript:
 - `PressureUploader` rejects `selectedChannel = 0` as missing.
 
 ## License
+- **Decided by the author (2026-12-01: "licensing is settled"), as written below.** In the repository so far: `python/LICENSE` (Apache-2.0, for the `laborchestra` package). Still to add: the top-level GPL-3.0 `LICENSE`, license files for the C# SDK and templates, the plugin exception, the CLA.
 - Server and client **GPL-3.0** (AGPL considered: little benefit since the software runs next to the hardware, and many companies ban it; separately hosted parts may become AGPL), SDKs and templates **Apache-2.0**, CLA from the first external contribution (automated bot, short explanatory text). Plugin exception: code using the public SDKs may have any license, and proprietary vendor libraries may be linked. Trademark/name policy for forks.
 - **Vendor SDKs are not shipped**; the user installs them (e.g. PicoSDK). The plugin loads them at runtime (`NativeLibrary` resolver, searching the standard install folders) and reports a missing SDK as a clear device error with a download link. The C# API files in `server/Plugins/Picoscope/Vendor/` have a permissive license (Pico Technology) and stay, with their LICENSE.md.
 
@@ -370,12 +371,12 @@ What is left, by when it is needed (updated 2026-12-01; the grouping is a propos
 
 ### Before the first public release
 
-- [ ] Ownership with the university; then top-level LICENSE (and the SDKs'), plugin exception, CLA text and bot, name policy
+- [ ] Licensing is settled (2026-12-01); still to write into the repository: top-level LICENSE (GPL-3.0), the C# SDK's and templates' (Apache-2.0), plugin exception, CLA text and bot, name policy
 - [ ] Repository: `server/.env` is still on `main` (gone on `next`; the author confirms it never held real keys); secret scan including the history; ffts binaries (`legacy/server/ffts-dlls/`, also on `main`): check redistribution rights or remove; lab-specific values (paths, host names, serials, ports, IPs; not scanned systematically yet); GitHub's dependency warnings on `main`
 - [ ] New README (it describes the old version)
 - [ ] User documentation: installation, devices, procedures, widgets, network access, AI access (both ways for an operator's notebook, see MCP)
 - [ ] Windows installer (also opens the firewall); macOS signing and notarization; third-party notices of the client's npm packages
-- [ ] `laborchestra` on PyPI (the `uvx` commands the app shows do not work before)
+- [ ] `laborchestra` on PyPI (the `uvx` commands the app shows do not work before): **prepared** (metadata, README, Apache-2.0 license, `0.1.0a1`, built and tried from wheel and sdist in clean environments, `twine check` passes); the author uploads it (DEVELOPMENT.md "Python package on PyPI")
 - [ ] Updates: the author makes and commits the signing keys; review the SDK 1.0 surface (with a first camera design: can it take image streams?); install, go back and a failed update by hand with the real menu on Windows and macOS; check that Claude Desktop and Claude Code still work after an update (their environment belongs to the old version and may be cleaned up)
 - [ ] End-to-end review of errors and logging (server, client, workers, procedures); not done as a whole
 - [ ] Checked by a person: the network certificate in browsers (macOS, Windows, Firefox), tray windows, quitting during a recording, the dashboard installed as a web app

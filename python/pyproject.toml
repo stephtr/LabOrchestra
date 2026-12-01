@@ -1,13 +1,32 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "laborchestra"
-version = "0.1.0"
-description = "Python SDK and client for LabOrchestra"
+version = "0.1.0a1"
+description = "Python SDK, scripting client and device worker of LabOrchestra: one control layer for the instruments of an experiment"
+readme = "README.md"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["laboratory", "instrument control", "automation", "physics", "data acquisition"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = ["websockets>=14", "msgpack>=1.0"]
+
+[project.urls]
+Homepage = "https://laborchestra.com"
+Repository = "https://github.com/stephtr/LabOrchestra"
+Issues = "https://github.com/stephtr/LabOrchestra/issues"
 
 [project.optional-dependencies]
 analysis = ["numpy", "pyyaml"]
@@ -19,6 +38,10 @@ laborchestra = "laborchestra.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/laborchestra"]
+
+# the source package holds the code, not the tests of the whole project that lie beside it in the repository
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/README.md", "/LICENSE", "/pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

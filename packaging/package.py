@@ -49,12 +49,21 @@ def run(*command, cwd: Path = ROOT) -> None:
     subprocess.run([program, *map(str, command[1:])], cwd=cwd, check=True)
 
 
+def normal(version: str) -> str:
+    """The same version as Python's packaging writes it (0.1.0-alpha.1 -> 0.1.0a1): the server says semantic versioning, Python says PEP 440."""
+    match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)\.?(\d+))?", version)
+    if not match:
+        return version
+    core, kind, number = match.groups()
+    return core if kind is None else f"{core}{ {'alpha': 'a', 'beta': 'b', 'rc': 'rc'}[kind] }{number}"
+
+
 def version() -> str:
     """The one version of LabOrchestra; the server's and the Python package's must agree."""
     server = re.search(r"<Version>([^<]+)</Version>", (ROOT / "server" / "Directory.Build.props").read_text()).group(1)
     python = re.search(r'^version = "([^"]+)"', (ROOT / "python" / "pyproject.toml").read_text(), re.M).group(1)
     package = re.search(r'^__version__ = "([^"]+)"', (ROOT / "python" / "src" / "laborchestra" / "__init__.py").read_text(), re.M).group(1)
-    if not server == python == package:
+    if normal(server) != python or python != package:
         raise SystemExit(f"The versions differ: server {server}, python/pyproject.toml {python}, laborchestra.__version__ {package}")
     return server
 

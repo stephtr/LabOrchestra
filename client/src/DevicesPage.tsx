@@ -16,7 +16,7 @@ import { isService, useStore } from './store';
 
 /** Add, change, restart and remove the devices of the workspace (devices.json), and manage secrets. */
 export function DevicesPage() {
-	const { devices, epoch } = useStore();
+	const { devices, epoch, info } = useStore();
 	const [entries, setEntries] = useState<Record<string, DeviceEntry>>({});
 	const [dialog, setDialog] = useState<{ id: string | null } | null>(null);
 	const [creating, setCreating] = useState<'device' | 'service' | null>(null);
@@ -119,6 +119,7 @@ export function DevicesPage() {
 					<RemoteWorkersPanel entries={entries} />
 					<EnvironmentsPanel />
 					<SecretsPanel />
+					{info && <p data-testid="version" className="text-center text-xs text-faint">LabOrchestra {info.version}</p>}
 				</div>
 			</main>
 			{creating && <NewDeviceDialog key={creating} kind={creating} onClose={() => setCreating(null)} />}

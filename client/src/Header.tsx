@@ -44,14 +44,14 @@ export function useRecordingTime(): string | null {
 
 /** The one bar of every page: logo, pages, what the page puts there (the views), and what is always worth knowing (recording, connection). */
 export function Header({ children, actions }: { children?: ReactNode; actions?: ReactNode }) {
-	const { connection, recording, runs, devices } = useStore();
+	const { connection, recording, runs, devices, info } = useStore();
 	const failing = Object.entries(devices).filter(([, d]) => isService(d) && (d.status === 'error' || d.status === 'degraded'));
 	const running = Object.values(runs).filter(runIsActive);
 	const time = useRecordingTime();
 	const network = networkWarning(useNetwork());
 	return (
 		<header className="flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-3 py-1.5">
-			<a href="/" data-testid="nav-logo" title="The first dashboard" className="flex-none rounded-md" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
+			<a href="/" data-testid="nav-logo" title={info ? `LabOrchestra ${info.version}: the first dashboard` : 'The first dashboard'} className="flex-none rounded-md" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
 				<img src={logoLight} alt="LabOrchestra" className="h-7 dark:hidden" />
 				<img src={logoDark} alt="LabOrchestra" className="hidden h-7 dark:block" />
 			</a>

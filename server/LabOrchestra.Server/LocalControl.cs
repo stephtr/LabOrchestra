@@ -29,7 +29,7 @@ public static class LocalControl
 			var recording = recordings.Status();
 			return Results.Json(new Dictionary<string, object?>
 			{
-				["version"] = typeof(LocalControl).Assembly.GetName().Version?.ToString(3),
+				["version"] = Install.VersionText,
 				["protocol"] = Protocol.Current,
 				["pid"] = Environment.ProcessId,
 				["workspace"] = workspace.Path,

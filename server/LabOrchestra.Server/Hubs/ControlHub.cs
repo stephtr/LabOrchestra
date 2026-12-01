@@ -86,7 +86,7 @@ public sealed class ControlHub(
 	{
 		["workspace"] = workspace.Path,
 		["devices_file"] = workspace.HasDevicesFile,
-		["version"] = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3),
+		["version"] = Install.VersionText,
 	};
 
 	/// <summary>All views of the dashboard by id (shared by every client), each as JSON text.</summary>
