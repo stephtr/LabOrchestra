@@ -81,6 +81,7 @@ export const api = {
 	updateDevice: (id: string, entry: Partial<DeviceEntry>) => invokeHub('update_device', id, entry),
 	removeDevice: (id: string) => invokeHub('remove_device', id),
 	restartDevice: (id: string) => invokeHub('restart_device', id),
+	endEditorSession: (id: string) => invokeHub('end_editor_session', id),
 	createToken: (device: string, label: string) => invokeHub<CreatedToken>('create_token', device, label),
 	getNetwork: () => invokeHub<NetworkInfo>('get_network'),
 	getMcp: () => invokeHub<McpInfo>('get_mcp'),

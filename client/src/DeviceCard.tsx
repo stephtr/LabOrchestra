@@ -147,6 +147,11 @@ export function DeviceCard({ id, info }: { id: string; info: DeviceInfo }) {
 					</span>
 				))}
 				<span className="flex-1" />
+				{info.in_editor && (
+					<Button data-testid={`in-editor-${id}`} className="!h-6 !px-2 text-xs" icon="code" title="This device runs in an editor (laborchestra dev), for debugging. Click to end that: the server starts the device again." onClick={() => void api.endEditorSession(id).catch(() => undefined)}>
+						in editor · stop editing
+					</Button>
+				)}
 				{info.changed && (
 					<Button data-testid={`changed-${id}`} className="!h-6 !px-2 text-xs" icon="restart" title="The device file changed after the device started. Click to restart it with the new file." onClick={() => void api.restartDevice(id)}>
 						changed · restart

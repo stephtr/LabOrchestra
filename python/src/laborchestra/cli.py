@@ -3,6 +3,7 @@
     laborchestra trust       --url https://lab-pc:5443 --fingerprint AB:CD:..   trust the server's certificate (once per computer)
     laborchestra mcp serve   --url https://lab-pc:5095            a local MCP server (stdio) that forwards to the server's /mcp
     laborchestra mcp install --url https://lab-pc:5095 --token .. sets up Claude Code / Claude Desktop / a project file on this computer
+    laborchestra dev devices/gauge.py                              runs a device of the server in this process, to debug it
 
 The token is made on the Devices page of LabOrchestra (AI access) and can be given as ``--token`` or in ``LABORCHESTRA_MCP_TOKEN``.
 Everything the AI may do is decided by the server (its mode and the token's); this program only carries messages.
@@ -194,11 +195,17 @@ def main(argv: list[str] | None = None) -> int:
     install_parser.add_argument("--project", help="folder for --client project (default: here)")
     install_parser.add_argument("--claude", help="path of the claude program (default: found on the PATH)")
     install_parser.add_argument("--desktop-config", help="claude_desktop_config.json (default: where Claude Desktop keeps it)")
+    top.add_parser("dev", help="run a device of the server in this process, for debugging (see laborchestra dev --help)", add_help=False)
     trusting = top.add_parser("trust", help="trust the certificate of a LabOrchestra server on this computer")
     trusting.add_argument("--url", required=True, help="the server, e.g. https://lab-pc:5443")
     trusting.add_argument("--fingerprint", help="SHA-256 fingerprint, as the LabOrchestra computer shows it")
     trusting.add_argument("--remove", action="store_true", help="stop trusting it")
     trusting.add_argument("--python-only", action="store_true", help="do not change the system's trust (browsers)")
+    given = sys.argv[1:] if argv is None else list(argv)
+    if given[:1] == ["dev"]:  # has options of its own
+        from . import dev
+
+        return dev.main(given[1:])
     args = parser.parse_args(argv)
     if args.command == "trust":
         try:

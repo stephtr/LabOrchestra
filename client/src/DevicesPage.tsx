@@ -59,6 +59,7 @@ export function DevicesPage() {
 											<td>
 												<StatusBadge status={info.status} testId={`row-status-${id}`} title={info.error ?? undefined} />
 												{info.changed && <div data-testid={`row-changed-${id}`} className="text-xs text-accent">file changed</div>}
+												{info.in_editor && <div data-testid={`row-in-editor-${id}`} className="text-xs text-accent">running in an editor</div>}
 												{info.error && <div className="max-w-64 truncate text-xs text-bad" title={info.error}>{info.error.split('\n').filter(Boolean).at(-1)}</div>}
 											</td>
 											<td className="break-all font-mono text-xs text-muted">{sourceOf(id)}</td>

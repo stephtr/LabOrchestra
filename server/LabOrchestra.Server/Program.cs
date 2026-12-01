@@ -120,6 +120,9 @@ builder.Services.AddSingleton(sp => new RecordingDirectory(Path.GetFullPath(reco
 builder.Services.AddSingleton(sp => new RecordingService(sp.GetRequiredService<RecordingDirectory>(), sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()));
 builder.Services.AddSingleton(sp => new WorkerGuard(dataDir, sp.GetRequiredService<ILogger<WorkerGuard>>()));
 builder.Services.AddSingleton<WorkerSupervisor>();
+builder.Services.AddSingleton<EditorSessions>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EditorSessions>());
+builder.Services.AddSingleton<VsCodeSetup>();
 builder.Services.AddSingleton<DeviceCatalog>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.Scaffolder>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.FileOpener>();
