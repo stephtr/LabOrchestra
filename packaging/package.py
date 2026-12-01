@@ -1,4 +1,6 @@
-"""Makes the release folder of LabOrchestra for the platform it runs on, and packs it.
+"""Makes the release folder of LabOrchestra for the platform it runs on, and packs it. Its layout is the one an installed LabOrchestra keeps
+(desktop/LabOrchestra.Tray/Core/InstallLayout.cs): on Windows and Linux a launcher next to versions/<version>/, on macOS everything in
+LabOrchestra.app.
 
     python packaging/package.py                 -> dist/LabOrchestra-<version>-<platform>/ and the archive next to it
     python packaging/package.py --skip-client   reuse client/dist
@@ -62,6 +64,11 @@ def protocol() -> int:
     return int(re.search(r"Current\s*=\s*(\d+)", text).group(1))
 
 
+def layout() -> int:
+    text = (ROOT / "desktop" / "LabOrchestra.Tray" / "Core" / "InstallLayout.cs").read_text("utf-8-sig")
+    return int(re.search(r"const int Version\s*=\s*(\d+)", text).group(1))
+
+
 def publish_server(out: Path, rid: str, native: str) -> None:
     run("dotnet", "publish", SERVER, "-c", "Release", "-r", rid, "--self-contained", "true", "-p:DebugType=none", "-p:DebugSymbols=false", "-o", out, "--nologo", "-v", "q")
     # the plugins are built into a folder of their own (see their project files), which publish does not take along
@@ -75,8 +82,15 @@ def publish_server(out: Path, rid: str, native: str) -> None:
     shutil.copytree(built, out / "plugins", ignore=shutil.ignore_patterns("*.pdb", "*.lib", "*.exp"))
 
 
-def add_tray(out: Path, rid: str, number: str) -> None:
-    """The tray app: one file next to the server (Windows, Linux), on macOS an application bundle without a Dock icon."""
+def release_folder(out: Path, number: str) -> Path:
+    """Where the server and everything it uses lies in the package."""
+    if sys.platform == "darwin":
+        return out / "LabOrchestra.app" / "Contents" / "Resources" / "server"
+    return out / "versions" / number
+
+
+def add_tray(out: Path, release: Path, rid: str, number: str) -> None:
+    """The tray app: one file next to the server (Windows, Linux), on macOS the program of the application bundle (without a Dock icon)."""
     project = ROOT / "desktop" / "LabOrchestra.Tray"
     with tempfile.TemporaryDirectory() as temporary:
         # trimmed (see the project file) and not compressed: the archive is as small either way, and an uncompressed file starts without unpacking
@@ -84,11 +98,10 @@ def add_tray(out: Path, rid: str, number: str) -> None:
             "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:DebugType=none", "-p:DebugSymbols=false", "-o", temporary, "--nologo", "-v", "q")
         binary = Path(temporary) / f"LabOrchestra{EXE}"
         if sys.platform != "darwin":
-            shutil.copy2(binary, out / binary.name)
+            shutil.copy2(binary, release / binary.name)
             return
         contents = out / "LabOrchestra.app" / "Contents"
         (contents / "MacOS").mkdir(parents=True)
-        (contents / "Resources").mkdir()
         shutil.copy2(binary, contents / "MacOS" / "LabOrchestra")
         icons = Path(temporary) / "LabOrchestra.iconset"
         icons.mkdir()
@@ -102,6 +115,17 @@ def add_tray(out: Path, rid: str, number: str) -> None:
             "LSUIElement": True,  # lives in the menu bar: no Dock icon
             "NSHighResolutionCapable": True,
         }))
+
+
+def add_launcher(out: Path, rid: str, number: str) -> None:
+    """Windows and Linux: the fixed place that starts the current version. (On macOS the bundle is that place.)"""
+    if sys.platform == "darwin":
+        return
+    with tempfile.TemporaryDirectory() as temporary:
+        run("dotnet", "publish", ROOT / "desktop" / "LabOrchestra.Launcher", "-c", "Release", "-r", rid, "-p:DebugType=none", "-p:DebugSymbols=false",
+            "-p:StripSymbols=true", "-o", temporary, "--nologo", "-v", "q")
+        shutil.copy2(Path(temporary) / f"LabOrchestra{EXE}", out / f"LabOrchestra{EXE}")
+    (out / "current.json").write_text(json.dumps({"version": number}) + "\n")
 
 
 def add_client(out: Path, skip: bool) -> None:
@@ -162,24 +186,26 @@ def main() -> None:
     out = Path(args.out).resolve() / f"LabOrchestra-{number}-{rid}"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    tools, licenses = out / "tools", out / "licenses"
+    release = release_folder(out, number)
+    tools, licenses = release / "tools", release / "licenses"
 
-    publish_server(out, rid, native)
-    add_tray(out, rid, number)
-    add_client(out, args.skip_client)
+    publish_server(release, rid, native)
+    add_tray(out, release, rid, number)
+    add_launcher(out, rid, number)
+    add_client(release, args.skip_client)
     tools.mkdir()
     licenses.mkdir()
     used = {"esbuild": add_esbuild(tools, licenses, node_platform), "uv": add_uv(tools, licenses)}
-    run("uv", "build", "--quiet", "--wheel", ROOT / "python", "--out-dir", out / "python")
-    (out / "python" / ".gitignore").unlink(missing_ok=True)
+    run("uv", "build", "--quiet", "--wheel", ROOT / "python", "--out-dir", release / "python")
+    (release / "python" / ".gitignore").unlink(missing_ok=True)
     shutil.copy(ROOT / "native" / "pffft" / "LICENSE.txt", licenses / "pffft-LICENSE.txt")
     for text in (ROOT / "server" / "Plugins" / "Picoscope" / "Vendor").glob("LICENSE*"):
         shutil.copy(text, licenses / f"picoscope-api-{text.name}")
 
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     # release.json marks the folder as a release: the server then uses only what lies in it (see Install.cs)
-    (out / "release.json").write_text(json.dumps({
-        "name": "LabOrchestra", "version": number, "protocol": protocol(), "platform": rid, "commit": commit,
+    (release / "release.json").write_text(json.dumps({
+        "name": "LabOrchestra", "version": number, "protocol": protocol(), "layout": layout(), "platform": rid, "commit": commit,
         "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "tools": used,
     }, indent="\t") + "\n")
 

@@ -10,6 +10,7 @@ This script itself needs the laborchestra package (it is the client that asks). 
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import socket
@@ -57,7 +58,14 @@ def unpack(source: Path, into: Path) -> Path:
     else:
         with tarfile.open(source) as t:
             t.extractall(into, filter="tar")
-    return next(p for p in into.iterdir() if (p / "release.json").exists())
+    return next(into.iterdir())
+
+
+def release_folder(app: Path) -> Path:
+    """Where the server lies: the layout of desktop/LabOrchestra.Tray/Core/InstallLayout.cs."""
+    if sys.platform == "darwin":
+        return app / "LabOrchestra.app" / "Contents" / "Resources" / "server"
+    return app / "versions" / json.loads((app / "current.json").read_text())["version"]
 
 
 def bare_environment(home: Path) -> dict:
@@ -72,6 +80,7 @@ def bare_environment(home: Path) -> dict:
 
 def check_tray(app: Path, temporary: Path, environment: dict) -> None:
     """The tray app of the release finds the release's server, starts it, sees it and stops it (without its windows: no screen needed)."""
+    # what a user starts: the bundle's program on macOS, elsewhere the launcher, which starts the current version
     program = app / ("LabOrchestra.app/Contents/MacOS/LabOrchestra" if sys.platform == "darwin" else "LabOrchestra.exe" if WINDOWS else "LabOrchestra")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -93,6 +102,12 @@ def check_tray(app: Path, temporary: Path, environment: dict) -> None:
         command("start")
         check('"probe":"Running"' in command("status"), "the tray app of the release starts its server")
         check("/#login=" in command("login-url"), "and gets a one-time login link")
+        if not WINDOWS:  # (on Windows this would be the registry of whoever runs the test)
+            environment["LABORCHESTRA_AUTOSTART_DIR"] = str(temporary / "autostart")
+            command("autostart-on")
+            entry = next((temporary / "autostart").iterdir()).read_text()
+            check(str(program.resolve()) in entry and "/versions/" not in entry, "autostart uses the place that an update leaves where it is")
+            command("autostart-off")
         # the network listener of the release, with the certificate it made itself (each system loads and serves it in its own way)
         certificate = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/certificate", timeout=20).read().decode()
         believing_only_it = ssl.create_default_context(cadata=certificate)
@@ -120,6 +135,7 @@ def main() -> int:
     (temporary / "release").mkdir()
     (temporary / "elsewhere").mkdir()
     app = unpack(source, temporary / "release")
+    release = release_folder(app)
     workspace, data = temporary / "workspace", temporary / "data"  # neither exists yet: a first start
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -129,7 +145,7 @@ def main() -> int:
     (temporary / "config.json").write_text('{"version": 1, "workspace": "workspace"}')
     environment = {**bare_environment(temporary), "LABORCHESTRA_CONFIG_FILE": str(temporary / "config.json"), "LABORCHESTRA_DATA_DIR": str(data), "LABORCHESTRA_PASSPHRASE": PASSPHRASE}
     log = (temporary / "server.log").open("w")
-    server = subprocess.Popen([str(app / ("LabOrchestra.Server.exe" if WINDOWS else "LabOrchestra.Server")), "--urls", url], cwd=temporary / "elsewhere", env=environment, stdout=log, stderr=subprocess.STDOUT)
+    server = subprocess.Popen([str(release / ("LabOrchestra.Server.exe" if WINDOWS else "LabOrchestra.Server")), "--urls", url], cwd=temporary / "elsewhere", env=environment, stdout=log, stderr=subprocess.STDOUT)
     passed = False
     try:
         def page():
