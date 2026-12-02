@@ -310,3 +310,14 @@ The first upload creates the project, so it needs an account-wide token; make a 
 
 **Still needs the network** on the first start of a Python device: the dependencies of `laborchestra` (and of the device) come from PyPI, and a Python may have to be downloaded. Offline installation is not supported yet. **No code signing yet.** CI builds and smoke-tests the three packages (job `package`) and keeps them as artifacts for 14 days.
 
+
+## Publishing the SDK (NuGet, trusted publishing)
+
+`LabOrchestra.Sdk` goes to nuget.org from GitHub Actions (`.github/workflows/publish-sdk.yml`), with **no API key stored**: GitHub proves the workflow's identity (OIDC), `NuGet/login` exchanges it for a key that lasts one hour. Once, by the author:
+
+1. nuget.org, your name, *Trusted Publishing*, add a policy: owner = you (or the organization), repository owner and repository of this repo, workflow file `publish-sdk.yml` (the file name only), environment empty. Scope: new packages and new versions, glob `LabOrchestra.*`. (For a private repository the policy is active for 7 days until a first successful login makes it permanent; start the workflow in time, or re-activate it.)
+2. GitHub, Settings, Secrets and variables, Actions: the secret `NUGET_USER` = the nuget.org profile name (not the e-mail address).
+3. Test without pushing: Actions, *publish-sdk*, Run workflow (push off). It packs and checks only.
+4. Publish: set `PackageVersion` in `server/LabOrchestra.Sdk/LabOrchestra.Sdk.csproj`, commit, tag `sdk-v<PackageVersion>` (e.g. `sdk-v0.1.0-alpha.1`) and push the tag. The workflow refuses a tag that does not match the package.
+
+Whether a policy may publish a package id that does not exist yet is not stated outright in NuGet's documentation (the scope "publish new packages" with a matching glob should cover it): if the first push is refused, push that one version by hand with a key limited to `LabOrchestra.*` and use the workflow from then on. Afterwards ask for the id prefix `LabOrchestra.` (mail to account@nuget.org).
