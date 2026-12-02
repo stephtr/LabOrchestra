@@ -247,6 +247,8 @@ try {
 	assert.match(page.url(), /\/devices$/);
 	await page.getByTestId('add-device').click();
 	const dialog = page.getByTestId('device-dialog');
+	await dialog.getByTestId('field-id').waitFor();
+	assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'field-id', 'the focus is in the first field');
 	await dialog.getByTestId('field-id').fill('second_gauge');
 	await dialog.getByTestId('field-file').selectOption('devices/demo_pressure.py');
 	await dialog.getByTestId('option-noise').waitFor(); // the form comes from the options of the file
@@ -1009,6 +1011,10 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	assert.equal(copy.title, 'Dashboard (copy)');
 	assert.equal(flatten(copy).strip.length, readView().strip.length); // the same widgets
 	await page.getByTestId('view-rename').click();
+	// the focus starts in the field (not on the button that closes the dialog), and what is in it is selected
+	await page.getByTestId('name-input').waitFor();
+	assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'name-input');
+	assert.ok(await page.evaluate(() => { const i = document.activeElement; return i.value.length > 0 && i.selectionStart === 0 && i.selectionEnd === i.value.length; }), 'the name is selected');
 	await page.getByTestId('name-input').fill('Second view');
 	await page.getByTestId('name-save').click();
 	await page.getByTestId('view-tab-dashboard_copy').getByText('Second view').waitFor();
