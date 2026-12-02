@@ -106,7 +106,9 @@ def test_only_a_newer_version_counts(built, keys, site, tmp_path):  # noqa: F811
     (tmp_path / "tray").mkdir()
     tray = Installed(tmp_path / "tray", keys, site.url + "/stable.json")
     for installed, state in [("1.9.0", "Available"), ("1.10.0-rc.2", "Available"), ("1.10.0", "UpToDate"),
-                             ("1.10.1", "UpToDate"), ("2.0.0", "UpToDate"), ("1.11.0-rc.1", "UpToDate")]:
+                             ("1.10.1", "UpToDate"), ("2.0.0", "UpToDate"),
+                             # a test version, on the stable channel, with an older stable one: offered as a downgrade (never as an update)
+                             ("1.11.0-rc.1", "Older")]:
         found = tray.check(version=installed)
         assert found["state"] == state, f"{installed}: {found}"
         assert (found["download"] is None) == (state == "UpToDate")

@@ -215,13 +215,7 @@ public sealed class App : Application
 		}
 		Connect(config);
 		// before the server is started, and independent of it: an update may be what a server that does not start needs
-		if (UpdateSource.Create(Startup.ServerProgram, config.UpdateUrl) is { } checker)
-		{
-			_updates = new UpdateWatcher(checker);
-			_updates.Changed += () => Dispatcher.UIThread.Post(RenderUpdate);
-			_update.IsVisible = true;
-			(_installation, _whyNotInstallable) = Installation.Detect(Environment.ProcessPath!);
-		}
+		StartUpdates(config);
 		await _supervisor.StartAsync();
 		if (Startup.Report is { } report)
 		{
@@ -234,6 +228,17 @@ public sealed class App : Application
 		else if (_supervisor.Current.State == ServerState.Failed) await ShowAsync(new MessageWindow("LabOrchestra did not start", _supervisor.Current.Error ?? ""));
 		// just set up for the network: show what the other computers need (or why it does not work); at any start, say that it does not work
 		if (_supervisor.Current.Status?.Network is { } network && ((first && network.Wanted) || (network.Wanted && !network.Active))) await ShowSettingsAsync(SetupWindow.NetworkTab);
+	}
+
+	/// <summary>(Re)starts the update watcher for the channel the settings name. Nothing if this is no release.</summary>
+	private void StartUpdates(LauncherConfig config)
+	{
+		if (UpdateSource.Create(Startup.ServerProgram, config.UpdateUrl, config.UpdateChannel) is not { } checker) return;
+		_updates = new UpdateWatcher(checker);
+		_updates.Changed += () => Dispatcher.UIThread.Post(RenderUpdate);
+		_update.IsVisible = true;
+		(_installation, _whyNotInstallable) = Installation.Detect(Environment.ProcessPath!);
+		RenderUpdate();
 	}
 
 	private void Connect(LauncherConfig config)
@@ -287,11 +292,14 @@ public sealed class App : Application
 		var update = _updates.Available ?? await _updates.CheckNowAsync();
 		var running = _updates.Installed.Version;
 		var installer = _installation is null ? null : new UpdateInstaller(_installation, _updates.Installed, _server.Config);
-		if (update.State == UpdateState.Available)
+		if (update.State is UpdateState.Available or UpdateState.Older)
 		{
 			var possible = installer is not null && update.Package is not null && update.Layout <= InstallLayout.Version;
 			var why = _whyNotInstallable ?? "This version cannot be installed over yours.";
-			await ShowAsync(new UpdateWindow(UpdateOffer.Newer(update, possible ? (progress, cancel) => installer!.PrepareUpdateAsync(update, progress, cancel) : null, possible ? SwitchAsync : null, why), Browser.Open));
+			Func<IProgress<string>, CancellationToken, Task<Prepared>>? prepare = possible ? (progress, cancel) => installer!.PrepareUpdateAsync(update, progress, cancel) : null;
+			await ShowAsync(new UpdateWindow(update.State == UpdateState.Older
+				? UpdateOffer.Older(update, prepare, possible ? SwitchAsync : null, why)
+				: UpdateOffer.Newer(update, prepare, possible ? SwitchAsync : null, why), Browser.Open));
 			return;
 		}
 		var (title, text) = update.State == UpdateState.UpToDate ? ("LabOrchestra is up to date", $"{running} is the newest version.") : ("Could not check for updates", update.Problem ?? "");
@@ -380,13 +388,21 @@ public sealed class App : Application
 				if (recordings) await server.SetRecordingsFolderAsync(saved.RecordingsDir);
 				return network ? await server.ReloadNetworkAsync() : null;
 			});
-		var setup = new SetupWindow(LauncherConfig.Load(Startup.ConfigFile), MakeAutostart(), firstRun: false, actions, status?.Network);
+		var before = LauncherConfig.Load(Startup.ConfigFile);
+		var setup = new SetupWindow(before, MakeAutostart(), firstRun: false, actions, status?.Network);
 		setup.Tabs.SelectedIndex = tab;
 		await ShowAsync(setup);
 		_autostart.IsChecked = MakeAutostart().IsEnabled;
 		if (setup.Result is not { } changed) return;
 		server.Config = changed;
 		if (!changed.UpdateCheckEnabled) _updates?.Forget();
+		var channelChanged = changed.UpdateChannel != before.UpdateChannel;
+		if (channelChanged && !setup.NeedsRestart)
+		{
+			StartUpdates(changed);
+			// someone who goes from the test versions to stable may be offered an older version: say so now, not only at the next click
+			if (changed.UpdateCheckEnabled) await ShowUpdateAsync();
+		}
 		if (!setup.NeedsRestart) return;
 		// another workspace: the server reads it at its start
 		if (!await MayInterruptAsync("Restart")) { await ShowAsync(new MessageWindow("Settings saved", "The new workspace is used after the server is restarted.")); return; }

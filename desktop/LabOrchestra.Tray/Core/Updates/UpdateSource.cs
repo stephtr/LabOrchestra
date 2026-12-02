@@ -9,7 +9,7 @@ public static class UpdateSource
 	public const string KeysOverride = "LABORCHESTRA_UPDATE_KEYS";
 
 	/// <summary>Null when there is nothing to update (a source checkout).</summary>
-	public static UpdateChecker? Create(string serverProgram, string address)
+	public static UpdateChecker? Create(string serverProgram, string address, string channel = "stable")
 	{
 		var released = ServerLocator.OwnReleaseFolder() is not null;
 		string? Override(string name) => released ? null : Environment.GetEnvironmentVariable(name) is { Length: > 0 } set ? set : null;
@@ -22,6 +22,6 @@ public static class UpdateSource
 			using var reader = new StreamReader(typeof(UpdateSource).Assembly.GetManifestResourceStream("update-keys.json")!);
 			json = reader.ReadToEnd();
 		}
-		return new UpdateChecker(installed, SignedManifest.ReadKeys(json), address);
+		return new UpdateChecker(installed, SignedManifest.ReadKeys(json), address, channel: channel);
 	}
 }

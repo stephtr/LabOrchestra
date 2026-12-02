@@ -13,7 +13,8 @@ const string Help = """
 	    the tray app (desktop/LabOrchestra.Tray/update-keys.json), which is to be committed.
 
 	laborchestra-sign sign   --packages <folder> --base-url <where the packages will be> --notes <file> [--out stable.json] [--key <private key>]
-	    Writes the signed version file for the three packages in the folder.
+	    Writes the signed version file for the three packages in the folder: stable.json for a version without a suffix (and preview.json with the
+	    same version, for those who follow the test versions), preview.json for a version with a suffix (0.2.0-rc.1).
 
 	laborchestra-sign verify <version file> [--packages <folder>] [--channel stable]
 	    Checks a version file as the tray app would, and the packages against it.
@@ -237,6 +238,16 @@ void Sign()
 	var output = Path.GetFullPath(Option("--out") ?? Path.Combine(folder, channel + ".json"));
 	File.WriteAllText(output, signed);
 	Console.WriteLine($"Signed version file: {output}");
+	if (channel == "stable")
+	{
+		// a stable version is also the newest one for those who follow the test versions: otherwise they would stay behind it
+		var preview = manifest with { Channel = "preview" };
+		var previewSigned = SignedManifest.Sign(preview, key);
+		SignedManifest.Verify(previewSigned, trusted, "preview");
+		var previewOutput = Path.Combine(Path.GetDirectoryName(output)!, "preview.json");
+		File.WriteAllText(previewOutput, previewSigned);
+		Console.WriteLine($"Signed version file for the test versions' channel: {previewOutput}");
+	}
 }
 
 void Verify()

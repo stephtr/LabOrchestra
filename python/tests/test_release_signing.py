@@ -154,6 +154,19 @@ def test_a_test_release_cannot_pass_as_a_stable_one(keys, tmp_path):
     assert "channel 'preview'" in tool("verify", file, "--keys-file", keys[1], ok=False)
 
 
+def test_a_stable_release_is_also_signed_for_those_who_follow_the_test_versions(keys, tmp_path):
+    packages = make_packages(tmp_path / "packages")
+    sign(keys, packages)
+    stable, preview = (json.loads(base64.b64decode(json.loads((packages / f).read_text())["payload"])) for f in ("stable.json", "preview.json"))
+    assert stable["channel"] == "stable" and preview["channel"] == "preview"
+    assert {**stable, "channel": ""} == {**preview, "channel": ""}  # the same version, the same files
+    tool("verify", packages / "preview.json", "--channel", "preview", "--packages", packages, "--keys-file", keys[1])
+    # a test version is for the test channel only
+    candidate = make_packages(tmp_path / "candidate", version="1.3.0-rc.1")
+    sign(keys, candidate)
+    assert (candidate / "preview.json").exists() and not (candidate / "stable.json").exists()
+
+
 def test_only_a_whole_release_of_one_commit_is_signed(keys, tmp_path):
     mixed = make_packages(tmp_path / "mixed", commits=(COMMIT, COMMIT, "f" * 40))
     assert "differ in 'commit'" in sign(keys, mixed, ok=False)

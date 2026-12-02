@@ -14,7 +14,7 @@ public sealed class UpdateInstaller(Installation installation, InstalledRelease 
 
 	public async Task<Prepared> PrepareUpdateAsync(UpdateResult update, IProgress<string>? progress, CancellationToken cancel)
 	{
-		if (update is not { State: UpdateState.Available, Version: { } version, Package: { } package }) throw new UpdateException("There is no download for this kind of computer.");
+		if (update is not { State: UpdateState.Available or UpdateState.Older, Version: { } version, Package: { } package }) throw new UpdateException("There is no download for this kind of computer.");
 		if (update.Layout > InstallLayout.Version) throw new UpdateException($"LabOrchestra {version} cannot be installed over this version: download it and install it by hand.");
 		var staging = Path.Combine(installation.Staging, version);
 		Installation.Remove(staging);
@@ -37,7 +37,7 @@ public sealed class UpdateInstaller(Installation installation, InstalledRelease 
 		var found = installation.ReleaseOf(source);
 		if (found is null || found.Version != version || found.Platform != running.Platform || !File.Exists(installation.TrayProgram(source)) || !File.Exists(installation.ServerProgram(source)))
 			throw new UpdateException($"The package is not LabOrchestra {version} for {running.Platform}.");
-		return new("update", running.Version, version, source, await CheckAsync(source, progress, cancel));
+		return new(update.State == UpdateState.Older ? "downgrade" : "update", running.Version, version, source, await CheckAsync(source, progress, cancel));
 	}
 
 	public async Task<Prepared> PrepareRollbackAsync(string version, IProgress<string>? progress, CancellationToken cancel)

@@ -20,7 +20,8 @@ public sealed record InstalledRelease(string Version, string Platform)
 	}
 }
 
-public enum UpdateState { UpToDate, Available, Failed }
+/// <summary><c>Older</c>: the channel's newest version is older than the one installed (a switch from preview to stable); never installed by itself.</summary>
+public enum UpdateState { UpToDate, Available, Older, Failed }
 
 /// <summary>What a check found. <see cref="Version"/> is the newest version the file names; notes and download only if it is newer than the
 /// installed one, the problem only if the check failed.</summary>
@@ -32,9 +33,10 @@ public sealed record UpdateResult(UpdateState State, string Installed, string? V
 
 /// <summary>Asks whether there is a newer version: gets the signed version file and believes it only if the signature is good. The request
 /// says nothing about the lab or this computer, not even which version is installed.</summary>
-public sealed class UpdateChecker(InstalledRelease installed, IReadOnlyList<UpdateKey> keys, string address, HttpMessageHandler? handler = null)
+public sealed class UpdateChecker(InstalledRelease installed, IReadOnlyList<UpdateKey> keys, string address, HttpMessageHandler? handler = null, string channel = "stable")
 {
 	public const string DefaultAddress = "https://laborchestra.com/updates/v1/stable.json";
+	public static string AddressOf(string channel) => $"https://laborchestra.com/updates/v1/{channel}.json";
 	private const int LargestFile = 1024 * 1024;
 
 	public InstalledRelease Installed => installed;
@@ -55,9 +57,13 @@ public sealed class UpdateChecker(InstalledRelease installed, IReadOnlyList<Upda
 			request.Headers.UserAgent.ParseAdd("LabOrchestra-update-check"); // some servers want one; the same for everybody
 			using var response = await http.SendAsync(request);
 			if (response.StatusCode != HttpStatusCode.OK) return Failed($"There is no version file at {address} (HTTP {(int)response.StatusCode}).");
-			var manifest = SignedManifest.Verify(await response.Content.ReadAsStringAsync(), keys, "stable");
-			// never back to an older version: an old (and correctly signed) file must not undo an update
-			if (ReleaseVersion.Compare(manifest.Version, installed.Version) <= 0) return new(UpdateState.UpToDate, installed.Version, manifest.Version);
+			var manifest = SignedManifest.Verify(await response.Content.ReadAsStringAsync(), keys, channel);
+			// never back to an older version by itself: an old (and correctly signed) file must not undo an update
+			var order = ReleaseVersion.Compare(manifest.Version, installed.Version);
+			// except as an offer, to somebody who runs a test version and has chosen the stable channel: stable may be older than what they have
+			if (order < 0 && channel == "stable" && installed.Version.Contains('-'))
+				return new(UpdateState.Older, installed.Version, manifest.Version, manifest.Notes, manifest.Packages.GetValueOrDefault(installed.Platform), Layout: manifest.Layout);
+			if (order <= 0) return new(UpdateState.UpToDate, installed.Version, manifest.Version);
 			return new(UpdateState.Available, installed.Version, manifest.Version, manifest.Notes, manifest.Packages.GetValueOrDefault(installed.Platform), Layout: manifest.Layout);
 		}
 		catch (UpdateException e) { return Failed(e.Message); }

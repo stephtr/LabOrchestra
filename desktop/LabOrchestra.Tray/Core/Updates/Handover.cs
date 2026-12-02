@@ -56,8 +56,10 @@ public sealed record UpdateOutcome(
 	public string Title => (Ok, Kind) switch
 	{
 		(true, "rollback") => $"LabOrchestra is back at {To}",
+		(true, "downgrade") => $"LabOrchestra is now at {To}",
 		(true, _) => $"LabOrchestra was updated to {To}",
 		(false, "rollback") => $"Going back to {To} did not work",
+		(false, "downgrade") => $"Switching to {To} did not work",
 		_ => $"The update to {To} did not work",
 	};
 
