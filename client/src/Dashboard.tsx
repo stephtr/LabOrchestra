@@ -4,11 +4,13 @@ import {
 	addMain,
 	addToArea,
 	areas,
+	findWidget,
 	fixArea,
 	defaultView,
 	emptyView,
 	equal,
 	mains,
+	newId,
 	Node,
 	parseView,
 	placeAtEdge,
@@ -138,7 +140,7 @@ function dragProps(w: () => WidgetInstance, ctx: Ctx, image?: (from: HTMLElement
 				onDragStart: (e: React.DragEvent<HTMLElement>) => {
 					const dragged = w();
 					e.dataTransfer.setData('application/x-laborchestra-widget', dragged.id);
-					e.dataTransfer.effectAllowed = 'move';
+					e.dataTransfer.effectAllowed = 'copyMove';
 					const picture = image?.(e.currentTarget);
 					if (picture) e.dataTransfer.setDragImage(picture, 20, 20);
 					// not in this very call: a browser that sees the page change while it starts the drag may end it again at once
@@ -943,12 +945,18 @@ export function Dashboard() {
 	const view = drafts[id] ?? selected?.view ?? emptyView();
 	const noViews = parsed.list.length === 0 && !drafts[id] && Object.keys(parsed.broken).length === 0;
 
-	function persist(saveId: string, next: View) {
+	function persist(saveId: string, next: View): Promise<boolean> {
 		setDrafts((d) => ({ ...d, [saveId]: next }));
 		inFlight.current += 1;
-		saveView(saveId, next)
-			.then(() => setError(null))
-			.catch((e: Error) => setError(`The view was not saved: ${e.message}`))
+		return saveView(saveId, next)
+			.then(() => {
+				setError(null);
+				return true;
+			})
+			.catch((e: Error) => {
+				setError(`The view was not saved: ${e.message}`);
+				return false;
+			})
 			.finally(() => {
 				inFlight.current -= 1;
 				// the server's echo has arrived by now; if it did not, the draft is dropped and the stored view shows again
@@ -1013,14 +1021,89 @@ export function Dashboard() {
 	/** The end of the list: main widgets below everything, compact ones at the end of the last area (the first one makes an area along the bottom). */
 	const atTheEnd: Place = (v, w) => ((widgetDef(w.type)?.size ?? 'main') === 'main' ? addMain(v, w) : addToArea(v, w));
 
+	/** Where a dragged widget came from: the view that was shown when the drag began (the drag may be carried over to another tab). */
+	const dragOrigin = useRef<string | null>(null);
+	const altHeld = useRef(false);
+	const tabTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const [tabOver, setTabOver] = useState<string | null>(null);
+	useEffect(() => {
+		if (dragging) dragOrigin.current ??= id;
+		else {
+			dragOrigin.current = null;
+			altHeld.current = false;
+		}
+	}, [dragging, id]);
+
+	/** After the dragged widget has been saved in another view: take it out of the one it came from (a widget from the picker is in none). */
+	function removeFromOrigin(w: WidgetInstance, from: string | null, saved: Promise<boolean>) {
+		if (!from) return;
+		const source = drafts[from] ?? parsed.list.find((x) => x.id === from)?.view;
+		if (!source || !findWidget(source, w.id)) return;
+		// the target is saved first: if that fails the widget stays where it was, and is never lost
+		void saved.then((ok) => ok && persist(from, removeWidget(source, w.id)));
+	}
+	/** The widget as it enters another view: a copy, or one whose id that view has already (views made by "Duplicate" share ids), is a new instance. */
+	const entering = (w: WidgetInstance, target: View, copy: boolean): WidgetInstance => (copy || findWidget(target, w.id) ? { ...w, id: newId('w') } : w);
+	const anyDevice = () => Object.keys(devices).sort().find((d) => !isService(devices[d])) ?? Object.keys(devices).sort()[0] ?? '';
+
 	function dropped(place: Place) {
 		const w = dragging;
+		const from = dragOrigin.current;
+		const copy = altHeld.current;
 		setDragging(null);
 		setDrop(null);
 		if (!w) return;
-		if (!w.device && widgetDef(w.type)?.generic) return setChosen({ type: w.type, device: Object.keys(devices).sort().find((d) => !isService(devices[d])) ?? Object.keys(devices).sort()[0] ?? '', place }); // ask for the device first
-		apply((v) => place(v, w));
+		if (!w.device && widgetDef(w.type)?.generic) return setChosen({ type: w.type, device: anyDevice(), place }); // ask for the device first
+		if (from && from !== id) {
+			// carried to another tab with the pointer: a copy gets a new identity, a move leaves its view
+			const next = place(view, entering(w, view, copy));
+			if (!equal(next, view)) {
+				const saved = persist(id, next);
+				if (!copy) removeFromOrigin(w, from, saved);
+			}
+		} else apply((v) => place(v, w));
 		setChosen(null);
+	}
+
+	/** Dropping on a tab: the widget goes to the end of that view (a move, or a copy with Alt). */
+	function droppedOnTab(viewId: string) {
+		const w = dragging;
+		const from = dragOrigin.current;
+		const copy = altHeld.current;
+		setDragging(null);
+		setDrop(null);
+		setTabOver(null);
+		if (tabTimer.current) clearTimeout(tabTimer.current);
+		if (!w || viewId === from) return;
+		if (!w.device && widgetDef(w.type)?.generic) {
+			// a widget for any device needs its device first: ask on that tab
+			navigateSliding(`/views/${viewId}`, 'forward');
+			return setChosen({ type: w.type, device: anyDevice() });
+		}
+		const target = drafts[viewId] ?? parsed.list.find((x) => x.id === viewId)?.view;
+		if (!target) return;
+		const saved = persist(viewId, atTheEnd(target, entering(w, target, copy)));
+		if (!copy) removeFromOrigin(w, from, saved);
+		setNote(`${copy ? 'Copied' : 'Moved'} to "${target.title}".`);
+	}
+	/** Held over a tab for a moment, a widget opens that view, so that it can be put in a place. */
+	function holdOverTab(viewId: string) {
+		if (tabOver === viewId) return;
+		setTabOver(viewId);
+		if (tabTimer.current) clearTimeout(tabTimer.current);
+		tabTimer.current = null;
+		if (viewId === id) return;
+		tabTimer.current = setTimeout(() => {
+			const to = parsed.list.findIndex((x) => x.id === viewId);
+			const from = parsed.list.findIndex((x) => x.id === id);
+			setTabOver(null);
+			navigateSliding(`/views/${viewId}`, to >= from ? 'forward' : 'back');
+		}, 600);
+	}
+	function leaveTab(viewId: string) {
+		setTabOver((t) => (t === viewId ? null : t));
+		if (tabTimer.current) clearTimeout(tabTimer.current);
+		tabTimer.current = null;
 	}
 
 	// editing ends by itself when nothing has happened for a few minutes
@@ -1055,6 +1138,7 @@ export function Dashboard() {
 	useEffect(() => {
 		if (!dragging) return;
 		const leave = (e: DragEvent) => {
+			altHeld.current = e.altKey;
 			if (!(e.target instanceof Element) || !e.target.closest('[data-dropzone]')) setDrop(null);
 		};
 		// leaving a zone for something that is not inside it (browsers differ in whether they keep sending dragover elsewhere)
@@ -1122,7 +1206,7 @@ export function Dashboard() {
 						return (
 							<span
 								key={v.id}
-								className={`relative inline-flex h-8 items-center border-b-2 ${active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'} ${tabDrop?.id === v.id ? (tabDrop.after ? 'after:absolute after:inset-y-1 after:-right-0.5 after:w-0.5 after:rounded after:bg-accent' : 'before:absolute before:inset-y-1 before:-left-0.5 before:w-0.5 before:rounded before:bg-accent') : ''}`}
+								className={`relative inline-flex h-8 items-center border-b-2 ${active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'} ${dragging && tabOver === v.id && v.id !== dragOrigin.current ? 'rounded bg-accent/15 outline-2 -outline-offset-2 outline-accent' : ''} ${tabDrop?.id === v.id ? (tabDrop.after ? 'after:absolute after:inset-y-1 after:-right-0.5 after:w-0.5 after:rounded after:bg-accent' : 'before:absolute before:inset-y-1 before:-left-0.5 before:w-0.5 before:rounded before:bg-accent') : ''}`}
 							>
 								<a
 									href={`/views/${v.id}`}
@@ -1138,16 +1222,31 @@ export function Dashboard() {
 													e.dataTransfer.setData('application/x-laborchestra-view', v.id);
 													e.dataTransfer.effectAllowed = 'move';
 												},
+												// without this the browser does not offer the tab as a target for the moves that follow
+												onDragEnter: (e: React.DragEvent<HTMLElement>) => {
+													if (dragging && !draggedTab.current) e.preventDefault();
+												},
 												onDragOver: (e: React.DragEvent<HTMLElement>) => {
+													if (dragging && !draggedTab.current) {
+														// a widget: this tab takes it (and opens after a moment)
+														e.preventDefault();
+														e.dataTransfer.dropEffect = e.altKey ? 'copy' : 'move';
+														holdOverTab(v.id);
+														return;
+													}
 													if (!draggedTab.current || draggedTab.current === v.id) return;
 													e.preventDefault();
 													const box = e.currentTarget.getBoundingClientRect();
 													const after = e.clientX > box.left + box.width / 2;
 													if (tabDrop?.id !== v.id || tabDrop.after !== after) setTabDrop({ id: v.id, after });
 												},
-												onDragLeave: () => setTabDrop((t) => (t?.id === v.id ? null : t)),
+												onDragLeave: () => {
+													setTabDrop((t) => (t?.id === v.id ? null : t));
+													leaveTab(v.id);
+												},
 												onDrop: (e: React.DragEvent) => {
 													e.preventDefault();
+													if (dragging && !draggedTab.current) return droppedOnTab(v.id);
 													const moved = draggedTab.current;
 													if (moved && tabDrop) saveOrder(reorderIds(parsed.list.map((x) => x.id), moved, v.id, tabDrop.after));
 													draggedTab.current = null;
