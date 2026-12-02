@@ -11,8 +11,6 @@ export type PropSpec = {
 	help?: string;
 };
 
-/** Every widget can be given a label. */
-export const LABEL: PropSpec = { name: 'label', label: 'Label', type: 'text', help: 'Shown in the widget; empty: the default' };
 
 export type Values = Record<string, string | boolean>;
 

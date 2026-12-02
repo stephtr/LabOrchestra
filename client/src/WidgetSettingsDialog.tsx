@@ -1,13 +1,11 @@
 import { useState } from 'react';
-import { buildProps, initialValues, LABEL, PropSpec, Values } from './settings';
+import { buildProps, initialValues, PropSpec, Values } from './settings';
 import type { WidgetInstance } from './layout';
 import { Button, Dialog, DialogBody, DialogFooter, FormRow, Input, Select } from './ui';
 
-/** The settings of one widget instance: the label every widget has, and what the widget declares (`props` of its definition or `meta`). */
+/** The settings of one widget instance: what the widget declares (`props` of its definition or `meta`). A widget without any has no dialog. */
 export function WidgetSettingsDialog({ instance, title, specs, onSave, onClose }: { instance: WidgetInstance; title: string; specs: PropSpec[]; onSave: (props: Record<string, unknown>) => void; onClose: () => void }) {
-	// a widget of a channel takes the channel's name from the device (rename it there); the label stays for the others, and for a view that has one
-	const named = specs.some((s) => s.name === 'channel') && !instance.props?.label;
-	const all = named ? specs : [LABEL, ...specs];
+	const all = specs; // (a widget of a channel is named by the device's channel: rename it there)
 	const [values, setValues] = useState<Values>(() => initialValues(all, instance.props));
 	const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -41,7 +39,7 @@ export function WidgetSettingsDialog({ instance, title, specs, onSave, onClose }
 											{(spec.options ?? []).map((o) => <option key={o}>{o}</option>)}
 										</Select>
 									) : (
-										<Input {...shared} autoFocus={spec.name === 'label'} value={String(values[spec.name])} placeholder={spec.default === undefined ? '' : `default: ${String(spec.default)}`} onChange={(e) => setValues({ ...values, [spec.name]: e.target.value })} />
+										<Input {...shared} value={String(values[spec.name])} placeholder={spec.default === undefined ? '' : `default: ${String(spec.default)}`} onChange={(e) => setValues({ ...values, [spec.name]: e.target.value })} />
 									)}
 								</FormRow>
 							);

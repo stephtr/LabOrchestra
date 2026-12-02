@@ -114,6 +114,9 @@ function halfIndex(e: React.DragEvent, i: number, vertical: boolean): number {
 	return (vertical ? e.clientY > box.top + box.height / 2 : e.clientX > box.left + box.width / 2) ? i + 1 : i;
 }
 
+/** Whether a widget has anything to set (a widget without settings has no settings button). */
+const hasSettings = (w: WidgetInstance) => (widgetDef(w.type)?.props?.length ?? 0) > 0;
+
 /** A compact widget (S or M) rather than one that fills a pane: beside a pane or at an edge it gets an area of its own. */
 const isCompact = (w: WidgetInstance) => (widgetDef(w.type)?.size ?? 'main') !== 'main';
 
@@ -153,19 +156,26 @@ function Pane({ instance }: { instance: WidgetInstance }) {
 	const ctx = useContext(DashboardContext);
 	const isMain = mains(ctx.view.root).some((m) => m.widget.id === ctx.dragging?.id); // two panes can be swapped
 	return (
-		<div data-testid={`pane-${instance.id}`} className="relative flex h-full flex-col">
-			{ctx.editing && instance.id !== SETUP_ID && (
-				<div className="z-10 flex flex-none items-center gap-1 border-b border-line bg-panel px-1 py-0.5 text-xs text-muted">
-					<span {...dragProps(() => instance, ctx)} className="flex flex-1 cursor-grab select-none items-center gap-1 active:cursor-grabbing" title="Drag to move" data-testid={`handle-${instance.id}`}>
-						<Icon name="grip" /> {widgetDef(instance.type)?.title ?? instance.type}{instance.device ? ` · ${instance.device}` : ''}
-					</span>
-					<IconButton small icon="settings" label="Widget settings" data-testid={`settings-${instance.id}`} onClick={() => ctx.configure(instance)} />
-					<IconButton small icon="close" variant="danger" label="Remove widget" onClick={() => ctx.apply((v) => removeWidget(v, instance.id))} />
-				</div>
-			)}
+		<div data-testid={`pane-${instance.id}`} className="group/pane relative flex h-full flex-col">
 			<div className="min-h-0 flex-1 overflow-auto">
 				<WidgetView instance={instance} />
 			</div>
+			{ctx.editing && instance.id !== SETUP_ID && (
+				<>
+					{/* While editing the widget is not used, it is moved: a transparent layer over it makes the whole widget the handle (what is in it, such
+					    as the dock of small widgets, lies above this layer). Its name is the tooltip. */}
+					<div
+						{...dragProps(() => instance, ctx)}
+						data-testid={`handle-${instance.id}`}
+						title={`${widgetDef(instance.type)?.title ?? instance.type}${instance.device ? ` · ${instance.device}` : ''}: drag to move`}
+						className="absolute inset-0 z-10 cursor-grab select-none rounded-lg hover:bg-accent/5 hover:ring-1 hover:ring-inset hover:ring-accent/60 active:cursor-grabbing"
+					/>
+					<span className="absolute right-1 top-1 z-30 flex rounded-md bg-panel/90 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover/pane:opacity-100">
+						{hasSettings(instance) && <IconButton small icon="settings" label="Widget settings" data-testid={`settings-${instance.id}`} onClick={() => ctx.configure(instance)} />}
+						<IconButton small icon="close" variant="danger" label="Remove widget" onClick={() => ctx.apply((v) => removeWidget(v, instance.id))} />
+					</span>
+				</>
+			)}
 			{ctx.editing && ctx.dragging && ctx.dragging.id !== instance.id && instance.id !== SETUP_ID && (
 				<div
 					className="absolute inset-0 z-20"
@@ -465,7 +475,7 @@ function Dock({ paneWidgetId }: { paneWidgetId: string }) {
 					<WidgetView instance={w} />
 					{ctx.editing && w.id !== SETUP_ID && (
 						<span className="absolute right-px top-px flex rounded-tr-lg bg-panel opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-							<IconButton small icon="settings" label="Widget settings" data-testid={`settings-${w.id}`} onClick={() => ctx.configure(w)} />
+							{hasSettings(w) && <IconButton small icon="settings" label="Widget settings" data-testid={`settings-${w.id}`} onClick={() => ctx.configure(w)} />}
 							<IconButton small icon="close" variant="danger" label="Remove widget" onClick={() => ctx.apply((v) => removeWidget(v, w.id))} />
 						</span>
 					)}
@@ -573,7 +583,7 @@ function AreaView({ node, onMeasure }: { node: Extract<Node, { kind: 'area' }>; 
 							<WidgetView instance={w} />
 							{ctx.editing && w.id !== SETUP_ID && (
 								<span className="absolute right-px top-px flex rounded-tr-lg bg-panel opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-									<IconButton small icon="settings" label="Widget settings" data-testid={`settings-${w.id}`} onClick={() => ctx.configure(w)} />
+									{hasSettings(w) && <IconButton small icon="settings" label="Widget settings" data-testid={`settings-${w.id}`} onClick={() => ctx.configure(w)} />}
 									<IconButton small icon="close" variant="danger" label="Remove widget" onClick={() => ctx.apply((v) => removeWidget(v, w.id))} />
 								</span>
 							)}

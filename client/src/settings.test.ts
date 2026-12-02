@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildProps, initialValues, LABEL, type PropSpec } from './settings.ts';
+import { buildProps, initialValues, type PropSpec } from './settings.ts';
 
 const specs: PropSpec[] = [
-	LABEL,
+	{ name: 'label', label: 'Label', type: 'text' }, // (a widget may declare a text of its own; no widget has a label by itself)
 	{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 },
 	{ name: 'step', type: 'number', min: 0.001 },
 	{ name: 'confirm', type: 'boolean' },
@@ -30,6 +30,6 @@ test('mistakes are reported per field and nothing is guessed', () => {
 	assert.equal(buildProps(specs, { label: '', channel: 'x', step: '', confirm: false, on_by_default: true, mode: 'a' }, {}).errors.channel, 'must be a number');
 });
 
-test('a label that is emptied is removed', () => {
+test('a text that is emptied is removed', () => {
 	assert.deepEqual(buildProps(specs, { ...initialValues(specs, { label: 'old' }), label: '' }, { label: 'old' }).props, {});
 });

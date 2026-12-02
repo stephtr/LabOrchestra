@@ -74,8 +74,9 @@ export function Field({ value, format, parse, onCommit, testId, label, suffix, c
 
 const channelOf = (props: WidgetProps) => (typeof props.props.channel === 'number' ? props.props.channel : 0);
 /** What a compact widget calls itself: a label of the instance if it has one (older views), else the name of the channel (the device's), else the device. */
-const labelOf = ({ props, device }: WidgetProps, name: unknown, channel: number, many: boolean) =>
-	typeof props.label === 'string' && props.label ? props.label : typeof name === 'string' && name ? name : many ? `${device} ${channel}` : device;
+/** The title of a tile: the channel's name (the device's, see "Channel names"), else the device, with the channel if there are several. */
+const labelOf = ({ device }: WidgetProps, name: unknown, channel: number, many: boolean) =>
+	typeof name === 'string' && name ? name : many ? `${device} ${channel}` : device;
 
 export function PressureWidget(p: WidgetProps) {
 	const channel = channelOf(p);
@@ -187,7 +188,7 @@ export function RecordingWidget({ props }: WidgetProps) {
 		}
 	};
 	return (
-		<Tile label={typeof props.label === 'string' && props.label ? props.label : 'Recording'} testId="recording-widget" problem={error}>
+		<Tile label="Recording" testId="recording-widget" problem={error}>
 			<div className="flex items-center gap-1">
 				<Input
 					data-testid="recording-name"
@@ -324,7 +325,7 @@ function PumpPanel({ p, channel, c, onClose, anchor }: { p: WidgetProps; channel
 			{(startMove) => (
 		<>
 			<div onPointerDown={startMove} title="Drag to move" className="flex cursor-move touch-none select-none items-center gap-3 border-b border-line py-2 pl-4 pr-2">
-				<h2 className="font-semibold">{typeof p.props.label === 'string' && p.props.label ? p.props.label : c.name}</h2>
+				<h2 className="font-semibold">{c.name}</h2>
 				<span className="flex-1 text-sm"><Mode c={c} testId={`pump-mode-${p.device}-${channel}`} /></span>
 				<IconButton icon="close" label="Close" onClick={onClose} />
 			</div>
@@ -370,7 +371,7 @@ export function TurboPumpWidget(p: WidgetProps) {
 	return (
 		<>
 			<div ref={tile} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()} className="h-full rounded-lg" title="Details and controls">
-				<Tile label={typeof p.props.label === 'string' && p.props.label ? p.props.label : labelOf(p, c?.name, channel, channels.length > 1)} testId={`turbo-${p.device}-${channel}`} problem={!c ? `no pump ${channel}` : c.status !== 'ok' ? c.status : null}>
+				<Tile label={labelOf(p, c?.name, channel, channels.length > 1)} testId={`turbo-${p.device}-${channel}`} problem={!c ? `no pump ${channel}` : c.status !== 'ok' ? c.status : null}>
 					{c && (
 						<div className="flex items-center gap-3 whitespace-nowrap text-sm tabular-nums">
 							<Mode c={c} testId={`turbo-mode-${p.device}-${channel}`} />

@@ -19,7 +19,7 @@ export function PresetWidget({ props }: WidgetProps) {
 	const problem = error ?? preset?.error ?? (listing && !preset ? `There is no preset “${id}”` : failed);
 	const fraction = run?.progress?.total ? Math.min(1, run.progress.done / run.progress.total) : null;
 	return (
-		<Tile label={typeof props.label === 'string' && props.label ? props.label : (preset?.title ?? id)} testId={`preset-widget-${id}`} problem={problem}>
+		<Tile label={preset?.title ?? id} testId={`preset-widget-${id}`} problem={problem}>
 			<div className="flex items-center gap-2">
 				{run ? (
 					<>
