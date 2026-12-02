@@ -1,4 +1,4 @@
-import { ButtonHTMLAttributes, forwardRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, useEffect, useRef } from 'react';
+import { ButtonHTMLAttributes, forwardRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, useEffect, useRef, useState } from 'react';
 
 /** The building blocks of the interface: one look for buttons, fields, badges and dialogs. */
 
@@ -142,5 +142,58 @@ export function Icon({ name, size = 16, className = '' }: { name: IconName; size
 		<svg aria-hidden="true" width={size} height={size} viewBox="0 0 16 16" className={`flex-none ${className}`} fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth={name === 'grip' ? 2 : 1.4} strokeLinecap="round" strokeLinejoin="round">
 			<path d={filled ? FILLED[name as keyof typeof FILLED] : ICONS[name as keyof typeof ICONS]} />
 		</svg>
+	);
+}
+
+/** How long things take to appear and go (also in the style sheet: `--lo-reveal`). A person who asked their system for less motion gets none. */
+export const REVEAL_MS = 200;
+
+/** Shows its content by growing it sideways from nothing, and takes it away by shrinking it again, then removes it. The content keeps its own width
+ *  (nothing is squeezed while it moves): the width that is moved is measured, and given up (auto) when it has arrived, so that the content can go on
+ *  changing size by itself. */
+export function Reveal({ show, children, className = '' }: { show: boolean; children: ReactNode; className?: string }) {
+	const [mounted, setMounted] = useState(show);
+	const [width, setWidth] = useState<number | 'auto'>(show ? 'auto' : 0);
+	const inner = useRef<HTMLDivElement>(null);
+	const first = useRef(true);
+	useEffect(() => {
+		if (first.current) { first.current = false; return; }
+		// whoever asked their system for less motion gets none: it is there, or gone, at once
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			setMounted(show);
+			setWidth(show ? 'auto' : 0);
+			return;
+		}
+		const timers: number[] = [];
+		const frames: number[] = [];
+		const later = (fn: () => void, ms: number) => timers.push(window.setTimeout(fn, ms));
+		// two frames: what it moves from has to be drawn once
+		const soon = (fn: () => void) => frames.push(requestAnimationFrame(() => frames.push(requestAnimationFrame(fn))));
+		const natural = () => inner.current?.offsetWidth ?? 0;
+		if (show) {
+			setMounted(true);
+			setWidth((w) => (w === 'auto' ? 'auto' : 0));
+			soon(() => {
+				setWidth(natural());
+				later(() => setWidth('auto'), REVEAL_MS + 30);
+			});
+		} else {
+			setWidth(natural()); // from "auto" to a number: something to move from
+			soon(() => {
+				setWidth(0);
+				later(() => setMounted(false), REVEAL_MS + 30);
+			});
+		}
+		return () => { timers.forEach(clearTimeout); frames.forEach(cancelAnimationFrame); };
+	}, [show]);
+	if (!mounted) return null;
+	return (
+		<div
+			data-reveal={width === 0 ? 'closed' : width === 'auto' ? 'settled' : 'moving'}
+			style={{ width: width === 'auto' ? undefined : width }}
+			className={`flex overflow-hidden transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none ${width === 0 ? 'opacity-0' : 'opacity-100'} ${className}`}
+		>
+			<div ref={inner} className="flex w-max">{children}</div>
+		</div>
 	);
 }

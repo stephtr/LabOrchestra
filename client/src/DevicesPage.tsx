@@ -91,7 +91,7 @@ export function DevicesPage() {
 	return (
 		<>
 			<Header />
-			<main className="min-h-0 flex-1 overflow-y-auto">
+			<main className="min-h-0 flex-1 overflow-y-auto" style={{ viewTransitionName: 'page-content' }}>
 				<div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6">
 					{error && <ErrorText>{error}</ErrorText>}
 					<Section
