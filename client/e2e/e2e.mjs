@@ -1012,7 +1012,15 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.getByTestId('name-input').fill('Second view');
 	await page.getByTestId('name-save').click();
 	await page.getByTestId('view-tab-dashboard_copy').getByText('Second view').waitFor();
-	await page.getByTestId('view-left').click();
+	// (a double click on the active tab asks for its name, too)
+	await page.getByTestId('view-tab-dashboard_copy').dblclick();
+	await page.getByTestId('name-input').waitFor();
+	await page.keyboard.press('Escape');
+	await page.getByTestId('name-input').waitFor({ state: 'detached' });
+	await shot('tabs-editing');
+	// the keyboard moves a tab: Alt and the arrow keys (the mouse drags it)
+	await page.getByTestId('view-tab-dashboard_copy').focus();
+	await page.keyboard.press('Alt+ArrowLeft');
 	for (let i = 0; i < 50; i++) {
 		const order = ['dashboard', 'dashboard_copy'].map((v) => JSON.parse(fs.readFileSync(path.join(dir, `workspace/views/${v}.json`), 'utf8')).order);
 		if (order[1] === 0 && order[0] === 1) break;
