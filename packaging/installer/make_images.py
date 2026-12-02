@@ -46,8 +46,8 @@ W, H, MARGIN = 164 * SCALE, 314 * SCALE, 20 * SCALE
 large = Image.new("RGB", (W, H), GREEN)
 draw = ImageDraw.Draw(large)
 
-# the name as in the website's header: "Lab" in mint, "Orchestra" in white, then what this is
-brand = [("Lab", MINT), ("Orchestra", WHITE), (" Server", MUTED)]
+# the name as in the website's header: "Lab" in mint, "Orchestra" in white
+brand = [("Lab", MINT), ("Orchestra", WHITE)]
 size = 22
 while width(brand, font(size), -0.02) > W - 2 * MARGIN:
     size -= 1
