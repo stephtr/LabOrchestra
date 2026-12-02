@@ -80,6 +80,8 @@ def test_the_status_says_how_other_computers_connect(tray):
     settings = json.loads(tray.config.read_text()) | {"network": "true", "network_names": "localhost", "network_port": str(port)}
     tray.config.write_text(json.dumps(settings))
     tray.run("start")
+    # the listener for other computers comes up a moment after the local one (longer on a busy computer)
+    wait_for(lambda: tray.status()["status"]["Network"]["Active"], 30, "the network listener")
     network = tray.status()["status"]["Network"]
     assert network["Active"] and network["Urls"] == [f"https://localhost:{port}"] and len(network["Fingerprint"]) == 95
     assert network["DaysLeft"] > 700 and not network["ExpiresSoon"]
