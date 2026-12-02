@@ -36,7 +36,7 @@ def free_port() -> int:
 
 
 def build_server() -> None:
-    build = subprocess.run([DOTNET, "build", str(CSPROJ), "-c", "Release", "-v", "q", "--nologo"], capture_output=True, text=True)
+    build = subprocess.run([DOTNET, "build", str(CSPROJ), "-c", "Release", "-v", "q", "--nologo", "-nodeReuse:false", "--disable-build-servers"], capture_output=True, text=True)
     assert build.returncode == 0, build.stdout + build.stderr
 
 

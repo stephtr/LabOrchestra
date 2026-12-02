@@ -50,7 +50,7 @@ class Editor:
     def __init__(self, server, *arguments):
         self.output = []
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "laborchestra.dev", *arguments, "--url", server.url, "--token", PASSPHRASE],
+            [sys.executable, "-u", "-m", "laborchestra.dev", *arguments, "--url", server.url, "--token", PASSPHRASE],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=server.workspace,
         )
         threading.Thread(target=self._read, daemon=True).start()
