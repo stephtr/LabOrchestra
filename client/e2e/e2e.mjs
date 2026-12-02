@@ -433,6 +433,25 @@ try {
 	const framesWhenStopped = await frameCount();
 	await page.waitForTimeout(1000);
 	assert.ok((await frameCount()) - framesWhenStopped <= 1, 'no frames while stopped');
+	// stopped: a new size must repaint the last frame at the new resolution, not stretch the old bitmap
+	const size = await page.viewportSize();
+	const sharp = () => canvas.evaluate((el) => {
+		const ratio = window.devicePixelRatio || 1;
+		return el.width === Math.round(el.clientWidth * ratio) && el.height === Math.round(el.clientHeight * ratio);
+	});
+	await page.setViewportSize({ width: size.width - 260, height: size.height - 120 });
+	await page.waitForFunction(() => {
+		const el = document.querySelector('[data-testid="osc-canvas"]');
+		const ratio = window.devicePixelRatio || 1;
+		return el.width === Math.round(el.clientWidth * ratio) && el.height === Math.round(el.clientHeight * ratio);
+	});
+	assert.ok(await sharp() && (await blue()) > 100, 'resized while stopped: the trace is drawn again at the new size');
+	await page.setViewportSize(size);
+	await page.waitForFunction(() => {
+		const el = document.querySelector('[data-testid="osc-canvas"]');
+		return el.width === Math.round(el.clientWidth * (window.devicePixelRatio || 1));
+	});
+	ok('stopped: resizing repaints the last frame');
 	await page.getByTestId('osc-run').click();
 	await page.getByRole('button', { name: 'Stop' }).waitFor();
 	await page.waitForFunction((n) => Number(document.querySelector('[data-testid="osc-frames"]')?.textContent) > n + 10, framesWhenStopped);
