@@ -307,8 +307,10 @@ def test_recording_captures_every_change_with_its_cause(server, lab):
         lab.start_recording("other")
     lab.counter.increment()
     lab.counter.scramble(5, 20)
-    lab.pressure.restart()  # status changes and a new registration
-    wait_for(lambda: lab.pressure.status == "ready" and lab.counter.state["count"] == start + 1, message="settled")
+    # (a restart that somebody asks for is refused while recording, see test_recording_restart; a device that crashes is started again by the supervisor)
+    crashed = lab.pressure.state["process_id"]
+    psutil.Process(crashed).kill()  # status changes and a new registration
+    wait_for(lambda: lab.pressure.status == "ready" and lab.pressure.state["process_id"] != crashed and lab.counter.state["count"] == start + 1, 60, "settled")
     time.sleep(0.5)
     lab.stop_recording()
     assert not lab.get_recording()["active"]

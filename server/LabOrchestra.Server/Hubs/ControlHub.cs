@@ -177,6 +177,9 @@ public sealed class ControlHub(
 	[HubMethodName("restart_device")]
 	public async Task RestartDevice(string device)
 	{
+		// it would cut the device out of the recording (and every restart is a status change in it)
+		if (recordings.Status().ContainsKey("name") && registry.Get(device) is not null)
+			throw new HubException(Errors.Json("ValueError", $"A recording is going on: restarting '{device}' would cut it. Stop the recording first."));
 		try
 		{
 			if (!await supervisor.RestartAsync(device))
