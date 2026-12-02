@@ -105,17 +105,19 @@ begin
   end;
 end;
 
-function InitializeSetup(): Boolean;
+function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Installed: String;
 begin
-  Result := True;
+  // ({app} is only known from here on, not in InitializeSetup)
+  Result := '';
   Installed := VersionOfCurrent();
   // an installation that has been updated since: this would put its version back to the one of this installer
   if (Installed <> '') and (Installed <> '{#AppVersion}') and not WizardSilent() then
-    Result := MsgBox('LabOrchestra ' + Installed + ' is installed already (the app updates itself).' + #13#10#13#10 +
+    if MsgBox('LabOrchestra ' + Installed + ' is installed already (the app updates itself).' + #13#10#13#10 +
       'Install version {#AppVersion} over it? Your settings, workspace and recordings stay as they are.',
-      mbConfirmation, MB_YESNO) = IDYES;
+      mbConfirmation, MB_YESNO) <> IDYES then
+      Result := 'Nothing was changed.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
