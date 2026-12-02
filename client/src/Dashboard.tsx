@@ -75,18 +75,23 @@ type Ctx = {
 };
 const DashboardContext = createContext<Ctx>(null as never);
 
+/** Where a widget will be while it is being set up in the picker. (Not scrolled into view: that moves containers that hide their overflow, and
+ *  with them the whole page. The picker says where it goes.) */
+function SetupPlaceholder({ title }: { title: string }) {
+	return (
+		<div data-testid="setup-placeholder" className="flex h-full min-h-10 items-center justify-center rounded-lg border border-dashed border-accent bg-accent/5 p-2 text-center text-xs text-accent">
+			{title}: set it up in the panel on the right
+		</div>
+	);
+}
+
 /** Shows a widget; a missing device or an unknown kind gives a placeholder instead of an error. */
 function WidgetView({ instance }: { instance: WidgetInstance }) {
 	const { devices } = useContext(DashboardContext);
 	useWidgetDefs(); // a widget of the workspace may be built or changed
 	const def = widgetDef(instance.type);
 	const info = instance.device ? devices[instance.device] : undefined;
-	if (instance.id === SETUP_ID)
-		return (
-			<div data-testid="setup-placeholder" className="flex h-full min-h-10 items-center justify-center rounded-lg border border-dashed border-accent bg-accent/5 p-2 text-center text-xs text-accent">
-				{def?.title ?? instance.type}: set it up in the panel on the right
-			</div>
-		);
+	if (instance.id === SETUP_ID) return <SetupPlaceholder title={def?.title ?? instance.type} />;
 	if (def?.needsDevice === false) return <def.component id={instance.id} device="" info={NO_DEVICE} props={instance.props ?? {}} />;
 	let problem: string | null = null;
 	if (!def) problem = /^(ws|pkg):/.test(instance.type) && !runtimeWidgetsReady() ? 'Loading the widgets…' : `Unknown widget "${instance.type}".`;
@@ -640,7 +645,7 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 		body = (
 			<div className="flex flex-col gap-3 overflow-y-auto p-4">
 				{def.description && <p className="text-sm text-muted">{def.description}.</p>}
-				{chosen.place && <p className="text-sm text-accent">It will be placed where you dropped it.</p>}
+				<p className="text-sm text-accent">{chosen.place ? 'It will be placed where you dropped it.' : 'It will be added at the end of the view (the bottom strip for small widgets), where the dashed outline is.'}</p>
 				<FormRow label="Device" htmlFor="pick-device">
 					<Select id="pick-device" data-testid="pick-device" value={chosen.device} onChange={(e) => setChosen({ ...chosen, device: e.target.value })}>
 						{everything.map((id) => <option key={id} value={id}>{isService(devices[id]) ? `${id} (service)` : id}</option>)}
@@ -703,9 +708,10 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 							{generic.map((d) => <PickerRow key={d.type} def={d} testId={`add-${d.type}`} make={() => widget(d.type)} onClick={() => setChosen({ type: d.type, device: ids[0] ?? Object.keys(devices).sort()[0]! })} />)}
 						</section>
 					)}
-				</div>
-				<div className="flex-none border-t border-line p-3">
-					<Button data-testid="new-widget" variant="ghost" icon="plus" className="w-full" title="Write a widget of your own" onClick={onNewWidget}>New widget…</Button>
+					{/* rarely needed: at the end of the list, not a bar that takes room from it */}
+					<div>
+						<Button data-testid="new-widget" variant="ghost" icon="plus" title="Write a widget of your own" onClick={onNewWidget}>New widget…</Button>
+					</div>
 				</div>
 			</>
 		);

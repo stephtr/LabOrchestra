@@ -105,6 +105,8 @@ try {
 	await waitForServer();
 	browser = await chromium.launch(process.env.CI ? { channel: 'chrome' } : {});
 	const page = await browser.newPage();
+	// pictures of the page at some points, for looking at them (E2E_SHOTS=<folder>)
+	const shot = async (name) => { if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `${name}.png`) }); };
 	page.setDefaultTimeout(15000);
 	const pageErrors = [];
 	page.on('pageerror', (e) => {
@@ -1303,8 +1305,16 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	// a trace widget: the history of a state field, from the server's own history
 	await page.getByTestId('edit-toggle').click();
 	await openPicker();
+	if (process.env.E2E_SHOTS) {
+		await page.setViewportSize({ width: 1280, height: 1500 }); // the whole list at once
+		await page.waitForTimeout(500);
+		await shot('picker-list');
+		await page.setViewportSize({ width: 1280, height: 720 });
+	}
 	await page.getByTestId('add-trace').click();
 	await page.getByTestId('setup-placeholder').waitFor(); // where it will be, while it is being set up
+	if (process.env.E2E_SHOTS) await page.waitForTimeout(800);
+	await shot('picker-setup');
 	const stored = () => fs.readFileSync(path.join(dir, 'workspace/views/dashboard.json'), 'utf8');
 	assert.ok(!stored().includes('widget-being-set-up'), 'the stand-in is never saved');
 	await page.getByTestId('pick-device').selectOption('pressure');

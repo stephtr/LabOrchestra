@@ -22,6 +22,7 @@ public sealed class WorkerSupervisor(
 	EnvironmentManager environments,
 	Drivers.DriverCatalog drivers,
 	TokenService tokens,
+	Recording.RecordingService recordings,
 	WorkerGuard guard,
 	ServerInfo info,
 	IHostApplicationLifetime lifetime,
@@ -38,6 +39,7 @@ public sealed class WorkerSupervisor(
 	private readonly HashSet<string> _held = new(); // devices that run in an editor: no worker of ours, and nothing restarts them
 	private readonly HashSet<string> _suspended = new(); // devices that are stopped for a moment (their plugin is replaced)
 	private CancellationToken _stop;
+	private bool _waitingForRecording;
 
 	private readonly CancellationTokenSource _stopDevices = new();
 
@@ -175,6 +177,14 @@ public sealed class WorkerSupervisor(
 				}
 			}
 			finally { _gate.Release(); }
+			// a restart cuts the device out of a recording that is going on: it waits (the file still differs, so the next look finds it again)
+			if (changed.Count > 0 && recordings.Status().ContainsKey("name"))
+			{
+				if (!_waitingForRecording) log.LogInformation("A device file changed: waiting for the recording to end before {Devices} restart(s)", string.Join(", ", changed.Select(c => c.Id)));
+				_waitingForRecording = true;
+				continue;
+			}
+			_waitingForRecording = false;
 			foreach (var (id, _) in changed)
 			{
 				logs.Add($"device:{id}", "INFO", "supervisor", "The device file changed; restarting (auto_restart)");
