@@ -137,6 +137,7 @@ export function CustomForm({ type, device, info, onCreate, onCancel, preview }: 
 				onCreate(widget(type, device, props));
 			}}
 		>
+			{preview(props)}
 			{type !== 'button' && (
 				<FormRow label="State field" htmlFor="custom-path">
 					<Select id="custom-path" data-testid="custom-path" value={path} onChange={(e) => { setPath(e.target.value); if (type === 'number') setAction(actionFor(e.target.value) ?? action); }}>
@@ -164,8 +165,7 @@ export function CustomForm({ type, device, info, onCreate, onCancel, preview }: 
 			<FormRow label="Label" htmlFor="custom-label" hint="Optional">
 				<Input id="custom-label" data-testid="custom-label" value={name} onChange={(e) => setName(e.target.value)} />
 			</FormRow>
-			{preview(props)}
-			<div className="flex justify-end gap-2">
+			<div className="sticky bottom-0 -mx-4 -mb-4 flex justify-end gap-2 border-t border-line bg-panel px-4 py-3">
 				<Button type="button" variant="ghost" onClick={onCancel}>Back</Button>
 				<Button variant="primary" data-testid="custom-create" disabled={!ready || parsedArgs === null}>Add</Button>
 			</div>

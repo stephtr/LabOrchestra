@@ -536,14 +536,40 @@ function Preview({ type, device, props }: { type: string; device: string; props?
 	);
 }
 
-/** A live preview that adds the widget when it is clicked, or where it is dragged. The target lies over the preview: a widget has buttons and fields of its own. */
+/** A live preview that adds the widget when it is clicked, or where it is dragged. The target lies over the preview: a widget has buttons and fields of its own.
+ *  The caption is inside the same tray as the preview, so that it is clear what belongs to what. */
 function PreviewButton({ def, device, props, caption = '', testId, make, onClick }: { def: WidgetDef; device: string; props?: Record<string, unknown>; caption?: string; testId: string; make: () => WidgetInstance; onClick: () => void }) {
 	return (
-		<div className="group relative flex w-fit max-w-full flex-col gap-1">
+		<div className="group relative flex w-fit max-w-full flex-col gap-1.5 rounded-lg bg-ground p-2">
 			<div className="w-fit max-w-full rounded-lg ring-accent group-hover:ring-2"><Preview type={def.type} device={device} props={props} /></div>
-			<span aria-hidden="true" className="text-xs text-muted group-hover:text-ink">{def.title}{caption}</span>
+			<span aria-hidden="true" className="truncate text-xs text-muted group-hover:text-ink">{def.title}{caption}</span>
 			<AddTarget testId={testId} label={`${def.title} ${device}${caption}`} make={make} onClick={onClick} className="absolute inset-0 rounded-lg active:cursor-grabbing" image={(from) => from.parentElement!.firstElementChild} />
 		</div>
+	);
+}
+
+/** A widget that fits any device, as a tile: a picture, the name, what it is for. Asks for the device when it is clicked or dropped. */
+function GenericTile({ def, testId, make, onClick }: { def: WidgetDef; testId: string; make: () => WidgetInstance; onClick: () => void }) {
+	return (
+		<AddTarget testId={testId} label={def.title} make={make} onClick={onClick} className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-line p-2 text-left hover:bg-raised active:cursor-grabbing">
+			<span className="flex items-center gap-2"><Thumbnail type={def.type} /><span className="min-w-0 truncate text-sm font-medium">{def.title}</span></span>
+			{def.description && <span className="line-clamp-2 text-xs text-muted">{def.description}</span>}
+		</AddTarget>
+	);
+}
+
+/** A group of the picker that opens and closes: its name, what it is, and how many entries it has. */
+function PickerGroup({ id, title, hint, count, open, onToggle, children }: { id: string; title: string; hint?: string; count: number; open: boolean; onToggle: () => void; children: ReactNode }) {
+	return (
+		<section className="flex flex-col">
+			<button type="button" data-testid={`group-${id}`} aria-expanded={open} onClick={onToggle} className="-mx-2 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left hover:bg-raised">
+				<Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} className="flex-none text-muted" />
+				<span className="text-sm font-medium">{title}</span>
+				{hint && <span className="min-w-0 truncate text-xs text-faint">{hint}</span>}
+				<span className="ml-auto flex-none rounded-full bg-raised px-1.5 text-xs tabular-nums text-muted">{count}</span>
+			</button>
+			{open && <div className="flex flex-col gap-2 pb-2 pt-1">{children}</div>}
+		</section>
 	);
 }
 
@@ -554,6 +580,7 @@ const PICTURE: Record<string, ReactNode> = {
 	value: <path d="M4 9h14M4 21h22M31 21h6" strokeWidth="1.5" />,
 	number: <path d="M4 8h12M4 15h40v11H4zM32 20.5h7" />,
 	button: <path d="M8 10h32v13H8zM17 16.5h14" />,
+	trace: <path d="M4 24l8-6 6 3 8-10 6 4 12-9M4 28h40" />,
 };
 
 /** A little picture of a widget that cannot be shown as it is (too large, or not set up yet). */
@@ -623,6 +650,9 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 	const presetDef = defs.find((d) => d.type === 'preset')!;
 	const presets = (usePresets()?.presets ?? []).filter((p) => !p.error && matches(p.title, p.procedure_title ?? '', 'preset'));
 	const def = chosen ? defs.find((d) => d.type === chosen.type) : undefined;
+	const [opened, setOpened] = useState<Record<string, boolean>>({ server: true });
+	const isOpen = (group: string) => search.trim() !== '' || (opened[group] ?? false); // a search shows what it found
+	const toggle = (group: string) => setOpened((o) => ({ ...o, [group]: !isOpen(group) }));
 
 	let body: ReactNode;
 	if (chosen && def) {
@@ -645,7 +675,7 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 		body = (
 			<div className="flex flex-col gap-3 overflow-y-auto p-4">
 				{def.description && <p className="text-sm text-muted">{def.description}.</p>}
-				<p className="text-sm text-accent">{chosen.place ? 'It will be placed where you dropped it.' : 'It will be added at the end of the view (the bottom strip for small widgets), where the dashed outline is.'}</p>
+				<p className="text-sm text-accent">{chosen.place ? 'It will be placed where you dropped it.' : 'It will be added at the end of the view (the bottom strip for small widgets).'}</p>
 				<FormRow label="Device" htmlFor="pick-device">
 					<Select id="pick-device" data-testid="pick-device" value={chosen.device} onChange={(e) => setChosen({ ...chosen, device: e.target.value })}>
 						{everything.map((id) => <option key={id} value={id}>{isService(devices[id]) ? `${id} (service)` : id}</option>)}
@@ -656,7 +686,7 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 				) : (
 					<>
 						{preview()}
-						<div className="flex justify-end gap-2">
+						<div className="sticky bottom-0 -mx-4 -mb-4 flex justify-end gap-2 border-t border-line bg-panel px-4 py-3">
 							<Button variant="ghost" onClick={() => setChosen(null)}>Back</Button>
 							<Button variant="primary" data-testid="pick-add" disabled={!info} onClick={() => done(widget(def.type, chosen.device))}>Add</Button>
 						</div>
@@ -671,42 +701,43 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 					<Icon name="search" size={14} className="absolute left-6.5 top-5.5 text-faint" />
 					<Input type="search" aria-label="Search widgets" placeholder="Search" className="w-full !pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
 				</div>
-				<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+				<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
 					{ids.length === 0 && <p className="text-sm text-muted">There are no devices to show yet.</p>}
+					{ids.length > 0 && generic.length > 0 && (
+						<section className="flex flex-col gap-2" data-testid="generic-widgets">
+							<h3 className="text-sm font-medium">For any device <span className="text-xs font-normal text-faint">you choose the device next</span></h3>
+							<div className="grid grid-cols-2 gap-2">
+								{generic.map((d) => <GenericTile key={d.type} def={d} testId={`add-${d.type}`} make={() => widget(d.type)} onClick={() => setChosen({ type: d.type, device: ids[0] ?? Object.keys(devices).sort()[0]! })} />)}
+							</div>
+						</section>
+					)}
 					{ids.map((id) => {
 						const entries = specific(id);
 						if (entries.length === 0) return null;
 						return (
-							<section key={id} className="flex flex-col gap-2">
-								<h3 className="flex items-baseline gap-2 text-sm font-medium">{id}<span className="truncate text-xs font-normal text-faint">{devices[id]!.schema?.class}</span></h3>
+							<PickerGroup key={id} id={id} title={id} hint={devices[id]!.schema?.class} count={entries.length} open={isOpen(id)} onToggle={() => toggle(id)}>
 								{entries.filter(({ d }) => d.size === 'main').map(({ d, v }) => <PickerRow key={d.type} def={d} testId={`add-${d.type}-${id}`} make={() => widget(d.type, id, v.props)} onClick={() => onPick(widget(d.type, id, v.props))} />)}
 								<div className="flex flex-wrap gap-2">
 									{entries.filter(({ d }) => d.size !== 'main').map(({ d, v, many }) => (
 										<PreviewButton key={`${d.type}${v.label}`} def={d} device={id} props={v.props} caption={many ? ` · ${v.label}` : ''} testId={`add-${d.type}-${id}${v.props && 'channel' in v.props ? `-${v.props.channel}` : ''}`} make={() => widget(d.type, id, v.props)} onClick={() => onPick(widget(d.type, id, v.props))} />
 									))}
 								</div>
-							</section>
+							</PickerGroup>
 						);
 					})}
 					{server.length > 0 && (
-						<section className="flex flex-col gap-2">
-							<h3 className="text-sm font-medium">Whole server</h3>
-							{server.map((d) => <PreviewButton key={d.type} def={d} device="" testId={`add-${d.type}`} make={() => widget(d.type)} onClick={() => onPick(widget(d.type))} />)}
-						</section>
+						<PickerGroup id="server" title="Whole server" count={server.length} open={isOpen('server')} onToggle={() => toggle('server')}>
+							<div className="flex flex-wrap gap-2">
+								{server.map((d) => <PreviewButton key={d.type} def={d} device="" testId={`add-${d.type}`} make={() => widget(d.type)} onClick={() => onPick(widget(d.type))} />)}
+							</div>
+						</PickerGroup>
 					)}
 					{presets.length > 0 && (
-						<section className="flex flex-col gap-2">
-							<h3 className="text-sm font-medium">Presets</h3>
+						<PickerGroup id="presets" title="Presets" hint="saved parameters of a procedure" count={presets.length} open={isOpen('presets')} onToggle={() => toggle('presets')}>
 							<div className="flex flex-wrap gap-2">
 								{presets.map((p) => <PreviewButton key={p.id} def={presetDef} device="" props={{ preset: p.id }} testId={`add-preset-${p.id}`} make={() => widget('preset', undefined, { preset: p.id })} onClick={() => onPick(widget('preset', undefined, { preset: p.id }))} />)}
 							</div>
-						</section>
-					)}
-					{ids.length > 0 && generic.length > 0 && (
-						<section className="flex flex-col">
-							<h3 className="mb-1 text-sm font-medium">For any device</h3>
-							{generic.map((d) => <PickerRow key={d.type} def={d} testId={`add-${d.type}`} make={() => widget(d.type)} onClick={() => setChosen({ type: d.type, device: ids[0] ?? Object.keys(devices).sort()[0]! })} />)}
-						</section>
+						</PickerGroup>
 					)}
 					{/* rarely needed: at the end of the list, not a bar that takes room from it */}
 					<div>
@@ -717,7 +748,7 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 		);
 	}
 	return (
-		<aside data-testid="picker" aria-label="Add widget" className="flex w-92 flex-none flex-col border-l border-line bg-panel">
+		<aside data-testid="picker" aria-label="Add widget" className="flex w-96 flex-none flex-col border-l border-line bg-panel">
 			<div className="flex flex-none items-center gap-1 border-b border-line py-1.5 pl-2 pr-2">
 				{chosen ? <IconButton icon="chevron-left" label="Back to the list" onClick={() => setChosen(null)} /> : <span className="w-2" />}
 				<h2 className="flex-1 truncate text-sm font-semibold">{def && chosen ? def.title : 'Add widget'}</h2>
