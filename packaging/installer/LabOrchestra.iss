@@ -1,7 +1,7 @@
 ; The installer for Windows (Inno Setup 6). It makes only the FIRST installation: it puts the release folder (launcher, current.json,
 ; versions\<version>\) into the user's own program folder. Updates after that are done by the app itself (CLAUDE.md "Updates"), which writes
 ; into the same folder: that is why this installs per user, without administrator rights.
-; Built by packaging/installer/build.py (it passes AppVersion, VersionNumber, SourceDir, IconFile and OutputDir).
+; Built by packaging/installer/build.py (it passes AppVersion, VersionNumber, SourceDir, IconFile, PlainIconFile and OutputDir).
 
 #ifndef AppVersion
   #error AppVersion is missing: build with packaging/installer/build.py
@@ -39,7 +39,7 @@ OutputBaseFilename=LabOrchestra-{#AppVersion}-win-x64-setup
 Compression=lzma2/max
 SolidCompression=yes
 
-SetupIconFile={#IconFile}
+SetupIconFile={#PlainIconFile}
 UninstallDisplayIcon={app}\LabOrchestra.ico
 UninstallDisplayName={#AppName}
 WizardStyle=modern
@@ -59,11 +59,13 @@ Name: "preview"; Description: "Also offer &test versions (new things earlier, mo
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "{#IconFile}"; DestDir: "{app}"; DestName: "LabOrchestra.ico"; Flags: ignoreversion
+; the plain logo for the uninstall entry, the server icon for the shortcuts
+Source: "{#PlainIconFile}"; DestDir: "{app}"; DestName: "LabOrchestra.ico"; Flags: ignoreversion
+Source: "{#IconFile}"; DestDir: "{app}"; DestName: "LabOrchestra-Server.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#ShortcutName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\LabOrchestra.ico"
-Name: "{autodesktop}\{#ShortcutName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\LabOrchestra.ico"; Tasks: desktopicon
+Name: "{autoprograms}\{#ShortcutName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\LabOrchestra-Server.ico"
+Name: "{autodesktop}\{#ShortcutName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\LabOrchestra-Server.ico"; Tasks: desktopicon
 
 [Registry]
 ; the autostart entry that the app makes itself (its settings): gone with the program

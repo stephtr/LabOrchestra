@@ -53,7 +53,8 @@ def main() -> int:
     number += [0] * (4 - len(number))  # Windows' version resource: four numbers, no suffix
     command = [
         find_iscc(), f"/DAppVersion={current}", f"/DVersionNumber={'.'.join(map(str, number))}", f"/DSourceDir={release}",
-        f"/DIconFile={ROOT / 'desktop' / 'LabOrchestra.Tray' / 'Assets' / 'server.ico'}", f"/DOutputDir={ROOT / 'dist'}", "/Qp", str(HERE / "LabOrchestra.iss"),
+        f"/DIconFile={ROOT / 'desktop' / 'LabOrchestra.Tray' / 'Assets' / 'server.ico'}",
+        f"/DPlainIconFile={ROOT / 'desktop' / 'LabOrchestra.Tray' / 'Assets' / 'icon.ico'}", f"/DOutputDir={ROOT / 'dist'}", "/Qp", str(HERE / "LabOrchestra.iss"),
     ]
     subprocess.run(command, check=True)
     setup = ROOT / "dist" / f"LabOrchestra-{current}-win-x64-setup.exe"

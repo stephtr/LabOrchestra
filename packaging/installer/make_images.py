@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
-ICON = HERE.parent.parent / "desktop" / "LabOrchestra.Tray" / "Assets" / "server-icon-256.png"  # the server app's icon, with its badge
+ICON = HERE.parent.parent / "desktop" / "LabOrchestra.Tray" / "Assets" / "icon-256.png"  # the plain logo: the installer is LabOrchestra's, only the shortcuts carry the server icon
 FONT = HERE / "fonts" / "InstrumentSans-Variable.ttf"
 # as on the website (and client/src/styles.css): brand green, gold, mint, white
 GREEN, GOLD, MINT, WHITE, MUTED = (14, 77, 58), (227, 178, 60), (94, 234, 212), (255, 255, 255), (163, 181, 173)
