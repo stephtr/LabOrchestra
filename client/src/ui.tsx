@@ -94,7 +94,15 @@ export function ErrorText({ children, testId }: { children: ReactNode; testId?: 
 /** A modal dialog with a title and a close button; `onClose` is called however it is closed. */
 export function Dialog({ title, testId, onClose, children, width = 'max-w-xl' }: { title: ReactNode; testId: string; onClose: () => void; children: (close: () => void) => ReactNode; width?: string }) {
 	const ref = useRef<HTMLDialogElement>(null);
-	useEffect(() => ref.current?.showModal(), []);
+	useEffect(() => {
+		const dialog = ref.current;
+		dialog?.showModal();
+		// The browser puts the focus on the first thing that can be used, which is the button that closes the dialog; a person starts at the first
+		// field (and what is in it is selected, so that typing replaces it). A dialog without fields keeps the browser's choice.
+		const first = dialog?.querySelector<HTMLElement>('[data-autofocus], input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not([type=button]):not([disabled]), textarea:not([disabled]), select:not([disabled])');
+		first?.focus();
+		if (first instanceof HTMLInputElement && first.value && ['text', 'search', 'url', 'email', 'number', ''].includes(first.type)) first.select();
+	}, []);
 	const close = () => ref.current?.close();
 	return (
 		<dialog ref={ref} data-testid={testId} onClose={onClose} className={`m-auto max-h-[90vh] w-[calc(100%-2rem)] ${width} overflow-hidden rounded-xl border border-line bg-panel p-0 shadow-2xl backdrop:bg-black/50 open:flex open:flex-col`}>
