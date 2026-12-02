@@ -1134,6 +1134,35 @@ export function Dashboard() {
 		return () => clearTimeout(timer);
 	}, [note]);
 
+	// A widget that is let go outside the window is removed (the way a tab or an icon is thrown away): the pointer left the page (a dragleave at
+	// its edge) and the browser found no target (`dropEffect` is "none" at the end). Not for what comes from the panel: that is in no view yet.
+	const outside = useRef(false);
+	const latest = useRef({ view, apply });
+	latest.current = { view, apply };
+	useEffect(() => {
+		if (!dragging) return;
+		outside.current = false;
+		const edge = (e: DragEvent) => e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth - 1 || e.clientY >= window.innerHeight - 1;
+		const inside = () => { outside.current = false; };
+		const out = (e: DragEvent) => { if (!e.relatedTarget && edge(e)) outside.current = true; };
+		const thrown = (e: DragEvent) => {
+			const w = dragging;
+			if (!outside.current || e.dataTransfer?.dropEffect !== 'none' || !findWidget(latest.current.view, w.id)) return;
+			latest.current.apply((v) => removeWidget(v, w.id));
+			setNote('Removed: it was dropped outside the window.');
+		};
+		window.addEventListener('dragenter', inside);
+		window.addEventListener('dragover', inside);
+		window.addEventListener('dragleave', out);
+		window.addEventListener('dragend', thrown);
+		return () => {
+			window.removeEventListener('dragenter', inside);
+			window.removeEventListener('dragover', inside);
+			window.removeEventListener('dragleave', out);
+			window.removeEventListener('dragend', thrown);
+		};
+	}, [dragging]);
+
 	// the highlight of a drop zone goes away when the pointer leaves it (there is no event for "left every zone")
 	useEffect(() => {
 		if (!dragging) return;
