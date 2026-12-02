@@ -18,7 +18,9 @@ export function PresetWidget({ props }: WidgetProps) {
 	const legacy = typeof props.preset === 'string' ? all.find((p) => p.id === props.preset) : undefined;
 	const name = typeof props.procedure === 'string' && props.procedure ? props.procedure : (legacy?.procedure ?? '');
 	const procedure = procedures?.find((p) => p.name === name);
-	const presets = all.filter((p) => p.procedure === name && !p.error);
+	const named = all.filter((p) => p.procedure === name && !p.error);
+	// presets that all say how long they take are sorted by that (the shortest first), the others stay in the order of the list
+	const presets = named.every((p) => typeof p.params.duration_s === 'number') ? [...named].sort((x, y) => (x.params.duration_s as number) - (y.params.duration_s as number)) : named;
 	const title = procedure?.title ?? presets[0]?.procedure_title ?? name;
 	const mine = Object.values(runs).filter((r) => r.procedure === name).sort((a, b) => b.started - a.started);
 	const run = mine.find(runIsActive);
