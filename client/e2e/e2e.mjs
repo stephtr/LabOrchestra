@@ -1113,8 +1113,9 @@ export default function BigPressure({ device, props }: { device: string; props: 
 		await page.mouse.down();
 		await page.mouse.move(item.x + 40, item.y - 40, { steps: 5 });
 		await page.evaluate(() => {
-			document.dispatchEvent(new DragEvent('dragleave', { bubbles: true, clientX: -4, clientY: 10 }));
-			window.dispatchEvent(new DragEvent('dragend', { dataTransfer: new DataTransfer() }));
+			document.dispatchEvent(new DragEvent('dragleave', { bubbles: true, clientX: 2, clientY: 10 }));
+			// at the dragged widget itself, like the browser: its own handler ends the drag too
+			document.querySelector('[data-testid^="area-"][draggable="true"]').dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: new DataTransfer() }));
 		});
 		await page.mouse.up();
 		await waitFile(copyFile, (v) => v.strip.length === before - 1, 'a widget let go outside the window is removed');

@@ -1142,9 +1142,9 @@ export function Dashboard() {
 	useEffect(() => {
 		if (!dragging) return;
 		outside.current = false;
-		const edge = (e: DragEvent) => e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth - 1 || e.clientY >= window.innerHeight - 1;
 		const inside = () => { outside.current = false; };
-		const out = (e: DragEvent) => { if (!e.relatedTarget && edge(e)) outside.current = true; };
+		// (leaving the page has no element to go to; between elements the next dragover says "inside" again, so the last word counts)
+		const out = (e: DragEvent) => { if (!e.relatedTarget) outside.current = true; };
 		const thrown = (e: DragEvent) => {
 			const w = dragging;
 			if (!outside.current || e.dataTransfer?.dropEffect !== 'none' || !findWidget(latest.current.view, w.id)) return;
@@ -1154,12 +1154,12 @@ export function Dashboard() {
 		window.addEventListener('dragenter', inside);
 		window.addEventListener('dragover', inside);
 		window.addEventListener('dragleave', out);
-		window.addEventListener('dragend', thrown);
+		window.addEventListener('dragend', thrown, true); // before the widget's own dragend ends the drag (that would remove this listener)
 		return () => {
 			window.removeEventListener('dragenter', inside);
 			window.removeEventListener('dragover', inside);
 			window.removeEventListener('dragleave', out);
-			window.removeEventListener('dragend', thrown);
+			window.removeEventListener('dragend', thrown, true);
 		};
 	}, [dragging]);
 
