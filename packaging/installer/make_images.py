@@ -7,10 +7,10 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
-ICON = HERE.parent.parent / "desktop" / "LabOrchestra.Tray" / "Assets" / "icon-256.png"
+ICON = HERE.parent.parent / "desktop" / "LabOrchestra.Tray" / "Assets" / "server-icon-256.png"  # the server app's icon, with its badge
 FONT = HERE / "fonts" / "InstrumentSans-Variable.ttf"
 # as on the website (and client/src/styles.css): brand green, gold, mint, white
-GREEN, GOLD, MINT, WHITE = (14, 77, 58), (227, 178, 60), (94, 234, 212), (255, 255, 255)
+GREEN, GOLD, MINT, WHITE, MUTED = (14, 77, 58), (227, 178, 60), (94, 234, 212), (255, 255, 255), (163, 181, 173)
 SCALE = 2  # drawn at twice the wizard's 100 % size; Inno Setup scales it down where needed
 
 
@@ -46,8 +46,8 @@ W, H, MARGIN = 164 * SCALE, 314 * SCALE, 20 * SCALE
 large = Image.new("RGB", (W, H), GREEN)
 draw = ImageDraw.Draw(large)
 
-# the name as in the website's header: "Lab" in mint, "Orchestra" in white
-brand = [("Lab", MINT), ("Orchestra", WHITE)]
+# the name as in the website's header: "Lab" in mint, "Orchestra" in white, then what this is
+brand = [("Lab", MINT), ("Orchestra", WHITE), (" Server", MUTED)]
 size = 22
 while width(brand, font(size), -0.02) > W - 2 * MARGIN:
     size -= 1

@@ -114,12 +114,12 @@ def add_tray(out: Path, release: Path, rid: str, number: str) -> None:
         shutil.copy2(binary, contents / "MacOS" / "LabOrchestra")
         icons = Path(temporary) / "LabOrchestra.iconset"
         icons.mkdir()
-        source = project / "Assets" / "icon-256.png"
+        source = project / "Assets" / "server-icon-256.png"  # the server app has its own icon (see Assets/make_server_icon.py)
         for size in (16, 32, 128, 256):
             run("sips", "-z", size, size, source, "--out", icons / f"icon_{size}x{size}.png")
         run("iconutil", "-c", "icns", icons, "-o", contents / "Resources" / "LabOrchestra.icns")
         (contents / "Info.plist").write_bytes(plistlib.dumps({
-            "CFBundleName": "LabOrchestra", "CFBundleDisplayName": "LabOrchestra", "CFBundleIdentifier": "com.laborchestra.tray", "CFBundleExecutable": "LabOrchestra",
+            "CFBundleName": "LabOrchestra Server", "CFBundleDisplayName": "LabOrchestra Server", "CFBundleIdentifier": "com.laborchestra.tray", "CFBundleExecutable": "LabOrchestra",
             "CFBundlePackageType": "APPL", "CFBundleShortVersionString": number, "CFBundleVersion": number, "CFBundleIconFile": "LabOrchestra",
             "LSUIElement": True,  # lives in the menu bar: no Dock icon
             "NSHighResolutionCapable": True,

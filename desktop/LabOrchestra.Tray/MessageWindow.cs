@@ -12,7 +12,7 @@ public sealed class MessageWindow : Window
 
 	public MessageWindow(string title, string text, string accept = "OK", string? cancel = null)
 	{
-		Title = "LabOrchestra";
+		Title = "LabOrchestra Server";
 		Width = 500;
 		SizeToContent = SizeToContent.Height;
 

@@ -50,7 +50,7 @@ public sealed class SetupWindow : Window
 			_panel = new NetworkPanel(server);
 			_panel.Show(network);
 		}
-		Title = firstRun ? "Set up LabOrchestra" : "LabOrchestra Settings";
+		Title = firstRun ? "Set up LabOrchestra Server" : "LabOrchestra Server Settings";
 		Width = 600;
 		SizeToContent = SizeToContent.Height;
 

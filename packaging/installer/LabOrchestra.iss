@@ -7,7 +7,7 @@
   #error AppVersion is missing: build with packaging/installer/build.py
 #endif
 
-#define AppName "LabOrchestra"
+#define AppName "LabOrchestra Server"
 #define AppExe "LabOrchestra.exe"
 
 [Setup]
@@ -24,7 +24,8 @@ VersionInfoDescription={#AppName} setup
 
 ; per user, no administrator rights: the updater must be able to write here without asking
 PrivilegesRequired=lowest
-DefaultDirName={autopf}\{#AppName}
+; the folder keeps the short name: no space in the path
+DefaultDirName={autopf}\LabOrchestra
 DisableDirPage=auto
 DisableProgramGroupPage=yes
 UsePreviousAppDir=yes
