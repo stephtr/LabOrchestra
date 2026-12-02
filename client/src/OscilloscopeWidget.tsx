@@ -140,6 +140,25 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 		};
 	}, [id, ready]);
 
+	// Without new frames (acquisition stopped) nothing would draw again: a change of the canvas' size (window, split, dock), of the screen's pixel
+	// ratio or of the theme must repaint the last frame, or the browser just stretches the old bitmap.
+	useEffect(() => {
+		const el = canvas.current;
+		if (!el) return;
+		const repaint = () => {
+			const frame = lastFrame.current;
+			if (frame) draw(el, frame, viewRef.current);
+		};
+		const observer = new ResizeObserver(repaint);
+		observer.observe(el);
+		const media = [window.matchMedia('(prefers-color-scheme: dark)'), window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)];
+		media.forEach((m) => m.addEventListener('change', repaint));
+		return () => {
+			observer.disconnect();
+			media.forEach((m) => m.removeEventListener('change', repaint));
+		};
+	}, []);
+
 	// the zoom: the server renders just the part that is asked for
 	useEffect(() => {
 		stream.current?.update(view ? { x_min: view.min, x_max: view.max } : {});
