@@ -1,3 +1,6 @@
 {
-	"keys": []
+	"keys": [
+		{"name": "release", "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYB5XrUaEtupsdlnGdipoewL4SruVGx8Aq+ZqiG4yxvDJ0oEpnPFSJFnBJTD1Km9SoSTmxewc+dOY8ljRKeunfQ=="},
+		{"name": "spare", "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERl9wel9n5sRvenmlv9ROI9TTytK6ebN6w+sv25m/7kjO9scqQg1Aikc94eWZVThA48xbX9cr9PA7m6a6PFfjUw=="}
+	]
 }

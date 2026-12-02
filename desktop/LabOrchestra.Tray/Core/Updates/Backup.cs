@@ -25,7 +25,7 @@ public sealed class Backup
 		if (!Directory.Exists(config.DataDir)) yield break;
 		foreach (var file in Directory.GetFiles(config.DataDir))
 			if (Path.GetFileName(file) is var name && name != UpdateOutcome.FileName && !name.EndsWith(".lock", StringComparison.Ordinal) && Path.GetFullPath(file) != config.File) yield return file;
-		foreach (var sub in new[] { "settings", "network" })
+		foreach (var sub in new[] { "settings", "network", "view-sizes" })
 			if (Path.Combine(config.DataDir, sub) is var folder && Directory.Exists(folder))
 				foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories)) yield return file;
 	}

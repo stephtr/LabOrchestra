@@ -87,7 +87,7 @@ var tokenStore = new TokenStore(dataDir);
 builder.Services.AddSingleton(tokenStore);
 builder.Services.AddSingleton(new TokenService(passphrase, tokenStore));
 builder.Services.AddSingleton(workspace);
-builder.Services.AddSingleton<ViewStore>(sp => new ViewStore(workspace.Path, sp.GetRequiredService<ILogger<ViewStore>>()));
+builder.Services.AddSingleton<ViewStore>(sp => new ViewStore(workspace.Path, dataDir, sp.GetRequiredService<ILogger<ViewStore>>()));
 builder.Services.AddSingleton(new ServerInfo(workerUrl));
 builder.Services.AddSingleton(sp => new EnvironmentManager(config, dataDir, sp.GetRequiredService<LogStore>(), sp.GetRequiredService<ILogger<EnvironmentManager>>()));
 builder.Services.AddSingleton<EventBus>();
