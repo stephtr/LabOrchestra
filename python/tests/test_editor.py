@@ -127,7 +127,7 @@ def in_editor(server, process=None):
 def test_the_device_runs_in_the_editors_process_and_the_servers_worker_comes_back_when_it_is_killed(server, editor):
     before = server.device()["state"]["pid"]
     running = editor("devices/probe.py")
-    wait_for(lambda: in_editor(server, running.process), 60, f"the device to run in the editor ({running.text})")
+    wait_for(lambda: in_editor(server, running.process), 60, f"the device to run in the editor (editor pid {running.process.pid}, output {running.text!r}, device {server.device()})")
     state = server.device()["state"]
     assert state["greeting"] == "hello"  # its options, as the server has them
     assert not psutil.pid_exists(before) or psutil.Process(before).status() == psutil.STATUS_ZOMBIE  # the worker of the server stepped aside

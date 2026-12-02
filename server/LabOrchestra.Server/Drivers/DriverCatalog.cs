@@ -228,7 +228,7 @@ public sealed class DriverCatalog
 		try
 		{
 			var path = Path.GetFullPath(file);
-			if (reloadable)
+			if (folder.Dynamic && _shadowRoot is not null) // also without reload: a file in use cannot be overwritten on Windows, so a build of the plugin would fail while the server runs
 			{
 				shadow = Path.Combine(_shadowRoot!, $"{++_generation}");
 				CopyFolder(Path.GetDirectoryName(path)!, shadow);
@@ -250,6 +250,7 @@ public sealed class DriverCatalog
 			{
 				foreach (var driver in plugin.Drivers) _drivers.Remove(driver);
 				if (reloadable) { _unloaded.Add(Unload(plugin)); }
+				else if (shadow is not null) TryDelete(shadow);
 				throw;
 			}
 			_plugins[file] = plugin;
