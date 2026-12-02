@@ -141,7 +141,8 @@ function dragProps(w: () => WidgetInstance, ctx: Ctx, image?: (from: HTMLElement
 					e.dataTransfer.effectAllowed = 'move';
 					const picture = image?.(e.currentTarget);
 					if (picture) e.dataTransfer.setDragImage(picture, 20, 20);
-					ctx.setDragging(dragged);
+					// not in this very call: a browser that sees the page change while it starts the drag may end it again at once
+					setTimeout(() => ctx.setDragging(dragged), 0);
 				},
 				onDragEnd: () => {
 					ctx.setDragging(null);
@@ -175,33 +176,30 @@ function Pane({ instance }: { instance: WidgetInstance }) {
 				<>
 					{/* While editing the widget is not used, it is moved: a transparent layer over it makes the whole widget the handle (what is in it, such
 					    as the dock of small widgets, lies above this layer). Its name is the tooltip. */}
+					<span className={`pointer-events-none absolute inset-0 z-10 rounded-lg ring-inset ring-accent/60 ${ctx.dragging ? '' : 'group-hover/pane:bg-accent/5 group-hover/pane:ring-1'}`} />
 					<div
 						{...dragProps(() => instance, ctx, () => dragCard(`${widgetDef(instance.type)?.title ?? instance.type}${instance.device ? ` · ${instance.device}` : ''}`))}
+						// dropped on itself: a place where it may be dropped (else the browser takes its time to "return" the drag, and everything waits for it)
+						onDragOver={(e) => {
+							if (ctx.dragging?.id !== instance.id) return;
+							e.preventDefault();
+							if (ctx.drop) ctx.setDrop(null);
+						}}
+						onDrop={(e) => {
+							if (ctx.dragging?.id !== instance.id) return;
+							e.preventDefault();
+							ctx.setDragging(null);
+							ctx.setDrop(null);
+						}}
 						data-testid={`handle-${instance.id}`}
 						title={`${widgetDef(instance.type)?.title ?? instance.type}${instance.device ? ` · ${instance.device}` : ''}: drag to move`}
-						className="absolute inset-0 z-10 cursor-grab select-none rounded-lg hover:bg-accent/5 hover:ring-1 hover:ring-inset hover:ring-accent/60 active:cursor-grabbing"
+						className="absolute inset-0 z-10 cursor-grab select-none active:cursor-grabbing"
 					/>
 					<span className="absolute right-1 top-1 z-30 flex rounded-md bg-panel/90 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover/pane:opacity-100">
 						{hasSettings(instance) && <IconButton small icon="settings" label="Widget settings" data-testid={`settings-${instance.id}`} onClick={() => ctx.configure(instance)} />}
 						<IconButton small icon="close" variant="danger" label="Remove widget" onClick={() => ctx.apply((v) => removeWidget(v, instance.id))} />
 					</span>
 				</>
-			)}
-			{ctx.editing && ctx.dragging?.id === instance.id && (
-				// dropped on itself: a place where it may be dropped (else the browser takes its time to "return" the drag, and everything waits for it)
-				<div
-					className="absolute inset-0 z-20"
-					data-testid={`drop-self-${instance.id}`}
-					onDragOver={(e) => {
-						e.preventDefault();
-						if (ctx.drop) ctx.setDrop(null);
-					}}
-					onDrop={(e) => {
-						e.preventDefault();
-						ctx.setDragging(null);
-						ctx.setDrop(null);
-					}}
-				/>
 			)}
 			{ctx.editing && ctx.dragging && ctx.dragging.id !== instance.id && instance.id !== SETUP_ID && (
 				<div
