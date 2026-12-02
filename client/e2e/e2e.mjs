@@ -124,13 +124,22 @@ try {
 	const openPicker = async () => {
 		if ((await page.getByTestId('picker').count()) === 0) await page.getByTestId('add-widget').click();
 	};
+	// the groups of the panel (a device, "server", "presets") are closed until they are opened
+	const openGroup = async (id) => {
+		await openPicker();
+		const group = page.getByTestId(`group-${id}`);
+		if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
+	};
 	const addWidget = async (type, device, channel) => {
 		await openPicker();
 		if (GENERIC.includes(type)) {
 			await page.getByTestId(`add-${type}`).click();
 			await page.getByTestId('pick-device').selectOption(device);
 			await page.getByTestId('pick-add').click();
-		} else await page.getByTestId(['add', type, device, channel].filter((x) => x !== undefined).join('-')).click();
+		} else {
+			if (device !== undefined) await openGroup(device);
+			await page.getByTestId(['add', type, device, channel].filter((x) => x !== undefined).join('-')).click();
+		}
 		await page.getByLabel('Close panel').click();
 	};
 	const run = async (action, values) => {
@@ -877,12 +886,14 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	// drag out of the picker: a preview into the strip, a large widget to the side of a pane, a widget for any device (asks for it, keeps the place)
 	await openPicker();
 	const undragged = readView();
+	await openGroup('pressure');
 	await page.getByTestId('add-pressure-pressure-1').dragTo(page.getByTestId('area-' + undragged.strip[0].id), { targetPosition: { x: 30, y: 20 } });
 	view = await waitView((v) => v.strip.length === undragged.strip.length + 1, 'the dragged preview');
 	assert.deepEqual([view.strip[0].type, view.strip[0].props], ['pressure', { channel: 1 }]);
 	const panes = page.locator('[data-testid^="pane-"]');
 	const paneCount = await panes.count();
 	const paneBox = await panes.first().boundingBox();
+	await openGroup('scope');
 	await page.getByTestId('add-oscilloscope-scope').dragTo(panes.first(), { targetPosition: { x: 80, y: paneBox.height / 2 } });
 	await page.waitForFunction((n) => document.querySelectorAll('[data-testid^="pane-"]').length === n + 1, paneCount);
 	await page.getByTestId('add-summary').dragTo(page.getByTestId('area-' + view.strip[0].id), { targetPosition: { x: 30, y: 20 } });
@@ -904,6 +915,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await openPicker();
 	const stripCount = readView().strip.length;
 	const stripBox = await page.getByTestId('area').boundingBox();
+	await openGroup('pressure');
 	const source = await page.getByTestId('add-pressure-pressure-0').boundingBox();
 	await page.mouse.move(source.x + 8, source.y + 8);
 	await page.mouse.down();
@@ -927,12 +939,14 @@ export default function BigPressure({ device, props }: { device: string; props: 
 		return found;
 	};
 	await openPicker();
+	await openGroup('pressure');
 	await page.getByTestId('add-pressure-pressure-1').dragTo(page.getByTestId(`dock-${oscPane.id}`), { targetPosition: { x: 20, y: 20 } });
 	for (let i = 0; i < 50 && dockOf().length === 0; i++) await new Promise((r) => setTimeout(r, 100));
 	assert.deepEqual(dockOf().map((w) => [w.type, w.props]), [['pressure', { channel: 1 }]]);
 	await page.getByTestId(`dock-item-${dockOf()[0].id}`).waitFor();
 	// the end of the dock can be reached when its widgets fill it: the lower half of the last one means "after it"
 	await openPicker();
+	await openGroup('pressure');
 	await page.getByTestId('add-pressure-pressure-0').dragTo(page.getByTestId(`dock-${oscPane.id}`), { targetPosition: { x: 20, y: 20 } });
 	for (let i = 0; i < 50 && dockOf().length < 2; i++) await new Promise((r) => setTimeout(r, 100));
 	const [first, second] = dockOf().map((w) => w.id);
@@ -995,6 +1009,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.getByTestId('name-save').click();
 	await page.getByTestId('view-tab-empty_one').waitFor();
 	await openPicker();
+	await openGroup('scope');
 	await page.getByTestId('add-oscilloscope-scope').dragTo(page.getByTestId('no-devices'));
 	await page.locator('[data-testid^="pane-"]').waitFor();
 	// the edges of the layout exist only while a drag is going on, and a drag starts when the mouse has moved: by hand, not with dragTo
@@ -1042,9 +1057,11 @@ export default function BigPressure({ device, props }: { device: string; props: 
 
 	// with an area on the right, the bottom edge is still the bottom of the whole layout: a new area spanning the full width
 	await openPicker();
+	await openGroup('pressure');
 	await dragToEdge(page.getByTestId('add-pressure-pressure-0'), 'right'); // a compact widget: an area along the right side
 	await emptyView((v) => v.strip.length === 1, 'an area on the right');
 	await openPicker();
+	await openGroup('pressure');
 	const stripPreview = page.getByTestId('add-pressure-pressure-1');
 	await stripPreview.scrollIntoViewIfNeeded();
 	const sb = await stripPreview.boundingBox();
@@ -1165,6 +1182,7 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('nav-dashboard').click();
 	await page.getByTestId('edit-toggle').click();
 	await openPicker();
+	await openGroup('presets');
 	await page.getByTestId('add-preset-two_quick_steps').click();
 	await page.getByLabel('Close panel').click();
 	await page.getByTestId('edit-toggle').click(); // Done
@@ -1305,12 +1323,27 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	// a trace widget: the history of a state field, from the server's own history
 	await page.getByTestId('edit-toggle').click();
 	await openPicker();
+	// the panel: what fits any device first, the groups closed until they are opened (or a search finds something in them)
+	await page.getByTestId('generic-widgets').waitFor();
+	assert.equal(await page.getByTestId('group-pressure').getAttribute('aria-expanded'), 'false');
+	assert.equal(await page.getByTestId('group-server').getAttribute('aria-expanded'), 'true');
+	assert.equal(await page.getByTestId('add-pressure-pressure-1').count(), 0, 'a closed group shows none of its entries');
+	assert.ok(await page.evaluate(() => !!(document.querySelector('[data-testid="generic-widgets"]').compareDocumentPosition(document.querySelector('[data-testid="group-pressure"]')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'the widgets for any device come first');
+	await page.getByLabel('Search widgets').fill('pressure');
+	await page.getByTestId('add-pressure-pressure-1').waitFor(); // the search opened the group
+	await page.getByLabel('Search widgets').fill('');
+	await page.getByTestId('add-pressure-pressure-1').waitFor({ state: 'detached' });
 	if (process.env.E2E_SHOTS) {
-		await page.setViewportSize({ width: 1280, height: 1500 }); // the whole list at once
+		await page.setViewportSize({ width: 1280, height: 1100 }); // the whole list at once
 		await page.waitForTimeout(500);
 		await shot('picker-list');
+		await openGroup('pressure');
+		await openGroup('scope');
+		await page.waitForTimeout(500);
+		await shot('picker-open');
 		await page.setViewportSize({ width: 1280, height: 720 });
 	}
+	ok('the panel: widgets for any device first, groups that open and close, a search that opens them');
 	await page.getByTestId('add-trace').click();
 	await page.getByTestId('setup-placeholder').waitFor(); // where it will be, while it is being set up
 	if (process.env.E2E_SHOTS) await page.waitForTimeout(800);
