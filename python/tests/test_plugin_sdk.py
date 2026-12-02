@@ -88,6 +88,8 @@ def test_a_plugin_built_for_this_sdk_works(built, plugin_for, tmp_path):  # noqa
 ])
 def test_a_plugin_that_does_not_fit_is_named_with_the_devices_it_stops_and_why(built, plugin_for, tmp_path, which, says):  # noqa: F811
     major, minor, _ = sdk_version()
+    if which == "older_major" and major == 0:
+        pytest.skip("there is no major version before 0")
     version = {"older_major": f"{major - 1}.7.0", "newer_major": f"{major + 1}.0.0", "newer_minor": f"{major}.{minor + 1}.0"}[which]
     problems = preflight(workspace_with(tmp_path, plugin_for(version)))
     # what the tray app shows before an update: the plugin, and the device that needs it
@@ -133,7 +135,7 @@ def test_a_plugin_builds_against_the_nuget_package_and_loads(built, tmp_path):  
     project.mkdir()
     (project / "SomeLab.Camera.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><RestoreSources>{feed};https://api.nuget.org/v3/index.json</RestoreSources></PropertyGroup>
-  <ItemGroup><PackageReference Include="LabOrchestra.Sdk" Version="{major}.{minor}.0" /></ItemGroup>
+  <ItemGroup><PackageReference Include="LabOrchestra.Sdk" Version="{major}.{minor}.0-alpha.1" /></ItemGroup>
 </Project>""")
     (project / "Camera.cs").write_text(PLUGIN)
     build(project / "SomeLab.Camera.csproj")
