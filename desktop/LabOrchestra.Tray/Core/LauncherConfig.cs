@@ -55,6 +55,11 @@ public sealed class LauncherConfig
 		}
 	}
 
+	/// <summary>The port of this computer's own address (the first of <c>urls</c>).</summary>
+	public int LocalPort => Uri.TryCreate(BaseUrl, UriKind.Absolute, out var url) && url.Port is > 0 ? url.Port : 5095;
+	/// <summary>The port other computers connect to (HTTPS).</summary>
+	public int NetworkPort => int.TryParse(Value("network_port"), out var port) && port is > 0 and < 65536 ? port : NetworkNames.DefaultPort;
+
 	public bool NetworkEnabled => bool.TryParse(Value("network"), out var on) && on;
 	public string? NetworkNamesText => Value("network_names");
 
@@ -76,15 +81,28 @@ public sealed class LauncherConfig
 		catch (Exception e) when (e is InvalidOperationException or System.Net.Sockets.SocketException) { return ""; }
 	}
 
+	/// <summary>The addresses of <c>urls</c> (separated by ;) with the port of the first one replaced: the others stay as they are.</summary>
+	private static string WithPort(string urls, int port)
+	{
+		var all = urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+		if (all.Length == 0) all = [DefaultUrl];
+		all[0] = Uri.TryCreate(all[0].Replace("://*", "://0.0.0.0").Replace("://+", "://0.0.0.0"), UriKind.Absolute, out var first) && first.Port is > 0
+			? System.Text.RegularExpressions.Regex.Replace(all[0], @":\d+(?=/|$)", $":{port}")
+			: $"http://127.0.0.1:{port}";
+		return string.Join(';', all);
+	}
+
 	/// <summary>Writes what the dialog asks for, keeping everything else in the file. The recordings folder may be a pattern with placeholders.
 	/// The names stay in the file when network access is switched off.</summary>
-	public LauncherConfig Save(string workspace, string recordingsDir, bool network = false, string? networkNames = null, bool updateCheck = true, string? updateChannel = null)
+	public LauncherConfig Save(string workspace, string recordingsDir, bool network = false, string? networkNames = null, bool updateCheck = true, string? updateChannel = null, int? localPort = null, int? networkPort = null)
 	{
 		var settings = new Dictionary<string, string> { ["workspace"] = Path.GetFullPath(workspace), ["recordings_dir"] = Path.GetFullPath(recordingsDir) };
 		if (network || _values.ContainsKey("network")) settings["network"] = network ? "true" : "false";
 		if (network) settings["network_names"] = string.Join(", ", NetworkNames.Parse(networkNames));
 		if (!updateCheck || _values.ContainsKey("update_check")) settings["update_check"] = updateCheck ? "true" : "false";
 		if (updateChannel is not null && (updateChannel != UpdateChannel || _values.ContainsKey("update_channel"))) settings["update_channel"] = updateChannel;
+		if (networkPort is { } net && (net != NetworkPort || _values.ContainsKey("network_port"))) settings["network_port"] = net.ToString();
+		if (localPort is { } local && local != LocalPort) settings["urls"] = WithPort(_values.GetValueOrDefault("urls") ?? DefaultUrl, local);
 		ServerConfigFile.Update(File, settings);
 		return Load(File);
 	}

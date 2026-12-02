@@ -408,8 +408,8 @@ public sealed class App : Application
 			if (changed.UpdateCheckEnabled) await ShowUpdateAsync();
 		}
 		if (!setup.NeedsRestart) return;
-		// another workspace: the server reads it at its start
-		if (!await MayInterruptAsync("Restart")) { await ShowAsync(new MessageWindow("Settings saved", "The new workspace is used after the server is restarted.")); return; }
+		// another workspace or port: the server reads them at its start
+		if (!await MayInterruptAsync("Restart")) { await ShowAsync(new MessageWindow("Settings saved", "The new workspace or port is used after the server is restarted.")); return; }
 		var old = _supervisor;
 		await old.StopAsync();
 		Connect(changed);
