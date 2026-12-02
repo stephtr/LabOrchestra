@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useState } from 'react';
 import { networkWarning, useNetwork } from './network';
 import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
 import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
-import { navigate, usePath } from './router';
+import { navigate, navigatePage, usePath } from './router';
 import { isService, logout, runIsActive, useStore } from './store';
 import { Icon, IconButton } from './ui';
 import { UpdateIndicator } from './UpdateIndicator';
@@ -18,7 +18,7 @@ function NavLink({ to, children }: { to: string; children: string }) {
 			className={`inline-flex h-8 items-center rounded-md px-2.5 text-sm ${active ? 'bg-raised text-ink' : 'text-muted hover:text-ink'}`}
 			onClick={(e) => {
 				e.preventDefault();
-				navigate(to);
+				navigatePage(to);
 			}}
 		>
 			{children}
@@ -51,7 +51,7 @@ export function Header({ children, actions }: { children?: ReactNode; actions?: 
 	const network = networkWarning(useNetwork());
 	return (
 		<header className="flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-3 py-1.5">
-			<a href="/" data-testid="nav-logo" title={info ? `LabOrchestra ${info.version}: the first dashboard` : 'The first dashboard'} className="flex-none rounded-md" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
+			<a href="/" data-testid="nav-logo" title={info ? `LabOrchestra ${info.version}: the first dashboard` : 'The first dashboard'} className="flex-none rounded-md" onClick={(e) => { e.preventDefault(); navigatePage('/'); }}>
 				<img src={logoLight} alt="LabOrchestra" className="h-7 dark:hidden" />
 				<img src={logoDark} alt="LabOrchestra" className="hidden h-7 dark:block" />
 			</a>
@@ -59,7 +59,7 @@ export function Header({ children, actions }: { children?: ReactNode; actions?: 
 			<span className="flex-1" />
 			{time && (
 				<span data-testid="recording-indicator" className="inline-flex items-center gap-1.5 rounded-md bg-bad/10 px-2 py-1 text-sm tabular-nums text-bad" title={`Recording “${recording.name}”`}>
-					<Icon name="record" size={12} className="animate-pulse" /> {time}
+					<Icon name="record" size={12} className="animate-pulse motion-reduce:animate-none" /> {time}
 				</span>
 			)}
 			{failing.length > 0 && (
@@ -117,7 +117,7 @@ export function Header({ children, actions }: { children?: ReactNode; actions?: 
 				<NavLink to="/devices">Devices</NavLink>
 			</nav>
 			<span className={`inline-flex items-center gap-1.5 text-xs ${connection === 'connected' ? 'text-faint' : 'rounded-md bg-warn/15 px-2 py-1 text-warn'}`} title={`Server: ${connection}`}>
-				<span className={`size-1.5 rounded-full ${connection === 'connected' ? 'bg-good' : 'animate-pulse bg-warn'}`} />
+				<span className={`size-1.5 rounded-full ${connection === 'connected' ? 'bg-good' : 'animate-pulse motion-reduce:animate-none bg-warn'}`} />
 				<span data-testid="connection" className={connection === 'connected' ? 'sr-only' : ''}>{connection}</span>
 			</span>
 			<IconButton icon="logout" label="Sign out" onClick={logout} />

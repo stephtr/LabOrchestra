@@ -24,7 +24,7 @@ export function PresetWidget({ props }: WidgetProps) {
 				{run ? (
 					<>
 						<div className="h-2 w-28 overflow-hidden rounded-full bg-raised" role="progressbar" aria-label="Progress">
-							<div className={`h-full rounded-full bg-accent ${fraction === null ? 'w-1/3 animate-pulse' : ''}`} style={fraction === null ? undefined : { width: `${fraction * 100}%` }} />
+							<div className={`h-full rounded-full bg-accent ${fraction === null ? 'w-1/3 animate-pulse motion-reduce:animate-none' : ''}`} style={fraction === null ? undefined : { width: `${fraction * 100}%` }} />
 						</div>
 						<span className="whitespace-nowrap text-xs tabular-nums text-muted" data-testid="preset-progress">{run.status === 'paused' ? 'paused' : run.progress?.total ? `${run.progress.done}/${run.progress.total}` : '…'}</span>
 						<IconButton className="!size-7" icon="stop" variant="danger" label="Abort this run" data-testid="preset-abort" onClick={() => window.confirm(`Abort “${preset?.title ?? id}”?`) && void api.abortRun(run.id, false)} />

@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator, useGroupRef } from 'react-resizable-panels';
 import {
 	addMain,
@@ -27,7 +27,7 @@ import {
 } from './layout';
 import { CustomForm } from './generic';
 import { Header } from './Header';
-import { Button, Dialog, DialogBody, DialogFooter, FormRow, Icon, IconButton, Input, Select } from './ui';
+import { Button, Dialog, DialogBody, DialogFooter, FormRow, Icon, IconButton, Input, Reveal, Select } from './ui';
 import { NewWidgetDialog } from './NewWidgetDialog';
 import { WidgetSettingsDialog } from './WidgetSettingsDialog';
 import { DockContext } from './dock';
@@ -149,18 +149,9 @@ function sideAt(e: React.DragEvent, element: HTMLElement, canSwap: boolean): Sid
 	return toEdge === y ? 'top' : 'bottom';
 }
 
-const HIGHLIGHT: Record<Side | 'swap', string> = {
-	left: 'left-0 top-0 h-full w-1/2',
-	right: 'right-0 top-0 h-full w-1/2',
-	top: 'left-0 top-0 h-1/2 w-full',
-	bottom: 'bottom-0 left-0 h-1/2 w-full',
-	swap: 'left-0 top-0 h-full w-full',
-};
-
 function Pane({ instance }: { instance: WidgetInstance }) {
 	const ctx = useContext(DashboardContext);
 	const isMain = mains(ctx.view.root).some((m) => m.widget.id === ctx.dragging?.id); // two panes can be swapped
-	const over = ctx.drop && 'pane' in ctx.drop && ctx.drop.pane === instance.id ? ctx.drop.side : null;
 	return (
 		<div data-testid={`pane-${instance.id}`} className="relative flex h-full flex-col">
 			{ctx.editing && instance.id !== SETUP_ID && (
@@ -191,7 +182,6 @@ function Pane({ instance }: { instance: WidgetInstance }) {
 						ctx.dropped((v, w) => (side === 'swap' ? swapMains(v, w.id, instance.id) : placeInMain(v, w, { id: instance.id, side }, isCompact(w))));
 					}}
 				>
-					{over && <div className={`pointer-events-none absolute rounded-lg bg-accent/20 ring-2 ring-inset ring-accent ${HIGHLIGHT[over]}`} />}
 				</div>
 			)}
 		</div>
@@ -229,8 +219,82 @@ function EdgeRails() {
 					}}
 				/>
 			))}
-			{over && <div className={`pointer-events-none absolute z-50 rounded-lg bg-accent/20 ring-2 ring-inset ring-accent ${HIGHLIGHT[over]}`} />}
 		</>
+	);
+}
+
+type Shape = { x: number; y: number; w: number; h: number; look: 'box' | 'line' };
+
+/** Where the widget that is dragged would go, as a rectangle in the coordinates of `container`: a part of a pane, the side of the whole layout, or
+ *  a line between two small widgets. Read from the page, so that it is wherever the layout has put things. */
+function locate(container: HTMLElement, drop: NonNullable<DropTarget>): Shape | null {
+	const origin = container.getBoundingClientRect();
+	const rect = (e: Element) => {
+		const r = e.getBoundingClientRect();
+		return { x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height };
+	};
+	const part = (r: { x: number; y: number; w: number; h: number }, side: Side | 'swap') =>
+		({
+			left: { ...r, w: r.w / 2 }, right: { ...r, x: r.x + r.w / 2, w: r.w / 2 },
+			top: { ...r, h: r.h / 2 }, bottom: { ...r, y: r.y + r.h / 2, h: r.h / 2 }, swap: r,
+		})[side];
+	const LINE = 3;
+	/** Whether a mark lies within the part of its container that can be seen. */
+	const seen = (outer: { x: number; y: number; w: number; h: number }, mark: { x: number; y: number; w: number; h: number }) =>
+		mark.x >= outer.x - LINE && mark.x + mark.w <= outer.x + outer.w + LINE && mark.y >= outer.y - LINE && mark.y + mark.h <= outer.y + outer.h + LINE;
+	if ('pane' in drop) {
+		const zone = container.querySelector(`[data-testid="drop-${CSS.escape(drop.pane)}"]`);
+		return zone ? { ...part(rect(zone), drop.side), look: 'box' } : null;
+	}
+	if ('edge' in drop) return { ...part({ x: 0, y: 0, w: origin.width, h: origin.height }, drop.edge), look: 'box' };
+	if ('area' in drop) {
+		const area = container.querySelector(`[data-area="${CSS.escape(drop.area)}"]`);
+		if (!area) return null;
+		const items = [...area.querySelectorAll('[data-area-item]')];
+		if (items.length === 0) return { ...rect(area), look: 'box' };
+		const at = rect(items[Math.min(drop.index, items.length - 1)]!); // the end: after the last one
+		const line: Shape = { x: (drop.index < items.length ? at.x : at.x + at.w) - LINE / 2 - 1, y: at.y, w: LINE, h: at.h, look: 'line' };
+		return seen(rect(area), line) ? line : { ...rect(area), look: 'box' }; // out of sight (a strip scrolls): the whole strip
+	}
+	const dock = container.querySelector(`[data-testid="dock-${CSS.escape(drop.dock)}"]`);
+	if (!dock) return null;
+	const items = [...dock.children].filter((c) => (c as HTMLElement).dataset.testid?.startsWith('dock-item-'));
+	if (items.length === 0) return { ...rect(dock), look: 'box' };
+	const at = rect(items[Math.min(drop.index, items.length - 1)]!);
+	const line: Shape = { x: at.x, y: (drop.index < items.length ? at.y : at.y + at.h) - LINE / 2 - 1, w: at.w, h: LINE, look: 'line' };
+	return seen(rect(dock), line) ? line : { ...rect(dock), look: 'box' };
+}
+
+/** The green mark of the place where a dragged widget would land. There is one, and it moves from place to place (a pane's half, a line between two
+ *  tiles, a side of the whole view) instead of one mark going out and another coming in. */
+function DropIndicator({ root }: { root: React.RefObject<HTMLElement | null> }) {
+	const ctx = useContext(DashboardContext);
+	const [shape, setShape] = useState<Shape | null>(null);
+	const [visible, setVisible] = useState(false);
+	const [jump, setJump] = useState(false); // after it has been away for a while it appears where it is, it does not fly in from where it was last
+	const was = useRef(false);
+	const away = useRef(0); // since when it is not shown (a fast pointer leaves every zone for a moment: that is not "away")
+	useLayoutEffect(() => {
+		const found = root.current && ctx.drop ? locate(root.current, ctx.drop) : null;
+		if (found && !was.current && performance.now() - away.current > 250) {
+			setJump(true);
+			requestAnimationFrame(() => requestAnimationFrame(() => setJump(false)));
+		}
+		if (!found && was.current) away.current = performance.now();
+		was.current = !!found;
+		if (found) setShape(found);
+		setVisible(!!found);
+	}, [ctx.drop, ctx.view, root]);
+	if (!shape) return null;
+	return (
+		<div
+			aria-hidden="true"
+			data-testid="drop-indicator"
+			data-look={shape.look}
+			data-visible={visible}
+			className={`pointer-events-none absolute z-[60] motion-reduce:transition-none ${jump ? '' : 'transition-[left,top,width,height,opacity,background-color,box-shadow] duration-150 ease-out'} ${visible ? 'opacity-100' : 'opacity-0'} ${shape.look === 'box' ? 'rounded-lg bg-accent/20 ring-2 ring-inset ring-accent' : 'rounded bg-accent'}`}
+			style={{ left: shape.x, top: shape.y, width: shape.w, height: shape.h }}
+		/>
 	);
 }
 
@@ -394,7 +458,7 @@ function Dock({ paneWidgetId }: { paneWidgetId: string }) {
 					data-testid={`dock-item-${w.id}`}
 					data-dropzone
 					style={{ height: COMPACT_HEIGHT.S }}
-					className={`group relative w-full flex-none ${ctx.editing ? 'cursor-grab active:cursor-grabbing' : ''} ${dropAt === i ? 'before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:rounded before:bg-accent' : ''} ${dropAt === widgets.length && i === widgets.length - 1 ? 'after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded after:bg-accent' : ''}`}
+					className={`group relative w-full flex-none ${ctx.editing ? 'cursor-grab active:cursor-grabbing' : ''}`}
 					{...dragProps(() => w, ctx)}
 					{...(ctx.editing ? accept(i) : {})}
 				>
@@ -465,8 +529,9 @@ function AreaView({ node, onMeasure }: { node: Extract<Node, { kind: 'area' }>; 
 	return (
 		<div
 			data-testid="area"
+			data-area={node.id}
 			data-dropzone
-			className={`relative z-40 h-full overflow-y-auto border-t border-line ${ctx.editing ? 'bg-raised' : ''} ${ctx.dragging && fits && dropAt === widgets.length ? 'outline-2 -outline-offset-2 outline-accent' : ''}`}
+			className={`relative z-40 h-full overflow-y-auto border-t border-line ${ctx.editing ? 'bg-raised' : ''}`}
 			{...(ctx.editing ? acceptDrop() : {})}
 		>
 			{ctx.editing && ctx.dragging && !fits && (
@@ -486,7 +551,6 @@ function AreaView({ node, onMeasure }: { node: Extract<Node, { kind: 'area' }>; 
 						ctx.dropped((v, w) => placeInMain(v, w, { id: node.id, side }));
 					}}
 				>
-					{ctx.drop && 'pane' in ctx.drop && ctx.drop.pane === node.id && <div className={`pointer-events-none absolute rounded-lg bg-accent/20 ring-2 ring-inset ring-accent ${HIGHLIGHT[ctx.drop.side]}`} />}
 				</div>
 			)}
 			<div ref={inner} className="flex min-h-16 flex-wrap items-start gap-1.5 p-1.5">
@@ -502,7 +566,7 @@ function AreaView({ node, onMeasure }: { node: Extract<Node, { kind: 'area' }>; 
 							data-width={width}
 							data-dropzone
 							style={{ height, ...(width ? stretch(width) : {}) }}
-							className={`group relative min-w-28 ${width ? '' : 'flex-none'} ${ctx.editing ? 'cursor-grab active:cursor-grabbing' : ''} ${dropAt === i ? 'before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:rounded before:bg-accent' : ''} ${dropAt === widgets.length && i === widgets.length - 1 ? 'after:absolute after:inset-y-0 after:right-0 after:w-0.5 after:rounded after:bg-accent' : ''}`}
+							className={`group relative min-w-28 ${width ? '' : 'flex-none'} ${ctx.editing ? 'cursor-grab active:cursor-grabbing' : ''}`}
 							{...dragProps(() => w, ctx)}
 							{...(ctx.editing ? acceptDrop(i) : {})}
 						>
@@ -814,6 +878,7 @@ export function Dashboard() {
 	const [configuring, setConfiguring] = useState<WidgetInstance | null>(null);
 	const [dragging, setDragging] = useState<WidgetInstance | null>(null);
 	const [chosen, setChosen] = useState<Chosen | null>(null);
+	const layoutRoot = useRef<HTMLDivElement>(null);
 	const [drop, setDrop] = useState<DropTarget>(null);
 	const [drafts, setDrafts] = useState<Record<string, View>>({});
 	const [error, setError] = useState<string | null>(null);
@@ -994,8 +1059,8 @@ export function Dashboard() {
 					<>
 						{error && <span role="alert" className="text-xs text-bad">{error}</span>}
 						{note && <span role="status" data-testid="edit-note" className="text-xs text-muted">{note}</span>}
-						{editing && (
-							<>
+						<Reveal show={editing}>
+							<span className="flex items-center gap-2 pr-1">
 								{selected && (
 									<span className="flex items-center" role="group" aria-label="This view">
 										<IconButton icon="chevron-left" label="Move view left" data-testid="view-left" disabled={parsed.list[0]?.id === id} onClick={() => moveView(-1)} />
@@ -1006,8 +1071,8 @@ export function Dashboard() {
 									</span>
 								)}
 								<Button data-testid="add-widget" icon="plus" aria-expanded={picking} onClick={() => setPicking(!picking)}>Add widget</Button>
-							</>
-						)}
+							</span>
+						</Reveal>
 						<Button
 							data-testid="edit-toggle"
 							aria-pressed={editing}
@@ -1078,7 +1143,7 @@ export function Dashboard() {
 							<Icon name="warning" size={12} /> {bid}.json is not valid
 						</span>
 					))}
-					{editing && <IconButton icon="plus" label="New view" data-testid="new-view" onClick={() => setNaming('new')} />}
+					<Reveal show={editing}><IconButton icon="plus" label="New view" data-testid="new-view" onClick={() => setNaming('new')} /></Reveal>
 				</nav>
 			</Header>
 			<div className="flex min-h-0 flex-1 flex-col">
@@ -1102,7 +1167,7 @@ export function Dashboard() {
 				)}
 				{creatingWidget && <NewWidgetDialog onClose={() => setCreatingWidget(false)} />}
 				<div className="flex min-h-0 flex-1">
-					<div className="flex min-w-0 flex-1 flex-col" style={{ viewTransitionName: 'dashboard-content' }}>
+					<div className="flex min-w-0 flex-1 flex-col" style={{ viewTransitionName: 'page-content' }}>
 				<div
 							{...(editing && dragging && !shown.root && !noViews
 								? {
@@ -1118,9 +1183,10 @@ export function Dashboard() {
 					{noViews && connection === 'connected' && Object.keys(devices).length > 0 ? (
 						<AutoGrid devices={devices} />
 					) : shown.root ? (
-						<div className="relative h-full">
+						<div ref={layoutRoot} className="relative h-full">
 							<NodeView node={shown.root} />
 							{editing && dragging && <EdgeRails />}
+							<DropIndicator root={layoutRoot} />
 						</div>
 					) : (
 						connection === 'connected' && (
@@ -1140,7 +1206,7 @@ export function Dashboard() {
 					)}
 				</div>
 					</div>
-					{editing && picking && (
+					<Reveal show={editing && picking} className="flex-none">
 						<Picker
 							chosen={chosen}
 							setChosen={setChosen}
@@ -1151,7 +1217,7 @@ export function Dashboard() {
 							}}
 							onNewWidget={() => setCreatingWidget(true)}
 						/>
-					)}
+					</Reveal>
 				</div>
 			</div>
 		</DashboardContext.Provider>

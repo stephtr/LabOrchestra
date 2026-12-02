@@ -105,6 +105,9 @@ try {
 	await waitForServer();
 	browser = await chromium.launch(process.env.CI ? { channel: 'chrome' } : {});
 	const page = await browser.newPage();
+	// Without motion by default (what a person who asked for less of it gets): nothing in the tests depends on the timing of an animation. The tests
+	// of the animations themselves switch it on again.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	// pictures of the page at some points, for looking at them (E2E_SHOTS=<folder>)
 	const shot = async (name) => { if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `${name}.png`) }); };
 	page.setDefaultTimeout(15000);
@@ -121,8 +124,15 @@ try {
 		);
 	// adds a widget from the panel: the panel is closed again, because its previews are real widgets with the same test ids
 	const GENERIC = ['summary', 'device_card', 'ws:status_tile', 'pkg:packaged_tile'];
+	// closing takes a moment (the panel fades away), and its previews have the test ids of the widgets themselves: wait until it is gone
+	const closePicker = async () => {
+		await page.getByLabel('Close panel').click();
+		await page.getByTestId('picker').waitFor({ state: 'detached' });
+	};
 	const openPicker = async () => {
-		if ((await page.getByTestId('picker').count()) === 0) await page.getByTestId('add-widget').click();
+		// (the button knows: a panel that has just been closed is still in the page for a moment, while it fades away)
+		if ((await page.getByTestId('add-widget').getAttribute('aria-expanded')) !== 'true') await page.getByTestId('add-widget').click();
+		await page.waitForFunction(() => document.querySelector('[data-testid=picker]')?.closest('[data-reveal]')?.dataset.reveal === 'settled'); // it has stopped moving
 	};
 	// the groups of the panel (a device, "server", "presets") are closed until they are opened
 	const openGroup = async (id) => {
@@ -140,7 +150,7 @@ try {
 			if (device !== undefined) await openGroup(device);
 			await page.getByTestId(['add', type, device, channel].filter((x) => x !== undefined).join('-')).click();
 		}
-		await page.getByLabel('Close panel').click();
+		await closePicker();
 	};
 	const run = async (action, values) => {
 		const form = page.getByTestId(`action-pressure-${action}`);
@@ -741,7 +751,7 @@ try {
 	await page.getByTestId('custom-label').fill('Rate');
 	await page.getByTestId('picker-preview').waitFor();
 	await page.getByTestId('custom-create').click();
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	await page.getByTestId('value-text-scope-sample_rate').waitFor();
 	assert.match(await text('value-text-scope-sample_rate'), /MHz/); // a unit of Hz is shown with an SI prefix
 	await pick('number');
@@ -749,7 +759,7 @@ try {
 	assert.equal(await page.getByTestId('custom-action').inputValue(), 'set_fft_frequency'); // suggested from the name of the field
 	await page.getByTestId('picker-preview').waitFor();
 	await page.getByTestId('custom-create').click();
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	const top = page.getByTestId('number-input-scope-fft_frequency');
 	await top.fill('500 kHz');
 	await top.press('Enter');
@@ -759,7 +769,7 @@ try {
 	await page.getByTestId('custom-action').selectOption('reset_fft_storage');
 	await page.getByTestId('picker-preview').waitFor();
 	await page.getByTestId('custom-create').click();
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	await page.getByTestId('button-scope-reset_fft_storage').click();
 	await page.waitForTimeout(300);
 	assert.equal(await page.getByTestId('button-scope-reset_fft_storage').locator('..').getAttribute('title'), null); // no error
@@ -908,7 +918,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.getByTestId('drag-preview').dragTo(page.getByTestId('area-' + view.strip[0].id), { targetPosition: { x: 30, y: 20 } });
 	await waitView((v) => v.strip[0].type === 'value' && v.strip[0].device, 'the configured widget');
 	await page.locator('[data-testid^="pane-"]').first().getByLabel('Remove widget').click(); // the second oscilloscope again
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	ok('drag and drop out of the picker: into the strip, next to a pane, with a device to choose, and the configured preview');
 
 	// the highlight of a drop zone goes away when the pointer leaves it; an edge of the layout takes the widget along its whole side
@@ -921,13 +931,39 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.mouse.down();
 	await page.mouse.move(stripBox.x + stripBox.width / 2, stripBox.y + 3, { steps: 8 }); // the padding above the widgets (not an edge strip of the layout)
 	await page.mouse.move(stripBox.x + stripBox.width / 2 + 5, stripBox.y + 4, { steps: 4 }); // a drag over a place that was just reached is only reported with more movement
-	await page.waitForFunction(() => /outline-accent/.test(document.querySelector('[data-testid=area]').className));
+	// one indicator, in the strip, as a line between two widgets (or round the strip when it is empty)
+	await page.waitForFunction(() => document.querySelector('[data-testid=drop-indicator][data-visible=true]'));
+	const inStrip = await page.evaluate(() => { const i = document.querySelector('[data-testid=drop-indicator]').getBoundingClientRect(); return [...document.querySelectorAll('[data-testid=area]')].some((area) => { const a = area.getBoundingClientRect(); return i.left >= a.left - 4 && i.right <= a.right + 4 && i.top >= a.top - 4 && i.bottom <= a.bottom + 4; }); });
+	assert.ok(inStrip, 'the indicator is where the widget would go');
+	// and it MOVES from place to place: from the left half of a pane to its right half it passes places in between
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	const firstPane = await page.locator('[data-testid^="pane-"]').first().boundingBox();
+	await page.mouse.move(firstPane.x + 40, firstPane.y + firstPane.height / 2, { steps: 8 });
+	await page.mouse.move(firstPane.x + 45, firstPane.y + firstPane.height / 2 + 2, { steps: 4 });
+	await page.waitForFunction(() => document.querySelector('[data-testid=drop-indicator][data-look=box][data-visible=true]'));
+	await page.waitForTimeout(300); // arrived
+	const lefts = page.evaluate(() => new Promise((done) => {
+		const seen = [];
+		const start = performance.now();
+		const tick = () => {
+			seen.push(document.querySelector('[data-testid=drop-indicator]')?.getBoundingClientRect().left);
+			if (performance.now() - start < 500) requestAnimationFrame(tick); else done(seen);
+		};
+		tick();
+	}));
+	await page.mouse.move(firstPane.x + firstPane.width - 40, firstPane.y + firstPane.height / 2, { steps: 8 });
+	await page.mouse.move(firstPane.x + firstPane.width - 45, firstPane.y + firstPane.height / 2 + 2, { steps: 4 });
+	const path_ = await lefts;
+	const [from, to] = [path_[0], path_.at(-1)];
+	assert.ok(to - from > 100, `the indicator went from one half to the other (${from} -> ${to})`);
+	assert.ok(path_.some((x) => x > from + 10 && x < to - 10), `it passed places in between, it did not jump: ${path_.map((x) => Math.round(x)).join(' ')}`);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.mouse.move(source.x + 100, source.y + 300, { steps: 8 }); // back over the panel
-	await page.waitForFunction(() => !/outline-accent/.test(document.querySelector('[data-testid=area]').className));
+	await page.waitForFunction(() => !document.querySelector('[data-testid=drop-indicator][data-visible=true]')); // gone again (it fades out, so it is still there, invisible)
 	await page.mouse.up();
 	await new Promise((r) => setTimeout(r, 500));
 	assert.equal(readView().strip.length, stripCount, 'a drop on the panel itself adds nothing');
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	ok('drag: the drop highlight follows the pointer');
 
 	// the oscilloscope has a dock for small widgets (lower left); larger ones are not accepted there
@@ -963,7 +999,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	}
 	for (let i = 0; i < 50 && dockOf().length > 0; i++) await new Promise((r) => setTimeout(r, 100));
 	assert.equal(dockOf().length, 0);
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	ok('the oscilloscope has a dock for small widgets');
 
 	// several views: duplicate, rename, reorder
@@ -995,12 +1031,17 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.waitForFunction(() => document.querySelector('[data-testid^="view-tab-"]').dataset.testid === 'view-tab-dashboard_copy');
 	ok('views: the tabs are reordered by dragging');
 	// the content slides when the view changes, from the side of the target (the browser's view transitions, so only where they exist)
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await page.evaluate(() => { window.__slides = []; new MutationObserver(() => window.__slides.push(document.documentElement.dataset.slide)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-slide'] }); });
 	await page.getByTestId('view-tab-dashboard').click();
 	await page.waitForFunction(() => !document.startViewTransition || window.__slides.includes('forward'));
 	await page.getByTestId('view-tab-dashboard_copy').click();
 	await page.waitForFunction(() => !document.startViewTransition || window.__slides.includes('back'));
 	await page.waitForFunction(() => !document.documentElement.dataset.slide); // and it is over again
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.getByTestId('view-tab-dashboard').click(); // (and with less motion it just goes)
+	assert.equal(await page.evaluate(() => document.documentElement.dataset.slide ?? null), null);
+	await page.getByTestId('view-tab-dashboard_copy').click();
 	page.once('dialog', (d) => d.accept());
 	await page.getByTestId('view-delete').click();
 	await page.getByTestId('view-tab-dashboard_copy').waitFor({ state: 'detached' });
@@ -1079,7 +1120,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	page.once('dialog', (d) => d.accept());
 	await page.getByTestId('view-delete').click();
 	await page.getByTestId('view-tab-empty_one').waitFor({ state: 'detached' });
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	await page.getByTestId('view-tab-dashboard').click();
 	ok('views: duplicate, rename, reorder, delete; an empty view takes a dragged widget');
 	await page.getByTestId('edit-toggle').click(); // Done
@@ -1095,6 +1136,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	if (process.env.E2E_SCREENSHOT) await page.screenshot({ path: process.env.E2E_SCREENSHOT });
 	// a page that asks for things while the connection is still being made waits instead of showing a transport error
 	await page.getByTestId('nav-devices').click();
+	await page.waitForURL(/\/devices$/); // (the page slides in: the address changes with the next frame)
 	await page.reload();
 	await page.getByTestId('row-pressure').waitFor();
 	await page.waitForTimeout(500);
@@ -1184,7 +1226,7 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await openPicker();
 	await openGroup('presets');
 	await page.getByTestId('add-preset-two_quick_steps').click();
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	await page.getByTestId('edit-toggle').click(); // Done
 	const presetWidget = page.getByTestId('preset-widget-two_quick_steps');
 	await presetWidget.getByText('Two quick steps').waitFor();
@@ -1220,7 +1262,7 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	assert.equal(await page.getByTestId('picker').getByText('gauge_upload').count(), 0); // not offered with the instruments
 	await page.getByTestId('add-summary').click();
 	assert.equal(await page.getByTestId('pick-device').locator('option[value="gauge_upload"]').textContent(), 'gauge_upload (service)'); // but it can be chosen for a widget
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	await page.getByTestId('edit-toggle').click();
 
 	fs.mkdirSync(path.join(dir, 'workspace/services'), { recursive: true });
@@ -1320,6 +1362,75 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	ok('AI access: off by default, set up on this computer with one click, a command for another computer, revoke');
 	await page.getByTestId('nav-dashboard').click();
 
+	// things that appear and go move: they pass sizes in between (the edit controls of the toolbar, the panel), and the pages slide
+	const sampled = (open) => page.evaluate(async (click) => {
+		const sizes = [];
+		const grid = () => document.querySelector(click.watch)?.closest('[data-reveal]');
+		document.querySelector(click.button).click();
+		const start = performance.now();
+		await new Promise((done) => {
+			const tick = () => {
+				sizes.push(Math.round(grid()?.getBoundingClientRect().width ?? 0));
+				if (performance.now() - start < 700) requestAnimationFrame(tick); else done();
+			};
+			tick();
+		});
+		return sizes;
+	}, open);
+	const between = async (sizes, what) => {
+		const top = Math.max(...sizes);
+		assert.ok(top > 100, `${what}: it came: ${sizes.join(' ')}`);
+		assert.ok(sizes.some((s) => s > 8 && s < top - 8), `${what}: it grew, it did not jump: ${sizes.join(' ')}`);
+	};
+	assert.equal(await page.getByTestId('edit-toggle').getAttribute('aria-pressed'), 'false');
+	// asked for less motion: the controls are there at once, nothing is half grown
+	const stages = await page.evaluate(async () => {
+		const seen = new Set();
+		const watch = new MutationObserver(() => document.querySelectorAll('[data-reveal]').forEach((r) => seen.add(r.dataset.reveal)));
+		watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-reveal'] });
+		document.querySelector('[data-testid=edit-toggle]').click();
+		await new Promise((done) => setTimeout(done, 500));
+		document.querySelector('[data-testid=edit-toggle]').click();
+		await new Promise((done) => setTimeout(done, 500));
+		watch.disconnect();
+		return [...seen];
+	});
+	assert.ok(!stages.includes('moving') && !stages.includes('closed'), `without motion nothing moves: ${stages}`);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await page.waitForTimeout(100);
+	await between(await sampled({ button: '[data-testid=edit-toggle]', watch: '[data-testid=add-widget]' }), 'the edit controls of the toolbar');
+	await page.getByTestId('add-widget').waitFor();
+	await page.waitForTimeout(400);
+	await between(await sampled({ button: '[data-testid=add-widget]', watch: '[data-testid=picker]' }), 'the panel');
+	await page.waitForTimeout(400);
+	await closePicker();
+	await page.getByTestId('edit-toggle').click(); // Done
+	await page.getByTestId('add-widget').waitFor({ state: 'detached' });
+	await page.evaluate(() => {
+		window.__slides = [];
+		new MutationObserver(() => { const s = document.documentElement.dataset.slide; if (s) window.__slides.push(s); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-slide'] });
+	});
+	for (const page_ of ['procedures', 'devices', 'procedures', 'dashboard']) {
+		await page.getByTestId(`nav-${page_}`).click();
+		await page.waitForTimeout(500);
+	}
+	assert.deepEqual(await page.evaluate(() => window.__slides), ['forward', 'forward', 'back', 'back'], 'the pages slide in the direction of the navigation bar');
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	if (process.env.E2E_SHOTS) { // a picture in the middle of the panel opening
+		await page.getByTestId('edit-toggle').click();
+		await page.waitForTimeout(500);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.getByTestId('add-widget').click();
+		await page.waitForTimeout(110);
+		await shot('panel-opening');
+		await page.waitForTimeout(500);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await closePicker();
+		await page.getByTestId('edit-toggle').click();
+		await page.getByTestId('add-widget').waitFor({ state: 'detached' });
+	}
+	ok('animations: the toolbar and the panel grow, the pages slide, the drop indicator moves');
+
 	// a trace widget: the history of a state field, from the server's own history
 	await page.getByTestId('edit-toggle').click();
 	await openPicker();
@@ -1356,7 +1467,7 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	assert.equal(await page.getByTestId('setup-placeholder').count(), 1);
 	await page.getByTestId('custom-create').click();
 	await page.getByTestId('setup-placeholder').waitFor({ state: 'detached' }); // replaced by the widget itself
-	await page.getByLabel('Close panel').click();
+	await closePicker();
 	await page.getByTestId('trace-svg-pressure-channels.1.pressure').waitFor({ timeout: 60000 });
 	await page.waitForFunction(() => Number(document.querySelector('[data-testid="trace-svg-pressure-channels.1.pressure"]')?.getAttribute('data-points')) >= 2);
 	assert.match(await text("trace-value-pressure-channels.1.pressure"), /\d.* mbar$/); // the live value, with its unit
@@ -1371,7 +1482,7 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('add-widget').waitFor();
 	await page.waitForFunction(() => document.querySelector('[data-testid="edit-toggle"]')?.getAttribute('aria-pressed') === 'false', null, { timeout: 15000 });
 	assert.match(await text('edit-note'), /no activity/);
-	assert.equal(await page.getByTestId('add-widget').count(), 0);
+	await page.getByTestId('add-widget').waitFor({ state: 'detached' }); // (the controls fade away)
 	ok('editing ends by itself after a while without activity');
 
 	assert.deepEqual(pageErrors.filter((m) => /Cannot send data|not in the 'Connected'/.test(m)), [], 'no page error about sending while disconnected');

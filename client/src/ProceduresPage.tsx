@@ -32,7 +32,7 @@ function Progress({ run }: { run: RunInfo }) {
 		<div className="flex flex-col gap-1" data-testid="run-progress">
 			<div className="h-2 overflow-hidden rounded-full bg-raised">
 				<div
-					className={`h-full rounded-full ${run.status === 'failed' || run.status === 'crashed' ? 'bg-bad' : run.status === 'finished' ? 'bg-good' : 'bg-accent'} ${active && fraction === null ? 'w-1/3 animate-pulse' : ''}`}
+					className={`h-full rounded-full ${run.status === 'failed' || run.status === 'crashed' ? 'bg-bad' : run.status === 'finished' ? 'bg-good' : 'bg-accent'} ${active && fraction === null ? 'w-1/3 animate-pulse motion-reduce:animate-none' : ''}`}
 					style={fraction !== null ? { width: `${fraction * 100}%` } : run.status === 'finished' ? { width: '100%' } : undefined}
 				/>
 			</div>
@@ -126,7 +126,7 @@ export function ProceduresPage() {
 	return (
 		<>
 			<Header />
-			<main className="min-h-0 flex-1 overflow-y-auto">
+			<main className="min-h-0 flex-1 overflow-y-auto" style={{ viewTransitionName: 'page-content' }}>
 				<div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6">
 					{(error ?? presetStart.error ?? presetListing?.problem) && <ErrorText>{error ?? presetStart.error ?? presetListing?.problem}</ErrorText>}
 					{presetStart.dialog}

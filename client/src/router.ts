@@ -22,7 +22,19 @@ export function usePath(): string {
 	);
 }
 
-/** Goes to another page and slides the content region (`view-transition-name: dashboard-content`) in from the side the target lies on.
+/** The pages in the order of the navigation bar: going to a later one slides forward, to an earlier one back. All dashboards are one page. */
+const PAGES = ['/', '/procedures', '/devices'];
+const pageIndex = (path: string) => Math.max(0, PAGES.findIndex((p) => p !== '/' && path.startsWith(p)));
+
+/** Goes to another page of the navigation bar (the dashboard, procedures, devices): the content slides in from the side where that page lies in the bar. */
+export function navigatePage(path: string) {
+	const here = pageIndex(location.pathname);
+	const there = pageIndex(path);
+	if (here === there) return navigate(path);
+	navigateSliding(path, there > here ? 'forward' : 'back');
+}
+
+/** Goes to another page and slides the content region (`view-transition-name: page-content`, which the content of every page has) in from the side the target lies on.
  * Uses the browser's View Transitions: the old content is a picture, so nothing is rendered twice (streams run once). Without that API, or
  * with reduced motion, it just navigates. */
 export function navigateSliding(path: string, direction: 'forward' | 'back') {
