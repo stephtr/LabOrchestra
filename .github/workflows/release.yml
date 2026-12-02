@@ -5,6 +5,8 @@ name: release
 on:
   push:
     tags: ['v*']
+  # by hand on a tag (`gh workflow run release.yml --ref v0.1.0`), in case GitHub did not start it from the tag push (it did not for the first one)
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
