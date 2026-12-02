@@ -7,7 +7,9 @@
   #error AppVersion is missing: build with packaging/installer/build.py
 #endif
 
-#define AppName "LabOrchestra Server"
+#define AppName "LabOrchestra"
+; only the shortcuts say what the program is: the dashboard (a web app) may be in the same menu as "LabOrchestra"
+#define ShortcutName "LabOrchestra Server"
 #define AppExe "LabOrchestra.exe"
 
 [Setup]
@@ -60,8 +62,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 Source: "{#IconFile}"; DestDir: "{app}"; DestName: "LabOrchestra.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\LabOrchestra.ico"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\LabOrchestra.ico"; Tasks: desktopicon
+Name: "{autoprograms}\{#ShortcutName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\LabOrchestra.ico"
+Name: "{autodesktop}\{#ShortcutName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\LabOrchestra.ico"; Tasks: desktopicon
 
 [Registry]
 ; the autostart entry that the app makes itself (its settings): gone with the program
