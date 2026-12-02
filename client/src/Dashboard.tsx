@@ -498,6 +498,7 @@ function Dock({ paneWidgetId }: { paneWidgetId: string }) {
 					{...(ctx.editing ? accept(i) : {})}
 				>
 					<WidgetView instance={w} />
+					<span className={`pointer-events-none absolute inset-0 rounded-lg ring-inset ring-accent/60 ${ctx.editing && !ctx.dragging && w.id !== SETUP_ID ? 'group-hover:bg-accent/5 group-hover:ring-1' : ''}`} />
 					{ctx.editing && w.id !== SETUP_ID && (
 						<span className="absolute right-px top-px flex rounded-tr-lg bg-panel opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
 							{hasSettings(w) && <IconButton small icon="settings" label="Widget settings" data-testid={`settings-${w.id}`} onClick={() => ctx.configure(w)} />}
@@ -606,6 +607,7 @@ function AreaView({ node, onMeasure }: { node: Extract<Node, { kind: 'area' }>; 
 							{...(ctx.editing ? acceptDrop(i) : {})}
 						>
 							<WidgetView instance={w} />
+					<span className={`pointer-events-none absolute inset-0 rounded-lg ring-inset ring-accent/60 ${ctx.editing && !ctx.dragging && w.id !== SETUP_ID ? 'group-hover:bg-accent/5 group-hover:ring-1' : ''}`} />
 							{ctx.editing && w.id !== SETUP_ID && (
 								<span className="absolute right-px top-px flex rounded-tr-lg bg-panel opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
 									{hasSettings(w) && <IconButton small icon="settings" label="Widget settings" data-testid={`settings-${w.id}`} onClick={() => ctx.configure(w)} />}
