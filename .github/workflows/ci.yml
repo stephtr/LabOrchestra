@@ -85,10 +85,17 @@ jobs:
         run: python packaging/smoke.py dist/LabOrchestra-*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
       - name: The release updates itself, goes back, and recovers from a broken version
         run: python packaging/update_test.py dist/LabOrchestra-*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
+      - name: The Windows installer, installed and uninstalled silently
+        if: runner.os == 'Windows'
+        run: |
+          choco install innosetup --no-progress -y
+          python packaging/installer/build.py
+          python packaging/installer/test_installer.py dist/LabOrchestra-*-win-x64-setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: LabOrchestra-${{ runner.os }}
           path: |
             dist/*.zip
             dist/*.tar.gz
+            dist/*-setup.exe
           retention-days: 14
