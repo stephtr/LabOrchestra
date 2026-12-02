@@ -125,7 +125,7 @@ const isCompact = (w: WidgetInstance) => (widgetDef(w.type)?.size ?? 'main') !==
 function dragCard(text: string): Element {
 	const card = document.createElement('div');
 	card.textContent = text;
-	card.style.cssText = 'position:fixed;left:-1000px;top:-1000px;padding:8px 14px;border-radius:10px;white-space:nowrap;font:600 13px system-ui,sans-serif;background:var(--color-panel);color:var(--color-ink);border:2px solid var(--color-accent);box-shadow:0 6px 18px rgb(0 0 0 / 0.25)';
+	card.style.cssText = 'position:fixed;left:-1000px;top:-1000px;padding:8px 14px;border-radius:10px;white-space:nowrap;font:600 13px system-ui,sans-serif;background:var(--color-panel);color:var(--color-ink);border:1px solid var(--color-line);box-shadow:0 6px 18px rgb(0 0 0 / 0.25)';
 	document.body.appendChild(card);
 	setTimeout(() => card.remove(), 0);
 	return card;
