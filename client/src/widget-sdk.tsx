@@ -28,7 +28,7 @@ export type WidgetMeta = {
 	profile?: string;
 	/** False for a widget that shows no device. */
 	needsDevice?: boolean;
-	/** The settings of an instance, edited in the widget's settings dialog (every widget also has a label). They arrive in the widget's `props`. */
+	/** The settings of an instance, edited in the widget's settings dialog . They arrive in the widget's `props`. */
 	props?: PropSpec[];
 };
 

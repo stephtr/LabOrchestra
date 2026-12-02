@@ -59,7 +59,7 @@ export function TraceWidget({ device, info, props }: WidgetProps) {
 	const live = getPath(info.state, path);
 	const unit = unitFor(info.schema?.units, path) ?? '';
 	const shown = (v: number, withUnit = true) => (unit === 'Hz' ? formatSI(v, 'Hz') : `${formatNumber(v)}${unit && withUnit ? ` ${unit}` : ''}`);
-	const label = typeof props.label === 'string' && props.label ? props.label : `${device} · ${path.replaceAll('_', ' ')}`;
+	const label = `${device} · ${path.replaceAll('_', ' ')}`;
 	const { data, from: t0 } = drawSeries(points ?? [], typeof live === 'number' ? live : null, now, RANGES[range], log);
 	const summary = summarize(data, log);
 	const full = size.height >= 170; // a pane: with axes; the strip: a card

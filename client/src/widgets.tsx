@@ -23,7 +23,7 @@ export type WidgetDef = {
 	size: WidgetSize;
 	/** Whether the widget can show this device. */
 	accepts: (info: DeviceInfo) => boolean;
-	/** The settings of an instance (besides the label every widget has): what the settings dialog offers. */
+	/** The settings of an instance: what the settings dialog offers (a widget without any has no settings button). */
 	props?: PropSpec[];
 	/** Width in pixels in the strip (default: as wide as it is). */
 	width?: number;
@@ -48,7 +48,7 @@ function Summary({ device, info, props }: WidgetProps) {
 	return (
 		<div className="flex h-full flex-col justify-center gap-0.5 rounded-lg border border-line bg-panel px-3" data-testid={`summary-${device}`}>
 			<div className="flex items-center justify-between gap-3 text-xs leading-4">
-				<span className="text-muted">{typeof props.label === 'string' && props.label ? props.label : device}</span>
+				<span className="text-muted">{device}</span>
 				<StatusBadge status={info.status} />
 			</div>
 			<div className="flex min-h-7 items-center gap-3 whitespace-nowrap text-sm">

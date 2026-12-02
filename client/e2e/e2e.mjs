@@ -603,7 +603,7 @@ try {
 	await settings.getByTestId('settings-save').click();
 	assert.match(await settings.getByRole('alert').textContent(), /whole number/); // checked against the widget's declared props
 	await settings.getByTestId('prop-channel').fill('0');
-	assert.equal(await settings.getByTestId('prop-label').count(), 0); // the name comes from the channel of the device: no label to type here
+	assert.equal(await settings.getByTestId('prop-label').count(), 0); // no widget has a label to type: the name comes from the channel of the device
 	await settings.getByTestId('settings-save').click();
 	await settings.waitFor({ state: 'detached' });
 	await page.getByTestId('pressure-pressure-0').getByText('Fore vacuum').waitFor(); // the channel's own name
@@ -775,7 +775,6 @@ try {
 	};
 	await pick('value');
 	await page.getByTestId('custom-path').selectOption('sample_rate');
-	await page.getByTestId('custom-label').fill('Rate');
 	await page.getByTestId('picker-preview').waitFor();
 	await page.getByTestId('custom-create').click();
 	await closePicker();
@@ -802,7 +801,7 @@ try {
 	assert.equal(await page.getByTestId('button-scope-reset_fft_storage').locator('..').getAttribute('title'), null); // no error
 	const widgetsOfView = readView();
 	assert.deepEqual(widgetsOfView.strip.filter((w) => ['value', 'number', 'button'].includes(w.type)).map((w) => w.props), [
-		{ path: 'sample_rate', label: 'Rate' },
+		{ path: 'sample_rate' },
 		{ path: 'fft_frequency', action: 'set_fft_frequency' },
 		{ action: 'reset_fft_storage' },
 	]);

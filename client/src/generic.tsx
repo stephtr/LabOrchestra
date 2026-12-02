@@ -29,8 +29,6 @@ export function leafPaths(state: unknown, prefix = ''): { path: string; value: u
 	return Object.entries(state as Record<string, unknown>).flatMap(([key, value]) => leafPaths(value, prefix ? `${prefix}.${key}` : key));
 }
 
-const label = (props: Record<string, unknown>, fallback: string) => (typeof props.label === 'string' && props.label ? props.label : fallback);
-
 function show(value: unknown, unit: string | undefined): string {
 	if (typeof value === 'number') return unit === 'Hz' ? formatSI(value, 'Hz') : formatNumber(value);
 	if (value === null || value === undefined) return '—';
@@ -42,7 +40,7 @@ export function ValueWidget({ device, info, props }: WidgetProps) {
 	const value = getPath(info.state, path);
 	const unit = unitFor(info.schema?.units, path);
 	return (
-		<Tile label={label(props, `${device} ${path}`)} testId={`value-${device}-${path}`} problem={value === undefined ? `no state field "${path}"` : null}>
+		<Tile label={`${device} ${path}`} testId={`value-${device}-${path}`} problem={value === undefined ? `no state field "${path}"` : null}>
 			<div className="flex items-baseline gap-1.5 whitespace-nowrap">
 				<span className="text-lg leading-7 tabular-nums" data-testid={`value-text-${device}-${path}`}>{show(value, unit)}</span>
 				{unit && unit !== 'Hz' && <span className="text-xs text-faint">{unit}</span>}
@@ -60,7 +58,7 @@ export function NumberWidget({ device, info, props }: WidgetProps) {
 	const unit = unitFor(info.schema?.units, path);
 	const known = info.schema?.actions.some((a) => a.name === action);
 	return (
-		<Tile label={label(props, `${device} ${path}`)} testId={`number-${device}-${path}`} problem={error ?? (!known ? `no action "${action}"` : value === undefined ? `no state field "${path}"` : null)}>
+		<Tile label={`${device} ${path}`} testId={`number-${device}-${path}`} problem={error ?? (!known ? `no action "${action}"` : value === undefined ? `no state field "${path}"` : null)}>
 			<div className="flex items-center gap-1">
 				<Field
 					value={typeof value === 'number' ? value : undefined}
@@ -68,7 +66,7 @@ export function NumberWidget({ device, info, props }: WidgetProps) {
 					parse={unit === 'Hz' ? parseFrequency : Number}
 					onCommit={(v) => run(action, ...(channel === undefined ? [v] : [channel, v]))}
 					testId={`number-input-${device}-${path}`}
-					label={label(props, path)}
+					label={path}
 					suffix={unit !== 'Hz' ? unit : undefined}
 				/>
 			</div>
@@ -88,11 +86,11 @@ export function ButtonWidget({ device, info, props }: WidgetProps) {
 				disabled={!known}
 				icon={error ? 'warning' : undefined}
 				onClick={() => {
-					if (props.confirm && !window.confirm(`${label(props, action)}?`)) return;
+					if (props.confirm && !window.confirm(`${action}?`)) return;
 					void run(action, ...args);
 				}}
 			>
-				{label(props, action)}
+				{action}
 			</Button>
 		</div>
 	);
@@ -108,7 +106,6 @@ export function CustomForm({ type, device, info, onCreate, onCancel, preview }: 
 	const [action, setAction] = useState((type === 'number' ? actionFor(path) : undefined) ?? actions[0]?.name ?? '');
 	const [channel, setChannel] = useState('');
 	const [args, setArgs] = useState('');
-	const [name, setName] = useState('');
 	const chosen: ActionSchema | undefined = actions.find((a) => a.name === action);
 	const needsChannel = type === 'number' && (chosen?.params.length ?? 0) >= 2;
 	const ready = type === 'button' ? !!action : type === 'number' ? !!path && !!action && (!needsChannel || channel !== '') : !!path;
@@ -126,7 +123,6 @@ export function CustomForm({ type, device, info, onCreate, onCancel, preview }: 
 	if (type === 'number' || type === 'button') props.action = action;
 	if (needsChannel) props.channel = Number(channel);
 	if (type === 'button' && parsedArgs?.length) props.args = parsedArgs;
-	if (name.trim()) props.label = name.trim();
 	return (
 		<form
 			data-testid="custom-form"
@@ -162,9 +158,6 @@ export function CustomForm({ type, device, info, onCreate, onCancel, preview }: 
 					<Input id="custom-args" data-testid="custom-args" className="font-mono" value={args} onChange={(e) => setArgs(e.target.value)} />
 				</FormRow>
 			)}
-			<FormRow label="Label" htmlFor="custom-label" hint="Optional">
-				<Input id="custom-label" data-testid="custom-label" value={name} onChange={(e) => setName(e.target.value)} />
-			</FormRow>
 			<div className="sticky bottom-0 -mx-4 -mb-4 flex justify-end gap-2 border-t border-line bg-panel px-4 py-3">
 				<Button type="button" variant="ghost" onClick={onCancel}>Back</Button>
 				<Button variant="primary" data-testid="custom-create" disabled={!ready || parsedArgs === null}>Add</Button>
