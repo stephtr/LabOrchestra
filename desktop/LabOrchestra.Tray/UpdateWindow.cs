@@ -61,7 +61,7 @@ public sealed class UpdateWindow : Window
 	public UpdateWindow(UpdateOffer offer, Action<string> open)
 	{
 		_offer = offer;
-		Title = "LabOrchestra Update";
+		Title = "LabOrchestra Server Update";
 		Width = 560;
 		SizeToContent = SizeToContent.Height;
 		Closed += (_, _) => _work?.Cancel();

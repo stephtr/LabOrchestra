@@ -10,7 +10,10 @@
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<AssemblyName>LabOrchestra</AssemblyName>
 		<RootNamespace>LabOrchestra.Launcher</RootNamespace>
-		<ApplicationIcon>../LabOrchestra.Tray/Assets/icon.ico</ApplicationIcon>
+		<ApplicationIcon>../LabOrchestra.Tray/Assets/server.ico</ApplicationIcon>
+		<Product>LabOrchestra Server</Product>
+		<AssemblyTitle>LabOrchestra Server</AssemblyTitle>
+		<Description>LabOrchestra Server</Description>
 		<PublishAot>true</PublishAot>
 		<InvariantGlobalization>true</InvariantGlobalization>
 	</PropertyGroup>

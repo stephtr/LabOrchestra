@@ -9,7 +9,11 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<AssemblyName>LabOrchestra</AssemblyName>
 		<RootNamespace>LabOrchestra.Tray</RootNamespace>
-		<ApplicationIcon>Assets/icon.ico</ApplicationIcon>
+		<ApplicationIcon>Assets/server.ico</ApplicationIcon>
+		<!-- what Windows shows for the program (taskbar, task manager, "open with"): the server app, not the dashboard -->
+		<Product>LabOrchestra Server</Product>
+		<AssemblyTitle>LabOrchestra Server</AssemblyTitle>
+		<Description>LabOrchestra Server</Description>
 		<!-- Unlike the server, the app loads no plugins, so unused code can be removed from the release. Set here (not only when publishing) so
 		     that every build behaves like the release (e.g. JSON without reflection) and the analyzers warn. -->
 		<PublishTrimmed>true</PublishTrimmed>

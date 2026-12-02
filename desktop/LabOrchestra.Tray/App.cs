@@ -26,7 +26,7 @@ public sealed class App : Application
 	private Window? _window;
 	private bool _quitting;
 
-	private readonly NativeMenuItem _version = new($"LabOrchestra {AppVersion.Text}") { IsEnabled = false };
+	private readonly NativeMenuItem _version = new($"LabOrchestra Server {AppVersion.Text}") { IsEnabled = false };
 	private readonly NativeMenuItem _state = new("Starting…") { IsEnabled = false };
 	private readonly NativeMenuItem _detail = new("") { IsEnabled = false, IsVisible = false };
 	private readonly NativeMenuItem _networkWarning = new("") { IsVisible = false };
@@ -45,7 +45,7 @@ public sealed class App : Application
 
 	public override void Initialize()
 	{
-		Name = "LabOrchestra";
+		Name = "LabOrchestra Server";
 		Ui.Install(this);
 	}
 
@@ -138,6 +138,10 @@ public sealed class App : Application
 		if (MacPresence.IsNormalApp == true) throw new InvalidOperationException($"{window.Title}: the app stayed in the Dock after its window");
 	}
 
+	/// <summary>The icon of the windows (taskbar): the server app, with its badge.</summary>
+	public static WindowIcon ServerIcon() => new(new Bitmap(AssetLoader.Open(new Uri("avares://LabOrchestra/Assets/server-icon-64.png"))));
+
+	/// <summary>The plain logo: the tray icon.</summary>
 	public static WindowIcon LogoIcon() => new(new Bitmap(AssetLoader.Open(new Uri("avares://LabOrchestra/Assets/icon-64.png"))));
 
 	private void CreateTray()
@@ -170,10 +174,10 @@ public sealed class App : Application
 			new NativeMenuItemSeparator(),
 			_start, _restart, _stop, new NativeMenuItemSeparator(),
 			Item("Settings…", () => ShowSettingsAsync()), _autostart, _update, new NativeMenuItemSeparator(),
-			Item("Quit LabOrchestra", QuitAsync),
+			Item("Quit LabOrchestra Server", QuitAsync),
 		}) menu.Items.Add(item);
 
-		_icon = new TrayIcon { Icon = LogoIcon(), ToolTipText = $"LabOrchestra {AppVersion.Text}", Menu = menu };
+		_icon = new TrayIcon { Icon = LogoIcon(), ToolTipText = $"LabOrchestra Server {AppVersion.Text}", Menu = menu };
 		_icon.Clicked += (_, _) => _ = Guard(OpenDashboardAsync); // Windows: a left click
 		TrayIcon.SetIcons(this, [_icon]);
 	}
@@ -340,7 +344,7 @@ public sealed class App : Application
 		var network = status?.Network?.Warning;
 		_networkWarning.IsVisible = network is not null;
 		_networkWarning.Header = network is null ? "" : $"⚠ {network}…";
-		_icon.ToolTipText = $"LabOrchestra {AppVersion.Text}: {_state.Header}";
+		_icon.ToolTipText = $"LabOrchestra Server {AppVersion.Text}: {_state.Header}";
 		var running = snapshot.State == ServerState.Running;
 		_dashboard.IsEnabled = running;
 		_problem.IsVisible = snapshot.State == ServerState.Failed;
@@ -451,7 +455,7 @@ public sealed class App : Application
 		_window = window;
 		MacPresence.WindowOpen(true);
 		var closed = new TaskCompletionSource();
-		window.Icon = LogoIcon();
+		window.Icon = ServerIcon();
 		window.Closed += (_, _) => closed.TrySetResult();
 		window.Show();
 		window.Activate();
