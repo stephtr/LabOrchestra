@@ -664,7 +664,9 @@ try {
 	await page.getByTestId('recording-name').fill('');
 	assert.equal(await page.getByTestId('record-start').isDisabled(), false); // the number is name enough
 	await page.getByTestId('recording-name').fill('timed');
-	await page.getByTestId('record-for').selectOption('record_30_s');
+	await page.getByTestId('record-for').click(); // the arrow beside Record: a menu of times
+	await shot('record-menu');
+	await page.getByTestId('record-for-record_30_s').click();
 	await page.getByTestId('record-left').waitFor();
 	await page.waitForFunction(() => /^\d+ timed$/.test(document.querySelector('[data-testid=recording-name]')?.value));
 	await page.getByTestId('record-stop').click(); // stopped by hand: the run ends early, and well
@@ -1326,21 +1328,33 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('nav-dashboard').click();
 	await page.getByTestId('edit-toggle').click();
 	await openPicker();
-	await openGroup('presets');
-	await page.getByTestId('add-preset-two_quick_steps').click();
+	await openGroup('procedures');
+	await page.getByTestId('add-procedure-measure').click();
 	await closePicker();
 	await page.getByTestId('edit-toggle').click(); // Done
-	const presetWidget = page.getByTestId('preset-widget-two_quick_steps');
+	const presetWidget = page.getByTestId('procedure-widget-measure');
 	await presetWidget.getByText('Two quick steps').waitFor();
 	await presetWidget.getByTestId('preset-run').click();
 	await presetWidget.getByTestId('preset-progress').waitFor();
 	await presetWidget.getByTestId('preset-run').waitFor({ timeout: 60000 }); // the button is back when the run is over
 	assert.ok(script("print([(r['preset'], r['status'], r['params']) for r in lab.list_runs() if r['preset'] == 'two_quick_steps'])").includes("'finished', {'steps': 2}"));
+	// the arrow beside Run: the presets of the procedure (a click starts one), and the form for changing the parameters
+	await presetWidget.getByTestId('preset-menu').click();
+	await page.getByTestId('preset-pick-two_quick_steps').waitFor();
+	await shot('procedure-menu');
+	await page.getByTestId('preset-form').click();
+	await page.getByTestId('run-dialog').waitFor();
+	assert.ok(await page.getByTestId('run-dialog').getByText('Two quick steps').count() > 0, 'the form starts with the preset');
+	await page.keyboard.press('Escape');
+	await page.getByTestId('run-dialog').waitFor({ state: 'detached' });
+	await presetWidget.getByTestId('preset-menu').click();
+	await page.keyboard.press('Escape');
+	await page.getByTestId('preset-pick-two_quick_steps').waitFor({ state: 'detached' });
 	await page.getByTestId('edit-toggle').click();
-	const presetCell = page.locator('[data-testid^="area-"]').filter({ has: page.getByTestId('preset-widget-two_quick_steps') });
+	const presetCell = page.locator('[data-testid^="area-"]').filter({ has: page.getByTestId('procedure-widget-measure') });
 	await presetCell.hover();
 	await presetCell.getByLabel('Remove widget').click();
-	await page.getByTestId('preset-widget-two_quick_steps').waitFor({ state: 'detached' });
+	await page.getByTestId('procedure-widget-measure').waitFor({ state: 'detached' });
 	await page.getByTestId('edit-toggle').click();
 	ok('presets: saved from the run form, started from a widget that shows the progress');
 

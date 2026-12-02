@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { api, Preset, PresetListing } from './api';
+import type { Procedure } from './procedureForm';
 import { onProceduresChanged, useStore } from './store';
 
 // one list for everything that shows presets (many widgets, the picker, the Procedures page)
@@ -36,3 +37,30 @@ export const timedPresets = (presets: Preset[]) =>
 
 /** A preset's id from its title: snake_case. */
 export const presetId = (title: string) => title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+
+
+// the procedures, the same way (the picker and the procedure widget need names and titles)
+let procedures: Procedure[] | null = null;
+let proceduresFor = -1;
+let proceduresLoading: Promise<void> | null = null;
+const procedureListeners = new Set<() => void>();
+function loadProcedures(): Promise<void> {
+	proceduresLoading ??= api.listProcedures().then(
+		(next) => { procedures = next.filter((p): p is Procedure => !('error' in p && p.error)); procedureListeners.forEach((l) => l()); },
+		() => { proceduresFor = -1; },
+	).finally(() => { proceduresLoading = null; });
+	return proceduresLoading;
+}
+onProceduresChanged(() => { void (proceduresLoading ?? Promise.resolve()).then(loadProcedures); });
+
+/** The procedures that loaded (null until they are there). */
+export function useProcedures(): Procedure[] | null {
+	const { epoch, connection } = useStore();
+	useEffect(() => {
+		if (connection === 'connected' && proceduresFor !== epoch) {
+			proceduresFor = epoch;
+			void loadProcedures();
+		}
+	}, [epoch, connection]);
+	return useSyncExternalStore((listener) => { procedureListeners.add(listener); return () => procedureListeners.delete(listener); }, () => procedures);
+}

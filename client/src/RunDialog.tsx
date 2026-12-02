@@ -95,7 +95,7 @@ export function RunDialog({ procedure, preset, busy, onStarted, onClose }: { pro
 							))}
 						</div>
 						{failure && <ErrorText testId="dialog-error">{failure}</ErrorText>}
-						{saved && <p role="status" data-testid="preset-saved" className="text-sm text-good">Saved as the preset “{saved}”. Add it to a dashboard under Presets.</p>}
+						{saved && <p role="status" data-testid="preset-saved" className="text-sm text-good">Saved as the preset “{saved}”. It is in the arrow menu of a Procedure widget.</p>}
 					</DialogBody>
 					<DialogFooter>
 						{title === null ? (

@@ -34,7 +34,7 @@ import { NewWidgetDialog } from './NewWidgetDialog';
 import { WidgetSettingsDialog } from './WidgetSettingsDialog';
 import { DockContext } from './dock';
 import { navigate, navigateSliding, usePath } from './router';
-import { usePresets } from './presets';
+import { useProcedures } from './presets';
 import { DeviceInfo, deleteView, isService, saveView, useStore } from './store';
 import { DeviceCard } from './DeviceCard';
 import { OscilloscopeWidget } from './OscilloscopeWidget';
@@ -746,9 +746,9 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 			.flatMap((d) => (d.variants?.(devices[id]!) ?? [{ label: '' }]).map((v, _, all) => ({ d, v, many: all.length > 1 })));
 	const generic = defs.filter((d) => d.generic && matches(d.title, d.description));
 	const server = defs.filter((d) => d.needsDevice === false && d.type !== 'preset' && matches(d.title, d.description));
-	// one entry per preset
+	// one entry per procedure (its presets are in the arrow menu of the widget)
 	const presetDef = defs.find((d) => d.type === 'preset')!;
-	const presets = (usePresets()?.presets ?? []).filter((p) => !p.error && matches(p.title, p.procedure_title ?? '', 'preset'));
+	const procedureList = (useProcedures() ?? []).filter((p) => matches(p.title, p.name, p.doc ?? '', 'procedure'));
 	const def = chosen ? defs.find((d) => d.type === chosen.type) : undefined;
 	const [opened, setOpened] = useState<Record<string, boolean>>({ server: true });
 	const isOpen = (group: string) => search.trim() !== '' || (opened[group] ?? false); // a search shows what it found
@@ -832,10 +832,10 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 							</div>
 						</PickerGroup>
 					)}
-					{presets.length > 0 && (
-						<PickerGroup id="presets" title="Presets" hint="saved parameters of a procedure" count={presets.length} open={isOpen('presets')} onToggle={() => toggle('presets')}>
+					{procedureList.length > 0 && (
+						<PickerGroup id="procedures" title="Procedures" hint="run with one click, with saved presets" count={procedureList.length} open={isOpen('procedures')} onToggle={() => toggle('procedures')}>
 							<div className="flex flex-wrap gap-2">
-								{presets.map((p) => <PreviewButton key={p.id} def={presetDef} device="" props={{ preset: p.id }} testId={`add-preset-${p.id}`} make={() => widget('preset', undefined, { preset: p.id })} onClick={() => onPick(widget('preset', undefined, { preset: p.id }))} />)}
+								{procedureList.map((p) => <PreviewButton key={p.name} def={presetDef} device="" props={{ procedure: p.name }} testId={`add-procedure-${p.name}`} make={() => widget('preset', undefined, { procedure: p.name })} onClick={() => onPick(widget('preset', undefined, { procedure: p.name }))} />)}
 							</div>
 						</PickerGroup>
 					)}

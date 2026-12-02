@@ -7,7 +7,7 @@ import { RecordingFolderDialog } from './RecordingFolderDialog';
 import { timedPresets, usePresets } from './presets';
 import { api } from './api';
 import { callAction, invokeHub, useStore } from './store';
-import { Button, Icon, IconButton, Input } from './ui';
+import { Button, Icon, IconButton, Input, SplitButton } from './ui';
 import { profileState, type WidgetProps } from './widgets';
 
 /** The compact widgets: small, for the strip, bound to profiles (so any driver of the profile works) and to one channel each. */
@@ -209,12 +209,20 @@ export function RecordingWidget({ props }: WidgetProps) {
 					</>
 				) : (
 					<>
-						<Button className="!h-7 !px-2" icon="record" data-testid="record-start" disabled={!numbered && !name.trim()} onClick={() => call('start_recording', name.trim(), null)}>Record</Button>
-						{timed.length > 0 && (
-							<select data-testid="record-for" aria-label="Record for a set time" title="Record for a set time" className="h-7 w-14 rounded-md border border-line bg-raised px-1 text-sm" value="" onChange={(e) => { if (e.target.value) void recordFor(e.target.value); }}>
-								<option value="">for…</option>
-								{timed.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-							</select>
+						{timed.length > 0 ? (
+							<SplitButton
+								icon="record"
+								testId="record-start"
+								disabled={!numbered && !name.trim()}
+								onClick={() => call('start_recording', name.trim(), null)}
+								menuLabel="Record for a set time"
+								menuTestId="record-for"
+								menu={timed.map((p) => ({ key: p.id, label: p.title, icon: 'timer', testId: `record-for-${p.id}`, onSelect: () => void recordFor(p.id) }))}
+							>
+								Record
+							</SplitButton>
+						) : (
+							<Button className="!h-7 !px-2" icon="record" data-testid="record-start" disabled={!numbered && !name.trim()} onClick={() => call('start_recording', name.trim(), null)}>Record</Button>
 						)}
 					</>
 				)}
