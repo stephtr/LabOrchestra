@@ -1,4 +1,5 @@
-import { ButtonHTMLAttributes, forwardRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, useEffect, useRef, useState } from 'react';
+import { ButtonHTMLAttributes, forwardRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 /** The building blocks of the interface: one look for buttons, fields, badges and dialogs. */
 
@@ -21,6 +22,103 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 		</button>
 	);
 });
+
+export type MenuItem = { key: string; label: ReactNode; icon?: IconName; hint?: string; onSelect: () => void; testId?: string; disabled?: boolean; separatorBefore?: boolean };
+
+/** A button with an arrow beside it that opens a menu (the main action is one click, the others are one choice away). The menu is a child of the
+ *  page's body, so that no strip or pane clips it, and it closes on a click elsewhere, on Escape and when the page moves. */
+export function SplitButton({ children, icon, variant = 'default', onClick, disabled, title, testId, menu, menuLabel, menuTestId, className = '' }: {
+	children: ReactNode;
+	icon?: IconName;
+	variant?: Variant;
+	onClick: () => void;
+	disabled?: boolean;
+	title?: string;
+	testId?: string;
+	menu: MenuItem[];
+	menuLabel: string;
+	menuTestId?: string;
+	className?: string;
+}) {
+	const [open, setOpen] = useState(false);
+	const [place, setPlace] = useState<{ right: number; top?: number; bottom?: number } | null>(null);
+	const box = useRef<HTMLSpanElement>(null);
+	const list = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		if (!open || !box.current) return setPlace(null);
+		const r = box.current.getBoundingClientRect();
+		const room = window.innerHeight - r.bottom;
+		setPlace({ right: window.innerWidth - r.right, ...(room < 260 && r.top > room ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+	}, [open]);
+	useEffect(() => {
+		if (!open) return;
+		const away = (e: Event) => { if (!(e.target instanceof Node) || (!list.current?.contains(e.target) && !box.current?.contains(e.target))) setOpen(false); };
+		const key = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') {
+				setOpen(false);
+				box.current?.querySelector<HTMLElement>('[data-split-arrow]')?.focus();
+			}
+			if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+				const items = [...(list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+				if (!items.length) return;
+				e.preventDefault();
+				const at = items.indexOf(document.activeElement as HTMLElement);
+				items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus();
+			}
+		};
+		const close = () => setOpen(false);
+		document.addEventListener('pointerdown', away, true);
+		document.addEventListener('keydown', key);
+		window.addEventListener('resize', close);
+		window.addEventListener('scroll', close, true);
+		return () => {
+			document.removeEventListener('pointerdown', away, true);
+			document.removeEventListener('keydown', key);
+			window.removeEventListener('resize', close);
+			window.removeEventListener('scroll', close, true);
+		};
+	}, [open]);
+	return (
+		<span ref={box} className={`inline-flex ${className}`}>
+			<Button variant={variant} icon={icon} data-testid={testId} disabled={disabled} title={title} className="!h-7 !rounded-r-none !px-3" onClick={onClick}>{children}</Button>
+			<button
+				type="button"
+				data-split-arrow
+				data-testid={menuTestId}
+				aria-label={menuLabel}
+				title={menuLabel}
+				aria-haspopup="menu"
+				aria-expanded={open}
+				className={`${BASE} h-7 w-6 !rounded-l-none border-l border-black/15 dark:border-white/15 ${VARIANT[variant]}`}
+				onClick={() => setOpen(!open)}
+			>
+				<Icon name="chevron-down" size={14} />
+			</button>
+			{open && place && createPortal(
+				<div ref={list} role="menu" data-testid={menuTestId ? `${menuTestId}-list` : undefined} style={{ position: 'fixed', right: place.right, top: place.top, bottom: place.bottom }} className="z-50 max-h-[70vh] min-w-48 overflow-auto rounded-lg border border-line bg-panel p-1 shadow-lg">
+					{menu.map((item) => (
+						<div key={item.key}>
+							{item.separatorBefore && <div className="my-1 border-t border-line" />}
+							<button
+								type="button"
+								role="menuitem"
+								data-testid={item.testId}
+								disabled={item.disabled}
+								className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-ink hover:bg-raised focus:bg-raised focus:outline-none disabled:opacity-40"
+								onClick={() => { setOpen(false); item.onSelect(); }}
+							>
+								{item.icon && <Icon name={item.icon} size={16} className="text-muted" />}
+								<span className="flex-1">{item.label}</span>
+								{item.hint && <span className="text-xs text-faint">{item.hint}</span>}
+							</button>
+						</div>
+					))}
+				</div>,
+				document.body,
+			)}
+		</span>
+	);
+}
 
 /** A button that is only an icon: `label` is its name (tooltip and for screen readers). */
 export function IconButton({ icon, label, variant = 'ghost', small = false, className = '', ...rest }: Omit<ButtonProps, 'children'> & { icon: IconName; label: string; small?: boolean }) {
@@ -140,6 +238,8 @@ const ICONS = {
 	logout: 'M6.5 3H3v10h3.5M7 8h7M11.5 5.5L14 8l-2.5 2.5',
 	expand: 'M9.5 3H13v3.5M6.5 13H3V9.5M13 3L9 7M3 13l4-4',
 	warning: 'M8 2.5L14.5 13.5h-13zM8 6.5v3.5M8 11.8h.01',
+	timer: 'M8 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM8 6.6V9l1.6 1.1M6.5 2h3',
+	layers: 'M8 2.5l6 3-6 3-6-3zM2 8.5l6 3 6-3M2 11l6 3 6-3',
 } as const;
 const FILLED = { play: 'M4.5 3v10l8-5z', stop: 'M4 4h8v8H4z', record: 'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z' } as const;
 export type IconName = keyof typeof ICONS | keyof typeof FILLED;
