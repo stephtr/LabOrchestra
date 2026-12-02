@@ -1055,6 +1055,57 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.getByTestId('name-input').fill('Second view');
 	await page.getByTestId('name-save').click();
 	await page.getByTestId('view-tab-dashboard_copy').getByText('Second view').waitFor();
+
+	// a widget dragged onto the tab of another view: moved there (Alt copies); held over the tab, that view opens
+	{
+		const copyFile = path.join(dir, 'workspace/views/dashboard_copy.json');
+		const read = (f) => flatten(JSON.parse(fs.readFileSync(f, 'utf8')));
+		const waitFile = async (f, check, what) => {
+			for (let i = 0; i < 100; i++) {
+				try { if (check(read(f))) return read(f); } catch { /* not written yet */ }
+				await new Promise((r) => setTimeout(r, 100));
+			}
+			throw new Error(`${path.basename(f)} never showed: ${what}`);
+		};
+		const smallItem = () => page.locator('[data-testid^="area-"][draggable="true"]').first();
+		const dragOver = async (tab, { hold = 0, alt = false } = {}) => {
+			const from = await smallItem().boundingBox();
+			await page.mouse.move(from.x + 10, from.y + 10);
+			await page.mouse.down();
+			await page.mouse.move(from.x + 40, from.y + 30, { steps: 4 });
+			const box = await tab.boundingBox();
+			if (alt) await page.keyboard.down('Alt');
+			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
+			// (the browser reports where the pointer is only when it moves: a pointer that rests does not hold anything)
+			for (let t = 0; t < hold; t += 200) {
+				await page.mouse.move(box.x + box.width / 2 + (t / 200 % 2 ? 3 : -3), box.y + box.height / 2);
+				await page.waitForTimeout(200);
+			}
+			return async () => { await page.mouse.up(); if (alt) await page.keyboard.up('Alt'); };
+		};
+		const copyBefore = read(copyFile).strip.length;
+		const dashBefore = read(viewFile).strip.length;
+		// move
+		await (await dragOver(page.getByTestId('view-tab-dashboard')))();
+		await waitFile(viewFile, (v) => v.strip.length === dashBefore + 1, 'the widget arrives in the other view');
+		await waitFile(copyFile, (v) => v.strip.length === copyBefore - 1, 'and leaves the one it came from');
+		// copy (Alt): both views have it
+		const dashMid = read(viewFile).strip.length, copyMid = read(copyFile).strip.length;
+		await (await dragOver(page.getByTestId('view-tab-dashboard'), { alt: true }))();
+		await waitFile(viewFile, (v) => v.strip.length === dashMid + 1, 'a copy arrives');
+		assert.equal(read(copyFile).strip.length, copyMid, 'a copy leaves the original');
+		assert.equal(new Set(read(viewFile).strip.map((w) => w.id)).size, read(viewFile).strip.length, 'a copy has an identity of its own');
+		// held over the tab: that view opens, and the widget can be put in a place there
+		const finish = await dragOver(page.getByTestId('view-tab-dashboard'), { hold: 3000 });
+		await page.waitForFunction(() => document.querySelector('[data-testid="view-tab-dashboard"]').getAttribute('aria-current') === 'page');
+		const abox = await smallItem().boundingBox();
+		await page.mouse.move(abox.x + 30, abox.y + 20, { steps: 8 });
+		await finish();
+		await waitFile(viewFile, (v) => v.strip.length === dashMid + 2, 'put in a place of the opened view');
+		await waitFile(copyFile, (v) => v.strip.length === copyMid - 1, 'and gone from its first view');
+		await page.getByTestId('view-tab-dashboard_copy').click();
+		ok('a widget dropped on another tab is moved there (Alt copies); held over a tab, that view opens');
+	}
 	// (a double click on the active tab asks for its name, too)
 	await page.getByTestId('view-tab-dashboard_copy').dblclick();
 	await page.getByTestId('name-input').waitFor();
