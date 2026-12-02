@@ -6,7 +6,10 @@ namespace LabOrchestra.Server;
 
 /// <summary>The views of the dashboard: one file <c>views/&lt;id&gt;.json</c> per view in the workspace. Views are global (shared by all clients).
 /// The server checks the id, the format version and the size, and keeps the rest as the client wrote it: the layout belongs to the client,
-/// so a new kind of widget needs no server change. The folder is watched, so a manual edit or a <c>git pull</c> reaches every client.</summary>
+/// so a new kind of widget needs no server change. The folder is watched, so a manual edit or a <c>git pull</c> reaches every client.
+/// <para>What the user drags (the <c>sizes</c> of a split, whether an area is <c>fixed</c>) is not part of the file: it changes with every drag
+/// and would fill the version history with numbers. It is kept next to the other data of the server (<c>view-sizes/&lt;id&gt;.json</c>, by the id of the
+/// node), shared by all clients, and put back into the view when it is read, so clients see one view.</para></summary>
 public sealed partial class ViewStore : IDisposable
 {
 	public const int CurrentVersion = 2;
@@ -16,14 +19,16 @@ public sealed partial class ViewStore : IDisposable
 
 	private readonly object _gate = new();
 	private readonly string _folder;
+	private readonly string _sizesFolder;
 	private readonly ILogger _log;
 	private Dictionary<string, JsonNode> _views = [];
 	private FileSystemWatcher? _watcher;
 	private Timer? _debounce;
 
-	public ViewStore(string workspacePath, ILogger<ViewStore> log)
+	public ViewStore(string workspacePath, string dataDirectory, ILogger<ViewStore> log)
 	{
 		_folder = Path.Combine(workspacePath, "views");
+		_sizesFolder = Path.Combine(dataDirectory, "view-sizes");
 		_log = log;
 		_views = Read();
 	}
@@ -50,7 +55,69 @@ public sealed partial class ViewStore : IDisposable
 		return problems;
 	}
 
-	private Dictionary<string, JsonNode> Read() => Read(_folder, (id, message) => _log.LogError("views/{File} was not loaded: {Message}", id + ".json", message));
+	private Dictionary<string, JsonNode> Read()
+	{
+		var views = Read(_folder, (id, message) => _log.LogError("views/{File} was not loaded: {Message}", id + ".json", message));
+		foreach (var (id, view) in views) PutSizesBack(id, view);
+		return views;
+	}
+
+	/// <summary>The geometry of a view as the user left it: <c>{node id: {sizes: [...], fixed: true}}</c>.</summary>
+	private JsonObject? ReadSizes(string id)
+	{
+		try
+		{
+			var file = Path.Combine(_sizesFolder, id + ".json");
+			return File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file)) as JsonObject : null;
+		}
+		catch (Exception e) when (e is JsonException or IOException)
+		{
+			_log.LogWarning("view-sizes/{Id}.json was not read, the default sizes are used: {Message}", id, e.Message);
+			return null;
+		}
+	}
+
+	private void PutSizesBack(string id, JsonNode view)
+	{
+		if (ReadSizes(id) is not { } geometry) return;
+		Walk(view["root"], node =>
+		{
+			if (node["id"]?.GetValue<string>() is not { } nodeId || geometry[nodeId] is not JsonObject saved) return;
+			if (node["kind"]?.GetValue<string>() == "split" && saved["sizes"] is JsonArray sizes) node["sizes"] = sizes.DeepClone();
+			if (node["kind"]?.GetValue<string>() == "area" && saved["fixed"]?.GetValue<bool>() == true) node["fixed"] = true;
+		});
+	}
+
+	private static void Walk(JsonNode? node, Action<JsonObject> visit)
+	{
+		if (node is not JsonObject obj) return;
+		visit(obj);
+		if (obj["children"] is JsonArray children) foreach (var child in children) Walk(child, visit);
+	}
+
+	/// <summary>The view without what the user dragged, and that geometry on its own.</summary>
+	private static (JsonNode Layout, JsonObject Geometry) TakeSizesOut(JsonNode view)
+	{
+		var layout = view.DeepClone();
+		var geometry = new JsonObject();
+		Walk(layout["root"], node =>
+		{
+			if (node["id"]?.GetValue<string>() is not { } nodeId) return;
+			var entry = new JsonObject();
+			if (node["kind"]?.GetValue<string>() == "split" && node["sizes"] is JsonArray sizes)
+			{
+				entry["sizes"] = sizes.DeepClone();
+				node.Remove("sizes");
+			}
+			if (node["kind"]?.GetValue<string>() == "area" && node["fixed"]?.GetValue<bool>() == true)
+			{
+				node.Remove("fixed");
+				entry["fixed"] = true;
+			}
+			if (entry.Count > 0) geometry[nodeId] = entry;
+		});
+		return (layout, geometry);
+	}
 
 	private static Dictionary<string, JsonNode> Read(string folder, Action<string, string> problem)
 	{
@@ -88,17 +155,44 @@ public sealed partial class ViewStore : IDisposable
 	{
 		if (!SnakeCase().IsMatch(id)) throw new ArgumentException($"view id '{id}' must be snake_case (lowercase letters, digits, underscores)");
 		Check(view);
-		var text = view.ToJsonString(WriteOptions) + "\n";
+		var (layout, geometry) = TakeSizesOut(view);
+		var text = layout.ToJsonString(WriteOptions) + "\n";
 		if (text.Length > MaxBytes) throw new ArgumentException("the view is too large");
 		lock (_gate)
 		{
 			Directory.CreateDirectory(_folder);
-			var file = Path.Combine(_folder, id + ".json");
-			var temporary = file + ".tmp";
-			File.WriteAllText(temporary, text);
-			File.Move(temporary, file, overwrite: true);
-			_views = new Dictionary<string, JsonNode>(_views) { [id] = JsonNode.Parse(text)! };
+			WriteAtomically(Path.Combine(_folder, id + ".json"), text);
+			WriteGeometry(id, geometry);
+			_views = new Dictionary<string, JsonNode>(_views) { [id] = view.DeepClone() };
 			Changed?.Invoke(All()); // under the lock: calls run in parallel, and the last announcement must be the newest state
+		}
+	}
+
+	private static void WriteAtomically(string file, string text)
+	{
+		var temporary = file + ".tmp";
+		File.WriteAllText(temporary, text);
+		File.Move(temporary, file, overwrite: true);
+	}
+
+	/// <summary>Writes the geometry of a view (nothing is kept for a view without any); the entries of nodes that are gone go with the rewrite.
+	/// A failure is logged and does not fail the save: the layout is more important than its sizes.</summary>
+	private void WriteGeometry(string id, JsonObject geometry)
+	{
+		try
+		{
+			var file = Path.Combine(_sizesFolder, id + ".json");
+			if (geometry.Count == 0)
+			{
+				File.Delete(file);
+				return;
+			}
+			Directory.CreateDirectory(_sizesFolder);
+			WriteAtomically(file, geometry.ToJsonString());
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+		{
+			_log.LogWarning("The sizes of view '{Id}' were not saved: {Message}", id, e.Message);
 		}
 	}
 
@@ -108,6 +202,7 @@ public sealed partial class ViewStore : IDisposable
 		{
 			if (!_views.ContainsKey(id)) throw new ArgumentException($"there is no view '{id}'");
 			File.Delete(Path.Combine(_folder, id + ".json"));
+			WriteGeometry(id, []);
 			var next = new Dictionary<string, JsonNode>(_views);
 			next.Remove(id);
 			_views = next;

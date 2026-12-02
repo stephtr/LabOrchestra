@@ -491,7 +491,15 @@ try {
 		return v;
 	};
 	const firstArea = (v) => { let found; const walk = (n) => { if (!n || found) return; if (n.kind === 'area') found = n; else if (n.kind === 'split') n.children.forEach(walk); }; walk(v.root); return found; };
-	const readView = () => flatten(JSON.parse(fs.readFileSync(viewFile, 'utf8')));
+	// what the user drags (sizes, a fixed area) is not in the view file but in the data folder, by node id
+	const withSizes = (view, id) => {
+		let geometry = {};
+		try { geometry = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'view-sizes', `${id}.json`), 'utf8')); } catch { /* none yet */ }
+		const walk = (n) => { if (!n) return; if (geometry[n.id]?.sizes) n.sizes = geometry[n.id].sizes; if (geometry[n.id]?.fixed) n.fixed = true; (n.children ?? []).forEach(walk); };
+		walk(view.root);
+		return view;
+	};
+	const readView = () => flatten(withSizes(JSON.parse(fs.readFileSync(viewFile, 'utf8')), 'dashboard'));
 	const waitView = async (check, what) => {
 		for (let i = 0; i < 100; i++) {
 			try {
@@ -529,7 +537,8 @@ try {
 	view = await waitView((v) => Math.abs(v.root.sizes[0] - sizeBefore) > 5, 'resized panes');
 	assert.ok(view.root.sizes[0] < sizeBefore, `the upper pane got smaller: ${view.root.sizes}`);
 	assert.ok(Math.abs(view.root.sizes.reduce((a, b) => a + b, 0) - 100) < 0.01);
-	ok('the gutter can be dragged; the sizes are stored');
+	assert.ok(!('sizes' in JSON.parse(fs.readFileSync(viewFile, 'utf8')).root), 'the file of the view has no sizes: they are not for version control');
+	ok('the gutter can be dragged; the sizes are stored (in the data folder, not in the view file)');
 
 	// drag one pane to the side of the other: a row
 	const handles = page.locator('[data-testid^="handle-"]');
