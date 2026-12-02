@@ -25,6 +25,9 @@ public sealed class SetupWindow : Window
 	internal ToggleSwitch NetworkSwitch { get; } = new() { OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
 
 	private readonly TextBox _names = new();
+	private readonly TextBox _localPort = new() { Width = 90 };
+	private readonly TextBox _networkPort = new() { Width = 90 };
+	private readonly TextBlock _portNote = Ui.Text("", 12, "LoMuted");
 	private readonly TextBlock _namesNote = Ui.Text("", 12, "LoMuted");
 	private readonly TextBlock _addressWarning = Ui.Text("⚠ An IP address in this list works only as long as this computer keeps it. If it changes, you add the new one and every other computer has to trust a new certificate. A name is better.", 12, "LoWarn");
 	private readonly TextBlock _unsaved = Ui.Text("Save to apply. Devices, recordings and this computer’s dashboard are not interrupted; switching off disconnects other computers.", 12, "LoMuted");
@@ -61,6 +64,12 @@ public sealed class SetupWindow : Window
 		_error.IsVisible = false;
 		_names.Text = config.NetworkNamesText ?? LauncherConfig.SuggestedNetworkName();
 		_names.TextChanged += (_, _) => Describe();
+		_localPort.Text = config.LocalPort.ToString();
+		_networkPort.Text = config.NetworkPort.ToString();
+		_localPort.TextChanged += (_, _) => Describe();
+		_networkPort.TextChanged += (_, _) => Describe();
+		AutomationProperties.SetName(_localPort, "Port on this computer");
+		AutomationProperties.SetName(_networkPort, "Port for other computers");
 		NetworkSwitch.IsChecked = config.NetworkEnabled;
 		NetworkSwitch.IsCheckedChanged += (_, _) => Describe();
 		AutomationProperties.SetName(NetworkSwitch, "Let other computers connect");
@@ -90,10 +99,13 @@ public sealed class SetupWindow : Window
 				var names = on ? string.Join(", ", NetworkNames.Parse(_names.Text)) : null;
 				var networkChanged = on != _saved.NetworkEnabled || (on && names != _saved.NetworkNamesText);
 				var recordingsChanged = recordings != Path.GetFullPath(_saved.RecordingsDir);
-				NeedsRestart = !firstRun && workspace != Path.GetFullPath(_saved.Workspace);
+				var (localPort, networkPort) = Ports();
+				var localPortChanged = localPort != _saved.LocalPort;
+				networkChanged |= on && networkPort != _saved.NetworkPort;
+				NeedsRestart = !firstRun && (workspace != Path.GetFullPath(_saved.Workspace) || localPortChanged);
 				var updates = checkUpdates.IsChecked == true;
 				var channel = testVersions.IsChecked == true ? "preview" : "stable";
-				if (firstRun || networkChanged || recordingsChanged || NeedsRestart || updates != _saved.UpdateCheckEnabled || channel != _saved.UpdateChannel) _saved = _saved.Save(workspace, recordings, on, names, updates, channel);
+				if (firstRun || networkChanged || localPortChanged || networkPort != _saved.NetworkPort || recordingsChanged || NeedsRestart || updates != _saved.UpdateCheckEnabled || channel != _saved.UpdateChannel) _saved = _saved.Save(workspace, recordings, on, names, updates, channel, localPort, networkPort);
 				if (atLogin.IsChecked == true != autostart.IsEnabled) autostart.Set(atLogin.IsChecked == true);
 				Result = _saved;
 				NetworkChanged = firstRun ? on : networkChanged;
@@ -127,7 +139,7 @@ public sealed class SetupWindow : Window
 			Children =
 			{
 				Ui.Text(firstRun ? "Welcome to LabOrchestra" : "Settings", 21, weight: FontWeight.SemiBold),
-				Ui.Text(firstRun ? "Choose where your data and your lab setup live. You can change this later." : "Changes apply at once. Only another workspace restarts the server.", 13, "LoMuted"),
+				Ui.Text(firstRun ? "Choose where your data and your lab setup live. You can change this later." : "Changes apply at once. Another workspace or port on this computer restarts the server.", 13, "LoMuted"),
 			},
 		};
 		var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, Children = { Ui.Logo(48), heading } };
@@ -177,7 +189,31 @@ public sealed class SetupWindow : Window
 			Children = { Ui.Text("Names or IP addresses under which they reach this computer, separated by commas. The first one is shown to others.", 12, "LoMuted"), _names, _namesNote, _addressWarning },
 		};
 		details.Bind(IsVisibleProperty, NetworkSwitch.GetObservable(ToggleSwitch.IsCheckedProperty, on => on == true));
-		return new StackPanel { Spacing = 10, Children = { row, details, _unsaved } };
+		var advanced = new Expander
+		{
+			Header = "Advanced: ports",
+			Content = new StackPanel
+			{
+				Spacing = 6,
+				Children =
+				{
+					Ui.Text("Port on this computer (dashboard and local programs)", 12, "LoMuted"), _localPort,
+					Ui.Text("Port for other computers (encrypted)", 12, "LoMuted"), _networkPort,
+					_portNote,
+				},
+			},
+		};
+		return new StackPanel { Spacing = 10, Children = { row, details, advanced, _unsaved } };
+	}
+
+	/// <summary>The two ports as typed; an invalid or equal pair is an error that names the field.</summary>
+	private (int Local, int Network) Ports()
+	{
+		static int Parse(string? text, string what) => int.TryParse(text?.Trim(), out var port) && port is > 0 and < 65536 ? port : throw new InvalidOperationException($"The {what} must be a number from 1 to 65535.");
+		var local = Parse(_localPort.Text, "port on this computer");
+		var network = Parse(_networkPort.Text, "port for other computers");
+		if (local == network) throw new InvalidOperationException("The two ports must be different.");
+		return (local, network);
 	}
 
 	private static string Folder(TextBox box, string what)
@@ -213,13 +249,23 @@ public sealed class SetupWindow : Window
 		_addressWarning.IsVisible = (_names.Text ?? "").Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries).Any(n => System.Net.IPAddress.TryParse(n.Trim('[', ']'), out _) && n.Any(c => c is '.' or ':'));
 		try
 		{
-			_namesNote.Text = $"Others will open {NetworkNames.Url(NetworkNames.Parse(_names.Text)[0], NetworkNames.DefaultPort)} (the port can be changed in config.json). If a firewall asks, allow it.";
+			_namesNote.Text = $"Others will open {NetworkNames.Url(NetworkNames.Parse(_names.Text)[0], Ports().Network)}. If a firewall asks, allow it.";
 			_namesNote.Paint(TextBlock.ForegroundProperty, "LoMuted");
 		}
 		catch (InvalidOperationException e)
 		{
 			_namesNote.Text = e.Message;
 			_namesNote.Paint(TextBlock.ForegroundProperty, "LoWarn");
+		}
+		try
+		{
+			_portNote.Text = Ports().Local != _saved.LocalPort ? "A new port on this computer restarts the server (it asks first if a recording is running)." : "";
+			_portNote.Paint(TextBlock.ForegroundProperty, "LoWarn");
+		}
+		catch (InvalidOperationException e)
+		{
+			_portNote.Text = e.Message;
+			_portNote.Paint(TextBlock.ForegroundProperty, "LoWarn");
 		}
 		Warn(_recordingsWarning, recordings);
 		Warn(_workspaceWarning, workspace);
