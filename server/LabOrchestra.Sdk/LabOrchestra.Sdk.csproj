@@ -15,6 +15,8 @@
 	<!-- the NuGet package (dotnet pack): what an author of a plugin builds against -->
 	<PropertyGroup>
 		<PackageId>LabOrchestra.Sdk</PackageId>
+		<!-- the number on NuGet; the assembly keeps <Version> above (the suffix is a pre-release mark, plugins compare 1.0.0). Drop the suffix at the first stable release. -->
+		<PackageVersion>1.0.0-alpha.1</PackageVersion>
 		<Description>The SDK of LabOrchestra: write devices (drivers) in C# that run inside the LabOrchestra server, as plugins.</Description>
 		<Authors>LabOrchestra contributors</Authors>
 		<PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
