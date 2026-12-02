@@ -947,8 +947,8 @@ export function Dashboard() {
 	}
 
 	/** Moves the view one place to the left or right among the tabs (the order is the `order` number of each view file). */
-	function moveView(by: -1 | 1) {
-		const at = parsed.list.findIndex((v) => v.id === id);
+	function moveView(by: -1 | 1, viewId = id) {
+		const at = parsed.list.findIndex((v) => v.id === viewId);
 		const other = parsed.list[at + by];
 		if (at < 0 || !other) return;
 		const order = parsed.list.map((v) => v.id);
@@ -1061,15 +1061,6 @@ export function Dashboard() {
 						{note && <span role="status" data-testid="edit-note" className="text-xs text-muted">{note}</span>}
 						<Reveal show={editing}>
 							<span className="flex items-center gap-2 pr-1">
-								{selected && (
-									<span className="flex items-center" role="group" aria-label="This view">
-										<IconButton icon="chevron-left" label="Move view left" data-testid="view-left" disabled={parsed.list[0]?.id === id} onClick={() => moveView(-1)} />
-										<IconButton icon="chevron-right" label="Move view right" data-testid="view-right" disabled={parsed.list[parsed.list.length - 1]?.id === id} onClick={() => moveView(1)} />
-										<IconButton icon="edit" label="Rename view" data-testid="view-rename" onClick={() => setNaming('rename')} />
-										<IconButton icon="copy" label="Duplicate view" data-testid="view-duplicate" onClick={duplicateView} />
-										<IconButton icon="trash" variant="danger" label="Delete view" data-testid="view-delete" onClick={removeView} />
-									</span>
-								)}
 								<Button data-testid="add-widget" icon="plus" aria-expanded={picking} onClick={() => setPicking(!picking)}>Add widget</Button>
 							</span>
 						</Reveal>
@@ -1092,52 +1083,74 @@ export function Dashboard() {
 				}
 			>
 				<nav className="flex flex-wrap items-center gap-0.5" aria-label="Views">
-					{parsed.list.map((v) => (
-						<a
-							key={v.id}
-							href={`/views/${v.id}`}
-							data-testid={`view-tab-${v.id}`}
-							aria-current={v.id === id ? 'page' : undefined}
-							className={`relative inline-flex h-8 items-center border-b-2 px-2.5 text-sm ${v.id === id ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'} ${tabDrop?.id === v.id ? (tabDrop.after ? 'after:absolute after:inset-y-1 after:-right-0.5 after:w-0.5 after:rounded after:bg-accent' : 'before:absolute before:inset-y-1 before:-left-0.5 before:w-0.5 before:rounded before:bg-accent') : ''}`}
-							{...(editing
-								? {
-										draggable: true,
-										onDragStart: (e: React.DragEvent) => {
-											draggedTab.current = v.id;
-											e.dataTransfer.setData('application/x-laborchestra-view', v.id);
-											e.dataTransfer.effectAllowed = 'move';
-										},
-										onDragOver: (e: React.DragEvent<HTMLElement>) => {
-											if (!draggedTab.current || draggedTab.current === v.id) return;
-											e.preventDefault();
-											const box = e.currentTarget.getBoundingClientRect();
-											const after = e.clientX > box.left + box.width / 2;
-											if (tabDrop?.id !== v.id || tabDrop.after !== after) setTabDrop({ id: v.id, after });
-										},
-										onDragLeave: () => setTabDrop((t) => (t?.id === v.id ? null : t)),
-										onDrop: (e: React.DragEvent) => {
-											e.preventDefault();
-											const moved = draggedTab.current;
-											if (moved && tabDrop) saveOrder(reorderIds(parsed.list.map((x) => x.id), moved, v.id, tabDrop.after));
-											draggedTab.current = null;
-											setTabDrop(null);
-										},
-										onDragEnd: () => {
-											draggedTab.current = null;
-											setTabDrop(null);
-										},
-									}
-								: {})}
-							onClick={(e) => {
-								e.preventDefault();
-								const to = parsed.list.findIndex((x) => x.id === v.id);
-								const from = parsed.list.findIndex((x) => x.id === id);
-								navigateSliding(`/views/${v.id}`, to >= from ? 'forward' : 'back');
-							}}
-						>
-							{v.view.title}
-						</a>
-					))}
+					{parsed.list.map((v) => {
+						const active = v.id === id;
+						return (
+							<span
+								key={v.id}
+								className={`relative inline-flex h-8 items-center border-b-2 ${active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'} ${tabDrop?.id === v.id ? (tabDrop.after ? 'after:absolute after:inset-y-1 after:-right-0.5 after:w-0.5 after:rounded after:bg-accent' : 'before:absolute before:inset-y-1 before:-left-0.5 before:w-0.5 before:rounded before:bg-accent') : ''}`}
+							>
+								<a
+									href={`/views/${v.id}`}
+									data-testid={`view-tab-${v.id}`}
+									aria-current={active ? 'page' : undefined}
+									title={editing ? (active ? 'Rename: the pencil or a double click. Move: drag it, or Alt+← and Alt+→.' : 'Drag to move it, or Alt+← and Alt+→.') : undefined}
+									className="inline-flex h-full items-center px-2.5 text-sm"
+									{...(editing
+										? {
+												draggable: true,
+												onDragStart: (e: React.DragEvent) => {
+													draggedTab.current = v.id;
+													e.dataTransfer.setData('application/x-laborchestra-view', v.id);
+													e.dataTransfer.effectAllowed = 'move';
+												},
+												onDragOver: (e: React.DragEvent<HTMLElement>) => {
+													if (!draggedTab.current || draggedTab.current === v.id) return;
+													e.preventDefault();
+													const box = e.currentTarget.getBoundingClientRect();
+													const after = e.clientX > box.left + box.width / 2;
+													if (tabDrop?.id !== v.id || tabDrop.after !== after) setTabDrop({ id: v.id, after });
+												},
+												onDragLeave: () => setTabDrop((t) => (t?.id === v.id ? null : t)),
+												onDrop: (e: React.DragEvent) => {
+													e.preventDefault();
+													const moved = draggedTab.current;
+													if (moved && tabDrop) saveOrder(reorderIds(parsed.list.map((x) => x.id), moved, v.id, tabDrop.after));
+													draggedTab.current = null;
+													setTabDrop(null);
+												},
+												onDragEnd: () => {
+													draggedTab.current = null;
+													setTabDrop(null);
+												},
+												onDoubleClick: () => { if (active) setNaming('rename'); },
+												// the keyboard's way to move a tab (dragging is for the mouse)
+												onKeyDown: (e: React.KeyboardEvent) => {
+													if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+													e.preventDefault();
+													moveView(e.key === 'ArrowLeft' ? -1 : 1, v.id);
+												},
+											}
+										: {})}
+									onClick={(e) => {
+										e.preventDefault();
+										const to = parsed.list.findIndex((x) => x.id === v.id);
+										const from = parsed.list.findIndex((x) => x.id === id);
+										navigateSliding(`/views/${v.id}`, to >= from ? 'forward' : 'back');
+									}}
+								>
+									{v.view.title}
+								</a>
+								<Reveal show={editing && active}>
+									<span className="flex items-center pr-1" role="group" aria-label="This view">
+										<IconButton small icon="edit" label="Rename view" data-testid="view-rename" onClick={() => setNaming('rename')} />
+										<IconButton small icon="copy" label="Duplicate view" data-testid="view-duplicate" onClick={duplicateView} />
+										<IconButton small icon="trash" variant="danger" label="Delete view" data-testid="view-delete" onClick={removeView} />
+									</span>
+								</Reveal>
+							</span>
+						);
+					})}
 					{Object.entries(parsed.broken).map(([bid, why]) => (
 						<span key={bid} className="inline-flex items-center gap-1 rounded-md bg-bad/10 px-2 py-1 text-xs text-bad" title={why}>
 							<Icon name="warning" size={12} /> {bid}.json is not valid
