@@ -23,12 +23,13 @@ public static class Commands
 	/// <param name="Version">rollback: the version to go back to.</param>
 	/// <param name="Anyway">update, rollback: also if something of the setup would stop working.</param>
 	/// <param name="Windows">update, rollback: the version switched to starts as the tray app with its icon (the release test on a screen).</param>
+	/// <param name="Downgrade">update: also to an older version (what the stable channel offers to somebody who ran a test version).</param>
 	/// <param name="Folder">restore: a backup folder.</param>
-	public sealed record Arguments(string? Report = null, string? Version = null, bool Anyway = false, bool Windows = false, string? Folder = null);
+	public sealed record Arguments(string? Report = null, string? Version = null, bool Anyway = false, bool Windows = false, string? Folder = null, bool Downgrade = false);
 
 	private static async Task<int> ChangeVersionAsync(string command, ServerController server, string? configFile, Arguments arguments)
 	{
-		var checker = UpdateSource.Create(server.Program, server.Config.UpdateUrl) ?? throw new InvalidOperationException("This is not a release: there is nothing to update.");
+		var checker = UpdateSource.Create(server.Program, server.Config.UpdateUrl, server.Config.UpdateChannel) ?? throw new InvalidOperationException("This is not a release: there is nothing to update.");
 		var (installation, why) = Installation.Detect(Environment.ProcessPath!);
 		if (installation is null) throw new InvalidOperationException(why);
 		var installer = new UpdateInstaller(installation, checker.Installed, server.Config);
@@ -37,7 +38,9 @@ public static class Commands
 		if (command == "update")
 		{
 			var update = await checker.CheckAsync();
-			if (update.State != UpdateState.Available) throw new InvalidOperationException(update.Problem ?? $"{update.Installed} is the newest version.");
+			if (update.State == UpdateState.Older && !arguments.Downgrade)
+				throw new InvalidOperationException($"The newest {server.Config.UpdateChannel} version, {update.Version}, is older than {update.Installed}. Use --downgrade to switch to it all the same.");
+			if (update.State is not (UpdateState.Available or UpdateState.Older)) throw new InvalidOperationException(update.Problem ?? $"{update.Installed} is the newest version.");
 			prepared = await installer.PrepareUpdateAsync(update, progress, CancellationToken.None);
 		}
 		else prepared = await installer.PrepareRollbackAsync(arguments.Version ?? installation.Kept(checker.Installed.Version).FirstOrDefault() ?? throw new InvalidOperationException("No other version is kept."), progress, CancellationToken.None);
@@ -83,7 +86,7 @@ public static class Commands
 				case "watch": // supervises like the tray app does, one line per change, until stdin ends
 					var supervisor = new Supervisor(server);
 					supervisor.Changed += s => Console.WriteLine(JsonSerializer.Serialize(new WatchLine(s.State.ToString(), s.Status?.Pid, s.Error?.Split('\n')[0]), CommandJson.Default.WatchLine));
-					var updates = UpdateSource.Create(server.Program, server.Config.UpdateUrl) is { } checker ? new UpdateWatcher(checker, TimeSpan.Zero) : null;
+					var updates = UpdateSource.Create(server.Program, server.Config.UpdateUrl, server.Config.UpdateChannel) is { } checker ? new UpdateWatcher(checker, TimeSpan.Zero) : null;
 					await supervisor.StartAsync();
 					var end = Task.Run(() => Console.In.ReadToEnd());
 					while (!end.IsCompleted)
@@ -96,7 +99,7 @@ public static class Commands
 					}
 					return 0;
 				case "check-update": // one check, whatever the setting says: it was asked for
-					var update = UpdateSource.Create(server.Program, server.Config.UpdateUrl) is { } source ? await source.CheckAsync() : null;
+					var update = UpdateSource.Create(server.Program, server.Config.UpdateUrl, server.Config.UpdateChannel) is { } source ? await source.CheckAsync() : null;
 					Console.WriteLine(JsonSerializer.Serialize(update is null ? new UpdateLine("NotARelease", null, null, null, null, null)
 						: new UpdateLine(update.State.ToString(), update.Installed, update.Version, update.Notes, update.Download, update.Problem), CommandJson.Default.UpdateLine));
 					return 0;

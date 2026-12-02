@@ -70,6 +70,8 @@ public sealed class SetupWindow : Window
 		AutomationProperties.SetName(atLogin, "Start at login");
 		var checkUpdates = new ToggleSwitch { IsChecked = config.UpdateCheckEnabled, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
 		AutomationProperties.SetName(checkUpdates, "Check for updates");
+		var testVersions = new ToggleSwitch { IsChecked = config.UpdateChannel == "preview", OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+		AutomationProperties.SetName(testVersions, "Also offer test versions");
 		var save = Ui.Primary(firstRun ? "Start LabOrchestra" : "Save");
 		save.IsDefault = true;
 		SaveButton = save;
@@ -90,7 +92,8 @@ public sealed class SetupWindow : Window
 				var recordingsChanged = recordings != Path.GetFullPath(_saved.RecordingsDir);
 				NeedsRestart = !firstRun && workspace != Path.GetFullPath(_saved.Workspace);
 				var updates = checkUpdates.IsChecked == true;
-				if (firstRun || networkChanged || recordingsChanged || NeedsRestart || updates != _saved.UpdateCheckEnabled) _saved = _saved.Save(workspace, recordings, on, names, updates);
+				var channel = testVersions.IsChecked == true ? "preview" : "stable";
+				if (firstRun || networkChanged || recordingsChanged || NeedsRestart || updates != _saved.UpdateCheckEnabled || channel != _saved.UpdateChannel) _saved = _saved.Save(workspace, recordings, on, names, updates, channel);
 				if (atLogin.IsChecked == true != autostart.IsEnabled) autostart.Set(atLogin.IsChecked == true);
 				Result = _saved;
 				NetworkChanged = firstRun ? on : networkChanged;
@@ -146,7 +149,8 @@ public sealed class SetupWindow : Window
 				FolderRow("Workspace", "Devices, dashboards, procedures and widgets. Pick an existing one, such as a git checkout, or a new folder.", _workspace, _workspaceNote, _workspaceWarning)),
 			Ui.Card(
 				SettingRow("Start at login", "Start LabOrchestra when you sign in to this computer.", atLogin),
-				SettingRow("Check for updates", "Once a day, ask laborchestra.com whether there is a new version. Nothing about your lab is sent, and nothing is installed by itself.", checkUpdates))));
+				SettingRow("Check for updates", "Once a day, ask laborchestra.com whether there is a new version. Nothing about your lab is sent, and nothing is installed by itself.", checkUpdates),
+				SettingRow("Also offer test versions", "Get new versions earlier, with more bugs. Going back to stable later offers an older version if stable has not caught up.", testVersions))));
 		Tabs.Items.Add(Tab("Network", [.. networkRows]));
 
 		var content = new StackPanel

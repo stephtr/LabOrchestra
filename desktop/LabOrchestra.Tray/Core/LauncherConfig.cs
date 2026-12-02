@@ -60,7 +60,9 @@ public sealed class LauncherConfig
 
 	/// <summary>Whether to look for new versions once a day: yes, unless switched off.</summary>
 	public bool UpdateCheckEnabled => !(bool.TryParse(Value("update_check"), out var on) && !on);
-	public string UpdateUrl => Value("update_url") ?? Updates.UpdateChecker.DefaultAddress;
+	/// <summary>Which versions to be offered: <c>stable</c> (default) or <c>preview</c> (also test versions).</summary>
+	public string UpdateChannel => Value("update_channel") is "preview" ? "preview" : "stable";
+	public string UpdateUrl => Value("update_url") ?? Updates.UpdateChecker.AddressOf(UpdateChannel);
 
 	/// <summary>The name of this computer as others would likely use it, for the first-run dialog; empty if it is not usable.</summary>
 	public static string SuggestedNetworkName()
@@ -76,12 +78,13 @@ public sealed class LauncherConfig
 
 	/// <summary>Writes what the dialog asks for, keeping everything else in the file. The recordings folder may be a pattern with placeholders.
 	/// The names stay in the file when network access is switched off.</summary>
-	public LauncherConfig Save(string workspace, string recordingsDir, bool network = false, string? networkNames = null, bool updateCheck = true)
+	public LauncherConfig Save(string workspace, string recordingsDir, bool network = false, string? networkNames = null, bool updateCheck = true, string? updateChannel = null)
 	{
 		var settings = new Dictionary<string, string> { ["workspace"] = Path.GetFullPath(workspace), ["recordings_dir"] = Path.GetFullPath(recordingsDir) };
 		if (network || _values.ContainsKey("network")) settings["network"] = network ? "true" : "false";
 		if (network) settings["network_names"] = string.Join(", ", NetworkNames.Parse(networkNames));
 		if (!updateCheck || _values.ContainsKey("update_check")) settings["update_check"] = updateCheck ? "true" : "false";
+		if (updateChannel is not null && (updateChannel != UpdateChannel || _values.ContainsKey("update_channel"))) settings["update_channel"] = updateChannel;
 		ServerConfigFile.Update(File, settings);
 		return Load(File);
 	}

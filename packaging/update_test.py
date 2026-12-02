@@ -235,6 +235,24 @@ def run_test(lab: Lab, windows: bool) -> None:
         check(json.loads((lab.install / "current.json").read_text())["version"] == first and not (lab.install / "versions" / third).exists(),
               "current.json was never changed, and the broken version is gone")
 
+    # somebody who ran a test version and follows stable: the newest stable may be older. Offered, never done by itself.
+    older = "0.0.1"
+    lab.offer(older)
+    found = json.loads(lab.command("check-update").strip().splitlines()[-1])
+    if "-" in first:
+        check(found["state"] == "Older" and found["version"] == older, f"stable {older} is older than the test version {first}: offered as a downgrade, not as an update")
+        pid_before = lab.status()["status"]["Pid"]  # (the server was restarted by the steps before)
+        said = lab.command("update", expect=1)
+        check("--downgrade" in said and lab.running() == first and lab.status()["status"]["Pid"] == pid_before, "and it is not installed without the explicit request")
+        down = lab.switch("update", "--downgrade")
+        check(down["ok"] and down["kind"] == "downgrade" and lab.running() == older and lab.status()["probe"] == "Running", f"the downgrade to {older} works ({down['message'] or 'no problem'})")
+        lab.device_ready()
+        back = lab.switch("rollback", "--version", first)
+        check(back["ok"] and lab.running() == first, f"and {first} can be put back from the kept version")
+        lab.offer(second)
+    else:
+        check(found["state"] == "UpToDate", "somebody on a stable version is never offered an older one")
+
     screen = not sys.platform.startswith("linux") or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
     if windows and screen:
         # the same with the new tray app as users run it: with its icon, saying by itself that its server runs

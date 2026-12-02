@@ -25,7 +25,7 @@ if (Option("--command") is { } command)
 	try
 	{
 		using var server = new ServerController(LauncherConfig.Load(configFile), serverProgram);
-		return await Commands.RunAsync(command, server, configFile, new(Option("--report"), Option("--version"), args.Contains("--anyway"), args.Contains("--windows"), Option("--folder")));
+		return await Commands.RunAsync(command, server, configFile, new(Option("--report"), Option("--version"), args.Contains("--anyway"), args.Contains("--windows"), Option("--folder"), args.Contains("--downgrade")));
 	}
 	catch (InvalidOperationException e)
 	{

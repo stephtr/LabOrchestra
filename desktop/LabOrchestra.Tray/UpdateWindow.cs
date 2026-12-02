@@ -23,6 +23,15 @@ public sealed record UpdateOffer(
 				: update.Download is null ? "There is no download for this kind of computer." : $"{whyByHand} {ByHand}",
 			prepare is null ? update.Download : null, prepare, change);
 
+	/// <summary>The newest version of the chosen channel is older than the one installed (stable, for somebody who ran a test version). Only on request.</summary>
+	public static UpdateOffer Older(UpdateResult update, Func<IProgress<string>, CancellationToken, Task<Prepared>>? prepare, Func<Prepared, Task<string?>>? change, string? whyByHand) =>
+		new($"Switch to LabOrchestra {update.Version}?", $"You have {update.Installed}, a test version. The newest stable version, {update.Version}, is older.",
+			update.Notes is { Length: > 0 } notes ? notes : "There are no notes for this version.",
+			"Check…", "Switch and restart",
+			prepare is not null ? $"You can also stay on {update.Installed} until a newer stable version comes out. Your files stay as they are now; first it is checked whether {update.Version} can use them, and what would stop working is listed. Nothing is stopped while that is checked."
+				: update.Download is null ? "There is no download for this kind of computer." : $"{whyByHand} {ByHand}",
+			prepare is null ? update.Download : null, prepare, change);
+
 	public static UpdateOffer Back(string from, string to, Func<IProgress<string>, CancellationToken, Task<Prepared>> prepare, Func<Prepared, Task<string?>> change) =>
 		new($"Go back to LabOrchestra {to}", $"You have {from}.", null, "Check…", "Go back and restart",
 			$"{to} is still on this computer. Your files stay as they are now; first it is checked whether {to} can use them.", null, prepare, change);
