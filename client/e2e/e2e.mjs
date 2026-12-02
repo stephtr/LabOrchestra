@@ -719,6 +719,31 @@ try {
 	assert.match(await text('turbo-mode-turbo-1'), /Stopped/);
 	await page.getByTestId('turbo-turbo-1').click();
 	const panel = page.getByTestId('pump-panel-turbo-1');
+	await panel.waitFor();
+	// the panel is a child of the page's body (not of the draggable strip), opens next to its widget, receives the mouse everywhere, and can be pumpMoved
+	const hits = () => page.evaluate(() => {
+		const el = document.querySelector('[data-testid="pump-panel-turbo-1"]');
+		const r = el.getBoundingClientRect();
+		const centre = (e) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
+		const spots = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 8, r.top + 8], [r.right - 8, r.bottom - 8], centre(el.querySelector('[data-testid=pump-speed]')), centre(el.querySelector('[data-testid=pump-start]'))];
+		return spots.map(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+	});
+	assert.equal(await panel.evaluate((el) => el.parentElement === document.body), true, 'the panel is not inside the strip');
+	assert.deepEqual(await hits(), [true, true, true, true, true], 'the panel gets the mouse wherever it is touched');
+	const pumpTile = await page.getByTestId('turbo-turbo-1').boundingBox();
+	const pumpBox = await panel.boundingBox();
+	assert.ok(pumpBox.y + pumpBox.height <= pumpTile.y + 12 || pumpBox.y >= pumpTile.y + pumpTile.height - 12, 'it does not lie over its widget');
+	assert.ok(Math.abs(pumpBox.x - pumpTile.x) < 440, `it opens next to its widget, not at the far right (${Math.round(pumpBox.x)} for a widget at ${Math.round(pumpTile.x)})`);
+	const pumpGrip = { x: pumpBox.x + 60, y: pumpBox.y + 18 };
+	const [dx, dy] = [pumpBox.x > 100 ? -60 : 60, pumpBox.y > 100 ? -40 : 40];
+	await page.mouse.move(pumpGrip.x, pumpGrip.y);
+	await page.mouse.down();
+	await page.mouse.move(pumpGrip.x + dx, pumpGrip.y + dy, { steps: 6 });
+	await page.mouse.up();
+	const pumpMoved = await panel.boundingBox();
+	assert.ok(Math.abs(pumpMoved.x - (pumpBox.x + dx)) < 2 && Math.abs(pumpMoved.y - (pumpBox.y + dy)) < 2, `the title moves the panel: ${JSON.stringify([pumpBox.x, pumpBox.y, pumpMoved.x, pumpMoved.y])}`);
+	assert.equal(await page.getByTestId('turbo-turbo-1').count(), 1); // and nothing else was dragged or opened
+	await shot('pump-panel');
 	await panel.getByTestId('pump-speed').fill('400');
 	await panel.getByTestId('pump-set-speed').click();
 	await panel.getByTestId('pump-start').click();

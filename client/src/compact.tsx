@@ -1,4 +1,5 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatNumber, parseFrequency } from './format';
 import { useRecordingTime } from './Header';
 import { formatSI } from './OscilloscopeWidget';
@@ -257,7 +258,52 @@ function Mode({ c, testId }: { c: Pump; testId: string }) {
 	);
 }
 
-function PumpPanel({ p, channel, c, onClose }: { p: WidgetProps; channel: number; c: Pump; onClose: () => void }) {
+/** A panel that floats over the page, next to what opened it (`anchor`), and that can be moved by its title. It is a child of the page's body, not of the
+ *  widget that opened it: there it is not in the way of the strip, the panes and their drag handlers (a widget of the strip can be dragged while editing,
+ *  and a panel with fields in a draggable box does not get the mouse), and not clipped or moved by what the page puts around its content. */
+function FloatingPanel({ anchor, testId, label, children }: { anchor: DOMRect; testId: string; label: string; children: (startMove: (e: React.PointerEvent) => void) => ReactNode }) {
+	const box = useRef<HTMLDivElement>(null);
+	const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+	const keep = (left: number, top: number) => {
+		const el = box.current!;
+		return { left: Math.min(Math.max(8, left), Math.max(8, innerWidth - el.offsetWidth - 8)), top: Math.min(Math.max(8, top), Math.max(8, innerHeight - el.offsetHeight - 8)) };
+	};
+	// first above the widget (below it if there is no room above), level with it
+	useLayoutEffect(() => {
+		const el = box.current!;
+		setAt(keep(anchor.left, anchor.top - el.offsetHeight - 8 >= 8 ? anchor.top - el.offsetHeight - 8 : anchor.bottom + 8));
+	}, []); // eslint-disable-line react-hooks/exhaustive-deps
+	useEffect(() => {
+		const again = () => setAt((a) => (a ? keep(a.left, a.top) : a));
+		window.addEventListener('resize', again);
+		return () => window.removeEventListener('resize', again);
+	}, []); // eslint-disable-line react-hooks/exhaustive-deps
+	const startMove = (e: React.PointerEvent) => {
+		if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, select, a')) return;
+		const from = { x: e.clientX, y: e.clientY, ...(at ?? { left: 0, top: 0 }) };
+		e.currentTarget.setPointerCapture(e.pointerId);
+		const move = (m: PointerEvent) => setAt(keep(from.left + m.clientX - from.x, from.top + m.clientY - from.y));
+		const end = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); };
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', end);
+		window.addEventListener('pointercancel', end);
+	};
+	return createPortal(
+		<div
+			ref={box}
+			data-testid={testId}
+			role="dialog"
+			aria-label={label}
+			style={at ? { left: at.left, top: at.top } : { left: 0, top: 0, visibility: 'hidden' }}
+			className="fixed z-50 w-[26rem] max-w-[calc(100vw-1rem)] rounded-xl border border-line bg-panel shadow-2xl"
+		>
+			{children(startMove)}
+		</div>,
+		document.body,
+	);
+}
+
+function PumpPanel({ p, channel, c, onClose, anchor }: { p: WidgetProps; channel: number; c: Pump; onClose: () => void; anchor: DOMRect }) {
 	const { run, error } = useRun(p.device);
 	const [speed, setSpeed] = useState<string | null>(null);
 	useEffect(() => {
@@ -274,8 +320,10 @@ function PumpPanel({ p, channel, c, onClose }: { p: WidgetProps; channel: number
 	);
 	const speedId = `pump-speed-${p.device}-${channel}`;
 	return (
-		<div data-testid={`pump-panel-${p.device}-${channel}`} role="dialog" aria-label={c.name} className="fixed bottom-40 right-4 z-50 w-[26rem] max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-panel shadow-2xl">
-			<div className="flex items-center gap-3 border-b border-line py-2 pl-4 pr-2">
+		<FloatingPanel anchor={anchor} testId={`pump-panel-${p.device}-${channel}`} label={c.name}>
+			{(startMove) => (
+		<>
+			<div onPointerDown={startMove} title="Drag to move" className="flex cursor-move touch-none select-none items-center gap-3 border-b border-line py-2 pl-4 pr-2">
 				<h2 className="font-semibold">{typeof p.props.label === 'string' && p.props.label ? p.props.label : c.name}</h2>
 				<span className="flex-1 text-sm"><Mode c={c} testId={`pump-mode-${p.device}-${channel}`} /></span>
 				<IconButton icon="close" label="Close" onClick={onClose} />
@@ -305,19 +353,23 @@ function PumpPanel({ p, channel, c, onClose }: { p: WidgetProps; channel: number
 				</div>
 				{error && <p role="alert" className="text-xs text-bad">{error}</p>}
 			</div>
-		</div>
+		</>
+			)}
+		</FloatingPanel>
 	);
 }
 
 /** One pump: state, speed and current in the tile; a click shows all values and the controls. */
 export function TurboPumpWidget(p: WidgetProps) {
 	const channel = channelOf(p);
-	const [open, setOpen] = useState(false);
+	const [opened, setOpened] = useState<DOMRect | null>(null); // where the tile was, when the panel was opened
+	const tile = useRef<HTMLDivElement>(null);
+	const open = () => tile.current && setOpened(tile.current.getBoundingClientRect());
 	const channels = (profileState(p.info, 'turbo_pump').channels ?? []) as Pump[];
 	const c = channels[channel];
 	return (
 		<>
-			<div role="button" tabIndex={0} onClick={() => setOpen(true)} onKeyDown={(e) => e.key === 'Enter' && setOpen(true)} className="h-full rounded-lg" title="Details and controls">
+			<div ref={tile} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()} className="h-full rounded-lg" title="Details and controls">
 				<Tile label={typeof p.props.label === 'string' && p.props.label ? p.props.label : labelOf(p, c?.name, channel, channels.length > 1)} testId={`turbo-${p.device}-${channel}`} problem={!c ? `no pump ${channel}` : c.status !== 'ok' ? c.status : null}>
 					{c && (
 						<div className="flex items-center gap-3 whitespace-nowrap text-sm tabular-nums">
@@ -328,7 +380,7 @@ export function TurboPumpWidget(p: WidgetProps) {
 					)}
 				</Tile>
 			</div>
-			{open && c && <PumpPanel p={p} channel={channel} c={c} onClose={() => setOpen(false)} />}
+			{opened && c && <PumpPanel p={p} channel={channel} c={c} anchor={opened} onClose={() => setOpened(null)} />}
 		</>
 	);
 }
