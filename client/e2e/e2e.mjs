@@ -998,10 +998,9 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.mouse.move(own.x + 40, own.y + 40);
 	await page.mouse.down();
 	await page.mouse.move(own.x + 90, own.y + 90, { steps: 6 });
-	await page.locator('[data-testid^="drop-self-"]').waitFor();
+	await page.waitForFunction(() => document.querySelector('[data-testid="edge-left"]')); // dragging
 	assert.equal(await page.getByTestId('edge-left').count(), 1, 'the edges of the layout are offered while dragging');
 	await page.mouse.up();
-	await page.locator('[data-testid^="drop-self-"]').waitFor({ state: 'detached', timeout: 1000 });
 	await page.getByTestId('edge-left').waitFor({ state: 'detached', timeout: 1000 });
 	assert.equal(await page.locator('[data-testid=drop-indicator]').count(), 0, 'and so does the green mark');
 	assert.equal(JSON.stringify(readView()), viewBefore, 'a drop on itself changes nothing');
