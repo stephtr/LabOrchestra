@@ -42,7 +42,7 @@ public sealed class SetupWindow : Window
 	public const int GeneralTab = 0, NetworkTab = 1;
 
 	/// <param name="server">The running server, or null (first start, or it is stopped).</param>
-	public SetupWindow(LauncherConfig config, Autostart autostart, bool firstRun, ServerActions? server = null, NetworkStatus? network = null)
+	public SetupWindow(LauncherConfig config, Autostart autostart, bool firstRun, ServerActions? server = null, NetworkStatus? network = null, string? channelHint = null)
 	{
 		_saved = config;
 		if (server is not null)
@@ -70,7 +70,7 @@ public sealed class SetupWindow : Window
 		AutomationProperties.SetName(atLogin, "Start at login");
 		var checkUpdates = new ToggleSwitch { IsChecked = config.UpdateCheckEnabled, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
 		AutomationProperties.SetName(checkUpdates, "Check for updates");
-		var testVersions = new ToggleSwitch { IsChecked = config.UpdateChannel == "preview", OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+		var testVersions = new ToggleSwitch { IsChecked = (firstRun ? channelHint : null) is { } hint ? hint == "preview" : config.UpdateChannel == "preview", OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
 		AutomationProperties.SetName(testVersions, "Also offer test versions");
 		var save = Ui.Primary(firstRun ? "Start LabOrchestra" : "Save");
 		save.IsDefault = true;

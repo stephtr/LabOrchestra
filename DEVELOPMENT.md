@@ -249,6 +249,9 @@ A shutdown of the server (any way) runs in a fixed order: procedures are aborted
 python packaging/package.py                       # dist/LabOrchestra-<version>-<platform>/ and its archive
 python packaging/smoke.py dist/LabOrchestra-*.tar.gz   # does it work on its own? (on Windows: *.zip)
 python packaging/update_test.py dist/LabOrchestra-*.tar.gz   # does it update itself, and recover when that fails?
+python packaging/installer/build.py                       # Windows: the setup (Inno Setup 6: choco install innosetup) -> dist/LabOrchestra-<v>-win-x64-setup.exe
+python packaging/installer/test_installer.py dist/*-setup.exe  # installs and uninstalls it silently
+python packaging/installer/make_images.py                  # the wizard's pictures from the icon (needs pillow; only when the icon changes)
 ```
 
 Builds for the platform it runs on only (pffft is native code). Needs the .NET SDK, Node with pnpm, uv and a C compiler; fails without pffft. The package has the layout of an installed LabOrchestra (`desktop/LabOrchestra.Tray/Core/InstallLayout.cs`):

@@ -208,7 +208,7 @@ public sealed class App : Application
 		var first = !config.Exists;
 		if (first)
 		{
-			var setup = new SetupWindow(config, MakeAutostart(), firstRun: true);
+			var setup = new SetupWindow(config, MakeAutostart(), firstRun: true, channelHint: InstallHints.Channel(Environment.ProcessPath!));
 			await ShowAsync(setup);
 			if (setup.Result is null) { _lifetime.Shutdown(); return; } // cancelled: nothing was written, asked again next time
 			config = setup.Result;
