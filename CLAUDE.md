@@ -361,13 +361,13 @@ Layered, so a Python-only device author gets a UI without touching JavaScript:
 
 ## To do
 
-What is left, by when it is needed (updated 2026-12-01; the grouping is a proposal). **This is the one list of open work**: keep it current in the same commit as the work. [REWRITE.md](REWRITE.md) keeps the order and the history.
+What is left, by when it is needed (updated 2026-12-02; the grouping is a proposal). **This is the one list of open work**: keep it current in the same commit as the work. [REWRITE.md](REWRITE.md) keeps the order and the history.
 
 **Built** (parts still untested on hardware or by a person, listed below): device management and profiles, streaming and oscilloscope, dashboards and widgets, recordings, procedures with triggers and presets, background services, MCP (first version), authentication (tokens, roles, no localhost bypass), network access, release packages, tray app, updates (check, install, rollback), plugin SDK versions, new-device and new-widget scaffolding.
 
 ### Before the lab switches over
 
-- [ ] Hardware: PicoScope, SmarAct, SMA100B, Elliptec (try long moves: the library waits 2 s for a reply), turbo pumps
+- [ ] Hardware: PicoScope, SmarAct, SMA100B, Elliptec (try long moves: the library waits 2 s for a reply), turbo pumps. Still to write: the checklist for it (what to test per device, what to save, how to report, how to run the new version beside the old one without both controlling the same hardware). The Windows package for the lab PC comes from a CI run
 - [ ] Load test: 200 MB/s recording for 10 minutes without gaps, with a slow client connected and flat memory
 - [ ] Reference data from the old version (confirm first that all of the lab PC's local code is saved in git); compare FFT results; check analysis scripts against new recordings
 - [ ] Parity with the old dashboard: voltage outputs and lock buttons are missing; decide whether Verdi and Innolas are needed before the switch
@@ -384,9 +384,9 @@ What is left, by when it is needed (updated 2026-12-01; the grouping is a propos
 - [x] `laborchestra` on PyPI: `0.1.0a1` is online (2026-12-01; checked from the index: same files, `pip install --pre` and `uvx --from laborchestra` work, so the commands the app shows work). Open: a project-only token instead of the account-wide one, publish every release with the number of its tag, trusted publishing from CI maybe later, the npm and NuGet names
 - [ ] Updates: the author makes and commits the signing keys; review the SDK 1.0 surface (with a first camera design: can it take image streams?); install, go back and a failed update by hand with the real menu on Windows and macOS; check that Claude Desktop and Claude Code still work after an update (their environment belongs to the old version and may be cleaned up)
 - [ ] End-to-end review of errors and logging (server, client, workers, procedures); not done as a whole
-- [ ] Checked by a person: the network certificate in browsers (macOS, Windows, Firefox), tray windows, quitting during a recording, the dashboard installed as a web app
+- [ ] Checked by a person: the network certificate in browsers (macOS, Windows, Firefox), tray windows, quitting during a recording, the dashboard installed as a web app; **drag and drop, the animations and the floating pump panel in Safari and Firefox** (the browser test runs Chromium only; a real Safari already showed what it does not catch)
 - [ ] Unexplained: one browser-test failure while waiting for a stage's position
-- [ ] Windows and Linux: test everything committed since the last CI run (at the time of writing, the plugin SDK version, `74d5ae6`)
+- [ ] Windows and Linux: **one CI run is due**; the last one (`ab89674`) is 23+ commits ago (2026-12-02). Untested there: the plugin SDK version and its checks, plugin loading and replacing while the server runs (collectible contexts, the JSON cache clearing: the Windows behaviour of native libraries is the open question), debugging in an editor (`laborchestra dev`, process watching), version displays, a recording not being cut by a restart, the new picker, the animations (View Transitions) and the floating pump panel. Fix what it finds in one session
 
 ### Once there is a release
 
@@ -397,12 +397,14 @@ What is left, by when it is needed (updated 2026-12-01; the grouping is a propos
 
 - [ ] C# plugins: publish `LabOrchestra.Sdk` to NuGet (the author; then the template uses a package reference); a Plugins section on the Devices page; a switch for `plugin_reload` in the tray settings
 - [ ] Debugging in an editor: a button for the VS Code setup on the Devices page; the guides for coding agents should say to run `laborchestra dev`
+- [ ] The next PyPI upload (`0.1.0a2`): the published alpha has no `laborchestra dev` and no `laborchestra new plugin`, so the `uvx` forms of them do not work until then (the environments of the release bring their own). Also unreserved, by the author's accounts: the npm scope `@laborchestra` (for a types package of the widget SDK, since widgets already import from that name) and the NuGet id `LabOrchestra.Sdk`
+- [ ] Dashboard, proposed and waiting for a yes: **widgets onto another tab** (a tab as a drop target; a short wait on it switches to that view; move, or copy with Alt; the target view is saved first, then the source) and **right-click menus** as a shortcut to what the buttons do (tabs and widgets; never the only way: touch, keyboard via the menu key or Shift+F10). Known and not done: a drop where nothing may be dropped (a gutter, a header) still makes the browser "return" the drag first
 - [ ] Scaffolding: procedure templates, duplicate a device, `laborchestra new` and `laborchestra check`, editor setup (venv and settings), generated Python stubs and TS types
-- [ ] MCP: reading and writing procedure and device files, plots, `requires_confirmation`, resources and prompts
+- [ ] MCP and AI, in this order (proposal 2026-12-01, not confirmed): (1) the developer loop: documentation as one source for guides in the workspace and a docs tool, `laborchestra check`, generated stubs, a `reload` that waits and returns the traceback; (2) safety before encouraging control: `requires_confirmation` for risky actions, value limits enforced by the server, tokens limited to chosen devices; (3) small things: saved prompts, device descriptions as resources, an AI-assisted lab notebook (originals kept); plots last (history and recordings are numbers Claude can plot itself). **Not planned:** a chat assistant in the dashboard (keys, cost, security; Claude Desktop and Claude Code are the chat), AI control loops on their own. Also: reading and writing procedure and device files for clients without file access
 - [ ] AI docs (`AGENTS.md`, skills, `get_docs`), "Copy for AI" on errors
 - [ ] Offline installation of Python environments (**not needed now**: the author's lab PC has internet; decided 2026-12-01). Today a fresh computer downloads Python (if none fits), `websockets` and `msgpack`, and a device's own libraries; the release brings only `uv` and the `laborchestra` wheel. Needed: a bundled Python, a wheelhouse for `laborchestra`'s dependencies, a way to bring a device's libraries along (for the lab PC's system, processor and Python), and a test without network. Meanwhile a prepared interpreter can be named with the `python` option (untested offline)
 - [ ] Catalog of installable device packages and plugins on top of PyPI (see "Distribution"); widgets of a package whose device is not configured; document the entry point groups before SDK 1.0
-- [ ] Camera support; lab notebook; sensor website; more devices (Innolas, Verdi) and templates
+- [ ] Camera support (which camera and SDK? not answered yet; it should come with the SDK 1.0 review: image streams); lab notebook; sensor website; more devices (Innolas, Verdi) and templates. C# plugins shipping their own widget: **deferred** (a plugin's widget goes into the workspace; the camera widget will be built into the client; a widget-only package would need the server to ask packages for widgets whose device is not configured: open anyway)
 
 ## Order of work
 
