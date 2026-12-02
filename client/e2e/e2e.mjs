@@ -992,6 +992,20 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await closePicker();
 	ok('drag: the drop highlight follows the pointer');
 
+	// a large widget dropped on itself: the drag ends at once (the browser would otherwise "return" it first), the green strips go, nothing changes
+	const own = await page.locator('[data-testid^="handle-"]').first().boundingBox();
+	const viewBefore = JSON.stringify(readView());
+	await page.mouse.move(own.x + 40, own.y + 40);
+	await page.mouse.down();
+	await page.mouse.move(own.x + 90, own.y + 90, { steps: 6 });
+	await page.locator('[data-testid^="drop-self-"]').waitFor();
+	assert.equal(await page.getByTestId('edge-left').count(), 1, 'the edges of the layout are offered while dragging');
+	await page.mouse.up();
+	await page.locator('[data-testid^="drop-self-"]').waitFor({ state: 'detached', timeout: 1000 });
+	await page.getByTestId('edge-left').waitFor({ state: 'detached', timeout: 1000 });
+	assert.equal(await page.locator('[data-testid=drop-indicator]').count(), 0, 'and so does the green mark');
+	assert.equal(JSON.stringify(readView()), viewBefore, 'a drop on itself changes nothing');
+
 	// the oscilloscope has a dock for small widgets (lower left); larger ones are not accepted there
 	const oscPane = readView().panes.find((w) => w.type === 'oscilloscope');
 	const dockOf = () => {

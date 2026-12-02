@@ -120,6 +120,17 @@ const hasSettings = (w: WidgetInstance) => (widgetDef(w.type)?.props?.length ?? 
 /** A compact widget (S or M) rather than one that fills a pane: beside a pane or at an edge it gets an area of its own. */
 const isCompact = (w: WidgetInstance) => (widgetDef(w.type)?.size ?? 'main') !== 'main';
 
+/** The picture that follows the pointer while a large widget is dragged: its name on a small card (the layer that is dragged is not drawn itself).
+ *  The browser takes the picture at once; the card is removed again right after. */
+function dragCard(text: string): Element {
+	const card = document.createElement('div');
+	card.textContent = text;
+	card.style.cssText = 'position:fixed;left:-1000px;top:-1000px;padding:8px 14px;border-radius:10px;white-space:nowrap;font:600 13px system-ui,sans-serif;background:var(--color-panel);color:var(--color-ink);border:2px solid var(--color-accent);box-shadow:0 6px 18px rgb(0 0 0 / 0.25)';
+	document.body.appendChild(card);
+	setTimeout(() => card.remove(), 0);
+	return card;
+}
+
 function dragProps(w: () => WidgetInstance, ctx: Ctx, image?: (from: HTMLElement) => Element | null) {
 	return ctx.editing && w().id !== SETUP_ID
 		? {
@@ -156,7 +167,7 @@ function Pane({ instance }: { instance: WidgetInstance }) {
 	const ctx = useContext(DashboardContext);
 	const isMain = mains(ctx.view.root).some((m) => m.widget.id === ctx.dragging?.id); // two panes can be swapped
 	return (
-		<div data-testid={`pane-${instance.id}`} className="group/pane relative flex h-full flex-col">
+		<div data-testid={`pane-${instance.id}`} className={`group/pane relative flex h-full flex-col ${ctx.dragging?.id === instance.id ? 'opacity-50' : ''}`}>
 			<div className="min-h-0 flex-1 overflow-auto">
 				<WidgetView instance={instance} />
 			</div>
@@ -165,7 +176,7 @@ function Pane({ instance }: { instance: WidgetInstance }) {
 					{/* While editing the widget is not used, it is moved: a transparent layer over it makes the whole widget the handle (what is in it, such
 					    as the dock of small widgets, lies above this layer). Its name is the tooltip. */}
 					<div
-						{...dragProps(() => instance, ctx)}
+						{...dragProps(() => instance, ctx, () => dragCard(`${widgetDef(instance.type)?.title ?? instance.type}${instance.device ? ` · ${instance.device}` : ''}`))}
 						data-testid={`handle-${instance.id}`}
 						title={`${widgetDef(instance.type)?.title ?? instance.type}${instance.device ? ` · ${instance.device}` : ''}: drag to move`}
 						className="absolute inset-0 z-10 cursor-grab select-none rounded-lg hover:bg-accent/5 hover:ring-1 hover:ring-inset hover:ring-accent/60 active:cursor-grabbing"
@@ -175,6 +186,22 @@ function Pane({ instance }: { instance: WidgetInstance }) {
 						<IconButton small icon="close" variant="danger" label="Remove widget" onClick={() => ctx.apply((v) => removeWidget(v, instance.id))} />
 					</span>
 				</>
+			)}
+			{ctx.editing && ctx.dragging?.id === instance.id && (
+				// dropped on itself: a place where it may be dropped (else the browser takes its time to "return" the drag, and everything waits for it)
+				<div
+					className="absolute inset-0 z-20"
+					data-testid={`drop-self-${instance.id}`}
+					onDragOver={(e) => {
+						e.preventDefault();
+						if (ctx.drop) ctx.setDrop(null);
+					}}
+					onDrop={(e) => {
+						e.preventDefault();
+						ctx.setDragging(null);
+						ctx.setDrop(null);
+					}}
+				/>
 			)}
 			{ctx.editing && ctx.dragging && ctx.dragging.id !== instance.id && instance.id !== SETUP_ID && (
 				<div
@@ -295,7 +322,7 @@ function DropIndicator({ root }: { root: React.RefObject<HTMLElement | null> }) 
 		if (found) setShape(found);
 		setVisible(!!found);
 	}, [ctx.drop, ctx.view, root]);
-	if (!shape) return null;
+	if (!shape || !ctx.dragging) return null; // gone with the drag, not after a fade
 	return (
 		<div
 			aria-hidden="true"
