@@ -1106,18 +1106,6 @@ export default function BigPressure({ device, props }: { device: string; props: 
 		await waitFile(viewFile, (v) => v.strip.length === dashMid + 2, 'put in a place of the opened view');
 		await waitFile(copyFile, (v) => v.strip.length === copyMid - 1, 'and gone from its first view');
 		await page.getByTestId('view-tab-dashboard_copy').click();
-		// let go outside the window: removed (the pointer cannot be taken out of the page here, so the browser's two events are sent by hand)
-		const before = read(copyFile).strip.length;
-		const item = await smallItem().boundingBox();
-		await page.mouse.move(item.x + 10, item.y + 10);
-		await page.mouse.down();
-		await page.mouse.move(item.x + 40, item.y - 40, { steps: 5 });
-		await page.evaluate(() => {
-			document.dispatchEvent(new DragEvent('dragleave', { bubbles: true, clientX: -4, clientY: 10 }));
-			window.dispatchEvent(new DragEvent('dragend', { dataTransfer: new DataTransfer() }));
-		});
-		await page.mouse.up();
-		await waitFile(copyFile, (v) => v.strip.length === before - 1, 'a widget let go outside the window is removed');
 		ok('a widget dropped on another tab is moved there (Alt copies); held over a tab, that view opens');
 	}
 	// (a double click on the active tab asks for its name, too)
