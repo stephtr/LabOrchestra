@@ -31,8 +31,9 @@ def _same_environment(python: str) -> bool:
     """Whether this process runs in the environment of ``python`` (a venv's interpreter, or any interpreter)."""
     if "debugpy" in sys.modules or sys.gettrace() is not None:
         return True  # a debugger started this in the environment that was asked for: do not start it again, in a process it does not see
-    theirs = Path(python).parent.parent
-    return os.path.realpath(sys.prefix) == os.path.realpath(theirs)
+    folder = Path(python).parent
+    # a venv's interpreter is in bin/ or Scripts/, a Windows installation's python.exe is in the prefix itself
+    return os.path.realpath(sys.prefix) in (os.path.realpath(folder.parent), os.path.realpath(folder))
 
 
 def _stop_myself() -> None:

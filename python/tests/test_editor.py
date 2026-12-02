@@ -63,7 +63,19 @@ class Editor:
     def text(self):
         return "".join(self.output)
 
+    def pids(self):
+        """This process and what it started (``laborchestra dev`` runs the device in the device's own environment, which on Windows is another process)."""
+        try:
+            return {self.process.pid, *(c.pid for c in psutil.Process(self.process.pid).children(recursive=True))}
+        except psutil.NoSuchProcess:
+            return {self.process.pid}
+
     def stop(self):
+        for pid in self.pids() - {self.process.pid}:
+            try:
+                psutil.Process(pid).kill()
+            except psutil.NoSuchProcess:
+                pass
         if self.process.poll() is None:
             self.process.kill()
         self.process.wait(10)
@@ -119,15 +131,15 @@ def editor(server):
     wait_for(lambda: not server.device()["in_editor"] and server.device()["status"] == "ready", 30, "the server's worker to be back")
 
 
-def in_editor(server, process=None):
+def in_editor(server, editor=None):
     info = server.device()
-    return info["in_editor"] and info["status"] == "ready" and (process is None or info["state"]["pid"] == process.pid)
+    return info["in_editor"] and info["status"] == "ready" and (editor is None or info["state"]["pid"] in editor.pids())
 
 
 def test_the_device_runs_in_the_editors_process_and_the_servers_worker_comes_back_when_it_is_killed(server, editor):
     before = server.device()["state"]["pid"]
     running = editor("devices/probe.py")
-    wait_for(lambda: in_editor(server, running.process), 60, f"the device to run in the editor (editor pid {running.process.pid}, output {running.text!r}, device {server.device()})")
+    wait_for(lambda: in_editor(server, running), 60, f"the device to run in the editor (editor pid {running.process.pid}, output {running.text!r}, device {server.device()})")
     state = server.device()["state"]
     assert state["greeting"] == "hello"  # its options, as the server has them
     assert not psutil.pid_exists(before) or psutil.Process(before).status() == psutil.STATUS_ZOMBIE  # the worker of the server stepped aside
@@ -148,7 +160,7 @@ def test_the_device_runs_in_the_editors_process_and_the_servers_worker_comes_bac
 @pytest.mark.skipif(sys.platform == "win32", reason="a console program is stopped with Ctrl+C there, not with a signal")
 def test_an_error_of_the_device_appears_in_the_terminal_that_runs_it(server, editor):
     running = editor("devices/probe.py")
-    wait_for(lambda: in_editor(server, running.process), 60, "the device to run in the editor")
+    wait_for(lambda: in_editor(server, running), 60, "the device to run in the editor")
     with pytest.raises(RemoteError, match="boom in the editor"):
         server.lab.probe.boom()  # the caller gets it ...
     wait_for(lambda: "boom in the editor" in running.text, 10, "the error in the editor's output")
@@ -161,7 +173,7 @@ def test_an_error_of_the_device_appears_in_the_terminal_that_runs_it(server, edi
 @pytest.mark.skipif(sys.platform == "win32", reason="ended with a signal, which Windows does not have for a console program")
 def test_stop_editing_on_the_server_ends_the_editors_process_too(server, editor):
     running = editor("devices/probe.py")
-    wait_for(lambda: in_editor(server, running.process), 60, "the device to run in the editor")
+    wait_for(lambda: in_editor(server, running), 60, "the device to run in the editor")
     server.lab._run(server.lab._async._hub.invoke("end_editor_session", "probe"))
     assert running.process.wait(30) == 0 and "ended on the server" in running.text
     wait_for(lambda: not server.device()["in_editor"] and server.device()["state"]["pid"] != running.process.pid, 30, "the server's worker to come back")
