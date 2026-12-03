@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "laborchestra"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Python SDK, scripting client and device worker of LabOrchestra: one control layer for the instruments of an experiment"
 readme = "README.md"
 requires-python = ">=3.11"
