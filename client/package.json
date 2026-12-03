@@ -1,6 +1,7 @@
 {
 	"name": "laborchestra-client",
 	"private": true,
+	"license": "GPL-3.0-or-later",
 	"type": "module",
 	"scripts": {
 		"gen": "node gen-shims.mjs",
