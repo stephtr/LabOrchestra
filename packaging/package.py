@@ -189,6 +189,11 @@ def sign_macos(out: Path) -> None:
 
 
 def write_archive(folder: Path) -> Path:
+    if sys.platform == "darwin":  # the disk image is the package: first installation and updates (packaging/dmg/)
+        sys.path.insert(0, str(ROOT / "packaging" / "dmg"))
+        import make_dmg as dmg
+
+        return dmg.build(folder)
     if WINDOWS:
         archive = folder.parent / f"{folder.name}.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:

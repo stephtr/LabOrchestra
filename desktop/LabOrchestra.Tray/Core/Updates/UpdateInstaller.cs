@@ -22,7 +22,7 @@ public sealed class UpdateInstaller(Installation installation, InstalledRelease 
 		// the archive, what is unpacked from it, and some room
 		if (new DriveInfo(Path.GetFullPath(staging)).AvailableFreeSpace is var free && free < package.Size * 5)
 			throw new UpdateException($"There is not enough free space where LabOrchestra is installed: {package.Size * 5 / 1e9:0.0} GB are needed, {free / 1e9:0.0} GB are free.");
-		var archive = Path.Combine(staging, package.Url.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? "package.zip" : "package.tar.gz");
+		var archive = Path.Combine(staging, package.Url.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? "package.zip" : package.Url.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase) ? "package.dmg" : "package.tar.gz");
 		var last = -1;
 		await UpdateFiles.DownloadAsync(package, archive, new Immediate<double>(part =>
 		{

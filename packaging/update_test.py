@@ -1,7 +1,7 @@
 """Updates between real releases: takes a packed release, makes "newer versions" of it, and lets the installed one update itself, with
 everything a user has: the launcher or the application bundle, the trimmed tray app, a running server with a device, files being renamed.
 
-    python packaging/update_test.py dist/LabOrchestra-<version>-<platform>.tar.gz     (or .zip)
+    python packaging/update_test.py dist/LabOrchestra-<version>-<platform>.tar.gz     (or .zip, .dmg)
 
 A released tray app believes only the keys built into it, so this test publishes the tray app once more with throwaway keys and puts that in.
 Everything else is the release as it is. It checks, in turn: a download that is not the signed file; a version that would break the setup;

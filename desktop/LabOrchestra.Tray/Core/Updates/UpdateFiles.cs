@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
@@ -52,10 +53,17 @@ public static class UpdateFiles
 		}
 	}
 
-	/// <summary>Unpacks a package into an empty folder and returns its one folder. (.NET refuses entries that would land outside it.)</summary>
+	/// <summary>Unpacks a package into an empty folder and returns its one folder. (.NET refuses entries that would land outside it.) A disk image
+	/// (macOS) is mounted read-only and out of sight, its application copied with <c>ditto</c> (modes, links and the code seal stay), and detached.</summary>
 	public static async Task<string> UnpackAsync(string archive, string folder, CancellationToken cancel)
 	{
 		Directory.CreateDirectory(folder);
+		if (archive.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
+		{
+			var target = Path.Combine(folder, "LabOrchestra");
+			await Task.Run(() => UnpackDiskImage(archive, target), cancel);
+			return target;
+		}
 		await Task.Run(() =>
 		{
 			if (archive.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) ZipFile.ExtractToDirectory(archive, folder);
@@ -68,5 +76,34 @@ public static class UpdateFiles
 		}, cancel);
 		var inside = Directory.GetDirectories(folder);
 		return inside.Length == 1 ? inside[0] : throw new UpdateException("The package does not look like a LabOrchestra release.");
+	}
+
+	private static void UnpackDiskImage(string image, string target)
+	{
+		var mount = Path.Combine(Path.GetDirectoryName(image)!, "mount");
+		Directory.CreateDirectory(mount);
+		Run("hdiutil", ["attach", image, "-nobrowse", "-readonly", "-noverify", "-noautoopen", "-mountpoint", mount]);
+		try
+		{
+			var app = Path.Combine(mount, "LabOrchestra.app");
+			if (!Directory.Exists(app)) throw new UpdateException("The package does not look like a LabOrchestra release.");
+			Directory.CreateDirectory(target);
+			Run("ditto", [app, Path.Combine(target, "LabOrchestra.app")]);
+		}
+		finally
+		{
+			try { Run("hdiutil", ["detach", mount, "-force"]); } catch (UpdateException) { /* the copy is what counts; a mount left behind is harmless */ }
+		}
+	}
+
+	private static void Run(string program, string[] arguments)
+	{
+		var start = new ProcessStartInfo(program) { RedirectStandardOutput = true, RedirectStandardError = true };
+		foreach (var a in arguments) start.ArgumentList.Add(a);
+		using var process = Process.Start(start) ?? throw new UpdateException($"{program} did not start.");
+		var error = process.StandardError.ReadToEndAsync();
+		process.StandardOutput.ReadToEnd();
+		process.WaitForExit();
+		if (process.ExitCode != 0) throw new UpdateException($"{program} failed: {error.Result.Trim()}");
 	}
 }

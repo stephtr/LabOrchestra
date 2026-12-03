@@ -80,25 +80,22 @@ jobs:
       - run: npm install -g pnpm@11
       - uses: ./.github/actions/caches
       - name: Tools of the build and the test
-        run: pip install "uv==$(python -c 'import json; print(json.load(open("packaging/versions.json"))["uv"])')" -e python
+        run: pip install dmgbuild "uv==$(python -c 'import json; print(json.load(open("packaging/versions.json"))["uv"])')" -e python
       - name: Package
         run: python packaging/package.py
       - name: The release works on its own
-        run: python packaging/smoke.py dist/LabOrchestra-*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
+        run: python packaging/smoke.py dist/LabOrchestra-*.${{ runner.os == 'Windows' && 'zip' || runner.os == 'macOS' && 'dmg' || 'tar.gz' }}
       - name: The release updates itself, goes back, and recovers from a broken version
-        run: python packaging/update_test.py dist/LabOrchestra-*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
+        run: python packaging/update_test.py dist/LabOrchestra-*.${{ runner.os == 'Windows' && 'zip' || runner.os == 'macOS' && 'dmg' || 'tar.gz' }}
       - name: The Windows installer, installed and uninstalled silently
         if: runner.os == 'Windows'
         run: |
           choco install innosetup --no-progress -y
           python packaging/installer/build.py
           python packaging/installer/test_installer.py dist/LabOrchestra-*-win-x64-setup.exe
-      - name: The macOS disk image (window with an arrow to Applications), opened and checked
+      - name: The macOS disk image (the package) is opened and checked
         if: runner.os == 'macOS'
-        run: |
-          pip install dmgbuild
-          python packaging/dmg/build.py
-          python packaging/dmg/test_dmg.py dist/LabOrchestra-*-osx-*.dmg
+        run: python packaging/dmg/test_dmg.py dist/LabOrchestra-*-osx-*.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: LabOrchestra-${{ runner.os }}

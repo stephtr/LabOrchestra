@@ -153,6 +153,19 @@ static JsonElement ReleaseInfo(string archive)
 		using var zip = ZipFile.OpenRead(archive);
 		foreach (var entry in zip.Entries) Look(entry.FullName.Replace('\\', '/'), entry.Open);
 	}
+	else if (archive.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
+	{
+		// a disk image (macOS): mount it read-only and out of sight, read the file, detach
+		var mount = Path.Combine(Path.GetTempPath(), "lo-sign-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(mount);
+		Shell("hdiutil", "attach", archive, "-nobrowse", "-readonly", "-noverify", "-noautoopen", "-mountpoint", mount);
+		try
+		{
+			var file = Path.Combine(mount, "LabOrchestra.app", "Contents", "Resources", "server", "release.json");
+			if (File.Exists(file)) Look("LabOrchestra.app/Contents/Resources/server/release.json", () => File.OpenRead(file));
+		}
+		finally { Shell("hdiutil", "detach", mount, "-force"); Directory.Delete(mount); }
+	}
 	else
 	{
 		using var file = File.OpenRead(archive);
@@ -164,6 +177,17 @@ static JsonElement ReleaseInfo(string archive)
 	return found.Count == 1 ? found[0] : throw new InvalidOperationException($"{Path.GetFileName(archive)} is not a LabOrchestra package (it has {found.Count} release.json files)");
 }
 
+static void Shell(string program, params string[] arguments)
+{
+	var start = new ProcessStartInfo(program) { RedirectStandardOutput = true, RedirectStandardError = true };
+	foreach (var a in arguments) start.ArgumentList.Add(a);
+	using var process = Process.Start(start)!;
+	var error = process.StandardError.ReadToEndAsync();
+	process.StandardOutput.ReadToEnd();
+	process.WaitForExit();
+	if (process.ExitCode != 0) throw new InvalidOperationException($"{program} failed: {error.Result.Trim()}");
+}
+
 static string Hash(string file)
 {
 	using var stream = File.OpenRead(file);
@@ -171,7 +195,7 @@ static string Hash(string file)
 }
 
 static IEnumerable<string> Packages(string folder) =>
-	Directory.GetFiles(folder, "LabOrchestra-*").Where(f => f.EndsWith(".zip", StringComparison.Ordinal) || f.EndsWith(".tar.gz", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
+	Directory.GetFiles(folder, "LabOrchestra-*").Where(f => f.EndsWith(".zip", StringComparison.Ordinal) || f.EndsWith(".tar.gz", StringComparison.Ordinal) || f.EndsWith(".dmg", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
 
 static string? TaggedCommit(string tag)
 {

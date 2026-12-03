@@ -2,7 +2,7 @@
 Node and uv, then uses everything the release brought: the client, the C# plugins with pffft, a Python device (bundled uv and wheel), a new
 device from a template, and a widget (bundled esbuild, Tailwind).
 
-    python packaging/smoke.py dist/LabOrchestra-<version>-<platform>.tar.gz     (or .zip, or the folder)
+    python packaging/smoke.py dist/LabOrchestra-<version>-<platform>.tar.gz     (or .zip, .dmg, or the folder)
 
 This script itself needs the laborchestra package (it is the client that asks). Building a Python environment needs the network the first time
 (the package's dependencies, and a Python if the computer has none that fits).
@@ -55,6 +55,16 @@ def unpack(source: Path, into: Path) -> Path:
     elif source.suffix == ".zip":
         with zipfile.ZipFile(source) as z:
             z.extractall(into)
+    elif source.suffix == ".dmg":  # macOS: mount, copy the app out (ditto keeps modes, links and the seal), detach
+        mount = into.parent / f"{into.name}-mount"
+        mount.mkdir()
+        subprocess.run(["hdiutil", "attach", source, "-nobrowse", "-readonly", "-noverify", "-mountpoint", mount], check=True, capture_output=True)
+        try:
+            target = into / source.stem
+            target.mkdir()
+            subprocess.run(["ditto", mount / "LabOrchestra.app", target / "LabOrchestra.app"], check=True)
+        finally:
+            subprocess.run(["hdiutil", "detach", mount, "-force"], capture_output=True)
     else:
         with tarfile.open(source) as t:
             t.extractall(into, filter="tar")
