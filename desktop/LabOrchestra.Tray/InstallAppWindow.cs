@@ -43,9 +43,8 @@ public sealed class InstallAppWindow : Window
 		copy.IsEnabled = passphrase is not null;
 		copy.Click += async (_, _) =>
 		{
-			if (Clipboard is null || passphrase is null) return;
-			await Clipboard.SetTextAsync(passphrase);
-			copy.Content = "Copied";
+			if (passphrase is null) return;
+			copy.Content = await Ui.CopyAsync(Clipboard, passphrase) ? "Copied" : "Could not copy";
 		};
 		var close = Ui.Primary("Close");
 		close.IsCancel = true;

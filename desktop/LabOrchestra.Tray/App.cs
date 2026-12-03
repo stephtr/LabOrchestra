@@ -57,6 +57,8 @@ public sealed class App : Application
 		CreateTray();
 		// ⌘Q or "Quit" in the Dock (there while a window is open), and a logout or shutdown of the computer, arrive here
 		_lifetime.ShutdownRequested += OnShutdownRequested;
+		// an exception in a click handler (async void) arrives here: write it down and keep the tray app (and with it the server's supervision) alive
+		Dispatcher.UIThread.UnhandledException += (_, e) => { TrayLog.Error("Unhandled exception in the user interface", e.Exception); e.Handled = true; };
 		Dispatcher.UIThread.Post(() => _ = Startup.UiCheck is { } folder ? CheckUiAsync(folder) : BeginAsync());
 		base.OnFrameworkInitializationCompleted();
 	}
@@ -185,7 +187,11 @@ public sealed class App : Application
 	private async Task Guard(Func<Task> action)
 	{
 		try { await action(); }
-		catch (Exception e) { await ShowAsync(new MessageWindow("LabOrchestra", e.Message)); }
+		catch (Exception e)
+		{
+			TrayLog.Error("An action of the menu failed", e);
+			await ShowAsync(new MessageWindow("LabOrchestra", e.Message));
+		}
 	}
 
 	private Autostart MakeAutostart()
@@ -435,6 +441,7 @@ public sealed class App : Application
 	/// server is stopped in order right here and the quit goes on, so that a logout is not held up. (Avalonia does not say which it is.)</summary>
 	private void OnShutdownRequested(object? sender, ShutdownRequestedEventArgs e)
 	{
+		TrayLog.Info("Shutdown requested");
 		if (_quitting || Startup.UiCheck is not null || _supervisor is null) return;
 		if (_supervisor.Current.Status?.Busy is not null)
 		{

@@ -48,5 +48,8 @@ if (uiCheck is null && instance is null)
 	return 0;
 }
 
+// the tray app's own log (the settings file may be unreadable: then the default folder)
+try { TrayLog.Start(LauncherConfig.Load(configFile).DataDir); }
+catch (InvalidOperationException) { TrayLog.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LabOrchestra")); }
 App.Startup = new(configFile, serverProgram, Hidden: args.Contains("--hidden"), Arguments: args, UiCheck: uiCheck, Report: Option("--updated"));
 return AppBuilder.Configure<App>().UsePlatformDetect().With(new MacOSPlatformOptions { ShowInDock = false }).LogToTrace().StartWithClassicDesktopLifetime(args);

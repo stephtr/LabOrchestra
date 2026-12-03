@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using LabOrchestra.Tray.Core;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -124,5 +126,24 @@ public static class Ui
 		};
 		Fill();
 		window.Content = surface;
+	}
+
+	/// <summary>Puts text on the clipboard; false (and a line in tray.log) when it did not work, never an exception: a click handler that
+	/// throws ends the app. On Windows the plain Win32 calls are used (<see cref="WindowsClipboard"/>): Avalonia's clipboard goes through
+	/// COM/OLE there, which crashed the trimmed release every time.</summary>
+	public static async Task<bool> CopyAsync(Avalonia.Input.Platform.IClipboard? clipboard, string text)
+	{
+		try
+		{
+			if (OperatingSystem.IsWindows()) return WindowsClipboard.SetText(text);
+			if (clipboard is null) return false;
+			await clipboard.SetTextAsync(text);
+			return true;
+		}
+		catch (Exception e)
+		{
+			TrayLog.Error("Copying to the clipboard failed", e);
+			return false;
+		}
 	}
 }

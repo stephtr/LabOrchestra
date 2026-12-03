@@ -125,9 +125,8 @@ public sealed class NetworkPanel : StackPanel
 		button.IsEnabled = text is not null;
 		button.Click += async (_, _) =>
 		{
-			if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard || text is null) return;
-			await clipboard.SetTextAsync(text);
-			button.Content = "Copied";
+			if (text is null) return;
+			button.Content = await Ui.CopyAsync(TopLevel.GetTopLevel(this)?.Clipboard, text) ? "Copied" : "Could not copy";
 		};
 		return button;
 	}
