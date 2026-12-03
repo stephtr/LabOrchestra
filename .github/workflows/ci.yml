@@ -33,6 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm install -g pnpm@11
+      - uses: ./.github/actions/caches
       - name: Python package
         run: |
           pip install -e "python[dev]"
@@ -77,6 +78,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm install -g pnpm@11
+      - uses: ./.github/actions/caches
       - name: Tools of the build and the test
         run: pip install "uv==$(python -c 'import json; print(json.load(open("packaging/versions.json"))["uv"])')" -e python
       - name: Package

@@ -1,0 +1,30 @@
+name: caches
+description: Downloads that every run needs again (NuGet packages, the pnpm store, pip and uv caches). Run after the tools are set up.
+runs:
+  using: composite
+  steps:
+    - name: Where the caches are
+      id: where
+      shell: bash
+      run: |
+        echo "pnpm=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+        # uv's default cache folder (uv itself is not installed yet in every job)
+        echo "uv=$(python -c "import os, sys; from pathlib import Path; print(os.environ.get('UV_CACHE_DIR') or (Path(os.environ['LOCALAPPDATA'])/'uv'/'cache' if sys.platform == 'win32' else Path.home()/'.cache'/'uv'))")" >> "$GITHUB_OUTPUT"
+        echo "pip=$(pip cache dir)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Build.props', 'global.json') }}
+        restore-keys: nuget-${{ runner.os }}-
+    - uses: actions/cache@v4
+      with:
+        path: ${{ steps.where.outputs.pnpm }}
+        key: pnpm-${{ runner.os }}-${{ hashFiles('client/pnpm-lock.yaml') }}
+        restore-keys: pnpm-${{ runner.os }}-
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ${{ steps.where.outputs.pip }}
+          ${{ steps.where.outputs.uv }}
+        key: python-${{ runner.os }}-${{ hashFiles('python/pyproject.toml', 'packaging/versions.json') }}
+        restore-keys: python-${{ runner.os }}-
