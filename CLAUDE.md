@@ -361,7 +361,7 @@ Layered, so a Python-only device author gets a UI without touching JavaScript:
 
 ## License
 - **Decided by the author (2026-12-01: "licensing is settled"), as written below.** In the repository so far: `python/LICENSE` (Apache-2.0, for the `laborchestra` package). Added 2026-12-03: top-level GPL-3.0 `LICENSE`, `templates/LICENSE` (Apache-2.0), `LICENSING.md` (table of parts, draft wording of the plugin exception; the C# SDK already had its `LICENSE`). Still to add: final wording of the plugin exception (GPL section 7 additional permission), the CLA, the name policy.
-- Server and client **GPL-3.0** (AGPL considered: little benefit since the software runs next to the hardware, and many companies ban it; separately hosted parts may become AGPL), SDKs and templates **Apache-2.0**, **no CLA** (decided 2026-12-03). Plugin exception: code using the public SDKs may have any license, and proprietary vendor libraries may be linked. Trademark/name policy for forks.
+- Server and client **GPL-3.0** (AGPL considered: little benefit since the software runs next to the hardware, and many companies ban it; separately hosted parts may become AGPL), SDKs and templates **Apache-2.0**, **no CLA** (decided 2026-12-03). Plugin exception: code using the public SDKs may have any license, and proprietary vendor libraries may be linked. Trademark/name policy for forks: `TRADEMARK.md` (written 2026-12-03: the name and logo are not licensed; compatibility statements and references are free, a modified build needs its own name, a fork needs its own update address and keys).
 - **Vendor SDKs are not shipped**; the user installs them (e.g. PicoSDK). The plugin loads them at runtime (`NativeLibrary` resolver, searching the standard install folders) and reports a missing SDK as a clear device error with a download link. The C# API files in `server/Plugins/Picoscope/Vendor/` have a permissive license (Pico Technology) and stay, with their LICENSE.md.
 
 ## To do
@@ -381,7 +381,7 @@ What is left, by when it is needed (updated 2026-12-02; the grouping is a propos
 
 ### Before the first public release
 
-- [ ] Licensing is settled (2026-12-01); license files are in (2026-12-03, `LICENSING.md`); still to write: final wording of the plugin exception, name policy, SPDX headers in source files (not decided); no CLA (decided 2026-12-03)
+- [ ] Licensing is settled (2026-12-01); license files are in (2026-12-03, `LICENSING.md`); still to write: final wording of the plugin exception; name policy is in (`TRADEMARK.md`, 2026-12-03); no CLA and **no SPDX headers** (decided 2026-12-03)
 - [ ] Repository: `server/.env` is still on `main` (gone on `next`; the author confirms it never held real keys); secret scan including the history; ffts binaries (`legacy/server/ffts-dlls/`, also on `main`): check redistribution rights or remove; lab-specific values (paths, host names, serials, ports, IPs; not scanned systematically yet); GitHub's dependency warnings on `main`
 - [ ] New README (it describes the old version)
 - [ ] User documentation: installation, devices, procedures, widgets, network access, AI access (both ways for an operator's notebook, see MCP)

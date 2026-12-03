@@ -122,6 +122,6 @@ We follow the [Contributor Covenant](https://contributor-covenant.org/version/2.
 
 ## License
 
-Server, client and desktop apps are **GPL-3.0** ([LICENSE](LICENSE)). The SDKs (Python `laborchestra`, C# `LabOrchestra.Sdk`) and the templates are **Apache-2.0**, and drivers, plugins and widgets built on them may use any license (plugin exception). Details, including the third-party parts: [LICENSING.md](LICENSING.md). Vendor SDKs (for example PicoSDK) are not shipped; you install them yourself.
+Server, client and desktop apps are **GPL-3.0** ([LICENSE](LICENSE)). The SDKs (Python `laborchestra`, C# `LabOrchestra.Sdk`) and the templates are **Apache-2.0**, and drivers, plugins and widgets built on them may use any license (plugin exception). Details, including the third-party parts: [LICENSING.md](LICENSING.md). The name and logo are covered by [TRADEMARK.md](TRADEMARK.md). Vendor SDKs (for example PicoSDK) are not shipped; you install them yourself.
 
 © 2025–2026 LabOrchestra Developers.

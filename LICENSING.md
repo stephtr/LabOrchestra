@@ -23,8 +23,8 @@ Vendor SDKs are not shipped with LabOrchestra; install them yourself.
 
 ## Contributions
 
-A contributor license agreement is asked for from the first external contribution (text and bot to follow).
+There is no contributor license agreement: a contribution is licensed under the license of the part it changes (see the table), as is usual for open source projects.
 
 ## Name
 
-"LabOrchestra" and its logo are not covered by these licenses. A trademark and name policy for forks is to follow.
+"LabOrchestra" and its logo are not covered by these licenses; see [TRADEMARK.md](TRADEMARK.md) for what you may do with them (forks need a name of their own).
