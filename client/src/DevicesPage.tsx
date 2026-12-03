@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, DeviceEntry } from './api';
 import { DeviceDialog } from './DeviceDialog';
-import { OpenFileButtons } from './OpenFileButtons';
 import { NewDeviceDialog } from './NewDeviceDialog';
 import { EnvironmentsPanel } from './EnvironmentsPanel';
 import { AiAccessPanel } from './AiAccessPanel';
@@ -11,7 +10,7 @@ import { RemoteWorkersPanel } from './RemoteWorkersPanel';
 import { SecretsPanel } from './SecretsPanel';
 import { Header } from './Header';
 import { Section, TABLE } from './Section';
-import { Button, ErrorText, IconButton, StatusBadge } from './ui';
+import { Button, ErrorText, IconButton, MenuButton, StatusBadge } from './ui';
 import { isService, useStore } from './store';
 
 /** Add, change, restart and remove the devices of the workspace (devices.json), and manage secrets. */
@@ -65,17 +64,27 @@ export function DevicesPage() {
 											<td className="break-all font-mono text-xs text-muted">{sourceOf(id)}</td>
 											<td>
 												<div className="flex items-center justify-end">
-													{entries[id]?.file && <OpenFileButtons file={entries[id]!.file!} compact />}
-													<IconButton icon="restart" label={`Restart ${id}`} data-testid={`restart-${id}`} onClick={() => void run(api.restartDevice(id))} />
-													<IconButton icon="edit" label={`Change ${id}`} data-testid={`edit-${id}`} onClick={() => setDialog({ id })} />
-													<IconButton
-														icon="trash"
-														variant="danger"
-														label={`Remove ${id}`}
-														data-testid={`remove-${id}`}
-														onClick={() => {
-															if (window.confirm(`Remove the device "${id}" from devices.json? Its saved settings stay.`)) void run(api.removeDevice(id));
-														}}
+													{/* what is needed often is a button (stop or start, restart); the rest is under the dots */}
+													{info.status === 'stopped' ? (
+														<IconButton icon="play" label={`Start ${id}`} data-testid={`start-${id}`} onClick={() => void run(api.startDevice(id))} />
+													) : (
+														<IconButton icon="stop" label={`Stop ${id}`} data-testid={`stop-${id}`} onClick={() => void run(api.stopDevice(id))} />
+													)}
+													<IconButton icon="restart" label={`Restart ${id}`} data-testid={`restart-${id}`} disabled={info.status === 'stopped'} onClick={() => void run(api.restartDevice(id))} />
+													<MenuButton
+														label={`More for ${id}`}
+														testId={`more-${id}`}
+														menu={[
+															{ key: 'edit', label: 'Change…', icon: 'edit', testId: `edit-${id}`, onSelect: () => setDialog({ id }) },
+															...(entries[id]?.file ? [
+																{ key: 'editor', label: 'Open in editor', icon: 'code' as const, testId: `open-editor-${entries[id]!.file}`, onSelect: () => void run(api.openFile(entries[id]!.file!, 'editor')) },
+																{ key: 'folder', label: 'Show in folder', icon: 'folder' as const, testId: `open-folder-${entries[id]!.file}`, onSelect: () => void run(api.openFile(entries[id]!.file!, 'folder')) },
+															] : []),
+															{
+																key: 'remove', label: 'Remove…', icon: 'trash', danger: true, separatorBefore: true, testId: `remove-${id}`,
+																onSelect: () => { if (window.confirm(`Remove the device "${id}" from devices.json? Its saved settings stay.`)) void run(api.removeDevice(id)); },
+															},
+														]}
 													/>
 												</div>
 											</td>
@@ -99,18 +108,18 @@ export function DevicesPage() {
 						description="Instruments and the like: what the dashboards show."
 						actions={
 							<span className="flex gap-2">
-								<Button data-testid="add-device" onClick={() => setDialog({ id: null })}>Add existing…</Button>
-								<Button data-testid="new-device" variant="primary" icon="plus" onClick={() => setCreating('device')}>New device…</Button>
+								<Button data-testid="add-device" variant="primary" icon="plus" onClick={() => setDialog({ id: null })}>Add existing…</Button>
+								<Button data-testid="new-device" onClick={() => setCreating('device')}>New device…</Button>
 							</span>
 						}
 					>
-						{renderTable(deviceIds, "No devices yet. Start with “New device…”.")}
+						{renderTable(deviceIds, "No devices yet. Start with “Add existing…” (a driver or a file you have), or “New device…” for a template.")}
 					</Section>
 					<Section
 						title="Background services"
 						testId="services"
 						description="Tasks that run all the time and watch or do things, such as an uploader or a notifier. They are devices without hardware: kept off the dashboards, and restarted by themselves when their file changes."
-						actions={<Button data-testid="new-service" variant="primary" icon="plus" onClick={() => setCreating('service')}>New service…</Button>}
+						actions={<Button data-testid="new-service" onClick={() => setCreating('service')}>New service…</Button>}
 					>
 						{renderTable(serviceIds, "No services yet. “New service…” makes one from a template.")}
 					</Section>

@@ -218,6 +218,7 @@ def test_devices_can_be_managed_through_the_api(server, lab, reset_devices):
     files = lab.list_device_files()
     assert {"file": "devices/demo_pressure.py", "devices": ["broken", "pressure"]} in files
     assert all(not f["file"].startswith(("_", ".")) and f["file"].endswith(".py") for f in files)
+    assert not [f["file"] for f in files if f["file"].startswith(("procedures/", "templates/", "plugin_src/"))], "procedures and templates are not devices"
 
     described = lab.describe_device_file("devices/demo_pressure.py")
     assert described["class"] == "DemoPressure" and described["doc"].startswith("Simulated")

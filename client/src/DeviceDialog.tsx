@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Input, Segmented, Select } from './ui';
+import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, Segmented, Select } from './ui';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo } from './api';
 import { Param, Schema } from './store';
 
@@ -208,37 +208,46 @@ export function DeviceDialog({ deviceId, onClose }: { deviceId: string | null; o
 		}
 	}
 
+	// Python files and C# drivers are one kind for the person adding a device: they choose from one list, and which one it is follows from the choice
 	const KINDS = [
-		{ value: 'file', label: 'Python file', title: 'A device file of the workspace', testId: 'kind-file' },
+		{ value: 'device', label: 'Device', title: 'A Python file of the workspace, or a driver of the server or of a plugin', testId: 'kind-device' },
 		{ value: 'package', label: 'Package', title: 'A device that a Python package offers (entry point laborchestra.devices)', testId: 'kind-package' },
-		{ value: 'driver', label: 'C# driver', title: 'A driver of the server or of a plugin', testId: 'kind-driver' },
 		{ value: 'remote', label: 'Remote', title: 'The device runs in a worker on another machine, which connects with a token', testId: 'kind-remote' },
 	] as const;
+	const shownKind = kind === 'file' || kind === 'driver' ? 'device' : kind;
+	/** The choice in the one list: `file:devices/x.py` or `driver:name`. */
+	const choice = kind === 'file' ? (file ? `file:${file}` : '') : kind === 'driver' ? (driver ? `driver:${driver}` : '') : '';
+	function choose(value: string) {
+		const [which, ...rest] = value.split(':');
+		const name = rest.join(':');
+		if (which === 'driver') { setKind('driver'); setDriver(name); setFile(''); }
+		else { setKind('file'); setFile(name); setDriver(''); }
+		setSchema(null);
+	}
+	// a Python device: where its Python comes from is the file's business; the person may override it here
+	const isPython = kind === 'file' || kind === 'package';
 	return (
 		<Dialog title={editing ? `Change ${deviceId}` : 'Add a device'} testId="device-dialog" onClose={onClose}>
 			{(close) => (
 				<form className="flex min-h-0 flex-col" onSubmit={(e) => { e.preventDefault(); void save(close); }}>
 					<DialogBody>
-						{!editing && <Segmented label="Kind of device" value={kind} options={[...KINDS]} onChange={(k) => { setKind(k); setSchema(null); }} />}
+						{!editing && <Segmented label="Kind of device" value={shownKind} options={[...KINDS]} onChange={(k) => { setKind(k === 'device' ? (driver && !file ? 'driver' : 'file') : k); setSchema(null); }} />}
 						{!editing && (
 							<FormRow label="Id" htmlFor="device-id">
 								<Input id="device-id" data-testid="field-id" value={id} placeholder="e.g. vacuum_pressure" onChange={(e) => setId(e.target.value)} />
 							</FormRow>
 						)}
 						{kind === 'remote' && <p className="text-sm text-muted">The device runs in a worker on another machine. After adding it, create a token for it under “Remote workers”.</p>}
-						{kind === 'file' && (
-							<FormRow label="Device file" htmlFor="device-file">
-								<Select id="device-file" data-testid="field-file" value={file} disabled={editing} onChange={(e) => setFile(e.target.value)}>
+						{(kind === 'file' || kind === 'driver') && (
+							<FormRow label="Device" htmlFor="device-choice">
+								<Select id="device-choice" data-testid="field-device" value={choice} disabled={editing} onChange={(e) => choose(e.target.value)}>
 									<option value="">choose…</option>
-									{files.map((f) => <option key={f.file} value={f.file}>{f.file}{f.devices.length > 0 ? `  (used by ${f.devices.join(', ')})` : ''}</option>)}
-								</Select>
-							</FormRow>
-						)}
-						{kind === 'driver' && (
-							<FormRow label="Driver" htmlFor="device-driver">
-								<Select id="device-driver" data-testid="field-driver" value={driver} disabled={editing} onChange={(e) => setDriver(e.target.value)}>
-									<option value="">choose…</option>
-									{drivers.map((d) => <option key={d.driver} value={d.driver} title={d.doc ?? undefined}>{d.driver}</option>)}
+									<optgroup label="Python files of the workspace">
+										{files.map((f) => <option key={f.file} value={`file:${f.file}`}>{f.file}{f.devices.length > 0 ? `  (used by ${f.devices.join(', ')})` : ''}</option>)}
+									</optgroup>
+									<optgroup label="Drivers of the server and its plugins (C#)">
+										{drivers.map((d) => <option key={d.driver} value={`driver:${d.driver}`} title={d.doc ?? undefined}>{d.driver}</option>)}
+									</optgroup>
 								</Select>
 							</FormRow>
 						)}
@@ -278,17 +287,25 @@ export function DeviceDialog({ deviceId, onClose }: { deviceId: string | null; o
 								{Object.keys(kept).length > 0 && <p className="text-xs text-warn">Not offered by this file, kept as they are: {Object.keys(kept).join(', ')}</p>}
 							</fieldset>
 						)}
-						{(kind === 'file' || kind === 'package') && (
-							<FormRow label="Python (optional)" htmlFor="device-python">
-								<Input id="device-python" list="pythons" value={python} placeholder='a version such as "3.12", or a path' onChange={(e) => setPython(e.target.value)} />
-								<datalist id="pythons">
-									{pythons.map((p) => <option key={p.path} value={p.path}>{`${p.implementation ?? 'Python'} ${p.version}`}</option>)}
-								</datalist>
-							</FormRow>
-						)}
 						<FormRow label="Description (optional)" htmlFor="device-description">
 							<Input id="device-description" value={description} onChange={(e) => setDescription(e.target.value)} />
 						</FormRow>
+						{isPython && (schema || editing) && (
+							<details data-testid="advanced" className="group rounded-lg border border-line">
+								<summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm text-muted hover:text-ink">
+									<Icon name="chevron-right" size={14} className="transition-transform group-open:rotate-90" />
+									Advanced
+								</summary>
+								<div className="flex flex-col gap-3 border-t border-line px-3 py-3">
+									<FormRow label="Python (optional)" htmlFor="device-python" hint={kind === 'package' ? 'Empty: any Python the package runs on.' : 'Empty: the file decides (requires-python in its “# /// script” header), else Python 3.11 or newer. Use this for another version, or the path of a particular interpreter (a 32-bit one for a 32-bit vendor library).'}>
+										<Input id="device-python" list="pythons" value={python} placeholder='a version such as "3.12", or a path to an interpreter' onChange={(e) => setPython(e.target.value)} />
+										<datalist id="pythons">
+											{pythons.map((p) => <option key={p.path} value={p.path}>{`${p.implementation ?? 'Python'} ${p.version}`}</option>)}
+										</datalist>
+									</FormRow>
+								</div>
+							</details>
+						)}
 						{error && <ErrorText testId="dialog-error">{error}</ErrorText>}
 					</DialogBody>
 					<DialogFooter>

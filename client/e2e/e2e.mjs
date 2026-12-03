@@ -116,7 +116,12 @@ try {
 		pageErrors.push(e.message);
 		console.log('  pageerror', e.message);
 	});
-	const text = (testId) => page.getByTestId(testId).textContent();
+	// the less common actions of a device row are in its menu (the dots)
+const rowMenu = async (device, action) => {
+	await page.getByTestId(`more-${device}`).click();
+	await page.getByTestId(action).click();
+};
+const text = (testId) => page.getByTestId(testId).textContent();
 	const waitText = (testId, expected) =>
 		page.waitForFunction(
 			([id, exp]) => document.querySelector(`[data-testid="${id}"]`)?.textContent === exp,
@@ -250,8 +255,12 @@ try {
 	await dialog.getByTestId('field-id').waitFor();
 	assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'field-id', 'the focus is in the first field');
 	await dialog.getByTestId('field-id').fill('second_gauge');
-	await dialog.getByTestId('field-file').selectOption('devices/demo_pressure.py');
+	await dialog.getByTestId('field-device').selectOption('file:devices/demo_pressure.py');
 	await dialog.getByTestId('option-noise').waitFor(); // the form comes from the options of the file
+	// the Python of a Python device is under "Advanced" (closed), not in the way
+	assert.equal(await dialog.locator('#device-python').isVisible(), false);
+	await dialog.getByTestId('advanced').locator('summary').click();
+	await dialog.locator('#device-python').waitFor();
 	await dialog.locator('#opt-noise').fill('0');
 	await dialog.getByTestId('save-device').click();
 	await dialog.waitFor({ state: 'detached' });
@@ -261,7 +270,7 @@ try {
 
 	await page.getByTestId('add-device').click();
 	await dialog.getByTestId('field-id').fill('second_gauge');
-	await dialog.getByTestId('field-file').selectOption('devices/demo_pressure.py');
+	await dialog.getByTestId('field-device').selectOption('file:devices/demo_pressure.py');
 	await dialog.getByTestId('option-noise').waitFor();
 	await dialog.getByTestId('save-device').click();
 	await dialog.getByTestId('dialog-error').waitFor();
@@ -273,7 +282,16 @@ try {
 	await dialog.waitFor({ state: 'detached' });
 	ok('mistakes are explained in the dialog');
 
-	await page.getByTestId('edit-second_gauge').click();
+	// stop and start by hand: a stopped device stays stopped (also after a restart is asked for: it is disabled), until it is started
+	await page.getByTestId('stop-second_gauge').click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="row-status-second_gauge"]')?.textContent?.includes('stopped'));
+	assert.equal(await page.getByTestId('restart-second_gauge').isDisabled(), true);
+	await page.getByTestId('start-second_gauge').click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="row-status-second_gauge"]')?.textContent?.includes('ready'));
+	await page.getByTestId('stop-second_gauge').waitFor();
+	ok('a device can be stopped and started again by hand');
+
+	await rowMenu('second_gauge', 'edit-second_gauge');
 	await dialog.locator('#opt-noise').waitFor();
 	assert.equal(await dialog.locator('#opt-noise').inputValue(), '0'); // shows what devices.json has
 	await dialog.locator('#opt-noise').fill('0.25');
@@ -294,7 +312,7 @@ try {
 	ok('secrets: set (value not shown) and deleted');
 
 	page.once('dialog', (d) => d.accept());
-	await page.getByTestId('remove-second_gauge').click();
+	await rowMenu('second_gauge', 'remove-second_gauge');
 	await page.getByTestId('row-second_gauge').waitFor({ state: 'detached' });
 	assert.ok(!('second_gauge' in devicesFile()) && 'pressure' in devicesFile());
 	ok('device removed');
@@ -332,7 +350,7 @@ try {
 	await waitText('row-status-gen_one', 'ready');
 	ok('new device from a template: file written, registered, running simulated');
 	page.once('dialog', (d) => d.accept());
-	await page.getByTestId('remove-gen_one').click();
+	await rowMenu('gen_one', 'remove-gen_one');
 	await page.getByTestId('row-gen_one').waitFor({ state: 'detached' });
 
 	// a device that runs on another machine: added without a file, a token for its worker
@@ -358,7 +376,7 @@ try {
 	await tokenRow.waitFor({ state: 'detached' });
 	ok('remote worker: device without file, token shown once (hashed on disk), revoked');
 	page.once('dialog', (d) => d.accept());
-	await page.getByTestId('remove-far_gauge').click();
+	await rowMenu('far_gauge', 'remove-far_gauge');
 	await page.getByTestId('row-far_gauge').waitFor({ state: 'detached' });
 
 	await page.getByTestId('environments').waitFor();
@@ -367,8 +385,7 @@ try {
 
 	// the simulated oscilloscope: a C# driver, added through the dialog, shown with its own widget
 	await page.getByTestId('add-device').click();
-	await dialog.getByTestId('kind-driver').click();
-	await dialog.getByTestId('field-driver').selectOption('simulated_oscilloscope');
+	await dialog.getByTestId('field-device').selectOption('driver:simulated_oscilloscope'); // Python files and drivers are in one list
 	await dialog.getByTestId('field-id').fill('scope');
 	await dialog.getByTestId('option-noise').waitFor(); // the options of the driver
 	await dialog.getByTestId('save-device').click();
@@ -382,7 +399,15 @@ try {
 	assert.equal(await canvas.getAttribute('data-mode'), 'fft');
 	assert.equal(await canvas.getAttribute('data-channels'), '0,1');
 	const blue = () => canvas.evaluate((el) => {
-		const d = el.getContext('2d').getImageData(0, 0, el.width, el.height).data;
+		// the traces are on the WebGL canvas below the axes: both pictures together
+		const both = document.createElement('canvas');
+		both.width = el.width;
+		both.height = el.height;
+		const context = both.getContext('2d');
+		const glCanvas = document.querySelector('[data-testid="osc-gl"]');
+		if (glCanvas.width) context.drawImage(glCanvas, 0, 0);
+		context.drawImage(el, 0, 0);
+		const d = context.getImageData(0, 0, both.width, both.height).data;
 		let n = 0;
 		for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 150 && d[i] < 100) n++; // the colour of channel 1
 		return n;
@@ -448,6 +473,16 @@ try {
 	await canvas.dblclick();
 	await page.waitForFunction((r) => document.querySelector('[data-testid="osc-range"]')?.textContent === r, full);
 	ok(`zoom asks the server for the range (${zoomed}) and double click goes back (${full})`);
+
+	// the wheel over a vertical axis zooms that axis (not the time axis), a double click on it goes back
+	const plotBox = await canvas.boundingBox();
+	await page.mouse.move(plotBox.x + 30, plotBox.y + plotBox.height / 2);
+	await page.mouse.wheel(0, -300);
+	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]')?.dataset.yZoomed !== '' && document.querySelector('[data-testid="osc-canvas"]')?.dataset.yZoomed !== undefined);
+	assert.equal(await page.getByTestId('osc-range').textContent(), full, 'the other axis is untouched');
+	await page.mouse.dblclick(plotBox.x + 30, plotBox.y + plotBox.height / 2);
+	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]')?.dataset.yZoomed === '');
+	ok('the wheel over the vertical axis zooms it, a double click on the axis resets it');
 
 	await page.getByTestId('osc-run').click();
 	await page.getByRole('button', { name: 'Start' }).waitFor();
@@ -1439,10 +1474,10 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('service-warning').click(); // takes you to where it can be dealt with
 	await page.getByTestId('services').getByTestId('row-crashing').waitFor();
 	page.once('dialog', (d) => d.accept());
-	await page.getByTestId('remove-crashing').click();
+	await rowMenu('crashing', 'remove-crashing');
 	await page.getByTestId('service-warning').waitFor({ state: 'detached' });
 	page.once('dialog', (d) => d.accept());
-	await page.getByTestId('remove-gauge_upload').click();
+	await rowMenu('gauge_upload', 'remove-gauge_upload');
 	await page.getByTestId('row-gauge_upload').waitFor({ state: 'detached' });
 	ok('background services: own section, off the dashboards, a warning in the header when one fails');
 

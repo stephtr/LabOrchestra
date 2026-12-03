@@ -38,6 +38,7 @@ public sealed class WorkerSupervisor(
 	private readonly Dictionary<string, DateTime> _loaded = new(); // the time of the file each worker started from
 	private readonly HashSet<string> _held = new(); // devices that run in an editor: no worker of ours, and nothing restarts them
 	private readonly HashSet<string> _suspended = new(); // devices that are stopped for a moment (their plugin is replaced)
+	private readonly HashSet<string> _stopped = new(); // devices that somebody stopped by hand: they stay so until started (not saved: a server start starts all)
 	private CancellationToken _stop;
 	private bool _waitingForRecording;
 
@@ -62,7 +63,7 @@ public sealed class WorkerSupervisor(
 		log.LogInformation("All workers stopped");
 	}
 
-	private bool IsHeldCore(string id) { lock (_held) return _held.Contains(id) || _suspended.Contains(id); }
+	private bool IsHeldCore(string id) { lock (_held) return _held.Contains(id) || _suspended.Contains(id) || _stopped.Contains(id); }
 
 	public bool IsHeld(string id) => IsHeldCore(id);
 
@@ -112,7 +113,7 @@ public sealed class WorkerSupervisor(
 			foreach (var id in ids)
 			{
 				if (!_runners.TryGetValue(id, out var runner)) continue;
-				lock (_held) if (_held.Contains(id) || !_suspended.Add(id)) continue;
+				lock (_held) if (_held.Contains(id) || _stopped.Contains(id) || !_suspended.Add(id)) continue;
 				await StopRunnerAsync(id);
 				var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stop);
 				_runners[id] = new Runner(runner.Config, runner.Signature, cancel, Task.Run(() => SuperviseHeldAsync(id, cancel.Token, message), CancellationToken.None));
@@ -202,7 +203,7 @@ public sealed class WorkerSupervisor(
 			var wanted = workspace.Devices;
 			foreach (var id in _runners.Keys.Except(wanted.Keys).ToList())
 			{
-				lock (_held) { _held.Remove(id); _suspended.Remove(id); }
+				lock (_held) { _held.Remove(id); _suspended.Remove(id); _stopped.Remove(id); }
 				registry.SetHeld(id, false);
 				await StopRunnerAsync(id);
 				registry.Remove(id);
@@ -222,6 +223,50 @@ public sealed class WorkerSupervisor(
 			}
 		}
 		finally { _gate.Release(); }
+	}
+
+	/// <summary>Stops a device by hand (its worker ends, nothing restarts it, not even a changed file or a changed configuration) until
+	/// <see cref="StartAsync"/>. False: there is no such device. The state is not saved: when the server starts, every device starts.</summary>
+	public async Task<bool> StopAsync(string id)
+	{
+		await _gate.WaitAsync();
+		try
+		{
+			if (!_runners.TryGetValue(id, out var runner)) return false;
+			if (IsHeldCore(id)) throw new InvalidOperationException($"The device '{id}' is in an editor or being replaced: end that first");
+			logs.Add($"device:{id}", "INFO", "supervisor", "Stopped by hand");
+			lock (_held) _stopped.Add(id);
+			await StopRunnerAsync(id);
+			var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stop);
+			_runners[id] = new Runner(runner.Config, runner.Signature, cancel, Task.Run(() => SuperviseStoppedAsync(id, cancel.Token), CancellationToken.None));
+			return true;
+		}
+		finally { _gate.Release(); }
+	}
+
+	/// <summary>Starts a device that was stopped by hand. False: there is no such device (a device that runs is left alone).</summary>
+	public async Task<bool> StartAsync(string id)
+	{
+		await _gate.WaitAsync();
+		try
+		{
+			if (!_runners.TryGetValue(id, out var runner)) return false;
+			lock (_held) if (!_stopped.Remove(id)) return true;
+			logs.Add($"device:{id}", "INFO", "supervisor", "Started by hand");
+			await StopRunnerAsync(id);
+			// what devices.json says now (it may have changed while the device was stopped)
+			if (workspace.Devices.TryGetValue(id, out var device)) StartRunner(id, device, SignatureOf(device));
+			else registry.Remove(id);
+			return true;
+		}
+		finally { _gate.Release(); }
+	}
+
+	private async Task SuperviseStoppedAsync(string id, CancellationToken stop)
+	{
+		registry.Declare(id);
+		registry.SetStatus(id, "stopped"); // no text: it is not an error (the field for the message is shown in red)
+		try { await Task.Delay(Timeout.Infinite, stop); } catch (OperationCanceledException) { }
 	}
 
 	public async Task<bool> RestartAsync(string id)
