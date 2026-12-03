@@ -2,6 +2,7 @@ import { createContext, ReactNode, useContext, useEffect, useLayoutEffect, useMe
 import { Group, Panel, Separator, useGroupRef } from 'react-resizable-panels';
 import {
 	addMain,
+	allWidgets,
 	addToArea,
 	areas,
 	findWidget,
@@ -37,6 +38,7 @@ import { navigate, navigateSliding, usePath } from './router';
 import { useProcedures } from './presets';
 import { DeviceInfo, deleteView, isService, saveView, useStore } from './store';
 import { DeviceCard } from './DeviceCard';
+import { RecordingControls } from './compact';
 import { OscilloscopeWidget } from './OscilloscopeWidget';
 import { COMPACT_HEIGHT, runtimeWidgetsReady, useWidgetDefs, widgetDef, WidgetDef } from './widgets';
 
@@ -1173,6 +1175,8 @@ export function Dashboard() {
 		<DockContext.Provider value={dockApi}>
 		<DashboardContext.Provider value={ctx}>
 			<Header
+				// the recording bar is always at hand, except while the layout is edited, or when the view has a recording widget of its own
+				recording={!editing && !allWidgets(shown).some((w) => w.type === 'recording') ? <RecordingControls inHeader /> : undefined}
 				actions={
 					<>
 						{error && <span role="alert" className="text-xs text-bad">{error}</span>}

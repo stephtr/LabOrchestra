@@ -43,10 +43,13 @@ export function useRecordingTime(): string | null {
 }
 
 /** The one bar of every page: logo, pages, what the page puts there (the views), and what is always worth knowing (recording, connection). */
-export function Header({ children, actions }: { children?: ReactNode; actions?: ReactNode }) {
+/** `recording`: controls that replace the small recording indicator (the dashboard's recording bar). */
+export function Header({ children, actions, recording: recordingControls }: { children?: ReactNode; actions?: ReactNode; recording?: ReactNode }) {
 	const { connection, recording, runs, devices, info } = useStore();
 	const failing = Object.entries(devices).filter(([, d]) => isService(d) && (d.status === 'error' || d.status === 'degraded'));
-	const running = Object.values(runs).filter(runIsActive);
+	// a timed recording is what the recording bar shows (its time left on the stop button): no chip of its own, also not in the moments
+	// before its recording has started and after it has stopped, while the run starts and ends (that was a green flash)
+	const running = Object.values(runs).filter((r) => runIsActive(r) && !(recordingControls && r.procedure === 'timed_recording'));
 	const time = useRecordingTime();
 	const network = networkWarning(useNetwork());
 	return (
@@ -56,8 +59,13 @@ export function Header({ children, actions }: { children?: ReactNode; actions?: 
 				<img src={logoDark} alt="LabOrchestra" className="hidden h-7 dark:block" />
 			</a>
 			{children}
-			<span className="flex-1" />
-			{time && (
+			{recordingControls ? (
+				// centred in the room between the page's own part (the tabs) and the rest; a container, so the bar can fold up as the room gets less
+				<div className="@container flex min-w-52 flex-1 justify-center">{recordingControls}</div>
+			) : (
+				<span className="flex-1" />
+			)}
+			{time && !recordingControls && (
 				<span data-testid="recording-indicator" className="inline-flex items-center gap-1.5 rounded-md bg-bad/10 px-2 py-1 text-sm tabular-nums text-bad" title={`Recording “${recording.name}”`}>
 					<Icon name="record" size={12} className="animate-pulse motion-reduce:animate-none" /> {time}
 				</span>

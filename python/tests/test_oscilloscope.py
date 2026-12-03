@@ -96,8 +96,31 @@ def test_the_time_trace_has_the_amplitude_and_length_of_the_signal(lab):
         frame = frame_with(frames, lambda f: f.meta["mode"] == "time")
     _, values = spectra(frame)
     assert abs(frame.meta["x_max"] - 8191 / 2e6) < 1e-9  # the length of an FFT block
-    assert 0.36 < values[0].max() < 0.44 and -0.44 < values[0].min() < -0.36  # 0.4 x range 1 V
+    assert 0.30 < values[0].max() < 0.34 and -0.34 < values[0].min() < -0.30  # 0 dBm into 50 ohm: 316 mV peak, whatever the range
+    # the level meter's peak (volts) is the largest |sample| of the last 0.1 to 0.2 s: the amplitude
+    assert 0.30 < frame.meta["peaks"][0] < 0.34
     lab.osc.set_display_mode("fft")
+
+
+def test_the_level_meter_remembers_a_clipped_signal(lab):
+    """The tone (316 mV peak) in a 200 mV range is clipped: the frames say since when, so the meter stays red a while; a new range forgets it."""
+    with lab.stream("osc", "display", NO_DECIMATION) as frames:
+        assert frame_with(frames, lambda f: True).meta["clipped_ago"][0] is None  # 316 mV in 1 V: not clipped
+        try:
+            lab.osc.set_range(0, 200)
+            # (the peak covers the last 0.1 to 0.2 s: the frame after the old window has gone)
+            frame = frame_with(frames, lambda f: f.meta["clipped_ago"][0] is not None and f.meta["peaks"][0] < 0.21)
+            assert frame.meta["clipped_ago"][0] < 1 and abs(frame.meta["peaks"][0] - 0.2) < 0.01  # clipped at the range
+            lab.osc.set_channel_active(0, False)
+            lab.osc.set_channel_active(0, True)
+            frame = frame_with(frames, lambda f: True)
+            assert frame.meta["clipped_ago"][0] is None or frame.meta["clipped_ago"][0] < 0.5, "switched off and on: the old clip is forgotten"
+            lab.osc.set_range(0, 1000)
+            frame = frame_with(frames, lambda f: f.meta["peaks"][0] > 0.3)
+            assert frame.meta["clipped_ago"][0] is None, "a new range starts without the clip of the old one"
+        finally:
+            lab.osc.set_range(0, 1000)
+            lab.osc.set_channel_active(0, True)
 
 
 def test_controls_change_the_pipeline_and_mistakes_are_explained(lab):
@@ -159,7 +182,7 @@ def test_a_recording_has_the_channels_as_continuous_npy_files(osc_server, lab):
     c1, c2 = rec.channel("osc", 1), rec.channel("osc", 2)
     assert c1.dtype == np.float32 and len(c1) == len(c2)
     assert 1.2 * 2e6 < len(c1) < (seconds + 0.2) * 2e6  # about as many samples as the time at 2 MS/s
-    assert 0.36 < np.abs(c1[:100000]).max() < 0.44
+    assert 0.30 < np.abs(c1[:100000]).max() < 0.34  # 316 mV peak
 
     # continuous: no gaps, so a clean spectral line (a gap would smear it)
     spectrum = np.abs(np.fft.rfft(np.asarray(c1[:1 << 18]) * np.hanning(1 << 18))) ** 2
@@ -314,7 +337,7 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         osc.stop()
         return dict(osc.state)
 
-    kept = ["display_mode", "fft_frequency", "fft_length", "fft_window_function", "fft_averaging_mode", "fft_averaging_duration_ms"]
+    kept = ["display_mode", "fft_frequency", "fft_length", "fft_window_function", "fft_averaging_duration_ms"]
     before = server_run(change)
     file = data / "settings" / "osc.json"
     assert file.is_file()
@@ -323,6 +346,7 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         wait_for(lambda: lab.osc.state["running"], 20, "started by itself again (auto_start), whatever it did before")
         state = lab.osc.state
         assert {k: state[k] for k in kept} == {k: before[k] for k in kept}
+        assert state["fft_averaging_mode"] == "prefer-data", "the averaging mode is not restored (the dashboard no longer offers it)"
         settings = lambda channels: [(c["channel_active"], c["range_in_millivolts"], c["coupling"]) for c in channels]
         assert settings(state["channels"]) == settings(before["channels"])
         assert state["sample_rate"] == 5e6, "and acquires with them"

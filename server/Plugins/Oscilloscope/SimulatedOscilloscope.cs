@@ -53,12 +53,15 @@ public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscillosco
 			{
 				if (!settings[c].ChannelActive) continue;
 				var frequency = Math.Min(tone * (c + 1), rate / 4);
-				var amplitude = tone > 0 ? 0.4 * settings[c].Volts * volume : 0; // 0 dBm: 40 % of the range; the power is relative here
-				var noise = Options.Noise * settings[c].Volts;
+				// a real signal has its own voltage, whatever the range: 0 dBm into 50 ohm is 316 mV peak (sqrt(2 * 50 ohm * 1 mW)), and a range that
+				// is too small clips it, as the hardware does (so that the level meter and the range behave as with a real scope)
+				var amplitude = tone > 0 ? Math.Sqrt(2 * 50 * 1e-3) * volume : 0;
+				var range = settings[c].Volts;
+				var noise = Options.Noise * range;
 				for (var i = 0; i < block; i++)
 				{
 					var gauss = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
-					samples[i] = (float)(amplitude * Math.Sin(2 * Math.PI * frequency * (position + i) / rate) + noise * gauss);
+					samples[i] = (float)Math.Clamp(amplitude * Math.Sin(2 * Math.PI * frequency * (position + i) / rate) + noise * gauss, -range, range);
 				}
 				sink.Write(c, samples);
 			}

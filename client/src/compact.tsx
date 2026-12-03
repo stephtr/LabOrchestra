@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { formatNumber, parseFrequency } from './format';
 import { useRecordingTime } from './Header';
@@ -158,8 +158,17 @@ export function PolarimeterWidget(p: WidgetProps) {
 	);
 }
 
-/** Start and stop a recording, take a snapshot: the recording of the whole server, not of one device. */
-export function RecordingWidget({ props }: WidgetProps) {
+/** The name typed for the next recording, shared by every recording bar of the page (the widget and the header's), so that both show the same. */
+let draftName = '';
+const draftListeners = new Set<() => void>();
+function useDraftName(): [string, (v: string) => void] {
+	const name = useSyncExternalStore((l) => { draftListeners.add(l); return () => draftListeners.delete(l); }, () => draftName);
+	return [name, (v) => { draftName = v; draftListeners.forEach((l) => l()); }];
+}
+
+/** Start and stop a recording, take a snapshot: the recording of the whole server, not of one device.
+ * `inHeader`: the compact form of the dashboard's header (32 px, no folder button; its test ids start with `header-`). */
+export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) {
 	const { recording, runs } = useStore();
 	const timed = timedPresets(usePresets()?.presets ?? []);
 	// a recording of the shipped timed recording: how long it still takes
@@ -167,18 +176,18 @@ export function RecordingWidget({ props }: WidgetProps) {
 	const total = typeof timedRun?.params.duration_s === 'number' ? timedRun.params.duration_s : null;
 	const left = total !== null && timedRun?.progress?.total ? Math.max(0, Math.ceil(total * (1 - timedRun.progress.done / timedRun.progress.total))) : null;
 	const numbered = recording.numbering === true;
-	const recordFor = async (id: string) => {
-		try {
-			await api.runPreset(id, name.trim() ? { name: name.trim() } : {});
-			setError(null);
-		} catch (e) {
-			setError((e as Error).message);
-		}
-	};
-	const [name, setName] = useState('');
+	const [name, setName] = useDraftName();
 	const [error, setError] = useState<string | null>(null);
 	const [choosingFolder, setChoosingFolder] = useState(false);
 	const time = useRecordingTime();
+	const id = (testId: string) => (inHeader ? `header-${testId}` : testId);
+	const h = inHeader ? '!h-8' : '!h-9';
+	// in the header the bar folds up with the room it has: first the button texts go, then the name field.
+	// Only `@max-…:hidden`, no plain `hidden` that a wider container shows again: the server's stylesheet comes after the page's, and its plain
+	// `hidden` would win over the container rule of the page's sheet (that was the bar folded up on a wide screen).
+	// While recording the stop button (time, time left) and the delete button take more room than Record, so the steps come earlier then.
+	// The widths are what the bar needs at each step (name field 176 px; Snapshot 106 or 40; Record ▾ 122 or 68; stop ~130, delete 32).
+	const label = (text: string) => (inHeader ? <span className={recording.active ? '@max-[479px]:hidden' : '@max-[419px]:hidden'}>{text}</span> : text);
 	const call = async (method: string, ...args: unknown[]) => {
 		try {
 			await invokeHub(method, ...args);
@@ -187,51 +196,71 @@ export function RecordingWidget({ props }: WidgetProps) {
 			setError(e instanceof Error ? e.message : String(e));
 		}
 	};
+	const recordFor = async (preset: string) => {
+		try {
+			await api.runPreset(preset, name.trim() ? { name: name.trim() } : {});
+			setError(null);
+		} catch (e) {
+			setError((e as Error).message);
+		}
+	};
+	const start = () => void call('start_recording', name.trim(), null);
+	const canStart = numbered || !!name.trim();
 	return (
-		<Tile label="Recording" testId="recording-widget" problem={error}>
-			<div className="flex items-center gap-1">
-				<Input
-					data-testid="recording-name"
-					aria-label="Filename"
-					placeholder={numbered ? 'Filename (numbered)' : 'Filename'}
-					className="!h-7 w-28"
-					value={recording.active ? (recording.name ?? '') : name}
-					disabled={recording.active}
-					onChange={(e) => setName(e.target.value)}
-				/>
+		<div
+			data-testid={id('recording-widget')}
+			title={error ?? undefined}
+			className={inHeader ? `flex items-center gap-1.5 rounded-lg ${error ? 'outline outline-1 outline-warn' : ''}` : `flex h-full items-center gap-1.5 rounded-lg border bg-panel px-1.5 ${error ? 'border-warn' : 'border-line'}`}
+		>
+			<Input
+				data-testid={id('recording-name')}
+				aria-label="Filename"
+				placeholder={numbered ? 'Filename (numbered)' : 'Filename'}
+				className={inHeader ? `${h} w-44 !rounded-lg ${recording.active ? '@max-[399px]:hidden' : '@max-[299px]:hidden'}` : `${h} min-w-24 flex-1 !rounded-lg !px-3`}
+				value={recording.active ? (recording.name ?? '') : name}
+				disabled={recording.active}
+				title={recording.active ? `Recording “${recording.name}”` : undefined}
+				onChange={(e) => setName(e.target.value)}
+				onKeyDown={(e) => { if (e.key === 'Enter' && !recording.active && canStart) start(); }}
+			/>
+			<span className="inline-flex shrink-0 gap-px">
+				{/* while recording no snapshot: the recording has it all */}
+				{!recording.active && <Button className={`${h} !rounded-r-none !px-3`} icon="camera" data-testid={id('snapshot')} title="Snapshot" disabled={!canStart} onClick={() => call('snapshot', name.trim() || (numbered ? '' : recording.name), null)}>{label('Snapshot')}</Button>}
 				{recording.active ? (
 					<>
-						<Button className="!h-7 !bg-bad/15 !px-2 tabular-nums !text-bad" icon="stop" data-testid="record-stop" title={left === null ? 'Stop the recording' : `Stops by itself in ${left} s; stop it now`} onClick={() => call('stop_recording')}>
+						<Button className={`${h} !min-w-[6.5rem] !rounded-r-none !px-3 tabular-nums`} icon="stop" data-testid={id('record-stop')} title={left === null ? 'Stop the recording' : `Stops by itself in ${left} s; stop it now`} onClick={() => call('stop_recording')}>
 							{time}
-							{left !== null && <span data-testid="record-left" className="text-xs opacity-75">−{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>}
+							{left !== null && <span data-testid={id('record-left')} className="text-xs opacity-75">−{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>}
 						</Button>
-						<IconButton className="!size-7" icon="trash" variant="danger" label="Stop and delete the recording" data-testid="record-discard" onClick={() => window.confirm('Stop and delete this recording?') && call('abort_recording', true)} />
+						<IconButton className={`${h} ${inHeader ? '!w-8' : '!w-9'} !rounded-l-none !bg-bad !text-white hover:!bg-bad/85`} icon="trash" variant="danger" label="Stop and delete the recording" data-testid={id('record-discard')} onClick={() => window.confirm('Stop and delete this recording?') && call('abort_recording', true)} />
 					</>
+				) : timed.length > 0 ? (
+					<SplitButton
+						size={inHeader ? 'md' : 'lg'}
+						joinedLeft
+						icon="record"
+						testId={id('record-start')}
+						title="Record"
+						disabled={!canStart}
+						onClick={start}
+						menuLabel="Record for a set time"
+						menuTestId={id('record-for')}
+						menu={timed.map((p) => ({ key: p.id, label: p.title, icon: 'timer', testId: id(`record-for-${p.id}`), onSelect: () => void recordFor(p.id) }))}
+					>
+						{label('Record')}
+					</SplitButton>
 				) : (
-					<>
-						{timed.length > 0 ? (
-							<SplitButton
-								icon="record"
-								testId="record-start"
-								disabled={!numbered && !name.trim()}
-								onClick={() => call('start_recording', name.trim(), null)}
-								menuLabel="Record for a set time"
-								menuTestId="record-for"
-								menu={timed.map((p) => ({ key: p.id, label: p.title, icon: 'timer', testId: `record-for-${p.id}`, onSelect: () => void recordFor(p.id) }))}
-							>
-								Record
-							</SplitButton>
-						) : (
-							<Button className="!h-7 !px-2" icon="record" data-testid="record-start" disabled={!numbered && !name.trim()} onClick={() => call('start_recording', name.trim(), null)}>Record</Button>
-						)}
-					</>
+					<Button className={`${h} !rounded-l-none !px-3`} icon="record" data-testid={id('record-start')} title="Record" disabled={!canStart} onClick={start}>{label('Record')}</Button>
 				)}
-				<IconButton className="!size-7" icon="camera" variant="default" label="Snapshot" data-testid="snapshot" disabled={!numbered && !name.trim() && !recording.active} onClick={() => call('snapshot', name.trim() || (numbered ? '' : recording.name), null)} />
-				<IconButton className="!size-7" icon="folder" label="Recording folder" data-testid="record-folder" onClick={() => setChoosingFolder(true)} />
-			</div>
+			</span>
+			{!inHeader && <IconButton className="!size-9" icon="folder" label="Recording folder" data-testid="record-folder" onClick={() => setChoosingFolder(true)} />}
 			{choosingFolder && <RecordingFolderDialog onClose={() => setChoosingFolder(false)} />}
-		</Tile>
+		</div>
 	);
+}
+
+export function RecordingWidget(_: WidgetProps) {
+	return <RecordingControls />;
 }
 
 type Pump = {
