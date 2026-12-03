@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Numerics;
 using System.Diagnostics;
 using System.Text.Json;
 using LabOrchestra.Sdk;
@@ -94,6 +96,15 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	private int[] _acquired = [];
 	private float[][] _trace = [];
 	private long[] _traceWritten = [];
+	// the level meter: the largest |sample| per channel in the current and the previous window of 0.1 s (volts)
+	private float[] _peakNow = [];
+	private float[] _peakLast = [];
+	private long[] _peakSamples = [];
+	private const double PeakWindowSeconds = 0.1;
+	// when the signal last reached the range (clipped), per channel (Stopwatch ticks, 0 = never since the start): the meter stays red a while
+	private long[] _clippedAt = [];
+	private float[] _rangeVolts = [];
+	private const double ClipThreshold = 0.99;
 	private volatile bool[] _active = [];
 	private readonly object _storeLock = new();
 	private readonly object _traceLock = new();
@@ -158,6 +169,11 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		_recordingRings = Enumerable.Range(0, channels).Select(_ => new NativeRing(Options.RecordingRingSamples)).ToArray();
 		_trace = Enumerable.Range(0, channels).Select(_ => new float[TraceCapacity]).ToArray();
 		_traceWritten = new long[channels];
+		_peakNow = new float[channels];
+		_peakLast = new float[channels];
+		_peakSamples = new long[channels];
+		_clippedAt = new long[channels];
+		_rangeVolts = new float[channels];
 		_acquired = new int[channels];
 		_active = new bool[channels];
 		Update(s =>
@@ -169,7 +185,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		RebuildFft(Read(s => s.FftLength), Read(s => s.FftWindowFunction));
 		_preferDisplay = Read(s => s.FftAveragingMode) == "prefer-display";
 		_averagingMs = Read(s => s.FftAveragingDurationMs);
-		for (var c = 0; c < channels; c++) _active[c] = Read(s => s.Channels[c].ChannelActive);
+		for (var c = 0; c < channels; c++) (_active[c], _rangeVolts[c]) = Read(s => (s.Channels[c].ChannelActive, s.Channels[c].RangeInMillivolts / 1000f));
 		Streams.Register("display", new DisplaySource(this));
 	}
 
@@ -234,7 +250,8 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		});
 		Restore("fft_length", saved, v => SetFftBinCount(v.GetInt32()));
 		Restore("fft_window_function", saved, v => SetFftWindowFunction(v.GetString()!));
-		Restore("fft_averaging_mode", saved, v => SetAveragingMode(v.GetString()!));
+		// fft_averaging_mode is not restored: the dashboard no longer offers it, so a saved "prefer-display" would stay without anyone seeing it
+		// ("prefer-data", the precise mode, is fast enough; the action stays for scripts)
 		Restore("fft_averaging_duration_ms", saved, v => SetFftAveragingDuration(v.GetInt32()));
 		Restore("display_mode", saved, v => SetDisplayMode(v.GetString()!));
 		Restore("channels", saved, list =>
@@ -306,12 +323,15 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	{
 		if (rangeInMillivolts <= 0) throw new ArgumentException("The range must be positive");
 		Update(s => s.Channels[CheckChannel(channel)].RangeInMillivolts = rangeInMillivolts);
+		_rangeVolts[channel] = rangeInMillivolts / 1000f;
+		_clippedAt[channel] = 0; // a new range: what clipped before says nothing about it
 		ApplyChannel(channel);
 	}
 
 	[Action]
 	public void SetChannelActive(int channel, bool active)
 	{
+		_clippedAt[CheckChannel(channel)] = 0; // switched off (or on): the meter starts afresh
 		CheckChannel(channel);
 		Update(s => s.Channels[channel].ChannelActive = active);
 		_active[channel] = active;
@@ -423,6 +443,10 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	private void Begin(double sampleIntervalSeconds)
 	{
 		_dt = sampleIntervalSeconds;
+		Array.Clear(_peakNow);
+		Array.Clear(_peakLast);
+		Array.Clear(_peakSamples);
+		Array.Clear(_clippedAt);
 		Update(s => s.SampleRate = 1 / sampleIntervalSeconds);
 		_began.TrySetResult();
 	}
@@ -436,6 +460,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			_rings[channel].Write(samples);
 			Update(s => s.Overruns++);
 		}
+		Peak(channel, samples);
 		lock (_traceLock)
 		{
 			var trace = _trace[channel];
@@ -544,6 +569,32 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	}
 
 	// --- the display stream --------------------------------------------------------------------------------------
+	/// <summary>The level meter: the largest |sample| of the block joins the current window; a full window becomes the previous one.
+	/// One pass over the block with SIMD (the samples are touched anyway for the rings).</summary>
+	private void Peak(int channel, ReadOnlySpan<float> samples)
+	{
+		var max = 0f;
+		var i = 0;
+		if (Vector.IsHardwareAccelerated && samples.Length >= Vector<float>.Count)
+		{
+			var acc = Vector<float>.Zero;
+			var vectors = MemoryMarshal.Cast<float, Vector<float>>(samples);
+			foreach (var v in vectors) acc = Vector.Max(acc, Vector.Abs(v));
+			for (var k = 0; k < Vector<float>.Count; k++) max = Math.Max(max, acc[k]);
+			i = vectors.Length * Vector<float>.Count;
+		}
+		for (; i < samples.Length; i++) max = Math.Max(max, Math.Abs(samples[i]));
+		_peakNow[channel] = Math.Max(_peakNow[channel], max);
+		if (max >= ClipThreshold * _rangeVolts[channel]) _clippedAt[channel] = Stopwatch.GetTimestamp();
+		_peakSamples[channel] += samples.Length;
+		if (_dt > 0 && _peakSamples[channel] >= PeakWindowSeconds / _dt)
+		{
+			_peakLast[channel] = _peakNow[channel];
+			_peakNow[channel] = 0;
+			_peakSamples[channel] = 0;
+		}
+	}
+
 	private sealed class DisplaySource(OscilloscopeBase<TOptions> owner) : IStreamSource
 	{
 		public long LatestSequence => Interlocked.Read(ref owner._version);
@@ -610,6 +661,10 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			["mode"] = mode, ["x_min"] = xMin, ["x_max"] = xMax, ["x_min_decimated"] = decimatedMin, ["x_max_decimated"] = decimatedMax,
 			["length"] = columns[0].Length, ["channels"] = channels.Cast<object?>().ToList(), ["envelope"] = envelope,
 			["sample_rate"] = 1 / _dt, ["fft_length"] = _n, ["running"] = Read(s => s.Running),
+			// the largest |sample| of the last 0.1 to 0.2 s per channel (volts), for the level meter beside the channel buttons
+			["peaks"] = channels.Select(c => (object?)(double)Math.Max(_peakNow[c], _peakLast[c])).ToList(),
+			// seconds since the signal last reached the range (null: not since the start or the last change of the range)
+			["clipped_ago"] = channels.Select(c => _clippedAt[c] == 0 ? null : (object?)Stopwatch.GetElapsedTime(_clippedAt[c]).TotalSeconds).ToList(),
 		}, bytes);
 	}
 

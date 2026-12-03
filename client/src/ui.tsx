@@ -27,8 +27,12 @@ export type MenuItem = { key: string; label: ReactNode; icon?: IconName; hint?: 
 
 /** A button with an arrow beside it that opens a menu (the main action is one click, the others are one choice away). The menu is a child of the
  *  page's body, so that no strip or pane clips it, and it closes on a click elsewhere, on Escape and when the page moves. */
-export function SplitButton({ children, icon, variant = 'default', onClick, disabled, title, testId, menu, menuLabel, menuTestId, className = '' }: {
+export function SplitButton({ children, icon, variant = 'default', onClick, disabled, title, testId, menu, menuLabel, menuTestId, className = '', size = 'sm', joinedLeft = false }: {
 	children: ReactNode;
+	/** Height: 28 (sm), 32 (md, like the header's buttons) or 36 px (lg, a bar of its own). */
+	size?: 'sm' | 'md' | 'lg';
+	/** Square left corners: another button sits directly before it. */
+	joinedLeft?: boolean;
 	icon?: IconName;
 	variant?: Variant;
 	onClick: () => void;
@@ -80,7 +84,7 @@ export function SplitButton({ children, icon, variant = 'default', onClick, disa
 	}, [open]);
 	return (
 		<span ref={box} className={`inline-flex ${className}`}>
-			<Button variant={variant} icon={icon} data-testid={testId} disabled={disabled} title={title} className="!h-7 !rounded-r-none !px-3" onClick={onClick}>{children}</Button>
+			<Button variant={variant} icon={icon} data-testid={testId} disabled={disabled} title={title} className={`${{ sm: '!h-7', md: '!h-8', lg: '!h-9' }[size]} !px-3 !rounded-r-none ${joinedLeft ? '!rounded-l-none' : ''}`} onClick={onClick}>{children}</Button>
 			<button
 				type="button"
 				data-split-arrow
@@ -89,7 +93,7 @@ export function SplitButton({ children, icon, variant = 'default', onClick, disa
 				title={menuLabel}
 				aria-haspopup="menu"
 				aria-expanded={open}
-				className={`${BASE} h-7 w-6 !rounded-l-none border-l border-black/15 dark:border-white/15 ${VARIANT[variant]}`}
+				className={`${BASE} ${{ sm: 'h-7 w-6', md: 'h-8 w-7', lg: 'h-9 w-8' }[size]} !rounded-l-none border-l border-black/15 dark:border-white/15 ${VARIANT[variant]}`}
 				onClick={() => setOpen(!open)}
 			>
 				<Icon name="chevron-down" size={14} />
@@ -147,16 +151,21 @@ export function Select({ className = '', children, ...rest }: SelectHTMLAttribut
 	);
 }
 
-/** A few choices of which one is active. */
-export function Segmented<T extends string>({ value, options, onChange, label, disabled, testId }: { value: T; options: { value: T; label: string; title?: string; testId?: string }[]; onChange: (value: T) => void; label: string; disabled?: boolean; testId?: string }) {
+/** A few choices of which one is active. An option may carry an `addon` (e.g. an arrow to its settings), joined to it and part of its highlight. */
+export function Segmented<T extends string>({ value, options, onChange, label, disabled, testId, tall = false }: { value: T; options: { value: T; label: string; title?: string; testId?: string; addon?: ReactNode }[]; onChange: (value: T) => void; label: string; disabled?: boolean; testId?: string; /** 40 px instead of 32 (next to tall buttons) */ tall?: boolean }) {
 	return (
 		<span role="group" aria-label={label} data-testid={testId} className="inline-flex flex-none self-start rounded-md bg-raised p-0.5">
-			{options.map((o) => (
-				<button key={o.value} type="button" data-testid={o.testId} title={o.title} aria-pressed={value === o.value} disabled={disabled} onClick={() => onChange(o.value)}
-					className={`h-7 rounded px-2.5 text-sm transition-colors disabled:opacity-40 ${value === o.value ? 'bg-panel text-ink shadow-sm dark:bg-hover' : 'text-muted hover:text-ink'}`}>
-					{o.label}
-				</button>
-			))}
+			{options.map((o) => {
+				const active = value === o.value;
+				const look = active ? 'bg-panel text-ink shadow-sm dark:bg-hover' : 'text-muted hover:text-ink';
+				const button = (
+					<button key={o.value} type="button" data-testid={o.testId} title={o.title} aria-pressed={active} disabled={disabled} onClick={() => onChange(o.value)}
+						className={`${tall ? 'h-9 px-3' : 'h-7 px-2.5'} rounded text-sm transition-colors disabled:opacity-40 ${o.addon ? '' : look}`}>
+						{o.label}
+					</button>
+				);
+				return o.addon ? <span key={o.value} className={`inline-flex items-center rounded transition-colors ${look}`}>{button}{o.addon}</span> : button;
+			})}
 		</span>
 	);
 }

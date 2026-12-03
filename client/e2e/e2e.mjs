@@ -393,26 +393,48 @@ try {
 	const arrived = (await frameCount()) - before;
 	assert.ok(arrived >= 8, `frames keep arriving (${arrived} in 2.5 s; a stalled stream would deliver a handful at most)`); // a slow CI runner draws slower than a laptop
 	ok('oscilloscope: added through the dialog, spectrum is drawn and keeps updating');
+	// the level meter of a channel that is on shows how much of its range the signal uses (the simulated signal is well inside it)
+	await page.waitForFunction(() => parseFloat(document.querySelector('[data-testid="osc-meter-0"] .lo-meter')?.style.width ?? '0') > 0);
+	assert.match(await page.getByTestId('osc-meter-0').getAttribute('title'), /^Peak \d+ % of the range/);
+	// the simulated tone is 316 mV peak (0 dBm into 50 ohm), the range of channel 1 is 1 V: the bar is about a third long, linear
+	const meter = await page.evaluate(() => {
+		const track = document.querySelector('[data-testid="osc-meter-0"]');
+		return { share: track.querySelector('.lo-meter').getBoundingClientRect().width / track.getBoundingClientRect().width, title: track.getAttribute('title') };
+	});
+	assert.ok(meter.share > 0.28 && meter.share < 0.36, `the meter shows the peak against the range: ${JSON.stringify(meter)}`);
+	ok('level meter: the peak of a channel against its range');
 
 	await page.getByTestId('osc-mode-time').click();
 	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]')?.dataset.mode === 'time');
 	await page.getByTestId('osc-mode-fft').click();
 	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]')?.dataset.mode === 'fft');
-	await page.getByTestId('osc-fft-length').selectOption('1024');
+	await page.getByTestId('osc-mode-fft').click(); // FFT once more: the averaging starts anew (no error, the spectrum stays)
+	await page.getByTestId('osc-settings').click(); // the FFT settings: sliders for the steps
+	await page.getByTestId('osc-fft-length').fill('1'); // 1024 (512, 1024, ...)
 	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]')?.dataset.fftLength === '1024');
-	await page.getByTestId('osc-fft-length').selectOption('8192');
+	await page.getByTestId('osc-fft-length').fill('4'); // 8192
+	await page.keyboard.press('Escape');
+	await page.getByTestId('osc-fft-settings').waitFor({ state: 'detached' });
 	await page.getByTestId('osc-channel-2').click();
 	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]')?.dataset.channels === '0,1,2');
 	await page.getByTestId('osc-channel-2').click();
 	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]')?.dataset.channels === '0,1');
-	await page.getByLabel('Settings of channel 1').click();
-	await page.getByLabel('Range of channel 1').selectOption('2000');
+	await page.getByRole('button', { name: 'Settings of channel 1' }).click(); // the panel beside the channel's button
+	await page.getByTestId('osc-range-0').fill('5'); // ± 2 V (50 mV, 100 mV, 200 mV, 500 mV, 1 V, 2 V, ...)
+	await page.getByTestId('osc-coupling-0-dc').click();
+	await page.getByRole('button', { name: 'Settings of channel 2' }).click(); // the panel moves to the next channel (the range of channel 1 is sent on the way)
+	await page.getByTestId('osc-channel-settings-1').waitFor();
+	assert.equal(await page.getByTestId('osc-channel-settings-0').count(), 0);
+	await page.keyboard.press('Escape'); // closed before the slider has sent: sent on closing
+	await page.getByTestId('osc-channel-settings-1').waitFor({ state: 'detached' });
+	for (let i = 0; i < 50 && script("print(lab.scope.state['channels'][0]['coupling'])") !== 'DC'; i++) await new Promise((r) => setTimeout(r, 100));
+	assert.equal(script("print(lab.scope.state['channels'][0]['coupling'])"), 'DC');
 	await page.getByTestId('osc-settings').click();
-	await page.getByLabel('Window function').selectOption('hann');
+	await page.getByTestId('osc-fft-settings').getByLabel('Window function').selectOption('hann');
 	await page.waitForFunction(() => true);
 	for (let i = 0; i < 50 && script("print(lab.scope.state['channels'][0]['range_in_millivolts'], lab.scope.state['fft_window_function'])") !== '2000 hann'; i++) await new Promise((r) => setTimeout(r, 100));
 	assert.equal(script("print(lab.scope.state['channels'][0]['range_in_millivolts'], lab.scope.state['fft_window_function'])"), '2000 hann');
-	ok('channel range (under the arrow) and FFT settings (gear)');
+	ok('channel range (under the arrow) and FFT settings (the arrow next to FFT)');
 	ok('oscilloscope controls: time trace / FFT, FFT length, channels');
 
 	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]')?.dataset.fftLength === '8192');
@@ -1628,6 +1650,57 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	assert.match(await text('edit-note'), /no activity/);
 	await page.getByTestId('add-widget').waitFor({ state: 'detached' }); // (the controls fade away)
 	ok('editing ends by itself after a while without activity');
+
+	// recording is at hand in every view: the header's bar, unless the view has a recording widget of its own; never while the layout is edited
+	const bars = () => page.evaluate(() => ({ header: !!document.querySelector('[data-testid="header-recording-widget"]'), widget: !!document.querySelector('[data-testid="recording-widget"]') }));
+	let seen = await bars();
+	assert.ok(seen.header !== seen.widget, `exactly one recording bar: ${JSON.stringify(seen)}`);
+	if (seen.widget) {
+		// a view without one: a new, empty view
+		await page.getByTestId('edit-toggle').click();
+		await page.getByTestId('new-view').click();
+		await page.getByTestId('name-input').fill('Header bar');
+		await page.getByTestId('name-save').click();
+		await page.getByTestId('view-tab-header_bar').waitFor();
+		await page.getByTestId('edit-toggle').click();
+	}
+	await page.getByTestId('header-recording-widget').waitFor();
+	assert.equal(await page.getByTestId('recording-indicator').count(), 0, 'the bar replaces the indicator');
+	await page.getByTestId('header-recording-name').fill('from the header');
+	await page.getByTestId('edit-toggle').click();
+	await page.getByTestId('header-recording-widget').waitFor({ state: 'detached' });
+	await page.getByTestId('edit-toggle').click();
+	assert.equal(await page.getByTestId('header-recording-name').inputValue(), 'from the header', 'the typed name stays');
+	// it folds up with its room: texts from below 420 px, the name field from below 300 px (and shows everything again when there is room)
+	const wasSize = page.viewportSize();
+	for (const width of [1600, 1000, 800, 700, 600, 1600]) {
+		await page.setViewportSize({ width, height: wasSize.height });
+		await page.waitForTimeout(100);
+		const fold = await page.evaluate(() => {
+			const bar = document.querySelector('[data-testid="header-recording-widget"]');
+			const shown = (el) => !!el && getComputedStyle(el).display !== 'none';
+			return { room: bar.parentElement.clientWidth, fits: bar.scrollWidth <= bar.parentElement.clientWidth + 1 && bar.offsetWidth <= bar.parentElement.clientWidth + 1, text: shown(bar.querySelector('[data-testid="header-snapshot"] span')), name: shown(bar.querySelector('[data-testid="header-recording-name"]')) };
+		});
+		assert.equal(fold.text, fold.room >= 420, `texts at ${JSON.stringify(fold)}`);
+		assert.equal(fold.name, fold.room >= 300, `name field at ${JSON.stringify(fold)}`);
+		assert.ok(fold.fits, `the bar fits its room: ${JSON.stringify(fold)}`);
+	}
+	// while recording the stop and delete buttons are wider than Record: the bar still fits at every width
+	await page.getByTestId('header-record-start').click();
+	await page.getByTestId('header-record-stop').waitFor();
+	for (const width of [1600, 1000, 800, 700, 600, 500]) {
+		await page.setViewportSize({ width, height: wasSize.height });
+		await page.waitForTimeout(100);
+		const fold = await page.evaluate(() => {
+			const bar = document.querySelector('[data-testid="header-recording-widget"]');
+			return { room: bar.parentElement.clientWidth, width: bar.offsetWidth, scroll: bar.scrollWidth };
+		});
+		assert.ok(fold.width <= fold.room + 1 && fold.scroll <= fold.room + 1, `the recording bar fits its room: ${JSON.stringify(fold)}`);
+	}
+	await page.getByTestId('header-record-stop').click();
+	await page.getByTestId('header-record-start').waitFor();
+	await page.setViewportSize(wasSize);
+	ok('the header has a recording bar in a view without a recording widget, not while editing');
 
 	assert.deepEqual(pageErrors.filter((m) => /Cannot send data|not in the 'Connected'/.test(m)), [], 'no page error about sending while disconnected');
 	failed = false;

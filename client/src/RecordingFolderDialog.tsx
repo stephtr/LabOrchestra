@@ -16,6 +16,7 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 	const [pattern, setPattern] = useState('');
 	const [preview, setPreview] = useState<RecordingFolder | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [checking, setChecking] = useState(false); // a check is on its way (not: the user is still typing)
 	const [numbering, setNumbering] = useState(false); // not ticked before the server has said so
 
 	useEffect(() => {
@@ -24,9 +25,11 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 	useEffect(() => {
 		if (!current || current.fixed) return;
 		let outdated = false;
+		// the check starts when the typing has settled; the last answer stays untouched until then
 		const timer = setTimeout(() => {
-			api.previewRecordingFolder(pattern).then((info) => { if (!outdated) setPreview(info); }, () => undefined);
-		}, 150);
+			setChecking(true);
+			api.previewRecordingFolder(pattern).then((info) => { if (!outdated) { setPreview(info); setChecking(false); } }, () => { if (!outdated) setChecking(false); });
+		}, 400);
 		return () => { outdated = true; clearTimeout(timer); };
 	}, [pattern, current]);
 
@@ -41,6 +44,9 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 	}
 
 	const checked = preview?.pattern === pattern.trim() ? preview : null;
+	// the last answer stays while typing and is dimmed only while the server is asked, so the dialog neither jumps nor flickers
+	const shown = checked ?? preview;
+	const stale = checking;
 	return (
 		<Dialog title="Recording folder" testId="recording-folder-dialog" width="max-w-2xl" onClose={onClose}>
 			{(close) => (
@@ -65,19 +71,19 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 								<input type="checkbox" data-testid="recording-numbering" className="mt-0.5 size-4" checked={numbering} disabled={!!current.numbering_fixed} onChange={(e) => { setNumbering(e.target.checked); setError(null); }} />
 								<span>
 									Number the files
-									<span className="block text-xs text-faint">{current.numbering_fixed ? `It cannot be changed here: it is ${current.numbering_fixed}.` : `Each recording and snapshot gets the next number of the folder in front, such as “${checked?.next_number ?? 12} scan”. The name may then stay empty.`}</span>
+									<span className="block text-xs text-faint">{current.numbering_fixed ? `It cannot be changed here: it is ${current.numbering_fixed}.` : `Each recording and snapshot gets the next number of the folder in front, such as “${shown?.next_number ?? 12} scan”. The name may then stay empty.`}</span>
 								</span>
 							</label>
 						)}
-						{checked?.problem && <p className="text-sm text-bad" data-testid="recording-folder-problem">{checked.problem}</p>}
-						{checked?.folder && (
-							<div className="rounded-md bg-ground px-3 py-2 text-sm">
+						{shown?.problem && <p className={`text-sm text-bad ${stale ? 'opacity-50' : ''}`} data-testid="recording-folder-problem">{shown.problem}</p>}
+						{shown?.folder && (
+							<div className={`rounded-md bg-ground px-3 py-2 text-sm ${stale ? 'opacity-50' : ''}`}>
 								<div className="text-xs text-muted">The next recording goes to</div>
-								<div className="break-all font-mono" data-testid="recording-folder-preview">{checked.folder}</div>
+								<div className="break-all font-mono" data-testid="recording-folder-preview">{shown.folder}</div>
 								<div className="text-xs text-faint">
-									{checked.free_bytes != null ? `${size(checked.free_bytes)} free` : ''}{checked.exists ? '' : ' · the folder is created then'}
+									{shown.free_bytes != null ? `${size(shown.free_bytes)} free` : ''}{shown.exists ? '' : ' · the folder is created then'}
 								</div>
-								{(checked.missing?.length ?? 0) > 0 && <div className="text-xs text-warn" data-testid="recording-folder-missing">No value right now for {checked.missing!.join(', ')}: the name stands in its place.</div>}
+								{(shown.missing?.length ?? 0) > 0 && <div className="text-xs text-warn" data-testid="recording-folder-missing">No value right now for {shown.missing!.join(', ')}: the name stands in its place.</div>}
 							</div>
 						)}
 						{error && <ErrorText testId="recording-folder-error">{error}</ErrorText>}

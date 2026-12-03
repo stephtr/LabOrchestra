@@ -1,13 +1,20 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DockContext } from './dock';
 import { callAction, DeviceInfo } from './store';
 import { Button, Icon, IconButton, Segmented, Select, StatusBadge } from './ui';
+import { StepSlider } from './StepSlider';
 import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
 
 const COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b'];
 const FFT_LENGTHS = Array.from({ length: 12 }, (_, i) => 2 ** (i + 9));
-const WINDOWS = ['rectangular', 'hann', 'blackman', 'nuttall', 'blackman-nuttall'];
+const WINDOWS: [string, string][] = [['rectangular', 'Rectangular'], ['hann', 'Hann'], ['blackman', 'Blackman'], ['nuttall', 'Nuttall'], ['blackman-nuttall', 'Blackman-Nuttall']];
 const AVERAGING = [0, 50, 100, 200, 500, 1000, 2000, 5000, 10000, -1];
+/** 1 kHz, 2 kHz, 5 kHz, ... 10 MHz */
+const FREQUENCIES = [3, 4, 5, 6].flatMap((e) => [1, 2, 5].map((m) => m * 10 ** e)).concat(1e7);
+const averagingText = (ms: number) => (ms < 0 ? '∞' : ms === 0 ? 'off' : ms < 1000 ? `${ms} ms` : `${ms / 1000} s`);
+/** How long a channel's meter stays red after its signal reached the range. */
+const CLIP_MEMORY_S = 30;
 const RANGES = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 
 /** 1.5e6 -> "1.5 MHz", 2e-4 -> "200 µs" */
@@ -116,7 +123,41 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 	viewRef.current = view;
 	const [error, setError] = useState<string | null>(null);
 
+	// the level meters (one per channel): written straight into the DOM at the frame rate, not through React
+	const meters = useRef<(HTMLSpanElement | null)[]>([]);
+	const holds = useRef<(HTMLSpanElement | null)[]>([]);
+	const held = useRef<{ level: number; at: number }[]>([]);
+	const rangesRef = useRef<number[]>([]);
+	rangesRef.current = ((state.channels ?? []) as { range_in_millivolts: number }[]).map((c) => c.range_in_millivolts / 1000);
 	const call = (action: string, ...args: unknown[]) => callAction(id, action, args).then(() => setError(null), (e: Error) => setError(e.message));
+
+	/** The peak of each channel against its range, linear (400 mV in a 500 mV range fills 80 %); the highest level of the
+	 * last 1.5 s stays as a mark. Grey (calm), amber from 70 %, red at the range (the signal is clipped) and for 30 s after. */
+	function showLevels(channels: number[], peaks: number[] | undefined, clippedAgo: (number | null)[] | undefined) {
+		const now = performance.now();
+		rangesRef.current.forEach((range, c) => {
+			const at = channels.indexOf(c);
+			const ratio = at >= 0 && peaks?.[at] != null && range > 0 ? peaks[at]! / range : 0;
+			const level = Math.min(1, Math.max(0, ratio));
+			const hold = held.current[c] ?? { level: 0, at: 0 };
+			if (level >= hold.level || now - hold.at > 1500) held.current[c] = { level, at: now };
+			// clipped within the last 30 s (the server keeps the time, so a short clip between two frames is not missed): red until then
+			const ago = at >= 0 ? clippedAgo?.[at] : null;
+			const clipped = ago != null && ago < CLIP_MEMORY_S;
+			const tone = clipped || ratio >= 0.99 ? 'bad' : ratio >= 0.7 ? 'warn' : 'good';
+			const bar = meters.current[c];
+			if (bar) {
+				bar.style.width = `${level * 100}%`;
+				bar.dataset.tone = tone;
+				bar.parentElement!.title = at >= 0 ? `Peak ${Math.round(ratio * 100)} % of the range (${ratio > 0 ? (20 * Math.log10(ratio)).toFixed(1) : '−∞'} dB)${clipped ? `\nClipped ${Math.round(ago!)} s ago: the signal reached the range` : ''}` : '';
+			}
+			const mark = holds.current[c];
+			if (mark) {
+				mark.style.left = `${held.current[c]!.level * 100}%`;
+				mark.style.opacity = held.current[c]!.level > 0 ? '1' : '0';
+			}
+		});
+	}
 
 	useEffect(() => {
 		if (!ready) return;
@@ -126,6 +167,7 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 			const el = canvas.current;
 			if (!el) return;
 			draw(el, frame, viewRef.current);
+			showLevels(frame.meta.channels, frame.meta.peaks, frame.meta.clipped_ago);
 			el.dataset.mode = frame.meta.mode;
 			el.dataset.channels = frame.meta.channels.join(',');
 			el.dataset.fftLength = String(frame.meta.fft_length);
@@ -193,78 +235,84 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 		setView({ min: drag.current.min + shift, max: drag.current.max + shift });
 	}
 
-	const channels: { channel_active: boolean; range_in_millivolts: number }[] = state.channels ?? [];
-	const [expanded, setExpanded] = useState<number[]>([]);
+	const channels: { channel_active: boolean; range_in_millivolts: number; coupling?: string }[] = state.channels ?? [];
+	const [channelPanel, setChannelPanel] = useState<{ channel: number; anchor: DOMRect } | null>(null);
 	const [settings, setSettings] = useState(false);
-	const toggleExpanded = (i: number) => setExpanded((e) => (e.includes(i) ? e.filter((x) => x !== i) : [...e, i]));
 	const active = channels.filter((c) => c.channel_active).length;
 	const volts = (mV: number) => (mV >= 1000 ? `${mV / 1000} V` : `${mV} mV`);
 	return (
-		<section data-testid={`device-${id}`} className="flex h-full min-h-0 flex-col gap-1.5 bg-ground p-1.5">
-			<div className="flex flex-none flex-wrap items-center gap-1.5">
-				<Button data-testid="osc-run" variant={state.running ? 'default' : 'primary'} icon={state.running ? 'stop' : 'play'} className="min-w-24" disabled={!ready} onClick={() => void call(state.running ? 'stop' : 'start')}>
+		<section data-testid={`device-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
+			<div className={`flex flex-none flex-col gap-2 overflow-y-auto ${instanceId && dock?.count(instanceId) ? 'w-40' : 'w-32'}`}>
+				{/* as in the old version: Start at the top of the column, as tall as a channel's button and as the toolbar beside it */}
+				<Button data-testid="osc-run" variant={state.running ? 'default' : 'primary'} icon={state.running ? 'stop' : 'play'} className="!h-10 w-full flex-none !rounded-lg" disabled={!ready} onClick={() => void call(state.running ? 'stop' : 'start')}>
 					{state.running ? 'Stop' : 'Start'}
 				</Button>
-				<Segmented label="Display" disabled={!ready} value={state.display_mode} onChange={(mode) => void call('set_display_mode', mode)}
-					options={[{ value: 'time', label: 'Time trace', testId: 'osc-mode-time' }, { value: 'fft', label: 'FFT', testId: 'osc-mode-fft' }]} />
-				{state.display_mode === 'fft' && (
-					<>
-						<Select aria-label="FFT length" title="FFT length (points)" data-testid="osc-fft-length" disabled={!ready} value={state.fft_length ?? 8192} onChange={(e) => void call('set_fft_bin_count', Number(e.target.value))}>
-							{FFT_LENGTHS.map((n) => <option key={n} value={n}>{n} pts</option>)}
-						</Select>
-						<IconButton data-testid="osc-settings" icon="settings" label="FFT settings" variant={settings ? 'default' : 'ghost'} aria-expanded={settings} onClick={() => setSettings(!settings)} />
-						{settings && (
-							<>
-								<Select aria-label="Window function" title="Window function" disabled={!ready} value={state.fft_window_function ?? 'blackman'} onChange={(e) => void call('set_fft_window_function', e.target.value)}>
-									{WINDOWS.map((w) => <option key={w}>{w}</option>)}
-								</Select>
-								<Select aria-label="Averaging" title="Averaging" disabled={!ready} value={state.fft_averaging_duration_ms ?? 200} onChange={(e) => void call('set_fft_averaging_duration', Number(e.target.value))}>
-									{AVERAGING.map((a) => <option key={a} value={a}>{a === 0 ? 'no averaging' : a < 0 ? 'average all' : `average ${a >= 1000 ? `${a / 1000} s` : `${a} ms`}`}</option>)}
-								</Select>
-							</>
-						)}
-					</>
+				{channels.map((ch, i) => {
+					const color = COLORS[i % COLORS.length];
+					const open = channelPanel?.channel === i;
+					return (
+						// as in the old version: a button per channel with its colour along the left edge (faint when off), and an arrow to its settings
+						<div key={i} className="flex flex-none gap-px">
+							<button data-testid={`osc-channel-${i}`} aria-pressed={ch.channel_active} disabled={!ready} onClick={() => void call('set_channel_active', i, !ch.channel_active)}
+								className={`relative h-10 min-w-0 flex-1 overflow-hidden rounded-l-lg border-l-[6px] bg-raised text-sm transition-colors hover:bg-hover disabled:opacity-40 ${ch.channel_active ? 'text-ink' : 'text-faint'}`}
+								style={{ borderLeftColor: ch.channel_active ? color : `${color}40` }}
+								title={`${ch.channel_active ? 'Switch channel off' : 'Switch channel on'}${ch.coupling ? ` (${ch.coupling} coupling)` : ''}`}>
+								{/* one line: the channel, and its range at the right end (without the ±, which the panel shows: so that 500 mV fits) */}
+								<span className="flex w-full items-baseline justify-between gap-1 px-2">
+									<span className="font-medium">C{i + 1}</span>
+									<span className={`truncate text-xs tabular-nums ${ch.channel_active ? 'text-muted' : 'text-faint'}`} title={`Range ±${volts(ch.range_in_millivolts)}`}>{volts(ch.range_in_millivolts)}</span>
+								</span>
+								{/* the level meter along the bottom: how much of the range the signal uses */}
+								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.channel_active && state.running ? '' : 'opacity-0'}`}>
+									<span ref={(el) => { meters.current[i] = el; }} className="lo-meter absolute inset-y-0 left-0" style={{ width: 0 }} />
+									<span ref={(el) => { holds.current[i] = el; }} className="absolute inset-y-0 w-[2px] -translate-x-full bg-muted" style={{ left: 0, opacity: 0 }} />
+								</span>
+							</button>
+							<button type="button" aria-label={`Settings of channel ${i + 1}`} title={`Settings of channel ${i + 1}`} aria-expanded={open} disabled={!ready} data-channel-settings
+								className={`flex h-10 w-8 flex-none items-center justify-center rounded-r-lg text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 ${open ? 'bg-hover text-ink' : 'bg-raised'}`}
+								onClick={(e) => setChannelPanel(open ? null : { channel: i, anchor: e.currentTarget.getBoundingClientRect() })}>
+								<Icon name="chevron-right" size={16} />
+							</button>
+						</div>
+					);
+				})}
+				{channelPanel && channels[channelPanel.channel] && (
+					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} anchor={channelPanel.anchor} ready={ready} call={call} volts={volts} onClose={() => setChannelPanel(null)} />
 				)}
-				<StatusBadge status={info.status} testId={`status-${id}`} hidden={ready} />
-				<span className="flex-1" />
-				{state.overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-warn" title="The FFT cannot keep up: some samples are left out of the spectrum"><Icon name="warning" size={12} /> {state.overruns} overruns</span>}
-				{state.recording_overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="warning" size={12} /> {state.recording_overruns} overruns in the recording: samples lost!</span>}
-				{state.recording && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="record" size={10} /> recording</span>}
-				{view && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole range (or double click the plot)" onClick={() => setView(null)}>Reset zoom</Button>}
-				<span className="pr-1 text-xs tabular-nums text-faint">
-					<span ref={range} data-testid="osc-range" className={view ? '' : 'sr-only'} />
-					{view ? ' · ' : ''}{state.sample_rate ? formatSI(state.sample_rate, 'S/s') : ''}{state.running && state.ffts_per_second ? ` · ${Math.round(state.ffts_per_second)} FFT/s` : ''}
-					<span ref={counter} data-testid="osc-frames" className="hidden">0</span>
-				</span>
+				{instanceId && dock?.render(instanceId)}
 			</div>
-			<div className="flex min-h-0 flex-1 gap-1.5">
-				<div className={`flex flex-none flex-col gap-1 overflow-y-auto ${instanceId && dock?.count(instanceId) ? 'w-40' : 'w-28'}`}>
-					{channels.map((ch, i) => {
-						const color = COLORS[i % COLORS.length];
-						const open = expanded.includes(i);
-						return (
-							<div key={i} className={`flex-none rounded-lg border bg-panel ${ch.channel_active ? 'border-line' : 'border-transparent'}`}>
-								<div className="flex items-center pr-1">
-									<button data-testid={`osc-channel-${i}`} aria-pressed={ch.channel_active} disabled={!ready} onClick={() => void call('set_channel_active', i, !ch.channel_active)}
-										className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-2 text-left text-sm disabled:opacity-40"
-										title={ch.channel_active ? `Switch channel ${i + 1} off` : `Switch channel ${i + 1} on`}>
-										<span className="size-2.5 flex-none rounded-full border-2" style={{ borderColor: color, background: ch.channel_active ? color : 'transparent' }} />
-										<span className={ch.channel_active ? '' : 'text-faint'}>C{i + 1}</span>
-										<span className="truncate text-xs text-faint">{ch.channel_active ? volts(ch.range_in_millivolts) : ''}</span>
-									</button>
-									<IconButton small icon={open ? 'chevron-down' : 'chevron-right'} label={`Settings of channel ${i + 1}`} aria-expanded={open} onClick={() => toggleExpanded(i)} />
-								</div>
-								{open && (
-									<label className="flex flex-col gap-1 px-2 pb-2 text-xs text-muted">Range
-										<Select aria-label={`Range of channel ${i + 1}`} disabled={!ready} value={ch.range_in_millivolts} onChange={(e) => void call('set_range', i, Number(e.target.value))}>
-											{(RANGES.includes(ch.range_in_millivolts) ? RANGES : [...RANGES, ch.range_in_millivolts].sort((a, b) => a - b)).map((r) => <option key={r} value={r}>{volts(r)}</option>)}
-										</Select>
-									</label>
-								)}
-							</div>
-						);
-					})}
-					{instanceId && dock?.render(instanceId)}
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+				<div className="flex min-h-10 flex-none flex-wrap items-center gap-1.5">
+					<span className="relative inline-flex items-center gap-1">
+						<Segmented tall label="Display" disabled={!ready} value={state.display_mode}
+							// FFT once more starts the averaging anew (as in the old version)
+							onChange={(mode) => void call(mode === 'fft' && state.display_mode === 'fft' ? 'reset_fft_storage' : 'set_display_mode', ...(mode === 'fft' && state.display_mode === 'fft' ? [] : [mode]))}
+							options={[
+								{ value: 'time', label: 'Time trace', testId: 'osc-mode-time' },
+								{
+									value: 'fft', label: 'FFT', testId: 'osc-mode-fft', title: state.display_mode === 'fft' ? 'Start the averaging anew' : 'Show the spectrum',
+									// the arrow to the FFT settings belongs to FFT: joined to it, "FFT ▾"
+									addon: state.display_mode === 'fft' && (
+										<button type="button" data-testid="osc-settings" aria-label="FFT settings" title="FFT settings" aria-expanded={settings} disabled={!ready}
+											className={`flex h-9 w-7 items-center justify-center rounded-r border-l border-line text-muted hover:text-ink disabled:opacity-40 ${settings ? 'text-ink' : ''}`}
+											onClick={() => setSettings(!settings)}>
+											<Icon name="chevron-down" size={14} />
+										</button>
+									),
+								},
+							]} />
+						{settings && state.display_mode === 'fft' && <FftSettings state={state} ready={ready} call={call} onClose={() => setSettings(false)} />}
+					</span>
+					<StatusBadge status={info.status} testId={`status-${id}`} hidden={ready} />
+					<span className="flex-1" />
+					{state.overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-warn" title="The FFT cannot keep up: some samples are left out of the spectrum"><Icon name="warning" size={12} /> {state.overruns} overruns</span>}
+					{state.recording_overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="warning" size={12} /> {state.recording_overruns} overruns in the recording: samples lost!</span>}
+					{state.recording && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="record" size={10} /> recording</span>}
+					{view && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole range (or double click the plot)" onClick={() => setView(null)}>Reset zoom</Button>}
+					<span className="pr-1 text-xs tabular-nums text-faint">
+						<span ref={range} data-testid="osc-range" className={view ? '' : 'sr-only'} />
+						<span ref={counter} data-testid="osc-frames" className="hidden">0</span>
+					</span>
 				</div>
 				<div className="relative min-h-0 min-w-0 flex-1">
 					<canvas
@@ -282,9 +330,65 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 						<span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-faint">{!state.running ? 'Stopped' : 'No channel is on'}</span>
 					)}
 				</div>
+				{error && <p role="alert" className="flex-none text-sm text-bad">{error}</p>}
+				{info.error && <pre className="max-h-24 flex-none overflow-auto rounded-md bg-bad/10 p-2 text-xs text-bad">{info.error}</pre>}
 			</div>
-			{error && <p role="alert" className="flex-none text-sm text-bad">{error}</p>}
-			{info.error && <pre className="max-h-24 flex-none overflow-auto rounded-md bg-bad/10 p-2 text-xs text-bad">{info.error}</pre>}
 		</section>
+	);
+}
+
+/** The FFT settings under the arrow next to "FFT": a panel as in the old version (sliders for the steps, the window function below). */
+function FftSettings({ state, ready, call, onClose }: { state: Record<string, any>; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; onClose: () => void }) {
+	const panel = useRef<HTMLDivElement>(null);
+	useCloseOnOutside(panel, '[data-testid="osc-settings"]', onClose);
+	return (
+		<div ref={panel} role="dialog" aria-label="FFT settings" data-testid="osc-fft-settings" className="absolute left-0 top-full z-30 mt-1 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
+			<div className="text-sm font-semibold">FFT settings</div>
+			<StepSlider label="Frequency" testId="osc-fft-frequency" disabled={!ready} values={FREQUENCIES} value={state.fft_frequency ?? 1e6} format={(f) => formatSI(f, 'Hz')} marks={[1e3, 1e6]} onCommit={(f) => void call('set_fft_frequency', f)} />
+			<StepSlider label="Averaging duration" testId="osc-fft-averaging" disabled={!ready} values={AVERAGING} value={state.fft_averaging_duration_ms ?? 200} format={averagingText} marks={[0, 100, 1000, 10000, -1]} onCommit={(ms) => void call('set_fft_averaging_duration', ms)} />
+			<StepSlider label="Bin count" testId="osc-fft-length" disabled={!ready} values={FFT_LENGTHS} value={state.fft_length ?? 8192} format={(n) => String(n)} onCommit={(n) => void call('set_fft_bin_count', n)} />
+			<label className="flex flex-col gap-1 text-sm">
+				Window function
+				<Select aria-label="Window function" disabled={!ready} value={state.fft_window_function ?? 'blackman'} onChange={(e) => void call('set_fft_window_function', e.target.value)}>
+					{WINDOWS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+				</Select>
+			</label>
+		</div>
+	);
+}
+
+/** Closes a floating panel on a click elsewhere (not on the button that opened it, which toggles it itself) and on Escape. */
+function useCloseOnOutside(panel: React.RefObject<HTMLElement | null>, opener: string, onClose: () => void) {
+	const close = useRef(onClose);
+	close.current = onClose;
+	useEffect(() => {
+		const away = (e: PointerEvent) => { if (e.target instanceof Element && !panel.current?.contains(e.target) && !e.target.closest(opener)) close.current(); };
+		const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
+		document.addEventListener('pointerdown', away, true);
+		document.addEventListener('keydown', key);
+		return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key); };
+	}, [panel, opener]);
+}
+
+/** The settings of one channel, beside its button (as in the old version): range and coupling. On the page's body, so the channel column does not clip it. */
+function ChannelSettings({ channel, ch, anchor, ready, call, volts, onClose }: { channel: number; ch: { range_in_millivolts: number; coupling?: string }; anchor: DOMRect; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; volts: (mV: number) => string; onClose: () => void }) {
+	const panel = useRef<HTMLDivElement>(null);
+	useCloseOnOutside(panel, '[data-channel-settings]', onClose);
+	const ranges = RANGES.includes(ch.range_in_millivolts) ? RANGES : [...RANGES, ch.range_in_millivolts].sort((a, b) => a - b);
+	return createPortal(
+		<div ref={panel} role="dialog" aria-label={`Settings of channel ${channel + 1}`} data-testid={`osc-channel-settings-${channel}`}
+			style={{ position: 'fixed', left: anchor.right + 6, top: Math.min(anchor.top, window.innerHeight - 190) }}
+			className="z-50 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
+			<div className="text-sm font-semibold">C{channel + 1} settings</div>
+			<StepSlider label="Range" testId={`osc-range-${channel}`} disabled={!ready} values={ranges} value={ch.range_in_millivolts} format={(mV) => `± ${volts(mV)}`} marks={[100, 1000, 10000]} markFormat={volts} onCommit={(mV) => void call('set_range', channel, mV)} />
+			{ch.coupling && (
+				<div className="flex flex-col gap-1 text-sm">
+					Coupling
+					<Segmented label="Coupling" disabled={!ready} value={ch.coupling} onChange={(c) => void call('set_coupling', channel, c)}
+						options={[{ value: 'AC', label: 'AC', testId: `osc-coupling-${channel}-ac` }, { value: 'DC', label: 'DC', testId: `osc-coupling-${channel}-dc` }]} />
+				</div>
+			)}
+		</div>,
+		document.body,
 	);
 }
