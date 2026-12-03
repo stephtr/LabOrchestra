@@ -253,6 +253,9 @@ python packaging/update_test.py dist/LabOrchestra-*.tar.gz   # does it update it
 python packaging/installer/build.py                       # Windows: the setup (Inno Setup 6: choco install innosetup) -> dist/LabOrchestra-<v>-win-x64-setup.exe
 python packaging/installer/test_installer.py dist/*-setup.exe  # installs and uninstalls it silently
 python packaging/installer/make_images.py                  # the wizard's pictures from the icon (needs pillow; only when the icon changes)
+python packaging/dmg/build.py                              # macOS: the disk image (pip install dmgbuild) -> dist/LabOrchestra-<v>-osx-arm64.dmg
+python packaging/dmg/test_dmg.py dist/*.dmg                # mounts it and checks the app, the Applications link, layout and background
+python packaging/dmg/make_background.py                    # the window's picture (needs pillow; only when the look changes)
 ```
 
 Builds for the platform it runs on only (pffft is native code). Needs the .NET SDK, Node with pnpm, uv and a C compiler; fails without pffft. The package has the layout of an installed LabOrchestra (`desktop/LabOrchestra.Tray/Core/InstallLayout.cs`):

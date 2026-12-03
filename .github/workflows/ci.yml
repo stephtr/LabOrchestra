@@ -93,6 +93,12 @@ jobs:
           choco install innosetup --no-progress -y
           python packaging/installer/build.py
           python packaging/installer/test_installer.py dist/LabOrchestra-*-win-x64-setup.exe
+      - name: The macOS disk image (window with an arrow to Applications), opened and checked
+        if: runner.os == 'macOS'
+        run: |
+          pip install dmgbuild
+          python packaging/dmg/build.py
+          python packaging/dmg/test_dmg.py dist/LabOrchestra-*-osx-*.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: LabOrchestra-${{ runner.os }}
@@ -100,4 +106,5 @@ jobs:
             dist/*.zip
             dist/*.tar.gz
             dist/*-setup.exe
+            dist/*.dmg
           retention-days: 14
