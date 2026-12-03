@@ -323,7 +323,7 @@ The first upload creates the project, so it needs an account-wide token; make a 
 
 **What the signature does not prove:** that the packages were built from the sources. They come from GitHub's machines, and the commit in a package is only what the package says. Someone who controls the GitHub account could change a draft before you sign it. So protect that account (two-factor sign-in), and sign only a draft made by a run for a tag that you pushed.
 
-**Still needs the network** on the first start of a Python device: the dependencies of `laborchestra` (and of the device) come from PyPI, and a Python may have to be downloaded. Offline installation is not supported yet. **No code signing yet.** CI builds and smoke-tests the three packages (job `package`) and keeps them as artifacts for 14 days.
+**Still needs the network** on the first start of a Python device: the dependencies of `laborchestra` (and of the device) come from PyPI, and a Python may have to be downloaded. Offline installation is not supported yet. **macOS bundle:** `package.py` signs every program and the bundle (`sign_macos`): ad hoc by default, which makes the seal consistent (without it a Safari download is reported as "damaged"), or with `LABORCHESTRA_SIGN_IDENTITY="Developer ID Application: ..."` (hardened runtime); notarizing is not automated yet, so an ad-hoc build still needs "Open Anyway" in System Settings, Privacy & Security (or `xattr -cr LabOrchestra.app`). **No other code signing yet.** CI builds and smoke-tests the three packages (job `package`) and keeps them as artifacts for 14 days.
 
 
 ## Publishing the SDK (NuGet, trusted publishing)

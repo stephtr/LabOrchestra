@@ -170,6 +170,24 @@ def add_uv(tools: Path, licenses: Path) -> str:
     return wanted
 
 
+def sign_macos(out: Path) -> None:
+    """macOS: every program in the bundle, then the bundle itself, once everything is in place. The linker signs the tray app's executable
+    alone (ad hoc); the Info.plist and the server come afterwards, so the seal no longer matches and a download that Safari marked as
+    quarantined is reported as "damaged". Ad hoc (``-``) makes the bundle consistent (the system then says "unidentified developer", which
+    can be opened). A Developer ID (``LABORCHESTRA_SIGN_IDENTITY="Developer ID Application: ..."``) signs it properly (hardened runtime, with
+    a timestamp); notarizing is a separate step for the author."""
+    if sys.platform != "darwin":
+        return
+    identity = os.environ.get("LABORCHESTRA_SIGN_IDENTITY", "-")
+    options = ["--options", "runtime", "--timestamp"] if identity != "-" else ["--timestamp=none"]
+    app = out / "LabOrchestra.app"
+    programs = [f for f in sorted(app.rglob("*")) if f.is_file() and not f.is_symlink() and b"Mach-O" in subprocess.run(["file", "-b", f], capture_output=True).stdout]
+    for program in programs:
+        run("codesign", "--force", "--sign", identity, *options, program)
+    run("codesign", "--force", "--sign", identity, *options, app)
+    run("codesign", "--verify", "--deep", "--strict", app)
+
+
 def write_archive(folder: Path) -> Path:
     if WINDOWS:
         archive = folder.parent / f"{folder.name}.zip"
@@ -221,6 +239,7 @@ def main() -> None:
         "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "tools": used,
     }, indent="\t") + "\n")
 
+    sign_macos(out)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"\n{out}  ({size / 1e6:.0f} MB)")
     if not args.no_archive:
