@@ -188,6 +188,35 @@ public sealed class ControlHub(
 		catch (InvalidOperationException e) { throw new HubException(Errors.Json("ValueError", e.Message)); }
 	}
 
+	/// <summary>Stops a device until it is started again (the state is not saved: a server start starts all devices).</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("stop_device")]
+	public async Task StopDevice(string device)
+	{
+		// it would cut the device out of the recording
+		if (recordings.Status().ContainsKey("name") && registry.Get(device) is not null)
+			throw new HubException(Errors.Json("ValueError", $"A recording is going on: stopping '{device}' would cut it. Stop the recording first."));
+		try
+		{
+			if (!await supervisor.StopAsync(device))
+				throw new HubException(Errors.Json("LookupError", $"Device '{device}' does not exist"));
+		}
+		catch (InvalidOperationException e) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+	}
+
+	/// <summary>Starts a device that was stopped.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("start_device")]
+	public async Task StartDevice(string device)
+	{
+		try
+		{
+			if (!await supervisor.StartAsync(device))
+				throw new HubException(Errors.Json("LookupError", $"Device '{device}' does not exist"));
+		}
+		catch (InvalidOperationException e) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+	}
+
 	// --- a device that runs in an editor (laborchestra dev; see EditorSessions) -----------------------------------------
 	private void RequireLocal()
 	{

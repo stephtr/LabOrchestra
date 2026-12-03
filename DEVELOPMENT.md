@@ -27,7 +27,7 @@ The server prints a login link with the access token and serves `client/dist`. W
 
 If `uv` is not on the PATH, give its location: `LABORCHESTRA_UV=/path/to/uv`. Without uv you can name an interpreter that has the package installed (`pip install -e python`): `LABORCHESTRA_PYTHON=/path/to/python`, used by all devices as it is. For client development run `pnpm dev` in `client/` (it proxies `/hub` to the server).
 
-The **Devices** page (`/devices`): **New device…** makes `devices/<name>.py` from a template (blank, pressure gauge, RF generator, stage; your own in `<workspace>/templates/device/*.py.tmpl`), registers it and starts it on simulated values; **Add existing** adds, changes, restarts and removes devices and manages secrets: choose a Python file of the workspace, and the form for its options is generated from the file itself (the server loads it in its environment without starting it). The server writes `devices.json` and applies the change at once; files edited by hand are picked up as well. The same operations are available from scripts: `lab.add_device("vacuum_pressure", "devices/pfeiffer.py", config={"port": "COM4"})`, `lab.describe_device_file(...)`, `lab.update_device(...)`, `lab.remove_device(...)`.
+The **Devices** page (`/devices`): **New device…** makes `devices/<name>.py` from a template (blank, pressure gauge, RF generator, stage; your own in `<workspace>/templates/device/*.py.tmpl`), registers it and starts it on simulated values; **Add existing** adds, changes, restarts and removes devices and manages secrets: choose a Python file of the workspace or a C# driver from one list (kinds: Device, Package, Remote), and the form for its options is generated from the file itself (the server loads it in its environment without starting it). For a Python device the Python (a version or an interpreter path, an override of what the file's `requires-python` says) is under "Advanced". The server writes `devices.json` and applies the change at once; files edited by hand are picked up as well. The same operations are available from scripts: `lab.add_device("vacuum_pressure", "devices/pfeiffer.py", config={"port": "COM4"})`, `lab.describe_device_file(...)`, `lab.update_device(...)`, `lab.remove_device(...)`.
 
 A device file may start with a header (PEP 723) that names what it needs; devices with the same needs share an environment:
 
@@ -133,7 +133,7 @@ Errors cross the wire as JSON text `{type, message, traceback}`. SignalR needs e
 
 ## Picoscope
 
-`picoscope_4000a` and `picoscope_5000a` (C# drivers in `server/Plugins/Picoscope`) need the PicoSDK or PicoScope 7 installed (https://www.picotech.com/downloads); LabOrchestra does not ship it. Add one in the Devices page (kind: C# driver) or `devices.json`: `{"driver": "picoscope_5000a", "config": {"auto_start": true}}`. Without the library or without a unit the device shows an error saying what is missing. The pipeline, widget and recording are the same as for `simulated_oscilloscope`.
+`picoscope_4000a` and `picoscope_5000a` (C# drivers in `server/Plugins/Picoscope`) need the PicoSDK or PicoScope 7 installed (https://www.picotech.com/downloads); LabOrchestra does not ship it. Add one in the Devices page (Device, then the driver) or `devices.json`: `{"driver": "picoscope_5000a", "config": {"auto_start": true}}`. Without the library or without a unit the device shows an error saying what is missing. The pipeline, widget and recording are the same as for `simulated_oscilloscope`.
 
 ## Native FFT
 

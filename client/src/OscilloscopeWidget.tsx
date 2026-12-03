@@ -4,6 +4,7 @@ import { DockContext } from './dock';
 import { callAction, DeviceInfo } from './store';
 import { Button, Icon, IconButton, Segmented, Select, StatusBadge } from './ui';
 import { StepSlider } from './StepSlider';
+import { createGlTraces, GlTraces } from './GlTraces';
 import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
 
 const COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b'];
@@ -15,6 +16,8 @@ const FREQUENCIES = [3, 4, 5, 6].flatMap((e) => [1, 2, 5].map((m) => m * 10 ** e
 const averagingText = (ms: number) => (ms < 0 ? '∞' : ms === 0 ? 'off' : ms < 1000 ? `${ms} ms` : `${ms / 1000} s`);
 /** How long a channel's meter stays red after its signal reached the range. */
 const CLIP_MEMORY_S = 30;
+/** The vertical axis of the spectrum in dB (the old version showed -80 to +10). */
+const FFT_DB: [number, number] = [-90, 10];
 const RANGES = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 
 /** 1.5e6 -> "1.5 MHz", 2e-4 -> "200 µs" */
@@ -37,7 +40,23 @@ function niceTicks(min: number, max: number, count: number): number[] {
 	return ticks;
 }
 
-function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number; max: number } | null) {
+const AXIS_WIDTH = 58;
+/** The plot area inside the canvas: the margins hold the axes (one for the spectrum; in the time trace the first two channels left, the rest right). */
+function plotLayout(width: number, height: number, isFft: boolean, channelCount: number) {
+	const leftAxes = isFft ? 1 : Math.max(1, Math.min(2, channelCount));
+	const rightAxes = isFft ? 0 : Math.max(0, channelCount - 2);
+	const left = 4 + AXIS_WIDTH * leftAxes, right = rightAxes ? 4 + AXIS_WIDTH * rightAxes : 10, top = 8, bottom = 24;
+	return { left, right, top, bottom, plotW: width - left - right, plotH: height - top - bottom, leftAxes, rightAxes };
+}
+
+/** What a vertical zoom has made of the axes: the visible part of each (volts per channel, dB for the spectrum), by key (`fft` or the channel). */
+type YViews = Record<string, { min: number; max: number }>;
+
+/** `ranges`: the range of each channel in volts. The vertical axes are fixed (as in the old version), never fitted to the data: a spectrum
+ * whose peak grows or shrinks would otherwise make the whole plot jump. Spectrum: one axis in dB. Time trace: every channel has its own axis
+ * of its own range (as on a real oscilloscope: the same divisions, each channel scaled to its range), labelled in the channel's colour;
+ * the first two axes are on the left, the others on the right. */
+function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number; max: number } | null, ranges: number[], gl: GlTraces | null, yViews: YViews) {
 	const ratio = window.devicePixelRatio || 1;
 	const width = canvas.clientWidth;
 	const height = canvas.clientHeight;
@@ -55,20 +74,21 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 	const channels: number[] = meta.channels;
 	const length: number = meta.length;
 	const isFft = meta.mode === 'fft';
-	const left = 62, right = 10, top = 8, bottom = 24;
-	const plotW = width - left - right;
-	const plotH = height - top - bottom;
+	const { left, right, top, bottom, plotW, plotH } = plotLayout(width, height, isFft, channels.length);
 	const xMin: number = view?.min ?? meta.x_min_decimated;
 	const xMax: number = view?.max ?? meta.x_max_decimated;
-	let yMin = Infinity, yMax = -Infinity;
-	for (let i = 0; i < data.length; i++) {
-		const v = data[i]!;
-		if (v < yMin) yMin = v;
-		if (v > yMax) yMax = v;
-	}
-	if (!(yMax > yMin)) [yMin, yMax] = [yMin - 1, yMax + 1];
-	const pad = 0.05 * (yMax - yMin);
-	[yMin, yMax] = [yMin - pad, yMax + pad];
+	/** the visible part of the axis of the row-th channel (the spectrum has one for all) */
+	const yRange = (row: number): [number, number] => {
+		if (isFft) return yViews.fft ? [yViews.fft.min, yViews.fft.max] : FFT_DB;
+		const channel = channels[row]!;
+		const full = ranges[channel] || 1;
+		return yViews[channel] ? [yViews[channel]!.min, yViews[channel]!.max] : [-full, full];
+	};
+	/** the vertical position of a value of the row-th channel in the frame */
+	const yOf = (value: number, row: number) => {
+		const [lo, hi] = yRange(row);
+		return top + plotH - ((value - lo) / (hi - lo)) * plotH;
+	};
 
 	context.font = '11px system-ui, sans-serif';
 	context.strokeStyle = gridColor;
@@ -80,29 +100,61 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 		context.textAlign = 'center';
 		context.fillText(formatSI(t, isFft ? 'Hz' : 's'), x, height - 8);
 	}
-	for (const t of niceTicks(yMin, yMax, 6)) {
-		const y = top + plotH - ((t - yMin) / (yMax - yMin)) * plotH;
-		context.beginPath(); context.moveTo(left, y); context.lineTo(left + plotW, y); context.stroke();
-		context.textAlign = 'right';
-		context.fillText(isFft ? `${Number(t.toPrecision(4))} dB` : formatSI(t, 'V'), left - 6, y + 4);
+	if (isFft) {
+		const [lo, hi] = yRange(0);
+		for (const t of niceTicks(lo, hi, 6)) {
+			const y = yOf(t, 0);
+			context.beginPath(); context.moveTo(left, y); context.lineTo(left + plotW, y); context.stroke();
+			context.textAlign = 'right';
+			context.fillText(`${Number(t.toPrecision(4))} dB`, left - 6, y + 4);
+		}
+	} else {
+		// the same horizontal lines for all channels (a quarter of the height apart), each axis says what they mean for its channel
+		const fractions = [0, 0.25, 0.5, 0.75, 1];
+		for (const f of fractions) {
+			const y = top + plotH - f * plotH;
+			context.beginPath(); context.moveTo(left, y); context.lineTo(left + plotW, y); context.stroke();
+		}
+		channels.forEach((channel, k) => {
+			const onLeft = k < 2;
+			const side = onLeft ? k : k - 2; // 0: next to the plot
+			const [lo, hi] = yRange(k);
+			context.fillStyle = COLORS[channel % COLORS.length]!;
+			context.textAlign = onLeft ? 'right' : 'left';
+			const x = onLeft ? left - 6 - AXIS_WIDTH * side : left + plotW + 6 + AXIS_WIDTH * side;
+			for (const f of fractions) context.fillText(formatSI(lo + f * (hi - lo), 'V'), x, top + plotH - f * plotH + 4);
+		});
 	}
 	const dx = (meta.x_max_decimated - meta.x_min_decimated) / Math.max(1, length - 1);
-	context.save();
-	context.beginPath();
-	context.rect(left, top, plotW, plotH);
-	context.clip();
-	channels.forEach((channel, row) => {
-		context.strokeStyle = COLORS[channel % COLORS.length]!;
-		context.lineWidth = 1.2;
+	if (gl) {
+		// the graphics card draws the traces (on the canvas below this one); here its points are made: x and y from -1 to 1 within the plot
+		const lines = channels.map((channel, row) => {
+			const points = new Float32Array(length * 2);
+			for (let i = 0; i < length; i++) {
+				points[2 * i] = ((meta.x_min_decimated + i * dx - xMin) / (xMax - xMin)) * 2 - 1;
+				points[2 * i + 1] = 1 - ((yOf(data[row * length + i]!, row) - top) / plotH) * 2;
+			}
+			return { color: COLORS[channel % COLORS.length]!, points };
+		});
+		gl.render(lines, { left, top, width: plotW, height: plotH }, { width, height, ratio });
+	} else {
+		context.save();
 		context.beginPath();
-		for (let i = 0; i < length; i++) {
-			const x = left + ((meta.x_min_decimated + i * dx - xMin) / (xMax - xMin)) * plotW;
-			const y = top + plotH - ((data[row * length + i]! - yMin) / (yMax - yMin)) * plotH;
-			if (i === 0) context.moveTo(x, y); else context.lineTo(x, y);
-		}
-		context.stroke();
-	});
-	context.restore();
+		context.rect(left, top, plotW, plotH);
+		context.clip();
+		channels.forEach((channel, row) => {
+			context.strokeStyle = COLORS[channel % COLORS.length]!;
+			context.lineWidth = 1.2;
+			context.beginPath();
+			for (let i = 0; i < length; i++) {
+				const x = left + ((meta.x_min_decimated + i * dx - xMin) / (xMax - xMin)) * plotW;
+				const y = yOf(data[row * length + i]!, row);
+				if (i === 0) context.moveTo(x, y); else context.lineTo(x, y);
+			}
+			context.stroke();
+		});
+		context.restore();
+	}
 	context.strokeStyle = gridColor;
 	context.strokeRect(left, top, plotW, plotH);
 }
@@ -113,6 +165,10 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 	const state = (info.state ?? {}) as Record<string, any>;
 	const ready = info.status === 'ready' || info.status === 'degraded';
 	const canvas = useRef<HTMLCanvasElement>(null);
+	const glCanvas = useRef<HTMLCanvasElement>(null);
+	const gl = useRef<GlTraces | null>(null);
+	const yViews = useRef<YViews>({});
+	const [zoomedY, setZoomedY] = useState(false); // only for the button that undoes it
 	const stream = useRef<StreamSubscription | null>(null);
 	const lastFrame = useRef<StreamFrame | null>(null);
 	const frames = useRef(0);
@@ -159,6 +215,12 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 		});
 	}
 
+	// the graphics card draws the traces when there is WebGL (else the 2D canvas does)
+	useEffect(() => {
+		gl.current = glCanvas.current ? createGlTraces(glCanvas.current) : null;
+		return () => { gl.current?.dispose(); gl.current = null; };
+	}, []);
+
 	useEffect(() => {
 		if (!ready) return;
 		const subscription = subscribeStream(id, 'display', {}, (frame) => {
@@ -166,7 +228,7 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 			frames.current += 1;
 			const el = canvas.current;
 			if (!el) return;
-			draw(el, frame, viewRef.current);
+			draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current);
 			showLevels(frame.meta.channels, frame.meta.peaks, frame.meta.clipped_ago);
 			el.dataset.mode = frame.meta.mode;
 			el.dataset.channels = frame.meta.channels.join(',');
@@ -189,7 +251,7 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 		if (!el) return;
 		const repaint = () => {
 			const frame = lastFrame.current;
-			if (frame) draw(el, frame, viewRef.current);
+			if (frame) draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current);
 		};
 		const observer = new ResizeObserver(repaint);
 		observer.observe(el);
@@ -206,13 +268,69 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 		stream.current?.update(view ? { x_min: view.min, x_max: view.max } : {});
 	}, [view]);
 
-	useEffect(() => setView(null), [state.display_mode]);
+	useEffect(() => { setView(null); yViews.current = {}; setZoomedY(false); }, [state.display_mode]);
+	// a new range of a channel: what was zoomed on its axis (in volts) no longer fits
+	const rangeKey = rangesRef.current.join(',');
+	const lastRanges = useRef(rangeKey);
+	useEffect(() => {
+		const before = lastRanges.current.split(','), now = rangeKey.split(',');
+		now.forEach((r, c) => { if (before[c] !== r) delete yViews.current[String(c)]; });
+		lastRanges.current = rangeKey;
+		setZoomedY(Object.keys(yViews.current).length > 0);
+		redraw();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [rangeKey]);
 
+	const redraw = () => {
+		const el = canvas.current, frame = lastFrame.current;
+		if (el && frame) draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current);
+		if (el) el.dataset.yZoomed = Object.keys(yViews.current).join(',');
+	};
+	/** Which vertical axis is under the pointer (`fft`, or the channel), if any. */
+	function axisAt(event: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }): { key: string; row: number; full: [number, number] } | null {
+		const frame = lastFrame.current;
+		if (!frame) return null;
+		const rect = event.currentTarget.getBoundingClientRect();
+		const isFft = frame.meta.mode === 'fft';
+		const channels: number[] = frame.meta.channels;
+		const layout = plotLayout(rect.width, rect.height, isFft, channels.length);
+		const { left, plotW } = layout;
+		const x = event.clientX - rect.left;
+		if (x >= left && x <= left + plotW) return null;
+		if (isFft) return x < left ? { key: 'fft', row: 0, full: FFT_DB } : null;
+		const k = x < left ? Math.floor((left - 1 - x) / AXIS_WIDTH) : 2 + Math.floor((x - (left + plotW)) / AXIS_WIDTH);
+		const channel = channels[k];
+		if (channel === undefined || (x < left && k >= layout.leftAxes) || (x >= left + plotW && k < 2)) return null;
+		const full = rangesRef.current[channel] || 1;
+		return { key: String(channel), row: k, full: [-full, full] };
+	}
+	function zoomAxis(event: React.WheelEvent<HTMLCanvasElement>, axis: { key: string; full: [number, number] }) {
+		const rect = event.currentTarget.getBoundingClientRect();
+		const { top, plotH } = plotLayout(rect.width, rect.height, lastFrame.current!.meta.mode === 'fft', lastFrame.current!.meta.channels.length);
+		const fraction = Math.min(1, Math.max(0, 1 - (event.clientY - rect.top - top) / plotH)); // 0: bottom
+		const [lo, hi] = yViews.current[axis.key] ? [yViews.current[axis.key]!.min, yViews.current[axis.key]!.max] : axis.full;
+		const at = lo + fraction * (hi - lo);
+		const factor = event.deltaY < 0 ? 0.7 : 1 / 0.7;
+		const next = { min: Math.max(axis.full[0], at - (at - lo) * factor), max: Math.min(axis.full[1], at + (hi - at) * factor) };
+		if (next.max - next.min >= axis.full[1] - axis.full[0]) delete yViews.current[axis.key];
+		else yViews.current[axis.key] = next;
+		setZoomedY(Object.keys(yViews.current).length > 0);
+		redraw();
+	}
+	function resetY(key?: string) {
+		if (key) delete yViews.current[key];
+		else yViews.current = {};
+		setZoomedY(Object.keys(yViews.current).length > 0);
+		redraw();
+	}
 	function zoom(event: React.WheelEvent<HTMLCanvasElement>) {
 		const frame = lastFrame.current;
 		if (!frame) return;
+		const axis = axisAt(event);
+		if (axis) return zoomAxis(event, axis); // the wheel over a vertical axis zooms that axis
 		const rect = event.currentTarget.getBoundingClientRect();
-		const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left - 62) / (rect.width - 72)));
+		const layout = plotLayout(rect.width, rect.height, frame.meta.mode === 'fft', frame.meta.channels.length);
+		const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left - layout.left) / layout.plotW));
 		const [lo, hi] = view ? [view.min, view.max] : [frame.meta.x_min, frame.meta.x_max];
 		const at = lo + fraction * (hi - lo);
 		const factor = event.deltaY < 0 ? 0.7 : 1 / 0.7;
@@ -230,7 +348,8 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 		const frame = lastFrame.current;
 		if (!drag.current || !frame) return;
 		const span = drag.current.max - drag.current.min;
-		let shift = -((event.clientX - drag.current.x) / (event.currentTarget.clientWidth - 72)) * span;
+		const layout = plotLayout(event.currentTarget.clientWidth, event.currentTarget.clientHeight, frame.meta.mode === 'fft', frame.meta.channels.length);
+		let shift = -((event.clientX - drag.current.x) / layout.plotW) * span;
 		shift = Math.min(frame.meta.x_max - drag.current.max, Math.max(frame.meta.x_min - drag.current.min, shift));
 		setView({ min: drag.current.min + shift, max: drag.current.max + shift });
 	}
@@ -308,23 +427,25 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 					{state.overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-warn" title="The FFT cannot keep up: some samples are left out of the spectrum"><Icon name="warning" size={12} /> {state.overruns} overruns</span>}
 					{state.recording_overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="warning" size={12} /> {state.recording_overruns} overruns in the recording: samples lost!</span>}
 					{state.recording && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="record" size={10} /> recording</span>}
-					{view && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole range (or double click the plot)" onClick={() => setView(null)}>Reset zoom</Button>}
+					{(view || zoomedY) && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole range (or double click the plot; double click an axis to reset just that one)" onClick={() => { setView(null); resetY(); }}>Reset zoom</Button>}
 					<span className="pr-1 text-xs tabular-nums text-faint">
 						<span ref={range} data-testid="osc-range" className={view ? '' : 'sr-only'} />
 						<span ref={counter} data-testid="osc-frames" className="hidden">0</span>
 					</span>
 				</div>
-				<div className="relative min-h-0 min-w-0 flex-1">
+				<div className="relative min-h-0 min-w-0 flex-1 rounded-lg bg-plot">
+					{/* the traces (WebGL) lie below the axes, which are drawn on the 2D canvas above, so the page's colours (theme) stay with the 2D canvas */}
+					<canvas ref={glCanvas} data-testid="osc-gl" className="pointer-events-none absolute inset-0 h-full w-full rounded-lg" />
 					<canvas
 						ref={canvas}
 						data-testid="osc-canvas"
-						className="absolute inset-0 h-full w-full cursor-crosshair rounded-lg border-line bg-plot text-muted"
+						className="absolute inset-0 h-full w-full cursor-crosshair rounded-lg border-line text-muted"
 						onWheel={zoom}
 						onMouseDown={startDrag}
 						onMouseMove={moveDrag}
 						onMouseUp={() => (drag.current = null)}
 						onMouseLeave={() => (drag.current = null)}
-						onDoubleClick={() => setView(null)}
+						onDoubleClick={(e) => { const axis = axisAt(e); if (axis) resetY(axis.key); else setView(null); }}
 					/>
 					{ready && (!state.running || active === 0) && (
 						<span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-faint">{!state.running ? 'Stopped' : 'No channel is on'}</span>
