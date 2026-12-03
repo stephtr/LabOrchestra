@@ -189,19 +189,18 @@ public sealed class SetupWindow : Window
 			Children = { Ui.Text("Names or IP addresses under which they reach this computer, separated by commas. The first one is shown to others.", 12, "LoMuted"), _names, _namesNote, _addressWarning },
 		};
 		details.Bind(IsVisibleProperty, NetworkSwitch.GetObservable(ToggleSwitch.IsCheckedProperty, on => on == true));
-		// a quiet text toggle, not an Expander (its black bar and frame were heavier than the setting it hides)
 		_localPort.HorizontalAlignment = HorizontalAlignment.Left;
 		_networkPort.HorizontalAlignment = HorizontalAlignment.Left;
+		_localPort.Width = _networkPort.Width = 110;
 		var ports = new StackPanel
 		{
-			Spacing = 4,
-			IsVisible = false,
+			Spacing = 8,
 			Children =
 			{
-				new Grid
+				new StackPanel
 				{
-					ColumnDefinitions = new ColumnDefinitions("*,*"),
-					ColumnSpacing = 16,
+					Orientation = Orientation.Horizontal,
+					Spacing = 20,
 					Children =
 					{
 						new StackPanel { Spacing = 4, Children = { Ui.Text("This computer", 12, "LoMuted"), _localPort } },
@@ -211,19 +210,7 @@ public sealed class SetupWindow : Window
 				_portNote,
 			},
 		};
-		Grid.SetColumn(((Grid)ports.Children[0]).Children[1], 1);
-		var toggle = new Button
-		{
-			Background = Brushes.Transparent,
-			BorderThickness = new Thickness(0),
-			Padding = new Thickness(0, 2),
-			HorizontalAlignment = HorizontalAlignment.Left,
-		};
-		void Label() => toggle.Content = Ui.Text(ports.IsVisible ? "Advanced: ports  \u25B4" : "Advanced: ports  \u25BE", 12, "LoMuted");
-		Label();
-		toggle.Click += (_, _) => { ports.IsVisible = !ports.IsVisible; Label(); };
-		AutomationProperties.SetName(toggle, "Advanced: ports");
-		var advanced = new StackPanel { Spacing = 6, Children = { toggle, ports } };
+		var advanced = Ui.Disclosure("Advanced: ports", ports);
 		return new StackPanel { Spacing = 10, Children = { row, details, advanced, _unsaved } };
 	}
 

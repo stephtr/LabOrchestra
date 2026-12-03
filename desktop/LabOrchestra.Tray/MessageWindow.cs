@@ -38,7 +38,7 @@ public sealed class MessageWindow : Window
 			Children =
 			{
 				Ui.Text(title, 16, weight: FontWeight.SemiBold),
-				new ScrollViewer { MaxHeight = 320, Content = new SelectableTextBlock { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, LineHeight = 19 }.Paint(TextBlock.ForegroundProperty, "LoMuted") },
+				Ui.Scroll(new SelectableTextBlock { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, LineHeight = 19 }.Paint(TextBlock.ForegroundProperty, "LoMuted"), 320),
 			},
 		};
 		var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 16, Children = { Ui.Logo(44), message } };

@@ -76,8 +76,8 @@ public sealed class UpdateWindow : Window
 
 		var content = new StackPanel { Margin = new Thickness(24, 12, 24, 20), Spacing = 14, Children = { header } };
 		// plain text: whatever the notes contain is shown, never run or loaded
-		if (offer.Notes is { } notes) content.Children.Add(Ui.Card(new ScrollViewer { MaxHeight = 220, Content = new SelectableTextBlock { Text = notes, FontSize = 13, TextWrapping = TextWrapping.Wrap, LineHeight = 19 } }));
-		content.Children.AddRange([_note, new ScrollViewer { MaxHeight = 200, Content = _warning }, _busy, _buttons]);
+		if (offer.Notes is { } notes) content.Children.Add(Ui.Card(Ui.Scroll(new SelectableTextBlock { Text = notes, FontSize = 13, TextWrapping = TextWrapping.Wrap, LineHeight = 19 }, 220, inCard: true)));
+		content.Children.AddRange([_note, Ui.Scroll(_warning, 200), _busy, _buttons]);
 		Ui.Dress(this, content);
 
 		var start = offer.Prepare is null ? null : Button(offer.Start, primary: true, PrepareAsync);
