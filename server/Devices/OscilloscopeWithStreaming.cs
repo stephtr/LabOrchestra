@@ -42,6 +42,21 @@ public abstract class OscilloscopeWithStreaming : DeviceHandlerBase<Oscilloscope
 	protected double Df = 0;
 	private ReaderWriterLockSlim FFTLock = new();
 
+	// Live demodulation into amplitude and phase PSDs (Demodulator.cs) – only devices that override CanDemodulate.
+	// Runs on its own thread on the newest data, at most DemodMaxSegmentsPerSecond segments per channel.
+	protected virtual bool CanDemodulate => false;
+	private const int DemodMaxSegmentsPerSecond = 250;
+	private readonly object DemodLock = new();
+	private double[][] DemodAmplitude = { Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>() };
+	private double[][] DemodPhase = { Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>() };
+	private int[] DemodBins = { 0, 0, 0, 0 };
+	private int[] DemodAverages = { 0, 0, 0, 0 };
+	private double[] DemodLastUpdate = { 0, 0, 0, 0 };
+	private double[] DemodCarrierTrack = { 0, 0, 0, 0 };
+	private int DemodLength = 0;                       // common number of bins of all active channels
+	private double DemodDf = 0;
+	private double DemodNominalCarrier = 0;            // heterodyne frequency from the frontend (0 = strongest peak)
+
 	public OscilloscopeWithStreaming()
 	{
 #if _WINDOWS
@@ -88,6 +103,7 @@ public abstract class OscilloscopeWithStreaming : DeviceHandlerBase<Oscilloscope
 		AcquiredFFTs = [0, 0, 0, 0];
 		FFTWindowFunction = new float[State.FFTLength];
 		ResetFFTWindow();
+		ResetDemodStorage();
 	}
 
 	protected void ResetFFTWindow()
@@ -129,9 +145,167 @@ public abstract class OscilloscopeWithStreaming : DeviceHandlerBase<Oscilloscope
 
 	public void SetDisplayMode(string mode)
 	{
-		if (mode != "time" && mode != "fft")
+		if (mode != "time" && mode != "fft" && !(mode == "demod" && CanDemodulate))
 			throw new ArgumentException($"Invalid mode {mode}");
 		State.DisplayMode = mode;
+	}
+
+	/// <summary>Nominal carrier for the demodulation (heterodyne frequency in Hz; 0 = use the strongest peak).</summary>
+	public void SetDemodCarrier(float frequency)
+	{
+		var nominal = Math.Abs((double)frequency);
+		// The frontend sends this again on every change of the heterodyne frequency. Small changes are
+		// followed by the carrier tracking anyway, so only a real jump restarts tracking and averaging.
+		var tolerance = Math.Max(10e3, 4 * DemodDf);
+		if (Math.Abs(nominal - DemodNominalCarrier) < tolerance)
+		{
+			DemodNominalCarrier = nominal;
+			return;
+		}
+		DemodNominalCarrier = nominal;
+		lock (DemodLock)
+		{
+			DemodCarrierTrack = new double[] { 0, 0, 0, 0 };   // search the carrier again
+		}
+		ResetDemodStorage();
+	}
+
+	private void ResetDemodStorage()
+	{
+		lock (DemodLock)
+		{
+			DemodAverages = new[] { 0, 0, 0, 0 };
+			DemodBins = new[] { 0, 0, 0, 0 };
+			DemodLength = 0;
+		}
+	}
+
+	private void DemodLoop(CancellationToken token)
+	{
+		Demodulator? demodulator = null;
+		var segment = Array.Empty<float>();
+		var window = Array.Empty<float>();
+		var amplitude = Array.Empty<double>();
+		var phase = Array.Empty<double>();
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		var lastStateUpdate = -10.0;
+		while (!token.IsCancellationRequested)
+		{
+			if (State.SupportsDemod != CanDemodulate)
+			{
+				State.SupportsDemod = CanDemodulate;
+				SendStateUpdate(new { State.SupportsDemod });
+			}
+			if (!CanDemodulate || State.DisplayMode != "demod" || Dt == 0)
+			{
+				Thread.Sleep(50);
+				continue;
+			}
+			var started = clock.Elapsed.TotalSeconds;
+			var length = State.FFTLength;
+			if (demodulator == null || demodulator.Length != length)
+			{
+				try
+				{
+					demodulator = new Demodulator(length);
+				}
+				catch (ArgumentException ex)
+				{
+					Console.WriteLine($"Demodulation: {ex.Message}");
+					demodulator = null;
+					Thread.Sleep(1000);
+					continue;
+				}
+				segment = new float[length];
+				window = new float[length];
+				amplitude = new double[length / 2];
+				phase = new double[length / 2];
+				ResetDemodStorage();
+			}
+			FFTLock.EnterReadLock();
+			try
+			{
+				if (FFTWindowFunction.Length != length) continue;
+				FFTWindowFunction.CopyTo(window, 0);
+			}
+			finally
+			{
+				FFTLock.ExitReadLock();
+			}
+
+			var fs = 1 / Dt;
+			var firstCarrier = 0.0;
+			for (var ch = 0; ch < State.Channels.Length; ch++)
+			{
+				if (!State.Channels[ch].ChannelActive || Buffer[ch].CountIncludingAlreadyReadItems < length) continue;
+				Buffer[ch].PeekHead(length, segment, readPastTail: true);   // newest samples, does not consume them
+				var track = DemodCarrierTrack[ch];
+				int bins;
+				try
+				{
+					bins = demodulator.Process(segment, window, fs, DemodNominalCarrier, ref track, amplitude, phase);
+				}
+				catch (Exception ex)
+				{
+					Console.WriteLine($"Demodulation channel {ch}: {ex.Message}");
+					continue;
+				}
+				DemodCarrierTrack[ch] = track;
+				if (bins == 0) continue;
+				if (firstCarrier == 0) firstCarrier = track;
+				var now = clock.Elapsed.TotalSeconds;
+				lock (DemodLock)
+				{
+					if (DemodBins[ch] != bins || DemodAmplitude[ch].Length != bins)
+					{
+						// The usable band (number of bins) follows the tracked carrier and can change by a bin
+						// while the heterodyne frequency drifts. Bin i is always i*df from the carrier, so the
+						// averages of the common bins are kept instead of starting over.
+						var keep = DemodAverages[ch] > 0 ? Math.Min(DemodAmplitude[ch].Length, bins) : 0;
+						var resizedAmplitude = new double[bins];
+						var resizedPhase = new double[bins];
+						Array.Copy(DemodAmplitude[ch], resizedAmplitude, keep);
+						Array.Copy(DemodPhase[ch], resizedPhase, keep);
+						for (var i = keep; i < bins; i++)
+						{
+							resizedAmplitude[i] = amplitude[i];
+							resizedPhase[i] = phase[i];
+						}
+						DemodAmplitude[ch] = resizedAmplitude;
+						DemodPhase[ch] = resizedPhase;
+						DemodBins[ch] = bins;
+					}
+					// same averaging rules as the FFT, but over wall time (only a subset of the segments is used)
+					var newWeight = 1.0 / (DemodAverages[ch] + 1);
+					var tau = State.FFTAveragingDurationInMilliseconds / 1000.0;
+					if (State.FFTAveragingDurationInMilliseconds == 0) newWeight = 1.0;
+					else if (tau > 0) newWeight = Math.Max(newWeight, 1 - Math.Exp(-(now - DemodLastUpdate[ch]) / tau));
+					var oldWeight = 1.0 - newWeight;
+					var storedAmplitude = DemodAmplitude[ch];
+					var storedPhase = DemodPhase[ch];
+					for (var i = 0; i < bins; i++)
+					{
+						storedAmplitude[i] = storedAmplitude[i] * oldWeight + amplitude[i] * newWeight;
+						storedPhase[i] = storedPhase[i] * oldWeight + phase[i] * newWeight;
+					}
+					DemodAverages[ch]++;
+					DemodLastUpdate[ch] = now;
+					DemodDf = fs / length;
+					var common = int.MaxValue;
+					for (var c = 0; c < State.Channels.Length; c++)
+						if (State.Channels[c].ChannelActive && DemodAverages[c] > 0) common = Math.Min(common, DemodBins[c]);
+					DemodLength = common == int.MaxValue ? 0 : common;
+				}
+			}
+			if (firstCarrier > 0 && clock.Elapsed.TotalSeconds - lastStateUpdate > 1)
+			{
+				lastStateUpdate = clock.Elapsed.TotalSeconds;
+				State.DemodCarrierFrequency = firstCarrier;
+				SendStateUpdate(new { State.DemodCarrierFrequency });
+			}
+			var wait = 1.0 / DemodMaxSegmentsPerSecond - (clock.Elapsed.TotalSeconds - started);
+			Thread.Sleep(wait > 0 ? TimeSpan.FromSeconds(wait) : TimeSpan.Zero);
+		}
 	}
 
 	public void SetFFTBinCount(int length)
@@ -339,8 +513,21 @@ public abstract class OscilloscopeWithStreaming : DeviceHandlerBase<Oscilloscope
 
 		State.Running = true;
 
-		OnStart(runCancellationTokenSource.Token);
+		try
+		{
+			OnStart(runCancellationTokenSource.Token);
+		}
+		catch
+		{
+			// otherwise State.Running stays true and every further Start() returns early without doing anything
+			State.Running = false;
+			runCancellationTokenSource.Cancel();
+			throw;
+		}
 		Df = 1 / (2 * Dt) / (State.FFTLength / 2);
+
+		var demodToken = runCancellationTokenSource.Token;
+		Task.Run(() => DemodLoop(demodToken));
 
 		Task.Run(() =>
 		{
@@ -435,12 +622,15 @@ public abstract class OscilloscopeWithStreaming : DeviceHandlerBase<Oscilloscope
 				{
 					"time" => State.FFTLength,
 					"fft" => State.FFTLength / 2 + 1,
+					"demod" => Math.Max(DemodLength, 1),
 					_ => throw new ArgumentException($"Invalid time mode {State.DisplayMode}")
 				};
 			while (true)
 			{
 				var length = getSignalLength();
-				var channelData = new float[State.Channels.Length][];
+				var mode = State.DisplayMode;
+				// demod: index ch = phase PSD of channel ch, index ch + 4 = amplitude PSD of channel ch
+				var channelData = new float[mode == "demod" ? 2 * State.Channels.Length : State.Channels.Length][];
 				for (var i = 0; i < channelData.Length; i++)
 				{
 					channelData[i] = new float[length];
@@ -457,9 +647,10 @@ public abstract class OscilloscopeWithStreaming : DeviceHandlerBase<Oscilloscope
 					FFTLock.EnterReadLock();
 					try
 					{
-						if (length != getSignalLength()) break;
+						if (length != getSignalLength() || mode != State.DisplayMode) break;
 						if (token.IsCancellationRequested) return;
 						double xMax = 0;
+						var skip = false;
 						switch (State.DisplayMode)
 						{
 							case "time":
@@ -488,6 +679,35 @@ public abstract class OscilloscopeWithStreaming : DeviceHandlerBase<Oscilloscope
 								}
 								xMax = 1 / (2 * Dt);
 								break;
+							case "demod":
+								skip = true;
+								lock (DemodLock)
+								{
+									if (DemodLength != length || length <= 1) break;
+									skip = false;
+									var n = State.Channels.Length;
+									for (var ch = 0; ch < n; ch++)
+									{
+										if (!State.Channels[ch].ChannelActive) continue;
+										if (DemodAverages[ch] == 0 || DemodBins[ch] < length)
+										{
+											skip = true;
+											break;
+										}
+										for (var i = 0; i < length; i++)
+										{
+											channelData[ch][i] = (float)(10 * Math.Log10(Math.Max(DemodPhase[ch][i], 1e-30)));
+											channelData[ch + n][i] = (float)(10 * Math.Log10(Math.Max(DemodAmplitude[ch][i], 1e-30)));
+										}
+									}
+									xMax = DemodDf * (length - 1);
+								}
+								break;
+						}
+						if (skip)
+						{
+							lastTransmission = DateTime.UtcNow;
+							continue;
 						}
 						DeviceManager?.SendStreamData(DeviceManager.GetDeviceId(this), (data, customization) =>
 						{
@@ -499,7 +719,7 @@ public abstract class OscilloscopeWithStreaming : DeviceHandlerBase<Oscilloscope
 							var activeChannels = 0;
 							var reducedData = data.Data.Select((d, i) =>
 							{
-								if (d == null || !State.Channels[i].ChannelActive) return null;
+								if (d == null || !State.Channels[i % State.Channels.Length].ChannelActive) return null;
 								var decimation = SignalUtils.DecimateSignal(d, data.XMin, data.XMax, xMinWish, xMaxWish, 2000);
 								xMin = decimation.xMin;
 								xMax = decimation.xMax;
@@ -578,6 +798,15 @@ public abstract class OscilloscopeWithStreaming : DeviceHandlerBase<Oscilloscope
 	{
 		State.Running = false;
 		runCancellationTokenSource?.Cancel();
+	}
+
+	/// <summary>
+	/// Re-opens the hardware connection and restarts the acquisition.
+	/// Overridden by devices that support it (e.g. Picoscope); triggered by the Reconnect button.
+	/// </summary>
+	virtual public void Reconnect()
+	{
+		throw new NotSupportedException("Reconnect is not supported by this device");
 	}
 
 	virtual public void SetCoupling(int channel, string coupling)

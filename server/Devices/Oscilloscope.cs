@@ -16,6 +16,9 @@ public class OscilloscopeState
 	public string FFTWindowFunction { get; set; } = "blackman";
 	public float TestSignalFrequency { get; set; } = 1e6f;
 	public int DatapointsToSnapshot { get; set; } = 100_000_000;
+	// live demodulation (display mode "demod"): set by the device, not a setting
+	public bool SupportsDemod { get; set; } = false;
+	public double DemodCarrierFrequency { get; set; } = 0;
 
 	public OscilloscopeChannel[] Channels { get; set; } =
 	{
@@ -41,4 +44,5 @@ interface IOscilloscope
 	void SetTestSignalFrequency(float frequency);
 	void SetCoupling(int channel, string coupling);
 	void SetDatapointsToSnapshot(int datapoints);
+	void Reconnect();
 }

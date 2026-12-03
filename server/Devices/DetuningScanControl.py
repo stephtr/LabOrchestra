@@ -67,11 +67,15 @@ def startScan(measurementPlan):
             if phase_noise_control:
                 phase_noise_control.sendall(b'pause')
                 time.sleep(0.5)
+                phase_noise_control.sendall(b'pause')
+                time.sleep(0.5)
                 
                 action("main", None, "setFilename", [f"{initial_filename} SCAN_{i}_pre"])
                 action("main", None, "startRecording", [20])
                 wait_for_recording_to_finish()
             
+                phase_noise_control.sendall(b'resume')
+                time.sleep(0.5)
                 phase_noise_control.sendall(b'resume')
                 time.sleep(0.5)
 
@@ -88,12 +92,17 @@ def startScan(measurementPlan):
             if phase_noise_control:
                 phase_noise_control.sendall(b'pause')
                 time.sleep(0.5)
+                phase_noise_control.sendall(b'pause')
+                time.sleep(0.5)
                 
                 action("main", None, "setFilename", [f"{initial_filename} SCAN_{i}_post"])
                 action("main", None, "startRecording", [20])
                 wait_for_recording_to_finish()
             
                 phase_noise_control.sendall(b'resume')
+                time.sleep(0.5)
+                phase_noise_control.sendall(b'resume')
+                time.sleep(0.5)
 
     finally:
         action("main", None, "setRemainingAdditionalRecordings", [0])

@@ -5,6 +5,7 @@ public class MainState
 {
 	public string SaveDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Experiment");
 	public string Filename { get; set; } = "";
+	public string ScriptAfterRecording { get; set; } = "";
 	public int PendingActions { get; set; } = 0;
 	public bool IsRecording { get; set; } = false;
 	public int RecordingTimeSeconds { get; set; } = 0;
@@ -58,6 +59,11 @@ public class MainDevice : DeviceHandlerBase<MainState>
 	public void SetFilename(string filename)
 	{
 		State.Filename = filename;
+	}
+
+	public void SetScriptAfterRecording(string script)
+	{
+		State.ScriptAfterRecording = script;
 	}
 
 	private string GetSaveFilepath()
@@ -128,7 +134,7 @@ public class MainDevice : DeviceHandlerBase<MainState>
 		var filepath = GetSaveFilepath();
 		RecordingCancellationTokenSource = new();
 		var token = RecordingCancellationTokenSource.Token;
-		DeviceManager!.Record(filepath, token);
+		DeviceManager!.Record(filepath, token, State.ScriptAfterRecording);
 		State.IsRecording = true;
 		State.PlannedRecordingTimeSeconds = maxDurationSeconds;
 		SendStateUpdate(new { State.IsRecording, State.PlannedRecordingTimeSeconds });
@@ -176,6 +182,7 @@ public class MainDevice : DeviceHandlerBase<MainState>
 		{
 			State.SaveDirectory,
 			State.Filename,
+			State.ScriptAfterRecording,
 			Passphrase,
 		};
 	}
@@ -189,6 +196,10 @@ public class MainDevice : DeviceHandlerBase<MainState>
 		if (settings.TryGetProperty("LastFilename", out var lastFilename))
 		{
 			State.Filename = lastFilename.GetString()!;
+		}
+		if (settings.TryGetProperty("ScriptAfterRecording", out var scriptAfterRecording))
+		{
+			State.ScriptAfterRecording = scriptAfterRecording.GetString()!;
 		}
 		if (settings.TryGetProperty("Passphrase", out var passphrase))
 		{

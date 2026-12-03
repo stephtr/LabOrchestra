@@ -39,7 +39,7 @@ public class DeviceManager : IDisposable
 		{
 			RegisterDevice("het", new Picoscope5000aOscilloscope());
 		}
-		catch
+		catch(Exception ex)
 		{
 			Console.WriteLine("Falling back to DemoOscilloscope");
 			RegisterDevice("het", new DemoOscilloscope());
@@ -70,7 +70,82 @@ public class DeviceManager : IDisposable
 		}
 		try
 		{
-			RegisterDevice("elliptec", new PythonDevice("Devices/Elliptec.py", new { port = "COM3", channels = new object[] { new { type = "rotation", address = "A" }, new { type = "rotation", address = "B" }, new { type = "slider", address = "9" } } }));
+			RegisterDevice("turbopumps", new PythonDevice("Devices/PfeifferTurboPumps.py"));
+			Console.WriteLine("Successfully loaded turbopumps.");
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"Failed to load turbopumps: {ex.Message}");
+		}
+		try
+		{
+			RegisterDevice("laborratte", new PythonDevice("Devices/LaborratteDevice.py"));
+			Console.WriteLine("Successfully loaded laborratte.");
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"Failed to load laborratte: {ex.Message}");
+		}
+
+		try
+		{
+			RegisterDevice("Laser status", new PythonDevice("Devices/Laser status.py"));
+			Console.WriteLine("Successfully loaded laserstatus.");
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"Failed to load laserstatus: {ex.Message}");
+		}
+		try
+		{
+			RegisterDevice("sense", new PythonDevice("Devices/SenseDevice.py"));
+			Console.WriteLine("Successfully loaded SenseDevice.");
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"Failed to load SenseDevice: {ex.Message}");
+		}
+
+		try
+		{
+			RegisterDevice("baumer", new PythonDevice("Devices/baumer.py"));
+			Console.WriteLine("Successfully loaded baumer.");
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"Failed to load baumer: {ex.Message}");
+		}
+
+		try
+		{
+			RegisterDevice("verdi", new PythonDevice("Devices/Verdi.py", new { laserPort = "COM18", chillerPort = "COM20" }));
+			Console.WriteLine("Successfully loaded Verdi.");
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"Failed to load Verdi: {ex.Message}");
+		}
+
+
+		try
+		{
+			RegisterDevice("labjack", new PythonDevice("Devices/LabJack.py"));
+			Console.WriteLine("Successfully loaded LabJack.");
+		}
+		catch (Exception ex) { Console.WriteLine($"Failed to load LabJack: {ex.Message}"); }
+
+		try
+		{
+			RegisterDevice("lecroy", new PythonDevice("Devices/LeCroy.py", new { ip = "192.168.0.50" }));
+			Console.WriteLine("Successfully loaded LeCroy.");
+		}
+		catch (Exception ex) { Console.WriteLine($"Failed to load LeCroy: {ex.Message}"); }
+
+
+
+		try
+		{
+			RegisterDevice("elliptec", new PythonDevice("Devices/Elliptec.py", new { port = "COM3", channels = new object[] { new { type = "rotation", address = "A" }, new { type = "rotation", address = "B" } } }));
 		}
 		catch
 		{
@@ -86,19 +161,10 @@ public class DeviceManager : IDisposable
 			Console.WriteLine("Falling back to DemoSmaract");
 			RegisterDevice("smaract", new PythonDevice("Devices/DemoSmaract.py"));
 		}
-		try
-		{
-			RegisterDevice("tweezerPolarization", new PythonDevice("Devices/ThorlabsPolarimeter.py", new { device = "USB0::0x1313::0x8031::M00503241::INSTR" }));
-		}
-		catch
-		{
-			Console.WriteLine("Falling back to DemoPolarimeter");
-			RegisterDevice("tweezerPolarization", new PythonDevice("Devices/DemoPolarimeter.py"));
-		}
 		RegisterDevice("detuningScanControl", new PythonDevice("Devices/DetuningScanControl.py"));
-		RegisterDevice("particleName", new PythonDevice("Devices/ParticleName.py", new { openai_api_key = Environment.GetEnvironmentVariable("OPENAI_API_KEY"), slack_token = Environment.GetEnvironmentVariable("SLACK_TOKEN"), slack_channel = Environment.GetEnvironmentVariable("SLACK_CHANNEL") }));
-		RegisterDevice("pressureUploader", new PythonDevice("Devices/PressureUploader.py", new { deviceName = "pressure", selectedChannel = 1, uploadUrl = "https://pressure.cavity.at/api/uploadSensorData", apiKey = Environment.GetEnvironmentVariable("SENSE_API_KEY") }));
-		RegisterDevice("polarizationLock", new PythonDevice("Devices/PolarizationLock.py", new { polarizationDeviceName = "tweezerPolarization", waveplateDeviceName = "elliptec", waveplateQWPChannel = 0, waveplateHWPChannel = 1 }));
+		RegisterDevice("particleName", new PythonDevice("Devices/ParticleName.py", new { anthropic_api_key = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY"), slack_token = Environment.GetEnvironmentVariable("SLACK_TOKEN"), slack_channel = Environment.GetEnvironmentVariable("SLACK_CHANNEL") }));
+		RegisterDevice("pressureUploader", new PythonDevice("Devices/PressureUploader.py", new {deviceName = "pressure",selectedChannels = new[] { 0, 1 }, uploadUrl = "https://univie-sense.mein-account.workers.dev/api/uploadSensorData",apiKey = Environment.GetEnvironmentVariable("SENSE_API_KEY") }));
+		RegisterDevice("TurboUploader", new PythonDevice("Devices/TurboUploader.py", new { deviceName = "turbopumps", selectedChannels = new object[] { 0, 1 }, uploadUrl = "https://univie-sense.mein-account.workers.dev/api/uploadSensorData", apiKey = Environment.GetEnvironmentVariable("SENSE_API_KEY") }));
 		RegisterDevice("smaractLock", new PythonDevice("Devices/SmaractLock.py"));
 		RegisterDevice("main", MainDevice);
 
@@ -294,7 +360,7 @@ public class DeviceManager : IDisposable
 
 	public bool IsRecording = false;
 	public bool DiscardRecording = false;
-	public void Record(string baseFilepath, CancellationToken cancellationToken)
+	public void Record(string baseFilepath, CancellationToken cancellationToken, string? scriptAfterRecording = null)
 	{
 		if (IsRecording) throw new NotSupportedException("Already recording.");
 		IsRecording = true;
@@ -413,6 +479,29 @@ public class DeviceManager : IDisposable
 					if (numStreams == 0)
 					{
 						Directory.Delete(tmpFolderName);
+					}
+				}
+				if (!String.IsNullOrWhiteSpace(scriptAfterRecording))
+				{
+					try
+					{
+						Console.WriteLine($"Executing script after recording: {scriptAfterRecording}");
+						var process = new System.Diagnostics.Process();
+						process.StartInfo.FileName = "python3";
+						process.StartInfo.ArgumentList.Add(scriptAfterRecording);
+						process.StartInfo.ArgumentList.Add(baseFilepath);
+						process.StartInfo.UseShellExecute = false;
+						process.StartInfo.RedirectStandardOutput = true;
+						process.StartInfo.RedirectStandardError = true;
+						process.OutputDataReceived += (sender, e) => { if (e.Data != null) Console.WriteLine(e.Data); };
+						process.ErrorDataReceived += (sender, e) => { if (e.Data != null) Console.WriteLine(e.Data); };
+						process.Start();
+						process.BeginOutputReadLine();
+						process.BeginErrorReadLine();
+					}
+					catch (Exception e)
+					{
+						Console.WriteLine("Error executing script after recording: " + e.Message);
 					}
 				}
 			}

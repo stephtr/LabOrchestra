@@ -15,6 +15,7 @@ import {
 } from '@heroui/react';
 import { AccessTokenOverlay } from '@/components/accessTokenOverlay';
 import { ActuatorButton } from '@/components/actuator';
+import { CameraButton } from '@/components/CameraButton';
 import { ChevronDownIcon } from '@/components/chevronDownIcon';
 import { useDetuningScanComponent } from '@/components/detuningScanSettings';
 import { FrequencyGenerator } from '@/components/frequencyGenerator';
@@ -23,7 +24,9 @@ import { Oscilloscope } from '@/components/oscilloscope';
 import { Polarimeter } from '@/components/polarimeter';
 import { PolarizationLock } from '@/components/polarizationLock';
 import { PressureSensor } from '@/components/pressureSensor';
+import { TurboPump } from '@/components/TurboPump';
 import { SmaractLock } from '@/components/smaractLock';
+import {SmaractJog} from '@/components/SmaractJog';
 import { StageChannel } from '@/components/stageChannel';
 import { StateButton } from '@/components/stateButton';
 import { StateInput } from '@/components/stateInput';
@@ -38,7 +41,10 @@ import {
 	IconTrash,
 } from '@tabler/icons-react';
 import { SliderSwitch } from '@/components/sliderSwitch';
-
+import { SnapPages } from '@/components/snapPages';
+import { SensePanel } from '@/components/sensePanel';
+import { VerdiButton } from '@/components/verdi';
+import { SignalsPage } from '@/components/signalsPage';
 interface MainState {
 	saveDirectory: string;
 	filename: string;
@@ -49,7 +55,7 @@ interface MainState {
 	remainingAdditionalRecordings: number;
 }
 
-const recordingTimes = [30, 60, 150, 300, 600, 1200, 1800];
+const recordingTimes = [10, 30, 60, 150, 300, 600, 1200, 1800];
 
 function formatTime(seconds?: number) {
 	if (!seconds) return '0:00';
@@ -232,6 +238,8 @@ export default function Home() {
 				<>
 					<ActuatorButton />
 					<SmaractLock />
+					<CameraButton />
+					<VerdiButton />
 				</>
 			}
 		/>
@@ -241,7 +249,7 @@ export default function Home() {
 		<Oscilloscope deviceId="split" />
 	) : null;
 
-	return (
+	const labView = (
 		<div className="h-full grid grid-rows-[1fr_5em]">
 			{isWrongAccessToken && <AccessTokenOverlay />}
 			{detuningScanComponent.element}
@@ -258,18 +266,23 @@ export default function Home() {
 				<FrequencyGenerator />
 				<StageChannel
 					channel={0}
-					label="Tweezer QWP angle"
+					label="QWP"
 					offsetVariableName="tweezerQWPOffset"
 				/>
 				<StageChannel
 					channel={1}
-					label="Tweezer HWP angle"
+					label="HWP"
 					offsetVariableName="tweezerHWPOffset"
 				/>
-				<SliderSwitch channel={2} label="Block backreflex" />
+				<SmaractJog label="X" />
+
+				{/* <SliderSwitch channel={2} label="Block backreflex" /> */}
 				{/* <StageChannel channel={2} label="Detection HWP angle" />
 				<StageChannel channel={3} label="Detection QWP angle" /> */}
 				<div className="flex-1" />
+				
+				<TurboPump label="Turbo 2 (COM7)" channel={0} />
+                <TurboPump label="Turbo 1 (COM8)" channel={1} />
 				<PressureSensor
 					label="Vorvakuum"
 					channel={0}
@@ -277,11 +290,17 @@ export default function Home() {
 				/>
 				<PressureSensor label="Kammer" channel={1} />
 			</div>
-			<div className="flex gap-2 items-center mx-2 mb-2 justify-between">
-				<Polarimeter label="Tweezer">
-					<PolarizationLock />
-				</Polarimeter>
-			</div>
 		</div>
+	);
+
+	// scroll down (or Alt+↓) to get to Sense and Signale, dot navigation on the right to jump
+	return (
+		<SnapPages
+			pages={[
+				{ id: 'lab', label: 'Labor', content: labView },
+				{ id: 'sense', label: 'Sense', content: <SensePanel /> },
+				{ id: 'signale', label: 'Signale & Oszi', content: <SignalsPage /> },
+			]}
+		/>
 	);
 }

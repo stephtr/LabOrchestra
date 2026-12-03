@@ -9,7 +9,7 @@
 			"type": "coreclr",
 			"request": "launch",
 			"preLaunchTask": "build",
-			"program": "${workspaceFolder}/server/bin/Debug/net8.0/server.dll",
+			"program": "${workspaceFolder}/server/bin/Debug/net9.0/server.dll",
 			"args": [],
 			"cwd": "${workspaceFolder}/server",
 			"stopAtEntry": false,

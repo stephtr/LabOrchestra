@@ -3,9 +3,17 @@ using PS4000AImports;
 
 public class Picoscope4000aOscilloscope : OscilloscopeWithStreaming
 {
-	private short Handle;
+	private short Handle = -1;
 	private Lock DeviceLock = new Lock();
+	private Task? AcquisitionTask;
+	private DateTime LastAutoReconnect = DateTime.MinValue;
+
 	public Picoscope4000aOscilloscope()
+	{
+		OpenDevice();
+	}
+
+	private void OpenDevice()
 	{
 		var status = Imports.OpenUnit(out Handle, null!);
 		if (status == PicoStatus.StatusCodes.PICO_POWER_SUPPLY_NOT_CONNECTED || status == PicoStatus.StatusCodes.PICO_USB3_0_DEVICE_NON_USB3_0_PORT)
@@ -14,9 +22,48 @@ public class Picoscope4000aOscilloscope : OscilloscopeWithStreaming
 		}
 		if (status != PicoStatus.StatusCodes.PICO_OK)
 		{
-			throw new Exception("Failed to open Picoscope device");
+			if (Handle > 0) Imports.CloseUnit(Handle);
+			Handle = -1;
+			throw new Exception($"Failed to open Picoscope device (0x{status:X})");
 		}
 		Imports.SetDeviceResolution(Handle, Imports.DeviceResolution.PS4000A_DR_14BIT);
+	}
+
+	/// <summary>
+	/// Closes and reopens the USB connection, re-applies the channel settings and restarts streaming.
+	/// Called by the Reconnect button and automatically when the scope stops responding.
+	/// </summary>
+	override public void Reconnect()
+	{
+		Console.WriteLine("Picoscope: reconnecting...");
+		base.Stop(); // cancels the polling task
+		try { AcquisitionTask?.Wait(TimeSpan.FromSeconds(10)); } catch { /* task may have ended with an exception */ }
+
+		if (!DeviceLock.TryEnter(TimeSpan.FromSeconds(10)))
+			throw new Exception("Picoscope driver is blocked, reconnect not possible");
+		try
+		{
+			if (Handle > 0)
+			{
+				Imports.Stop(Handle);
+				Imports.CloseUnit(Handle);
+			}
+			Handle = -1;
+			OpenDevice();
+		}
+		finally
+		{
+			DeviceLock.Exit();
+		}
+
+		for (int ch = 0; ch < 4; ch++)
+		{
+			var channel = State.Channels[ch];
+			SetChannel(ch, channel.RangeInMillivolts, channel.ChannelActive, channel.Coupling);
+		}
+
+		Start();
+		Console.WriteLine("Picoscope: reconnected");
 	}
 
 	private void SetChannel(int channel, int rangeInMillivolts, bool active, string coupling)
@@ -100,11 +147,11 @@ public class Picoscope4000aOscilloscope : OscilloscopeWithStreaming
 		if (status != PicoStatus.StatusCodes.PICO_OK)
 		{
 			cleanupHandles();
-			throw new Exception($"Failed to start acquisition (0x{status:X})");
+			throw new Exception($"Failed to start acquisition (0x{status:X}), try Reconnect");
 		}
 		Dt = sampleInterval * 1e-9;
 
-		Task.Run(() =>
+		AcquisitionTask = Task.Run(() =>
 		{
 			ulong samplesReceived = 0;
 			ulong triggerCount = 0;
@@ -153,7 +200,6 @@ public class Picoscope4000aOscilloscope : OscilloscopeWithStreaming
 				}
 			}
 
-			var lastAcquisitionRestart = DateTime.MinValue;
 			try
 			{
 				while (!cancellationToken.IsCancellationRequested)
@@ -162,6 +208,9 @@ public class Picoscope4000aOscilloscope : OscilloscopeWithStreaming
 					{
 						for (var i = 0; i < 1000; i++)
 						{
+							// release the lock quickly on Stop/Reconnect instead of polling 1000 more times
+							if (cancellationToken.IsCancellationRequested) break;
+
 							var result = Imports.GetStreamingLatestValues(Handle, StreamingCallback, IntPtr.Zero);
 							switch (result)
 							{
@@ -169,23 +218,26 @@ public class Picoscope4000aOscilloscope : OscilloscopeWithStreaming
 								case PicoStatus.StatusCodes.PICO_BUSY:
 									break;
 								case PicoStatus.StatusCodes.PICO_NOT_RESPONDING:
+								case PicoStatus.StatusCodes.PICO_TIMEOUT:
+								case PicoStatus.StatusCodes.PICO_DEVICE_NOT_FUNCTIONING:
 									{
-										Console.WriteLine("WARNING: Picoscope not responding. Restarting acquisition.");
-										Imports.Stop(Handle);
-										if (DateTime.UtcNow - lastAcquisitionRestart < TimeSpan.FromSeconds(10))
+										// Connection lost: Stop + RunStreaming is not enough, the unit has to be closed and reopened.
+										Console.WriteLine($"WARNING: Picoscope connection lost (0x{result:X}).");
+										if (DateTime.UtcNow - LastAutoReconnect < TimeSpan.FromSeconds(30))
 										{
-											Console.WriteLine("Picoscope stopped responding within 10 seconds of restarting acquisition");
-											throw new Exception("Picoscope stopped responding within 10 seconds of restarting acquisition");
-										}
-										lastAcquisitionRestart = DateTime.UtcNow;
-										result = Imports.RunStreaming(Handle, ref sampleInterval, Imports.ReportedTimeUnits.NanoSeconds, 0, buffer_length, 0, 1, Imports.DownSamplingMode.None, buffer_length);
-										if (result != PicoStatus.StatusCodes.PICO_OK)
-										{
+											Console.WriteLine("Picoscope failed again shortly after an automatic reconnect. Stopping, use the Reconnect button.");
 											base.Stop();
-											Console.WriteLine($"Failed to automatically restart acquisition (0x{result:X})");
-											throw new Exception($"Failed to automatically restart acquisition (0x{result:X})");
 										}
-										break;
+										else
+										{
+											LastAutoReconnect = DateTime.UtcNow;
+											Task.Run(() =>
+											{
+												try { Reconnect(); }
+												catch (Exception ex) { Console.WriteLine($"Automatic Picoscope reconnect failed: {ex.Message}"); }
+											});
+										}
+										return; // end this polling task, Reconnect starts a new one
 									}
 								default: Console.WriteLine($"Picoscope alert: 0x{result:X}"); break;
 							}

@@ -57,7 +57,20 @@ function frequencyFormatterFactory(maxVal: number, spreadLog10: number) {
 	return (val: number) => `${formatter.format(val / 1e-3)} mHz`;
 }
 
-const colors = ['deepskyblue', 'red', 'green', 'yellow'];
+const colors = ['green', 'white', 'purple', 'orange'];
+// demod: phase in the channel colour, amplitude in this one (stream index ch + 4)
+const amplitudeColors = ['deepskyblue', 'gold', 'hotpink', 'cyan'];
+const channelNames = ['A', 'B', 'C', 'D'];
+
+function demodRangeFrom(traces: (Float32Array | null)[]): [number, number] | null {
+	const values: number[] = [];
+	traces.forEach((t) => t?.forEach((v) => Number.isFinite(v) && values.push(v)));
+	if (values.length < 10) return null;
+	values.sort((a, b) => a - b);
+	const low = values[Math.floor(values.length * 0.02)];
+	const high = values[values.length - 1];
+	return [Math.floor((low - 5) / 10) * 10, Math.ceil((high + 5) / 10) * 10];
+}
 
 export function OscilloscopeChart({
 	state,
@@ -77,14 +90,20 @@ export function OscilloscopeChart({
 		Mode: 'time',
 		Length: 0,
 	});
-	const xOffset = data.Mode === 'fft' ? frequencyOffset : 0;
+	const mode = data.Mode as string;
+	const isDemod = mode === 'demod';
+	const isFrequency = mode === 'fft' || isDemod;
+	const xOffset = mode === 'fft' ? frequencyOffset : 0;
+	// demod: y range fixed from the first frames (no jumping axis), pan/zoom as usual
+	const [demodRange, setDemodRange] = useState<[number, number] | null>(null);
 
 	const { isConnected: isStreamConnected, setCustomization } = useStream(
 		deviceId,
 		useCallback((newData: OscilloscopeStreamData) => {
 			const buffer = (newData as any).Data as Uint8Array;
 			const channelsInData = (newData as any).ChannelsInData as number[];
-			newData.Data = new Array(4).fill(0).map((_, i) => {
+			// 0–3: channels (demod: phase), 4–7: demod amplitude of channel i − 4
+			newData.Data = new Array(8).fill(0).map((_, i) => {
 				const indexInBuffer = channelsInData.indexOf(i);
 				if (indexInBuffer !== -1) {
 					return new Float32Array(
@@ -126,6 +145,13 @@ export function OscilloscopeChart({
 			xOffset,
 		],
 	);
+	useEffect(() => {
+		if (!isDemod) {
+			if (demodRange) setDemodRange(null);
+			return;
+		}
+		if (!demodRange) setDemodRange(demodRangeFrom(data.Data as unknown as (Float32Array | null)[]));
+	}, [isDemod, data, demodRange]);
 	const channelHash = state?.channels
 		.map((c) => c.channelActive + c.rangeInMillivolts.toString())
 		.join('.');
@@ -141,7 +167,7 @@ export function OscilloscopeChart({
 		const xTicks = chartRef.current?.options.scales?.['x']?.ticks;
 		if (!xTicks) return;
 		xTicks.callback = (
-			data.Mode === 'fft'
+			isFrequency
 				? frequencyFormatterFactory(
 						maxDecimatedXValueAbs,
 						xValueSpreadLog10,
@@ -157,6 +183,20 @@ export function OscilloscopeChart({
 				max: 10,
 				grid: { color: '#999' },
 				ticks: { color: '#999' },
+			},
+		};
+		const yDemod = {
+			yDemod: {
+				type: 'linear',
+				min: demodRange?.[0] ?? -160,
+				max: demodRange?.[1] ?? -60,
+				grid: { color: '#999' },
+				ticks: { color: '#999' },
+				title: {
+					display: true,
+					text: 'PSD (dB rel. 1/Hz | dB rad²/Hz)',
+					color: '#999',
+				},
 			},
 		};
 		let axisCountLeft = 0;
@@ -200,9 +240,14 @@ export function OscilloscopeChart({
 				x: {
 					type: 'linear',
 					grid: { color: '#999' },
+					title: {
+						display: isDemod,
+						text: '|f − f_het|',
+						color: '#999',
+					},
 					ticks: {
 						color: '#999',
-						callback: (data.Mode === 'fft'
+						callback: (isFrequency
 							? frequencyFormatterFactory(
 									maxDecimatedXValueAbs,
 									xValueSpreadLog10,
@@ -212,13 +257,16 @@ export function OscilloscopeChart({
 					min: data.XMin - xOffset,
 					max: data.XMax - xOffset,
 				},
-				...(data.Mode === 'fft' ? yFFT : yTime),
+				...(isDemod ? yDemod : mode === 'fft' ? yFFT : yTime),
 			},
 			resizeDelay: 10,
 			maintainAspectRatio: false,
 			plugins: {
 				tooltip: { enabled: false },
-				legend: { display: false },
+				legend: {
+					display: isDemod,
+					labels: { color: '#999', boxWidth: 12, boxHeight: 2 },
+				},
 				decimation: {
 					enabled: true,
 					algorithm: 'lttb',
@@ -248,7 +296,7 @@ export function OscilloscopeChart({
 			},
 		} as ChartOptions<'line'>;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [data.Mode, data.XMin, data.XMax, state?.displayMode === 'fft' ? 'fft' : channelHash, xOffset]);
+	}, [data.Mode, data.XMin, data.XMax, state?.displayMode === 'time' ? channelHash : state?.displayMode, xOffset, demodRange]);
 
 	return (
 		<div className="h-full bg-white dark:bg-black dark:bg-opacity-50 rounded-lg p-2">
@@ -264,13 +312,19 @@ export function OscilloscopeChart({
 								// eslint-disable-next-line @typescript-eslint/no-unused-vars
 								.filter(([d, _]) => !!d)
 								.map(([d, i]) => ({
-									label: i.toString(),
-									yAxisID:
-										data.Mode === 'fft' ? 'yFFT' : `y${i}`,
+									label: isDemod
+										? `${channelNames[i % 4]} ${i < 4 ? 'Phase' : 'Amplitude'}`
+										: i.toString(),
+									yAxisID: isDemod
+										? 'yDemod'
+										: mode === 'fft'
+											? 'yFFT'
+											: `y${i}`,
 									data: isStreamConnected ? d : [],
 									pointRadius: 0,
-									borderWidth: 2,
-									borderColor: colors[i],
+									borderWidth: isDemod ? 1.5 : 2,
+									borderColor: i < 4 ? colors[i] : amplitudeColors[i - 4],
+									backgroundColor: i < 4 ? colors[i] : amplitudeColors[i - 4],
 								})) ?? [],
 						labels,
 					}}

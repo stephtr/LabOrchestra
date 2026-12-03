@@ -1,4 +1,4 @@
-import { Key, useCallback } from 'react';
+import { Key, useCallback, useEffect } from 'react';
 import {
 	Button,
 	ButtonGroup,
@@ -15,6 +15,7 @@ import { useControl } from '@/lib/controlHub';
 import { VerticalControlBar } from './verticalControlBar';
 import { OscilloscopeChart } from './oscilloscopeChart';
 import { StateSlider } from '../stateSlider';
+import { ReconnectButton } from '../reconnectButton';
 import {
 	OscilloscopeState,
 	fftAveragingMarksFor,
@@ -41,6 +42,19 @@ export function Oscilloscope({
 }) {
 	const { isConnected, action, state } =
 		useControl<OscilloscopeState>(deviceId);
+	// live demodulation (Picoscope 5000a): fields set by the server
+	const demodState = state as
+		| (OscilloscopeState & {
+				supportsDemod?: boolean;
+				demodCarrierFrequency?: number;
+		  })
+		| undefined;
+	const displayMode = state?.displayMode as string | undefined;
+	const isDemod = displayMode === 'demod';
+	// nominal carrier for the demodulation = heterodyne frequency (0 → server takes the strongest peak)
+	useEffect(() => {
+		if (isConnected && isDemod) action('setDemodCarrier', frequencyOffset);
+	}, [isConnected, isDemod, frequencyOffset, action]);
 	const selectionChangeHandler = useCallback(
 		(mode: Key) => {
 			action('setDisplayMode', mode);
@@ -64,10 +78,15 @@ export function Oscilloscope({
 					selectedKey={state?.displayMode}
 					onSelectionChange={selectionChangeHandler}
 				>
-					<Tab title="Time trace" key="time" />
-					<Tab title="FFT" key="fft" />
+					{[
+						<Tab title="Time trace" key="time" />,
+						<Tab title="FFT" key="fft" />,
+						...(demodState?.supportsDemod
+							? [<Tab title="Demod" key="demod" />]
+							: []),
+					]}
 				</Tabs>
-				{state?.displayMode === 'fft' && (
+				{(displayMode === 'fft' || isDemod) && (
 					<ButtonGroup variant="flat">
 						<Button
 							className="w-full h-12"
@@ -162,6 +181,19 @@ export function Oscilloscope({
 						</Popover>
 					</ButtonGroup>
 				)}
+				{isDemod && !!demodState?.demodCarrierFrequency && (
+					<span
+						className="text-xs text-default-500 tabular-nums"
+						title="Gemessene Trägerfrequenz der Demodulation"
+					>
+						Träger{' '}
+						{(demodState.demodCarrierFrequency / 1e6).toFixed(6)} MHz
+						{frequencyOffset > 0 &&
+							` (${demodState.demodCarrierFrequency - frequencyOffset >= 0 ? '+' : '−'}${Math.abs(
+								demodState.demodCarrierFrequency - frequencyOffset,
+							).toFixed(0)} Hz)`}
+					</span>
+				)}
 				<Popover>
 					<PopoverTrigger>
 						<Button
@@ -202,6 +234,11 @@ export function Oscilloscope({
 						)}
 					</PopoverContent>
 				</Popover>
+				<ReconnectButton
+					action={action}
+					isDisabled={!isConnected}
+					label="Reconnect oscilloscope"
+				/>
 				{topContent}
 			</div>
 			<main className="col-start-2 row-start-2 overflow-hidden">

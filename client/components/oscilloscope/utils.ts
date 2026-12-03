@@ -42,7 +42,7 @@ export const fftLengthValues = [
 ];
 
 export const fftAveragingTimeInms = [
-	0, 50, 100, 200, 500, 1000, 2000, 5000, 10000, -1,
+	0, 2, 50, 100, 200, 500, 1000, 2000, 5000, 10000, -1,
 ];
 export const fftAveragingMarksFor = [0, 100, 1000, 10000, -1];
 
@@ -92,3 +92,4 @@ while (decade < 1e8) {
 	fftFrequencies.push(2 * decade, 5 * decade);
 	decade *= 10;
 }
+fftFrequencies.push(1.5e7);

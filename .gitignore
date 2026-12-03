@@ -2,3 +2,8 @@
 .vs/
 node_modules/
 server/settings.json
+
+server/auswertung/
+server/oszi_daten/
+server/piper_stimmen/
+server/web_abrufe/

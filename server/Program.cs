@@ -44,7 +44,7 @@ builder.Services.AddSignalR()
 builder.Services.AddCors(options =>
 	options.AddDefaultPolicy(builder =>
 		builder
-			.WithOrigins(["http://localhost:3000", "http://glaser.exp.univie.ac.at:3000", "http://localhost:5095", "http://glaser.exp.univie.ac.at:5095"])
+			.WithOrigins(["http://localhost:3000", "http://glaser.exp.univie.ac.at:3000", "http://localhost:5095", "http://glaser.exp.univie.ac.at:5095","https://192.168.0.1:5095"])
 			.AllowAnyMethod()
 			.AllowAnyHeader()
 			.AllowCredentials()
