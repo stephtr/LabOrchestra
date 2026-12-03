@@ -289,6 +289,8 @@ The encrypted private keys go to `~/.laborchestra-signing/` (`--folder` for anot
 **Each release:**
 
 1. Set the version (three places, below), commit, then `git tag v0.1.0 && git push origin v0.1.0`. The workflow `release` runs all tests, builds and smoke-tests the three packages and makes a **draft** release. It stops if the tag is not the version or there are no keys.
+**In one step:** `python packaging/release.py [tag] --notes ~/notes-<version>.md` lists the draft's assets, downloads the packages into a new folder, runs the signing tool (it asks for the key's passphrase in your terminal), verifies the version files, then asks before it uploads them and before it publishes and replaces `update-preview`'s `preview.json` (`--no-publish` stops after verifying, `-y` answers yes). The steps 2 and 3 below are what it does.
+
 2. Get the packages into a new, empty folder and sign them there:
 
    ```sh
