@@ -25,7 +25,6 @@ public sealed class WorkerSupervisor(
 	Recording.RecordingService recordings,
 	WorkerGuard guard,
 	ServerInfo info,
-	IHostApplicationLifetime lifetime,
 	ILogger<WorkerSupervisor> log) : BackgroundService
 {
 	private static readonly TimeSpan MaxDelay = TimeSpan.FromSeconds(30);

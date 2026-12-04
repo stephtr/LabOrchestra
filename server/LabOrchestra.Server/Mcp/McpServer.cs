@@ -17,7 +17,7 @@ namespace LabOrchestra.Server.Mcp;
 /// the lower of the global mode and the token's mode (see <see cref="McpSettings"/>).</summary>
 public sealed class McpServer(
 	DeviceRegistry registry, ActionInvoker invoker, LogStore logs, EventLog eventLog, Procedures.ProcedureService procedures,
-	RecordingService recordings, McpSettings settings, Workspace workspace, ILogger<McpServer> log)
+	RecordingService recordings, McpSettings settings, Workspace workspace, AiDocs aiDocs, ILogger<McpServer> log)
 {
 	private static readonly string[] ProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
 	private const int MaxText = 100_000;
@@ -125,6 +125,7 @@ public sealed class McpServer(
 
 	private static string Serialize(object? value)
 	{
+		if (value is string plain) return plain.Length <= MaxText ? plain : plain[..MaxText] + "… [cut]";
 		var text = JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = false });
 		return text.Length <= MaxText ? text : text[..MaxText] + $"… [cut: {text.Length - MaxText} more characters; ask for less]";
 	}
@@ -221,6 +222,12 @@ public sealed class McpServer(
 						await Task.Delay(100, CancellationToken.None);
 					}
 				}),
+			new("get_docs", "Guides for writing what is specific to this lab: devices, services, procedures, widgets and scripts, with the rules for names and values. Without a topic: the list of topics. Read the topic before you write such a file.", Schema("\"topic\":{\"type\":\"string\",\"description\":\"overview, device, service, procedure, widget or script\"}"), false, (a, _, _) =>
+			{
+				if (a.Opt("topic") is not { } topic)
+					return Task.FromResult<object?>(new Dictionary<string, object?> { ["topics"] = aiDocs.Topics().Select(t => new Dictionary<string, object?> { ["topic"] = t.Name, ["about"] = t.Description }).ToList() });
+				return Task.FromResult<object?>(aiDocs.Find(topic)?.Text ?? throw new ArgumentException($"No topic '{topic}'. Call get_docs without a topic for the list."));
+			}),
 			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, procedure files that cannot be loaded, and the latest errors in the log. Call this after something went wrong.", None, false, async (_, _, cancel) =>
 			{
 				var sick = registry.All().Where(d => (string?)d.Value["status"] is not ("ready" or "stopped" or "waiting")).Select(d => new Dictionary<string, object?> { ["device"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"] }).ToList();

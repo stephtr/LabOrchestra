@@ -33,7 +33,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 	];
 
 	/// <summary>A project for a C# plugin in <c>plugin_src/&lt;Name&gt;</c> of the workspace: one driver, simulated until it is filled in, that builds into
-	/// the workspace's plugins folder (which the server watches), with the SDK this server has beside it and what VS Code needs to build and attach.
+	/// the workspace's plugins folder (which the server watches), with a reference to the NuGet package of this server's SDK and what VS Code needs to build and attach.
 	/// Never overwrites.</summary>
 	public Dictionary<string, object?> CreatePlugin(string name)
 	{
@@ -43,10 +43,12 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 			? string.Concat(name.Select((c, i) => char.IsUpper(c) && i > 0 && (char.IsLower(name[i - 1]) || (i + 1 < name.Length && char.IsLower(name[i + 1]) && char.IsUpper(name[i - 1]))) ? "_" + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString())) : name.ToLowerInvariant();
 		var folder = Path.Combine(workspace.Path, "plugin_src", name);
 		if (Directory.Exists(folder)) throw new ArgumentException($"{folder} exists already: nothing was changed");
-		var sdk = typeof(LabOrchestra.Sdk.Device).Assembly.Location;
-		if (!File.Exists(sdk)) throw new InvalidOperationException("The SDK file of this server was not found, so there is nothing to build a plugin against");
+		// the number of the NuGet package of the SDK this server has (the assembly's own version has no pre-release mark)
+		var sdkVersion = typeof(LabOrchestra.Sdk.Device).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+			.Cast<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0]
+			?? throw new InvalidOperationException("The version of the SDK of this server is not known, so there is nothing to build a plugin against");
 		var framework = $"net{Environment.Version.Major}.0";
-		var values = new Dictionary<string, string> { ["name"] = name, ["driver"] = driver, ["framework"] = framework, ["logging_version"] = $"{Environment.Version.Major}.0.*-*" };
+		var values = new Dictionary<string, string> { ["name"] = name, ["driver"] = driver, ["framework"] = framework, ["sdk_version"] = sdkVersion, ["logging_version"] = $"{Environment.Version.Major}.0.*-*" };
 		var templates = Path.Combine(AppContext.BaseDirectory, "templates", "plugin");
 		var made = new List<string>();
 		try
@@ -60,8 +62,6 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 				using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
 				made.Add(path);
 			}
-			Directory.CreateDirectory(Path.Combine(folder, "sdk"));
-			File.Copy(sdk, Path.Combine(folder, "sdk", "LabOrchestra.Sdk.dll"));
 		}
 		catch
 		{

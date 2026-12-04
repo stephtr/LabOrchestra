@@ -1,0 +1,63 @@
+---
+description: Write a device (driver) in Python: options, state, connect/run/close, actions, profiles.
+---
+# Write a device
+
+A device is one Python class in `devices/<id>.py`. It runs in its own process. One instrument, one file.
+
+```python
+from laborchestra import Device, action
+
+
+class PowerMeter(Device):
+    """A laser power meter on a serial port."""
+
+    port: str = ""            # option: a type and no default would make it required
+    baudrate: int = 9600      # option with a default
+    simulate = False          # every driver has it; see below
+
+    state = {"simulated": False, "power": None, "status": "starting"}   # shown live, recorded on change
+
+    def connect(self):                      # open the instrument; raise to say why it cannot start
+        self.state["simulated"] = self.simulate
+        if not self.simulate:
+            import serial
+            self.meter = serial.Serial(self.port, self.baudrate, timeout=1)
+
+    def run(self):                          # the loop; plain or `async def`
+        while self.running:
+            self.state["power"] = self._read()
+            self.state["status"] = "ok"
+            self.sleep(1.0)                 # not time.sleep: stopping must be quick
+
+    def close(self):                        # release the instrument
+        if not self.simulate:
+            self.meter.close()
+
+    @action
+    def set_wavelength(self, nanometers: float):
+        """Tells the meter which wavelength to correct for (nm)."""
+        with self.lock:                     # an RLock every device has
+            self.meter.write(f"WAV {nanometers}\n".encode())
+```
+
+## Rules
+
+- **Options** are class attributes. Type without default: required. With default: optional. Types are checked and make the form. A list option is JSON.
+- **State** is a dict; changes (also nested) are published automatically. Keys in `snake_case`. Do not publish anything by hand.
+- **Actions** are methods with `@action` and type hints; the docstring is their documentation. When an action returns, its effect is already in `state`. Actions run in parallel threads: protect instrument access with `with self.lock:`.
+- **`simulate` is an option, not a fallback.** With `simulate = True` the driver makes up values and says `simulated: True` in the state. A missing port without `simulate` raises an error that says what to set. New devices start with `simulate = True`.
+- **Errors:** an exception in `run` is logged, shown, and the device restarts with growing pauses; no `try/except` for survival. Catch only what you can handle. Put the reason into `status` and `None` into the value.
+- **Stopping:** use short timeouts on reads; check `self.running` often. A blocking driver is killed after a grace period.
+- **Limits of the instrument** (poll rates, timeouts, retries) belong in the driver, written in the docstring.
+- **Other devices:** `self.lab["pressure"].state[...]` (pushed, no round trip); `self.lab["stage"].set_position(0, 10)` blocks until done; `.wait_ready()`, `.wait_for(lambda s: ...)`.
+- **Remember values over a restart:** `persist = ["wavelength"]`. Never persist anything that switches an output on.
+- **Logging:** `self.log.info(...)`, not `print`.
+- **Dependencies** go into a PEP 723 header at the top of the file (`# /// script` ... `dependencies = ["pyserial"]` ... `# ///`).
+- **Profiles:** if the instrument is a pressure gauge, stage, generator, pump or polarimeter, set `profiles = [PressureSensor]` (from `laborchestra.profiles`). The state then has the profile's shape (`channels`, units) and the dashboard offers the matching widgets. Extra fields and actions are fine. A multi-channel device has a `channels` list of dicts; channel names are added by the server, never by the driver.
+
+## Register and try
+
+Add to `devices.json` under `devices`: `"power_meter": {"file": "devices/power_meter.py", "config": {"simulate": true}}` (the server notices the change). Then `get_problems`, `get_logs`, `describe_device power_meter`.
+
+Very high data rates (oscilloscopes) are written as C# plugins instead; ask the person.

@@ -22,6 +22,8 @@
 		<!-- procedures and presets that ship with LabOrchestra (Content Remove: presets.json would be taken by the SDK a second time) -->
 		<Content Remove="Builtin/**/*" />
 		<Content Include="Builtin/**/*" Link="builtin/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+		<!-- the guides for AI assistants (docs/ai): get_docs, and the skills that "Add AI guides" writes into the workspace -->
+		<Content Include="../../docs/ai/*.md" Link="builtin/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<ItemGroup>

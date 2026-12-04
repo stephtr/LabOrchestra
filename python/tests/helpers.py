@@ -49,6 +49,7 @@ def launch(workspace: Path, data_dir: Path, url: str, python: str | None = sys.e
         "LABORCHESTRA_PASSPHRASE": PASSPHRASE,
         "LABORCHESTRA_DATA_DIR": str(data_dir),
         **({"LABORCHESTRA_PYTHON": python} if python else {}),
+        "LABORCHESTRA_WORKSPACE_FILES": "false",  # no .vscode and .claude folders appear by themselves (a test of its own switches it on)
         **(env or {}),
     }
     # recordings get exactly the names the tests give them (numbering, on by default, has tests of its own)

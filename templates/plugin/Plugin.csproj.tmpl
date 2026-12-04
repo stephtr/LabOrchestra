@@ -15,12 +15,12 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<!-- the SDK of the LabOrchestra this was made with (the server brings its own: Private=false keeps it out of the output). A plugin built
-		     for one major version of the SDK works with the later versions of it; another major version needs a rebuild. -->
-		<Reference Include="LabOrchestra.Sdk">
-			<HintPath>sdk/LabOrchestra.Sdk.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
+		<!-- the SDK, from NuGet, in the version of the LabOrchestra that made this project. The server brings its own SDK: ExcludeAssets keeps this
+		     copy out of the output. A plugin built for one major version of the SDK works with the later versions of it; another major version
+		     needs a rebuild. To use a newer SDK, change the version and build again. -->
+		<PackageReference Include="LabOrchestra.Sdk" Version="{{sdk_version}}">
+			<ExcludeAssets>runtime</ExcludeAssets>
+		</PackageReference>
 		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="{{logging_version}}" />
 	</ItemGroup>
 

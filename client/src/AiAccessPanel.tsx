@@ -69,6 +69,13 @@ export function AiAccessPanel() {
 					<span className="text-xs text-faint">Makes a token and writes it into the program’s settings (mode: {installMode === 'control' ? 'control' : 'read-only'}; switches AI access on if it is off).</span>
 				</div>
 			)}
+			{info?.local && (
+				<div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+					<span className="text-sm">Writing code with an AI:</span>
+					<Button data-testid="ai-guides" disabled={busy !== null} onClick={() => void run('guides', async () => { const r = await api.scaffoldAiGuides(); setDone(`Guides written to the workspace: ${r.written.join(', ') || 'nothing new'}.${r.kept.length ? ` Left as they were: ${r.kept.join(', ')}.` : ''}`); })}>Update AI guides now</Button>
+					<span className="text-xs text-faint">The server writes them by itself and keeps them current: skills for writing devices, procedures, widgets and services, and an AGENTS.md for notes about your lab (never replaced). This button does it now.</span>
+				</div>
+			)}
 			{done && <pre data-testid="ai-installed" className="whitespace-pre-wrap border-b border-line bg-good/10 px-4 py-3 text-sm">{done}</pre>}
 
 			{(info?.tokens.length ?? 0) > 0 && (
@@ -109,7 +116,6 @@ export function AiAccessPanel() {
 					<CopyBlock testId="ai-cmd-installer" note="On the other computer (sets up Claude Code and Claude Desktop where they are installed; needs uv):" text={`uvx --from laborchestra laborchestra mcp install --url ${base} --token ${token} --bridge uvx`} />
 					<CopyBlock testId="ai-cmd-claude" note="Or only Claude Code, without installing anything:" text={`claude mcp add --transport http --scope user laborchestra ${mcp} --header "Authorization: Bearer ${token}"`} />
 					<CopyBlock testId="ai-cmd-mcpjson" note="Or in a project (.mcp.json; the token stays in an environment variable):" text={`{ "mcpServers": { "laborchestra": { "type": "http", "url": "${mcp}", "headers": { "Authorization": "Bearer \${LABORCHESTRA_MCP_TOKEN}" } } } }\nLABORCHESTRA_MCP_TOKEN=${token}`} />
-					<p className="mt-2 text-xs text-muted">Until laborchestra is published, install it from the LabOrchestra folder instead (pip install ./python) and use <code className="font-mono">laborchestra mcp install …</code> without uvx.</p>
 					<Button variant="ghost" className="mt-2" onClick={() => setCreated(null)}>Hide</Button>
 				</div>
 			)}

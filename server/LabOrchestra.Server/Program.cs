@@ -128,6 +128,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<EditorSessions>())
 builder.Services.AddSingleton<VsCodeSetup>();
 builder.Services.AddSingleton<DeviceCatalog>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.Scaffolder>();
+builder.Services.AddSingleton<LabOrchestra.Server.Mcp.AiDocs>();
+builder.Services.AddHostedService<WorkspaceFiles>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.FileOpener>();
 builder.Services.AddSingleton(sp => new LabOrchestra.Server.Procedures.ProcedureService(
 	sp.GetRequiredService<Workspace>(), sp.GetRequiredService<EnvironmentManager>(), sp.GetRequiredService<LabOrchestra.Server.Devices.DeviceCatalog>(), sp.GetRequiredService<TokenService>(),

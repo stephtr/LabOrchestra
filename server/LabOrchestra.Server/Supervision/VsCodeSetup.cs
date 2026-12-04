@@ -53,10 +53,14 @@ public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, ILog
 			if (configurations[i]?["name"]?.GetValue<string>() is { } name && name.StartsWith(Prefix, StringComparison.Ordinal)) configurations.RemoveAt(i);
 		foreach (var entry in entries) configurations.Add(entry!.DeepClone());
 		root["configurations"] = configurations;
+		var text = root.ToJsonString(Indented) + "\n";
+		var names = entries.Select(e => e!["name"]!.GetValue<string>()).ToList();
+		if (File.Exists(file) && File.ReadAllText(file) == text) return new() { ["file"] = file, ["configurations"] = names, ["skipped"] = skipped, ["changed"] = false };
+		if (entries.Count == 0 && !File.Exists(file)) return new() { ["file"] = file, ["configurations"] = names, ["skipped"] = skipped, ["changed"] = false }; // no devices: no file
 		Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-		File.WriteAllText(file + ".tmp", root.ToJsonString(Indented) + "\n");
+		File.WriteAllText(file + ".tmp", text);
 		File.Move(file + ".tmp", file, overwrite: true);
 		log.LogInformation("{Count} debug configuration(s) written to {File}", entries.Count, file);
-		return new() { ["file"] = file, ["configurations"] = entries.Select(e => e!["name"]!.GetValue<string>()).ToList(), ["skipped"] = skipped };
+		return new() { ["file"] = file, ["configurations"] = names, ["skipped"] = skipped, ["changed"] = true };
 	}
 }

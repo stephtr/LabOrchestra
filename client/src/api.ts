@@ -65,6 +65,7 @@ export const api = {
 	describePackage: (pkg: string, entry: string | null, python: string | null) => invokeHub<PackageContents>('describe_package', pkg, entry, python),
 	listWidgetTemplates: () => invokeHub<TemplateInfo[]>('list_widget_templates'),
 	scaffoldWidget: (template: string, name: string) => invokeHub<ScaffoldedWidget>('scaffold_widget', template, name),
+	scaffoldAiGuides: () => invokeHub<{ written: string[]; kept: string[] }>('scaffold_ai_guides'),
 	listTemplates: () => invokeHub<TemplateInfo[]>('list_templates'),
 	scaffoldDevice: (template: string, id: string, connection: string, python: string | null) => invokeHub<Scaffolded>('scaffold_device', template, id, connection, python),
 	listEnvironments: () => invokeHub<EnvironmentInfo[]>('list_environments'),

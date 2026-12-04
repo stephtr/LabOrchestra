@@ -154,7 +154,7 @@ def test_a_new_plugin_project_builds_and_its_driver_is_there_at_once(built, tmp_
             with pytest.raises(laborchestra.LabOrchestraError, match="exists already"):
                 call("scaffold_plugin", "SmarActCamera")  # never over what is there
             project = tmp_path / "ws" / "plugin_src" / "SmarActCamera"
-            assert (project / "SmarActCamera.csproj").exists() and (project / "sdk" / "LabOrchestra.Sdk.dll").exists() and (project / ".vscode" / "launch.json").exists()
+            assert (project / "SmarActCamera.csproj").exists() and "PackageReference Include=\"LabOrchestra.Sdk\" Version=\"0.1.0-alpha.1\"" in (project / "SmarActCamera.csproj").read_text() and (project / ".vscode" / "launch.json").exists()
             for text in project.rglob("*"):  # nothing of the template is left unfilled
                 if text.is_file() and text.suffix in (".cs", ".csproj", ".md", ".json"):
                     assert "{{" not in text.read_text(), text

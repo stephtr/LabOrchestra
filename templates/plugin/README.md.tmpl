@@ -26,4 +26,4 @@ C# devices run in the server, so the debugger attaches to the server: open this 
 
 ## SDK
 
-`sdk/LabOrchestra.Sdk.dll` is the SDK of the LabOrchestra that made this project (Apache-2.0). The server has its own; this one is only to compile against. A plugin built for SDK 1.x works with the later 1.x; a new major version of the SDK needs a rebuild, and the server says so before it is installed. To use a newer SDK, copy the new `LabOrchestra.Sdk.dll` here (it lies next to the server) and build again.
+The project refers to the NuGet package `LabOrchestra.Sdk` (Apache-2.0) in the version of the LabOrchestra that made it (see `{{name}}.csproj`). The server has its own SDK; the package is only to compile against, and building needs internet the first time. A plugin built for SDK 1.x works with the later 1.x; a new major version of the SDK needs a rebuild, and the server says so before it is installed. To use a newer SDK, change the version number in `{{name}}.csproj` and build again.

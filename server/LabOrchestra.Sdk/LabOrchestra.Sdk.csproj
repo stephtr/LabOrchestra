@@ -17,6 +17,7 @@
 		<PackageId>LabOrchestra.Sdk</PackageId>
 		<!-- the number on NuGet; the assembly keeps <Version> above (the suffix is a pre-release mark, plugins compare 0.1.0). 0.x is before the SDK 1.0 review: until 1.0 any minor may break plugins. Drop the suffix at the first stable release. -->
 		<PackageVersion>0.1.0-alpha.1</PackageVersion>
+		<InformationalVersion>$(PackageVersion)</InformationalVersion>
 		<Description>The SDK of LabOrchestra: write devices (drivers) in C# that run inside the LabOrchestra server, as plugins.</Description>
 		<Authors>LabOrchestra contributors</Authors>
 		<PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
