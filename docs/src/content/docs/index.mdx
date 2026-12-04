@@ -1,0 +1,35 @@
+---
+title: Introduction
+description: One control layer for the instruments of an experiment, with a dashboard in the browser and Python access.
+sources:
+  - README.md
+---
+
+import { Card, CardGrid, LinkButton } from '@astrojs/starlight/components';
+
+LabOrchestra is one control layer for the instruments of an experiment: a dashboard in the browser, the same devices in Python, and recordings that keep the state of everything. These pages show how to install it, use it and extend it.
+
+<p>
+	<LinkButton href="/docs/getting-started/install/" variant="primary" icon="right-arrow">Get started</LinkButton>
+	<LinkButton href="/docs/concepts/device-contract/" variant="minimal">Device contract</LinkButton>
+</p>
+
+<CardGrid>
+	<Card title="One server for every instrument" icon="setting">
+		Each instrument is a device: a Python file, a Python package or a C# plugin. The server runs them, restarts them when they fail and shows their logs.
+	</Card>
+	<Card title="A dashboard in the browser" icon="laptop">
+		On the lab PC and on any computer of the lab network. Arrange widgets by drag and drop, in as many views as you like.
+	</Card>
+	<Card title="The same devices in Python" icon="seti:python">
+		Scripts and notebooks call the same actions you click. Measurement procedures run with progress, pause and abort.
+	</Card>
+	<Card title="Recordings with the whole state" icon="document">
+		Every recording keeps the state of every device, and every change with its time and who made it.
+	</Card>
+</CardGrid>
+
+## Where to start
+
+- **New to LabOrchestra?** Follow [Getting started](/docs/getting-started/install/): install it, add a simulated device, arrange a dashboard, record, and use it from Python. It takes about 20 minutes and needs no hardware.
+- **Writing a driver?** Read the [device contract](/docs/concepts/device-contract/) and the [Python reference](/docs/reference/python/).

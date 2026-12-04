@@ -70,17 +70,37 @@ public sealed class App : Application
 		try
 		{
 			Directory.CreateDirectory(folder);
+			// LABORCHESTRA_UI_THEME=light|dark: the pictures in the other colour scheme (for the documentation's screenshots)
+			if (Environment.GetEnvironmentVariable("LABORCHESTRA_UI_THEME") is { } scheme)
+				RequestedThemeVariant = scheme == "dark" ? Avalonia.Styling.ThemeVariant.Dark : scheme == "light" ? Avalonia.Styling.ThemeVariant.Light : Avalonia.Styling.ThemeVariant.Default;
 			var config = LauncherConfig.Load(Startup.ConfigFile ?? throw new InvalidOperationException("--ui-check needs --config <a file that may be written>"));
 			if (config.Exists) throw new InvalidOperationException($"--ui-check writes {config.File}: name a file that does not exist");
 			var setup = new SetupWindow(config, MakeAutostart(), firstRun: true);
 			setup.NetworkSwitch.IsChecked = true;
-			await CheckWindowAsync(setup, Path.Combine(folder, "setup.png"), () => setup.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+			// LABORCHESTRA_UI_EXAMPLE_HOME=/Users/anna: the picture shows folders under this one, not this computer's (then the real ones are put back)
+			var real = setup.Folders;
+			var realNames = setup.Names;
+			var exampleHome = Environment.GetEnvironmentVariable("LABORCHESTRA_UI_EXAMPLE_HOME");
+			var exampleHost = Environment.GetEnvironmentVariable("LABORCHESTRA_UI_EXAMPLE_HOST"); // LABORCHESTRA_UI_EXAMPLE_HOST=lab-pc: not this computer's name
+			await CheckWindowAsync(setup, Path.Combine(folder, "setup.png"), () =>
+			{
+				if (exampleHome is not null) setup.Folders = real;
+				if (exampleHost is not null) setup.Names = realNames;
+				setup.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+			}, exampleHome is null && exampleHost is null ? null : () =>
+			{
+				if (exampleHome is not null) setup.Folders = (Path.Combine(exampleHome, "LabOrchestra-Recordings"), Path.Combine(exampleHome, "Documents", "LabOrchestra"));
+				if (exampleHost is not null) setup.Names = exampleHost;
+				return Task.CompletedTask;
+			});
 			if (setup.Result is null || !File.Exists(config.File)) throw new InvalidOperationException("The first-run dialog did not save the settings");
 			// the settings of a running server, on the network tab, with an example of what other computers need
 			var example = new NetworkStatus(true, true, null, ["https://lab-pc:5443"], string.Join(':', Enumerable.Repeat("A1", 32)), "2029-02-28T12:00:00Z", 800, false);
 			var actions = new ServerActions(() => Task.FromResult<NetworkStatus?>(example), () => Task.FromResult(example), () => Task.FromResult(Array.Empty<byte>()),
 				() => "a-passphrase", (_, _, _) => Task.FromResult<NetworkStatus?>(example));
-			var settings = new SetupWindow(LauncherConfig.Load(config.File), MakeAutostart(), firstRun: false, actions, example);
+			var saved = LauncherConfig.Load(config.File);
+			if (exampleHost is not null) saved = saved.Save(saved.Workspace, saved.RecordingsDir, true, exampleHost); // the saved names are the example's: the panel shows what is saved
+			var settings = new SetupWindow(saved, MakeAutostart(), firstRun: false, actions, example);
 			settings.Tabs.SelectedIndex = SetupWindow.NetworkTab;
 			await CheckWindowAsync(settings, Path.Combine(folder, "network.png"), settings.Close);
 			var install = new InstallAppWindow(null, _ => Task.CompletedTask, "a-passphrase");

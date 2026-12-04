@@ -1,0 +1,70 @@
+---
+title: Next steps
+description: Other computers, AI assistants, updates, and where to go from here.
+sources:
+  - desktop/LabOrchestra.Tray/SetupWindow.cs
+  - desktop/LabOrchestra.Tray/NetworkPanel.cs
+  - client/src/NetworkPanel.tsx
+  - client/src/AiAccessPanel.tsx
+  - python/src/laborchestra/trust.py
+  - desktop/LabOrchestra.Tray/Core/Updates/
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+import Shot from '../../../components/Shot.astro';
+
+## Other computers
+
+By default, only the lab PC itself can open the dashboard. To use it from your office or a laptop on the lab network:
+
+<Steps>
+
+1. On the lab PC, open the LabOrchestra menu, **Settings…**, tab **Network**, and switch on **Let other computers connect**.
+
+2. Check the names under which the other computers reach the lab PC. The computer's name is filled in; add others if your network uses them. Click **Save**.
+
+3. LabOrchestra makes a certificate for these names, so that the connection is encrypted, and shows its **fingerprint**.
+
+4. On each other computer, trust that certificate once. With Python installed:
+
+   ```sh
+   pip install laborchestra
+   laborchestra trust --url https://lab-pc:5443 --fingerprint AB:CD:…
+   ```
+
+   It installs the certificate only if the fingerprint matches what the lab PC shows. Without Python, download the certificate from the **Network** section of the Devices page and open it on that computer.
+
+5. Open `https://lab-pc:5443` in a browser there and sign in with the passphrase (menu, **Settings…**, **Network**, **Copy passphrase**).
+
+</Steps>
+
+Scripts on that computer connect with the same address and passphrase: `laborchestra.connect("https://lab-pc:5443", "…")`.
+
+<Aside type="caution">
+Only switch this on in a network you trust, and never make the lab PC reachable from the internet.
+</Aside>
+
+## AI assistants
+
+Claude and other AI assistants can read the state of your experiment, look at logs and history, and, if you allow it, call actions and run procedures. They connect over MCP (Model Context Protocol). This is **off** by default.
+
+On the Devices page, under **AI access**:
+
+<Shot name="ai-access" alt="The AI access section: a switch between Off, Read-only and Control, buttons to set up Claude Code and Claude Desktop on this computer, and a form to create a connection for another computer." />
+
+- **Read-only** lets an assistant look but not touch. **Control** also lets it call actions, record and run procedures.
+- **Set up Claude Code** or **Set up Claude Desktop** connects the assistant on the lab PC with one click.
+- **Create connection** makes a token for an assistant on another computer and shows the commands to set it up there.
+
+Every action of an assistant is recorded with the name of its connection, like any other change, and you can revoke a connection at any time.
+
+## Updates
+
+LabOrchestra Server checks once a day whether there is a new version and says so in its menu and in the dashboard's header. Nothing is installed without you: choose **Version … Is Available…** in the menu to read what is new and install it.
+
+Before it installs, LabOrchestra checks whether your devices, procedures and plugins would still work with the new version, and lists anything that would not. It makes a backup of your settings, keeps the previous version, and goes back to it by itself if the new one does not start. It does not update while a recording or a procedure is running.
+
+## Where to go from here
+
+- **Write a driver for your instrument.** Start from the file that **New device…** made, and read the [device contract](/docs/concepts/device-contract/): the few rules every device follows.
+- **Look up the details** in the [reference](/docs/reference/python/): the Python API, profiles, the command line, `devices.json`, server settings, MCP tools and the widget SDK.

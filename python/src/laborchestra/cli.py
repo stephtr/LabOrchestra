@@ -180,7 +180,8 @@ def install(args) -> int:
     return 1 if failed else 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """All commands and options (also read by the documentation's generator; ``dev`` has its own, see ``dev.build_parser``)."""
     parser = argparse.ArgumentParser(prog="laborchestra", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", action="version", version=f"laborchestra {__version__} (protocol {PROTOCOL})")
     top = parser.add_subparsers(dest="command", required=True)
@@ -208,6 +209,11 @@ def main(argv: list[str] | None = None) -> int:
     trusting.add_argument("--fingerprint", help="SHA-256 fingerprint, as the LabOrchestra computer shows it")
     trusting.add_argument("--remove", action="store_true", help="stop trusting it")
     trusting.add_argument("--python-only", action="store_true", help="do not change the system's trust (browsers)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
     given = sys.argv[1:] if argv is None else list(argv)
     if given[:1] == ["dev"]:  # has options of its own
         from . import dev

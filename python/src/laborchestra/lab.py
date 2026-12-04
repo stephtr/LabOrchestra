@@ -8,6 +8,7 @@ import threading
 from typing import Any
 
 from ._hub import Hub
+from ._local import resolve
 from ._patch import PatchError, apply_patch
 from .stream import AsyncStream, SyncStream
 from .errors import LabOrchestraError
@@ -34,10 +35,12 @@ class AsyncDevice:
 
     @property
     def status(self) -> str:
+        """``ready``, ``starting``, ``degraded``, ``reconnecting``, ``error``, ``stopped``, ..."""
         return self._info["status"]
 
     @property
     def schema(self) -> dict:
+        """What the device offers: options, actions with their parameters, units, profiles."""
         return self._info["schema"]
 
     @property
@@ -47,9 +50,11 @@ class AsyncDevice:
 
     @property
     def error(self) -> str | None:
+        """Why the device does not work, or None."""
         return self._info.get("error")
 
     async def call(self, action: str, *args: Any) -> Any:
+        """Calls an action by its name (the same as ``device.<action>(...)``); returns when the device is done."""
         return await self._lab._call(self.id, action, args)
 
     async def wait_for(self, predicate, timeout: float = 30) -> dict:
@@ -87,8 +92,7 @@ class AsyncDevice:
 
 class AsyncLab:
     def __init__(self, url: str | None = None, token: str | None = None, name: str = "script"):
-        self.url = (url or os.environ.get("LABORCHESTRA_URL") or DEFAULT_URL).rstrip("/")
-        self.token = token or os.environ.get("LABORCHESTRA_TOKEN")
+        self.url, self.token = resolve(url, token)  # on the lab PC, without a token: the passphrase of the server installed there
         self._devices: dict[str, dict] = {}
         self._synced = asyncio.Event()
         self._hub = Hub(f"{self.url}/hub/control?client={name}", self.token, on_connected=self._sync)  # name: who changes things
@@ -140,6 +144,7 @@ class AsyncLab:
         return AsyncStream(self, device, stream, parameters, window, max_fps)
 
     async def close(self) -> None:
+        """Closes the connection to the server."""
         if self._streams_hub is not None:
             await self._streams_hub.close()
         await self._hub.close()
@@ -234,9 +239,11 @@ class AsyncLab:
         return await self._hub.invoke("start_recording", name, tags)
 
     async def stop_recording(self) -> dict:
+        """Stops the recording that is going on and returns its header (name, files, end time)."""
         return await self._hub.invoke("stop_recording")
 
     async def abort_recording(self, discard: bool = False) -> dict:
+        """Stops the recording that is going on; with ``discard=True`` its files are deleted (and its number is given back)."""
         return await self._hub.invoke("abort_recording", discard)
 
     async def snapshot(self, name: str, tags: dict | None = None) -> dict:
@@ -244,6 +251,7 @@ class AsyncLab:
         return await self._hub.invoke("snapshot", name, tags)
 
     async def list_recordings(self, limit: int = 100) -> list[dict]:
+        """The latest recordings and snapshots (name, time, tags, path), newest first."""
         return await self._hub.invoke("list_recordings", limit)
 
     def recording(self, name: str, tags: dict | None = None) -> "_AsyncRecording":
@@ -251,6 +259,7 @@ class AsyncLab:
         return _AsyncRecording(self, name, tags)
 
     async def restart_device(self, device_id: str) -> None:
+        """Stops a device and starts it again (refused while a recording is going on)."""
         await self._hub.invoke("restart_device", device_id)
 
     # --- procedures ------------------------------------------------------------------------------------------------
@@ -268,6 +277,7 @@ class AsyncLab:
         return await self._hub.invoke("get_run", run_id)
 
     async def list_runs(self, limit: int = 50) -> list[dict]:
+        """The latest procedure runs with status, progress and outcome, newest first."""
         return await self._hub.invoke("list_runs", limit)
 
     async def abort_run(self, run_id: str, force: bool = False) -> None:
@@ -279,6 +289,7 @@ class AsyncLab:
         await self._hub.invoke("pause_run", run_id, True)
 
     async def resume_run(self, run_id: str) -> None:
+        """Resumes a paused procedure run."""
         await self._hub.invoke("pause_run", run_id, False)
 
     async def wait_for_run(self, run_id: str, timeout: float = 3600) -> dict:
@@ -301,9 +312,11 @@ class AsyncLab:
         return await self._hub.invoke("run_preset", preset, params)
 
     async def save_preset(self, preset: str, procedure: str, /, title: str | None = None, **params) -> None:
+        """Saves parameters of a procedure as a preset of the workspace (``presets.json``); the dashboard shows it as a button."""
         await self._hub.invoke("save_preset", preset, title or preset.replace("_", " ").capitalize(), procedure, params)
 
     async def delete_preset(self, preset: str) -> None:
+        """Removes a preset of the workspace."""
         await self._hub.invoke("delete_preset", preset)
 
     async def list_device_files(self) -> list[dict]:
@@ -324,6 +337,7 @@ class AsyncLab:
         return await self._hub.invoke("list_drivers")
 
     async def describe_driver(self, driver: str) -> dict:
+        """What a C# driver offers: its options, actions, state and profiles."""
         return await self._hub.invoke("describe_driver", driver)
 
     async def add_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None, remote: bool = False) -> None:
@@ -349,9 +363,11 @@ class AsyncLab:
         return await self._hub.invoke("create_token", device_id, label)
 
     async def list_tokens(self) -> list[dict]:
+        """The tokens of remote workers, without the tokens themselves."""
         return await self._hub.invoke("list_tokens")
 
     async def revoke_token(self, token_id: str) -> None:
+        """Revokes a token: whoever uses it cannot connect again."""
         await self._hub.invoke("revoke_token", token_id)
 
     async def update_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None) -> None:
@@ -359,6 +375,7 @@ class AsyncLab:
         await self._hub.invoke("update_device", device_id, self._device_entry(file, config, python, description, driver))
 
     async def remove_device(self, device_id: str) -> None:
+        """Stops a device and removes it from ``devices.json`` (its file stays in the workspace)."""
         await self._hub.invoke("remove_device", device_id)
 
     async def get_device_config(self, device_id: str) -> dict:
@@ -374,6 +391,7 @@ class AsyncLab:
         await self._hub.invoke("set_secret", name, value)
 
     async def delete_secret(self, name: str) -> None:
+        """Deletes a stored secret."""
         await self._hub.invoke("delete_secret", name)
 
     async def events(self, device: str | None = None, kind: str | None = None, since: float = 0, until: float = 0, limit: int = 500) -> list[dict]:
@@ -404,6 +422,7 @@ class AsyncLab:
 
     @property
     def devices(self) -> list[str]:
+        """The ids of all devices and services."""
         return list(self._devices)
 
     def __getitem__(self, device_id: str) -> AsyncDevice:
@@ -663,6 +682,9 @@ class Lab:
 
 def connect(url: str | None = None, token: str | None = None, timeout: float = 10, name: str = "script") -> Lab:
     """Connect to the server (``LABORCHESTRA_URL`` / ``LABORCHESTRA_TOKEN`` if not given).
+
+    On the lab PC, ``connect()`` needs nothing: it finds the address and passphrase of the server installed there. For another
+    computer, give its address and the passphrase (or a token).
 
     ``name`` says who you are in the record of changes ("script", or e.g. "notebook").
     """

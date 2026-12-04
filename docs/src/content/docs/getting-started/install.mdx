@@ -1,0 +1,107 @@
+---
+title: Install LabOrchestra
+description: Install LabOrchestra on Windows, macOS or Linux.
+sidebar:
+  label: Install
+sources:
+  - packaging/installer/LabOrchestra.iss
+  - packaging/dmg/
+  - packaging/package.py
+---
+
+import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+LabOrchestra runs on the computer that is connected to your instruments, the **lab PC**. Everything it needs comes with it: you do not have to install .NET, Node or Python packages yourself. Only Python itself must be there for devices written in Python. If no suitable Python is found, LabOrchestra offers to download one.
+
+Download the package for your system from the [releases page](https://github.com/stephtr/LabOrchestra/releases).
+
+<Tabs syncKey="os">
+<TabItem label="Windows">
+
+<Steps>
+
+1. Download `LabOrchestra-<version>-win-x64-setup.exe` and run it.
+
+2. The installer needs no administrator rights. It installs LabOrchestra for your user account into `%LOCALAPPDATA%\Programs\LabOrchestra`, adds it to the Start menu and, if you like, to the desktop.
+
+3. At the end, leave **Start LabOrchestra** ticked.
+
+</Steps>
+
+<Aside type="caution" title="If Windows warns about the installer">
+As long as the installer is not code-signed, Windows SmartScreen may say that it protected your PC. Click **More info**, then **Run anyway**.
+</Aside>
+
+</TabItem>
+<TabItem label="macOS">
+
+<Steps>
+
+1. Download `LabOrchestra-<version>-osx-arm64.dmg` and open it.
+
+2. Drag **LabOrchestra** onto the **Applications** folder in the window that opens.
+
+3. Open LabOrchestra from your Applications folder.
+
+</Steps>
+
+LabOrchestra runs on Macs with Apple silicon (M1 and newer). It lives in the menu bar, not in the Dock.
+
+<Aside type="caution" title="If macOS refuses to open it">
+If macOS says that it cannot check the app for malicious software, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the message about LabOrchestra. You only have to do this once.
+</Aside>
+
+</TabItem>
+<TabItem label="Linux">
+
+There is no installer and no menu entry yet: you unpack a folder and start the program in it.
+
+<Steps>
+
+1. Download `LabOrchestra-<version>-linux-x64.tar.gz` and unpack it where it may stay, for example in `~/.local/opt`. The folder must be one you can write to, because updates add new versions beside the old one:
+
+   ```sh
+   mkdir -p ~/.local/opt/LabOrchestra && tar -xzf LabOrchestra-*-linux-x64.tar.gz -C ~/.local/opt/LabOrchestra --strip-components=1
+   ```
+
+   The folder is called `LabOrchestra` without a version on purpose: updates add new versions inside it, and the launcher stays where it is.
+
+2. Start the launcher in the folder:
+
+   ```sh
+   ~/.local/opt/LabOrchestra/LabOrchestra
+   ```
+
+3. Optional: a menu entry, which keeps working after updates. Save this as `~/.local/share/applications/laborchestra.desktop` and change the path:
+
+   ```ini
+   [Desktop Entry]
+   Type=Application
+   Name=LabOrchestra
+   Exec=/home/you/.local/opt/LabOrchestra/LabOrchestra
+   Terminal=false
+   ```
+
+</Steps>
+
+The icon appears in the system tray. Some desktops, such as plain GNOME, show tray icons only with an extension.
+
+</TabItem>
+</Tabs>
+
+## What gets installed where
+
+| What | Where |
+| --- | --- |
+| The program | The folder you installed it to. Updates add new versions next to the old one and keep the previous version for going back. |
+| Settings, logs, Python environments | The app data folder of your user: `%LOCALAPPDATA%\LabOrchestra` (Windows), `~/Library/Application Support/LabOrchestra` (macOS), `~/.local/share/LabOrchestra` (Linux). |
+| Your lab setup (the **workspace**) | A folder you choose at the first start, by default `Documents/LabOrchestra`. |
+| Recordings | A folder you choose at the first start. |
+
+Uninstalling (Windows: **Settings → Apps**; macOS: move the app to the Bin; Linux: delete the folder) leaves your workspace, your recordings and your settings where they are.
+
+## Python
+
+Devices written in Python run in Python environments of their own, which LabOrchestra makes with [uv](https://docs.astral.sh/uv/) (included). It uses an installed Python 3.11 or newer, or downloads one when you add the first Python device. Your own Python installation is never changed.
+
+Next: [the first start](/docs/getting-started/first-start/).

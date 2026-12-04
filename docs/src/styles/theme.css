@@ -1,0 +1,47 @@
+/* The look of laborchestra.com: Instrument Sans, brand green and gold, the same light and dark grounds. */
+@font-face { font-family: 'Instrument Sans'; src: url('../fonts/instrument-sans.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+
+:root {
+	--sl-font: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+	/* dark (Starlight's default) */
+	--sl-color-accent-low: #12352b;
+	--sl-color-accent: #5eead4;
+	--sl-color-accent-high: #b8f5ea;
+	--sl-color-white: #ffffff;
+	--sl-color-gray-1: #e6efea;
+	--sl-color-gray-2: #c4d3cc;
+	--sl-color-gray-3: #9fb1a9;
+	--sl-color-gray-4: #5f7169;
+	--sl-color-gray-5: #23342d;
+	--sl-color-gray-6: #111e19;
+	--sl-color-black: #0b1512;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #d6ebe2;
+	--sl-color-accent: #0e4d3a;
+	--sl-color-accent-high: #0b3d2e;
+	--sl-color-white: #16211c;
+	--sl-color-gray-1: #1f2d27;
+	--sl-color-gray-2: #33443c;
+	--sl-color-gray-3: #4b5b54;
+	--sl-color-gray-4: #7d8c85;
+	--sl-color-gray-5: #c9d4ce;
+	--sl-color-gray-6: #eef2ef;
+	--sl-color-gray-7: #f6f8f5;
+	--sl-color-black: #ffffff;
+}
+h1, h2, h3 { letter-spacing: -0.02em; }
+.sl-markdown-content h1 { letter-spacing: -0.035em; }
+.site-title img { height: 2.1rem; }
+
+/* screenshots: one picture per colour scheme, see src/components/Shot.astro */
+figure.shot { margin: 1.5rem 0; }
+figure.shot img { border-radius: 10px; border: 1px solid var(--sl-color-gray-5); box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); width: 100%; height: auto; }
+figure.shot figcaption { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); margin-top: 0.5rem; }
+figure.shot.narrow img { max-width: 560px; }
+:root[data-theme='light'] figure.shot .dark { display: none; }
+:root:not([data-theme='light']) figure.shot .light { display: none; }
+
+/* the cards of the start page: as many columns as fit, and a title that does not wrap letter by letter */
+.card-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.card-grid .card .title { font-size: var(--sl-text-lg); line-height: 1.3; }

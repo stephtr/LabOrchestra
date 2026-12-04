@@ -57,6 +57,23 @@ jobs:
           CI: 'true'
         run: pnpm e2e
 
+  docs:
+    # the documentation builds, and its generated reference says what the code says (python docs/gen/generate.py rewrites it)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g pnpm@11
+      - run: pip install -e python
+      - run: python docs/gen/generate.py --check
+      - working-directory: docs
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
   # The release folder of each platform, and a test that it works on its own (without .NET, Node and uv on the PATH).
   package:
     strategy:

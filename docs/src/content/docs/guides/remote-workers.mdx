@@ -1,0 +1,41 @@
+---
+title: Remote workers
+description: "Run a device on another computer and still use it from the dashboard and your scripts."
+sources:
+  - client/src/RemoteWorkersPanel.tsx
+  - client/src/DeviceDialog.tsx
+  - python/src/laborchestra/worker.py
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+import Shot from '../../../components/Shot.astro';
+
+Sometimes an instrument sits at another computer: a camera with a driver that only runs there, or a device on a bench far from the lab PC. A **remote worker** is a device that runs on that computer and connects to your LabOrchestra server. From then on it is a device like any other: it is in the dashboard, in scripts and in recordings.
+
+<Steps>
+
+1. Make sure the server is reachable from the other computer: [turn on network access](/docs/guides/network-access/).
+
+2. On the Devices page click **Add existing…** and choose the kind **Remote**. Give the device the name it will have everywhere (`camera_pc`). It stays "waiting" until its worker connects.
+
+3. Under **Remote workers**, choose that device, give the token a **Label** (for example `lab PC 2`) and click **Create token**. The token works for that one device only.
+
+   <Shot name="remote-workers" alt="The Remote workers section with a device camera_pc, a field for the label, and a created token with the command to run on the other computer." />
+
+4. Copy what is shown. **The token is not shown again.** It contains a command for the other computer:
+
+   ```sh
+   python -m laborchestra.worker path/to/camera_pc.py --id camera_pc --url https://lab-pc:5443 --token <token>
+   ```
+
+   If Python and `laborchestra` are not installed there, `uvx --from laborchestra laborchestra-worker …` takes the same arguments and installs what is needed.
+
+5. Once on the other computer, run the trust command the panel shows above the worker command, so that it accepts the server's certificate. Then start the worker. When it connects, the device is ready.
+
+</Steps>
+
+To cut a worker off, click the red bin icon (**Revoke**) in the list of tokens: the worker cannot connect again.
+
+<Aside type="caution">
+The server does not restart a remote worker, because it did not start it. Run it as a service of that computer (systemd, Task Scheduler) if it must survive a reboot.
+</Aside>

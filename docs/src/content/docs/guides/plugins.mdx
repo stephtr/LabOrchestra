@@ -1,0 +1,62 @@
+---
+title: C# plugins
+description: "Drivers that run inside the server, for high data rates and vendor libraries."
+sources:
+  - templates/plugin/
+  - server/LabOrchestra.Sdk/
+  - server/LabOrchestra.Server/Plugins/
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+Python devices run in their own process, and a call costs about 0.1 ms. That is fine for nearly everything. For an instrument that streams hundreds of megabytes per second, such as an oscilloscope, the driver runs **inside the server** as a C# plugin. It looks like any other device from the outside: options, state, actions, logs, restart after errors.
+
+## Start a plugin
+
+```sh
+laborchestra new plugin Camera
+```
+
+This makes `<workspace>/plugin_src/Camera/` with a simulated driver, a README and a VS Code configuration. The project refers to the NuGet package `LabOrchestra.Sdk` in the version of your server; the first build needs internet. To use a newer SDK, change the version number in the `.csproj`.
+
+```csharp
+[Driver("camera")]
+public class Camera : Device<CameraOptions, CameraState>
+{
+    [Action]
+    public async Task SetExposure(double milliseconds) =>
+        Update(s => s.Exposure = milliseconds);
+
+    public override Task ConnectAsync(CancellationToken ct) { /* open the camera */ return Task.CompletedTask; }
+    public override async Task RunAsync(CancellationToken ct) { /* acquire */ }
+    public override Task CloseAsync() => Task.CompletedTask;
+}
+```
+
+Options and state are public properties; on the wire they are snake_case (`Exposure` becomes `exposure`). `Update(s => ...)` changes the state under a lock and publishes it.
+
+## Build and load
+
+<Steps>
+
+1. Run `dotnet build` in the plugin's folder. The DLL and its files go to `<workspace>/plugins/`.
+2. The server notices the new plugin within a couple of seconds and loads it. Add the device with `"driver": "camera"` in `devices.json` or in the dialog.
+3. Rebuilt it? Set `"plugin_reload": true` in `config.json` and the server replaces the plugin while it runs. Without it, restart the server.
+
+</Steps>
+
+More folders can be watched with the setting `plugin_dirs` (separated by `;`, relative to the workspace), for example the build output of the plugin.
+
+<Aside type="caution">
+A plugin runs inside the server. If it crashes the process, the server stops. Native libraries stay loaded until the server ends, so a driver with a vendor DLL may need a restart instead of a reload. Reloading waits while a recording is running.
+</Aside>
+
+## Debugging
+
+Build in debug mode and use the VS Code configuration **Attach to LabOrchestra server**.
+
+## Versions
+
+The SDK has its own version. Within one major version a built plugin keeps working with the same or a newer server. A new major may need a rebuild, and LabOrchestra tells you before an update which plugins would stop working. The SDK is still `0.1.0-alpha.1`: until 1.0, any minor version may break plugins.
+
+Vendor SDKs such as PicoSDK are not shipped. Your plugin should load them at runtime and report a clear device error when they are missing.

@@ -1,0 +1,83 @@
+---
+title: Your first device
+description: Add a simulated pressure gauge and see it on the dashboard.
+sources:
+  - client/src/NewDeviceDialog.tsx
+  - client/src/DevicesPage.tsx
+  - templates/device/
+  - server/LabOrchestra.Server/Devices/Scaffolder.cs
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+import Shot from '../../../components/Shot.astro';
+
+A new workspace has no devices yet, so the dashboard starts empty:
+
+<Shot name="empty-dashboard" alt="The empty dashboard saying that no devices are configured, with a link to the Devices page." />
+
+In this step you add a pressure gauge that runs on **simulated values**. It needs no hardware, and later you replace the simulation with the code for your real instrument.
+
+<Steps>
+
+1. Open the **Devices** page and click **New device…**.
+
+2. Choose **Pressure gauge**, name it `vacuum_gauge`, and set **Connection** to how your instrument is connected (here: serial port).
+
+   <Shot name="new-device" alt="The dialog New device with four kinds (Blank device, RF / signal generator, Motorized stage, Pressure gauge), the name vacuum_gauge and the connection Serial port." />
+
+   Names are written in `snake_case`: lower-case letters, digits and underscores. The name is how scripts reach the device (`lab.vacuum_gauge`), so pick one that says what it is in your lab.
+
+3. Click **Create**. LabOrchestra writes `devices/vacuum_gauge.py` into your workspace, prepares a Python environment for it (the first time this takes a minute), and starts it.
+
+   <Shot name="new-device-created" alt="The dialog confirming that devices/vacuum_gauge.py is in the workspace and the device runs on simulated values, with buttons to open the file." />
+
+4. Click **Done**. The device is in the list, with the status **ready**.
+
+   <Shot name="devices-first" alt="The Devices page with one device, vacuum_gauge, with the status ready." />
+
+</Steps>
+
+Go back to the **Dashboard**: the gauge is there, with its two pressures changing slowly.
+
+<Shot name="dashboard-first" alt="The dashboard showing the vacuum_gauge device as a card with two pressure channels." />
+
+## What you just made
+
+`devices/vacuum_gauge.py` is an ordinary Python file:
+
+```python title="devices/vacuum_gauge.py (shortened)"
+from laborchestra import Device
+from laborchestra.profiles import PressureSensor
+
+
+class VacuumGauge(Device):
+    profiles = [PressureSensor]
+
+    port: str = ""      # options: set them on the Devices page
+    baudrate: int = 9600
+    simulate = True     # no hardware: pressures that drift
+    poll_s = 1.0
+
+    state = {"simulated": False, "channels": []}
+
+    def run(self):
+        while self.running:
+            self.state["channels"] = [{"pressure": p if s == "ok" else None, "status": s} for s, p in self._read()]
+            self.sleep(self.poll_s)
+```
+
+- **Options** are class attributes (`port`, `baudrate`, `simulate`, `poll_s`). You set them per device on the Devices page: the menu (⋯) of the device, **Change…**.
+- **`state`** is what everyone sees. Whatever you put into it appears on the dashboard, in scripts and in recordings, without any further code.
+- **`profiles = [PressureSensor]`** says that this is a pressure gauge, so the dashboard offers the widgets for pressures.
+
+The places marked `TODO` in the file are where the code for your instrument goes. When you save the file, the Devices page shows **file changed**, and **Restart** runs the new code.
+
+<Aside>
+A device that cannot find its instrument shows an **error** with the reason, rather than inventing values. Simulation is only on when you ask for it (`simulate`), and the dashboard then marks the device as simulated.
+</Aside>
+
+## Devices that already exist
+
+**Add existing…** on the Devices page adds a device that has already been written: a Python file of the workspace, a Python package (for example from PyPI), or a driver built into LabOrchestra, such as the PicoScope oscilloscopes. The form for its options is generated from the device itself.
+
+Next: [arrange a dashboard](/docs/getting-started/layouts/).

@@ -1,0 +1,65 @@
+---
+title: Arrange a dashboard
+description: Add widgets, move them by drag and drop, and make several views.
+sidebar:
+  label: Arrange a dashboard
+sources:
+  - client/src/Dashboard.tsx
+  - client/src/layout.ts
+  - client/src/widgets.tsx
+  - client/src/compact.tsx
+  - client/src/WidgetSettingsDialog.tsx
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+import Shot from '../../../components/Shot.astro';
+
+Until you make a view, the dashboard shows every device as a card. A **view** is a layout of your own: large widgets in panes, and small widgets in rows that wrap like text.
+
+## Make the first view
+
+Click **Edit layout** in the header. LabOrchestra makes a first view from your devices: oscilloscopes get a pane each, the other devices a small widget each in a row along the bottom. From then on, the button is called **Edit**.
+
+## Add widgets
+
+<Steps>
+
+1. Click **Edit**, then **Add widget**. A panel opens on the right.
+
+2. Open the group of a device. It lists the widgets that fit it, as live previews: one per channel for devices with several channels, such as the two gauges of `vacuum_gauge`.
+
+3. Click a widget to add it at the end, or drag it to where it should go.
+
+</Steps>
+
+<Shot name="edit-mode" alt="The dashboard in edit mode with the panel Add widget open on the right: widgets for any device at the top, then one group per device with live previews of its widgets." />
+
+The widgets at the top of the panel fit any device: **Trace** plots the history of one value, such as a pressure over the last 24 hours; **Value**, **Number** and **Button** show one value, take a number, or run an action; **Device card** shows everything a device has. They ask which device and which value when you add them.
+
+## Move and resize
+
+While you edit:
+
+- **Drag a widget** to its new place. A green mark shows where it will go: on the edge of a pane (it splits the pane), in the middle of a pane (the two swap), or between small widgets.
+- **Drag it onto the edge of the whole layout** to put it along that entire side.
+- **Drag the gutters** between panes to resize them.
+- **Drop a widget on another tab** to move it to that view (hold **Alt** to copy it). Hold it over a tab for a moment to open that view and place it there.
+- When the pointer is over a widget, buttons appear in its corner: its settings (for example the time range of a trace), and remove.
+
+Click **Done** when you are finished. Editing also ends by itself after three minutes without activity.
+
+<Aside>
+Widgets cannot be used while you edit: in edit mode, every widget is the handle to move it.
+</Aside>
+
+## Several views
+
+**New view** in edit mode adds a tab. In edit mode, the active tab has buttons to rename, duplicate and delete it, and you reorder tabs by dragging them.
+
+Views are saved on the server, as one file per view in the `views/` folder of the workspace. Everyone who opens the dashboard sees the same views, and you can keep them in git together with the rest of your workspace.
+
+## Widgets of your own
+
+When the built-in widgets are not enough, you can write your own in TypeScript and React. **New widget…** at the end of the **Add widget** panel creates one in the `widgets/` folder of your workspace. LabOrchestra builds it as soon as you save the file and shows it without a reload. See the [widget SDK reference](/docs/reference/widget-sdk/).
+
+Next: [record data](/docs/getting-started/recording/).

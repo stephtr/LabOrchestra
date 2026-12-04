@@ -1,8 +1,14 @@
-# Device contract, version 1
+---
+title: Device contract
+description: What a Python device can rely on, and what LabOrchestra relies on in return.
+sources:
+  - python/src/laborchestra/device.py
+  - python/src/laborchestra/worker.py
+  - python/src/laborchestra/profiles/
+---
 
-What a Python device can rely on, and what the framework relies on in return. Five drivers (Elliptec, Thorlabs polarimeter, Pfeiffer
-pressure controller, SmarAct, Rohde & Schwarz SMA100B) and the test devices in `python/tests/devices/` follow it. Additions within
-version 1 are allowed; removing or changing something needs version 2 (see "Updates and compatibility" in CLAUDE.md).
+
+This is version 1 of the contract: what a Python device can rely on, and what LabOrchestra relies on in return. The drivers that come with LabOrchestra (Elliptec, Thorlabs polarimeter, Pfeiffer pressure controllers, SmarAct, Rohde & Schwarz SMA100B) follow it. Within version 1, things are only added; removing or changing something needs version 2.
 
 ## A device is a class
 ```python

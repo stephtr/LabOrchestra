@@ -71,6 +71,7 @@ class Recording:
 
     @property
     def devices(self) -> list[str]:
+        """The devices whose state the recording has."""
         return list(self.header.get("devices", {}))
 
     def _initial(self) -> dict[str, dict]:

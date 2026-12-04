@@ -1,0 +1,109 @@
+---
+title: Scripts and notebooks
+description: Use the same devices from Python scripts and Jupyter notebooks.
+sidebar:
+  label: Scripts and notebooks
+sources:
+  - python/src/laborchestra/lab.py
+  - python/src/laborchestra/_local.py
+  - python/src/laborchestra/procedures.py
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Everything you can click on the dashboard, a Python script can do too, at the same time: the dashboard shows what the script changes.
+
+## Install the package
+
+```sh
+pip install laborchestra
+```
+
+It needs Python 3.11 or newer and has two small dependencies (`websockets` and `msgpack`). Install it wherever your scripts run: in a virtual environment, in Jupyter, in conda.
+
+## Connect
+
+On the lab PC, `connect()` finds the server by itself:
+
+```python
+import laborchestra
+
+lab = laborchestra.connect()
+print(lab.devices)                    # ['vacuum_gauge', ...]
+```
+
+From another computer, give the address of the lab PC and the passphrase. This needs network access (see [Next steps](/docs/getting-started/next-steps/#other-computers)):
+
+```python
+lab = laborchestra.connect("https://lab-pc:5443", "the passphrase")
+```
+
+## Read the state
+
+Every device is an attribute of `lab`, and `.state` is its live state, the same that the dashboard shows:
+
+```python
+gauge = lab.vacuum_gauge
+gauge.state["channels"][1]["pressure"]     # 1.68e-08
+gauge.state["channels"][1]["name"]         # 'Chamber'
+gauge.status                               # 'ready'
+```
+
+`.state` costs no round trip: the server pushes every change, and your script always has the newest values.
+
+## Call actions
+
+Actions are methods of the device. A call **returns when the device is done**, and its effects are already in `.state`:
+
+```python
+lab.stage.set_position(0, 45.0)            # returns when the stage is at 45°
+lab.stage.state["channels"][0]["actual_position"]  # 45.0
+```
+
+If an action fails, you get a Python exception with the device's message, as if the device were a local object.
+
+## Wait for something
+
+```python
+lab.vacuum_gauge.wait_for(lambda s: s["channels"][1]["pressure"] < 1e-6, timeout=3600)
+```
+
+`wait_for` returns as soon as the condition holds, without polling, and raises `TimeoutError` when the time is up.
+
+## Record from a script
+
+```python
+import time
+
+with lab.recording("scan", tags={"sample": "A"}):
+    for angle in range(0, 90, 5):
+        lab.stage.set_position(0, angle)
+        time.sleep(10)
+```
+
+The recording stops when the block ends, also when the script fails. Every change the script makes is recorded with the script as its cause.
+
+## From script to procedure
+
+A script runs as long as your notebook or terminal does. When a measurement should be started from the dashboard, show its progress, and be paused or aborted safely, turn it into a **procedure**: an `async` function in the `procedures/` folder of the workspace. The dashboard makes a form from its parameters.
+
+```python title="procedures/angle_scan.py"
+from laborchestra import procedure
+
+
+@procedure(devices=["stage"])
+async def angle_scan(lab, angles: list[float], duration_s: float = 10):
+    """Records at several angles of the stage."""
+    for angle in lab.progress(angles):
+        await lab.stage.set_position(0, angle)
+        async with lab.recording(f"angle {angle}", tags={"angle": angle}):
+            await lab.sleep(duration_s)
+```
+
+It appears on the **Procedures** page at once. Scripts can start it too: `lab.start_procedure("angle_scan", angles=[0, 45, 90])`.
+
+<Aside>
+The full list of what `lab` can do is in the [Python reference](/docs/reference/python/).
+</Aside>
+
+Next: [next steps](/docs/getting-started/next-steps/).

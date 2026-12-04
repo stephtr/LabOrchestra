@@ -1,0 +1,43 @@
+---
+title: Updates
+description: "Install a new version, and go back if you need to."
+sources:
+  - desktop/LabOrchestra.Tray/Core/Updates/
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+import Shot from '../../../components/Shot.astro';
+
+Nothing updates by itself. The tray app looks for a new version once a day and tells you; you decide when to install it. The check sends nothing about your lab (no version, no token), and you can switch it off in the settings.
+
+## Install
+
+<Steps>
+
+1. Open the tray menu and choose **Version X Is Available…** (or **Check for Updates…**). You see the notes of the release.
+
+   <Shot name="tray-update" narrow alt="The update window: the new version, its notes, and the button Install." />
+
+2. Click **Install…**. LabOrchestra downloads the new version, checks its size and its signature, and then **tests your setup** against it: your devices, plugins and Python environments. If something would stop working, it is listed and you can still go ahead with **Install and restart anyway**.
+
+   <Shot name="tray-update-ready" narrow alt="The update window after the test: a list of what would stop working with the new version, the button Install and restart anyway, and the note A recording is going on, which refuses the last step." />
+
+3. The update is refused while a recording or a procedure is running (the window says so, as in the picture above). Finish it first.
+
+4. The server stops, your settings are backed up, the new version is put in place beside the old one, and everything starts again. If the new version does not start, the old one is restored.
+
+</Steps>
+
+## Go back
+
+The previous version stays on the computer. Choose **Check for Updates…** when nothing newer exists, and it offers to go back, after the same test of your setup. Your files are not reset to an old state; newer workspace files that an older version cannot read are the main risk, and the test names them.
+
+## Test versions
+
+By default you get stable versions only. To try new ones, switch on **Also offer test versions** in the settings. If you are on a test version and switch back to stable, LabOrchestra offers the older stable version once.
+
+## Good to know
+
+- Recordings, your workspace and settings are never removed by an update.
+- A copy built from source cannot update itself; neither can a folder you may not write to.
+- On Windows, the firewall may ask again after an update, and the tray icon may need to be pinned again.

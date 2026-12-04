@@ -1,0 +1,136 @@
+{
+	"_comment": "What each setting of config.json means, for docs/gen/generate.py. It fails when the server or the tray app reads a setting that is not described here (or listed in _internal).",
+	"_internal": [
+		"client_dir",
+		"laborchestra_package"
+	],
+	"_groups": {
+		"Folders": [
+			"workspace",
+			"recordings_dir",
+			"recording_numbering",
+			"data_dir"
+		],
+		"Network": [
+			"urls",
+			"network",
+			"network_names",
+			"network_port",
+			"passphrase",
+			"allowed_origins"
+		],
+		"Python": [
+			"python",
+			"uv",
+			"uv_python_downloads"
+		],
+		"Updates": [
+			"update_check",
+			"update_channel",
+			"update_url"
+		],
+		"Procedures and history": [
+			"abort_grace_s",
+			"history_interval_s"
+		],
+		"Plugins and widgets": [
+			"plugin_dirs",
+			"plugin_reload",
+			"esbuild",
+			"editor",
+			"workspace_files"
+		]
+	},
+	"workspace": {
+		"default": "`Documents/LabOrchestra`",
+		"text": "The workspace folder: devices.json, views, devices, procedures, widgets, plugins and templates. Chosen at the first start."
+	},
+	"recordings_dir": {
+		"default": "`~/LabOrchestra-Recordings`",
+		"text": "Where recordings and snapshots go. May contain placeholders (`{year}`, `{month}`, `{day}`, `{date}`, `{time}`, `{device.field}`); changed in the dashboard (Devices page, **Recordings**), unless it is given on the command line or in the environment, which fixes it."
+	},
+	"recording_numbering": {
+		"default": "`true`",
+		"text": "Puts a running number in front of every recording's name (`41 alignment`)."
+	},
+	"data_dir": {
+		"default": "the app data folder",
+		"text": "Where the server keeps its own data: logs, Python environments, the event history, settings of devices, tokens and secrets. Not meant to be shared or synchronized."
+	},
+	"urls": {
+		"default": "`http://127.0.0.1:5095`",
+		"text": "The address of the server on this computer (`;` between several). Changed in the tray app's Settings, Network, **Advanced: ports**."
+	},
+	"network": {
+		"default": "`false`",
+		"text": "Lets other computers of the network connect, over HTTPS with a certificate the server makes. See [Next steps](/docs/getting-started/next-steps/#other-computers)."
+	},
+	"network_names": {
+		"default": "the computer's name",
+		"text": "Names or IP addresses under which other computers reach this one, separated by commas; the certificate is made for them. The first one is shown to others."
+	},
+	"network_port": {
+		"default": "`5443`",
+		"text": "The HTTPS port for other computers. Must differ from the port in `urls`."
+	},
+	"passphrase": {
+		"default": "generated",
+		"text": "The passphrase for browsers and scripts. Without it, the server generates one and keeps it in `<data_dir>/passphrase`. With network access, it must be at least 12 characters long."
+	},
+	"allowed_origins": {
+		"default": "none",
+		"text": "Other web origins (comma-separated) whose pages may connect to the server, e.g. a page of your own that shows lab values. Requests from any other origin are refused."
+	},
+	"python": {
+		"default": "found by uv",
+		"text": "The Python for devices and procedures that do not name one: a version (`3.12`) or the path of an interpreter. It is only the base of their environments and is never changed."
+	},
+	"uv": {
+		"default": "the bundled one",
+		"text": "The `uv` program that makes the Python environments."
+	},
+	"uv_python_downloads": {
+		"default": "unset: only on request",
+		"text": "Python is downloaded only when you ask for it in the dashboard (Devices page, Python environments), never by itself. `never` forbids that, too, for servers that must not download anything. Other values (`automatic`, `manual`) are handed to uv as they are."
+	},
+	"update_check": {
+		"default": "`true`",
+		"text": "LabOrchestra Server asks laborchestra.com once a day whether there is a new version. Nothing about the lab is sent, and nothing is installed by itself."
+	},
+	"update_channel": {
+		"default": "`stable`",
+		"text": "`preview` also offers test versions."
+	},
+	"update_url": {
+		"default": "laborchestra.com",
+		"text": "Where to look for new versions. Only for testing: a released app believes only version files signed with its own keys."
+	},
+	"abort_grace_s": {
+		"default": "`30`",
+		"text": "Seconds an aborted procedure has to clean up (its `finally` blocks) before it is killed."
+	},
+	"history_interval_s": {
+		"default": "`10`",
+		"text": "The history of numeric state fields (traces, `lab.history`) keeps at most one value per field in this many seconds."
+	},
+	"plugin_dirs": {
+		"default": "none",
+		"text": "More folders with C# plugins, `;`-separated, relative to the workspace (for example the build output of a plugin you develop). Watched like the workspace's `plugins/`."
+	},
+	"plugin_reload": {
+		"default": "`false`",
+		"text": "Replaces a C# plugin while the server runs when it is built again (its devices stop and start). Off by default; for developing plugins."
+	},
+	"esbuild": {
+		"default": "the bundled one",
+		"text": "The `esbuild` program that builds widgets of the workspace."
+	},
+	"editor": {
+		"default": "VS Code, else the system's",
+		"text": "The program that **Open in editor** starts (on the server's own computer only)."
+	},
+	"workspace_files": {
+		"default": "`true`",
+		"text": "The server keeps `.vscode/launch.json` (a debug configuration per Python device) and the guides for AI assistants (`.claude/skills/`, and `AGENTS.md` / `CLAUDE.md` when they are missing) in the workspace up to date by itself. Set to `false` to write nothing there."
+	}
+}

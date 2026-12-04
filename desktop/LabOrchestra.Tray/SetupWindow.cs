@@ -36,6 +36,20 @@ public sealed class SetupWindow : Window
 
 	private readonly TextBox _recordings = new();
 	private readonly TextBox _workspace = new();
+
+	/// <summary>The names for the network as typed. Settable for the same reason as <see cref="Folders"/>.</summary>
+	public string Names
+	{
+		get => _names.Text ?? "";
+		set => _names.Text = value;
+	}
+
+	/// <summary>The two folders as typed. Settable so that a picture of the window can show example folders instead of this computer's.</summary>
+	public (string Recordings, string Workspace) Folders
+	{
+		get => (_recordings.Text ?? "", _workspace.Text ?? "");
+		set { _recordings.Text = value.Recordings; _workspace.Text = value.Workspace; }
+	}
 	private readonly TextBlock _recordingsNote = Ui.Text("", 12, "LoMuted");
 	private readonly TextBlock _recordingsWarning = Ui.Text("", 12, "LoWarn");
 	private readonly TextBlock _workspaceNote = Ui.Text("", 12, "LoMuted");

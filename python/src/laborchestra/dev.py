@@ -44,8 +44,8 @@ def _stop_myself() -> None:
         os.kill(os.getpid(), signal.SIGINT)
 
 
-def main(argv: list[str] | None = None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
+def build_parser() -> argparse.ArgumentParser:
+    """The options of ``laborchestra dev`` (also read by the documentation's generator)."""
     parser = argparse.ArgumentParser(prog="laborchestra dev", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("target", nargs="?", help="the device file (or entry:<name> of a package device)")
     parser.add_argument("--id", help="the device, if several devices use the file")
@@ -53,7 +53,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--token", help="its passphrase (default: read from the server's data folder)")
     parser.add_argument("--setup-vscode", action="store_true", help="write the debug configurations into .vscode/launch.json of the workspace")
     parser.add_argument("--no-restart-in-environment", action="store_true", help=argparse.SUPPRESS)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    args = build_parser().parse_args(argv)
     logging.basicConfig(stream=sys.stderr, level=os.environ.get("LABORCHESTRA_LOG_LEVEL", "INFO"), format="%(levelname)s %(name)s: %(message)s")
 
     try:

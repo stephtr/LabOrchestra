@@ -10,7 +10,7 @@
 
 **Website: [laborchestra.com](https://laborchestra.com)**
 
-> **Status: early alpha (`0.1.0-alpha.1`).** LabOrchestra is being rewritten and opened up. It runs, but parts are still untested on real hardware, and breaking changes will happen. **User documentation is coming**; until then this file, [DEVELOPMENT.md](DEVELOPMENT.md) and the [device contract](docs/device-contract.md) are the best sources.
+> **Status: early alpha (`0.1.0-alpha.1`).** LabOrchestra is being rewritten and opened up. It runs, but parts are still untested on real hardware, and breaking changes will happen. **User documentation is coming**; until then this file, [DEVELOPMENT.md](DEVELOPMENT.md) and the [device contract](docs/src/content/docs/concepts/device-contract.md) are the best sources.
 
 ---
 
@@ -75,7 +75,7 @@ class Blinky(Device):
             self.sleep(self.period_s)
 ```
 
-Changes to `state` are published to the dashboard and to every script automatically. Actions, profiles, simulation, errors and the other rules are described in the [device contract](docs/device-contract.md).
+Changes to `state` are published to the dashboard and to every script automatically. Actions, profiles, simulation, errors and the other rules are described in the [device contract](docs/src/content/docs/concepts/device-contract.md).
 
 A script controls the same device:
 

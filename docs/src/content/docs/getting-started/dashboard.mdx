@@ -1,0 +1,52 @@
+---
+title: A tour of the dashboard
+description: The three pages of the dashboard and what the header shows.
+sidebar:
+  label: The dashboard
+sources:
+  - client/src/Header.tsx
+  - client/src/Dashboard.tsx
+  - client/src/DevicesPage.tsx
+  - client/src/ProceduresPage.tsx
+---
+
+import Shot from '../../../components/Shot.astro';
+
+The dashboard has three pages, which you switch between at the right end of the header: **Dashboard**, **Procedures** and **Devices**.
+
+<Shot name="dashboard" alt="The dashboard with two oscilloscope panes, small widgets below them, and a narrow column of traces on the right." caption="A dashboard with two oscilloscopes, small widgets for a pump, pressures and a procedure, and traces of pressure and pump speed (all simulated)." />
+
+## Dashboard
+
+What you watch and control while you measure.
+
+- **Views** are the tabs on the left of the header. Each view is a layout of its own, for example one for alignment and one for the measurement. Everyone who opens the dashboard sees the same views.
+- **Widgets** show a device or a part of it: an oscilloscope fills a pane, a pressure reading or a stage is a small tile. You can type a value into a widget, and you see an error where it happened.
+- **Recording** is in the middle of the header: a name, **Snapshot** and **Record**. See [Record data](/docs/getting-started/recording/).
+- **Edit** rearranges the view. See [Arrange a dashboard](/docs/getting-started/layouts/).
+
+Several people can have the dashboard open at once, on different computers. A change by one of them shows on all screens at once.
+
+## Procedures
+
+Measurement procedures are Python functions, such as a scan over several frequencies, with a form for their parameters. The page shows the one that is running, with its progress, its log, **Pause** and **Abort**, and the runs before it.
+
+<Shot name="procedures-run" alt="The Procedures page with a detuning scan running: a progress bar at step 2 of 7, its parameters, a live log, and buttons to pause and abort." />
+
+## Devices
+
+Everything the server runs: your instruments under **Devices**, and **Background services**, such as an uploader or a Slack bot, that run without an instrument. For each one you see whether it works, its log, and buttons to start, stop and restart it.
+
+<Shot name="devices" alt="The Devices page: a table of devices with their status and source, a second table of background services, and sections for recordings, network access and AI access below." />
+
+Further down the page are the settings that concern the whole server: the recordings folder, network access, AI access, remote workers, Python environments and secrets.
+
+## The header
+
+Besides the pages and the recording controls, the header shows what needs attention:
+
+- a dot for the connection to the server (it stays small while all is well),
+- a chip while a procedure runs, and while a background service has a problem,
+- a notice when a new version of LabOrchestra is available.
+
+Next: [add your first device](/docs/getting-started/first-device/).

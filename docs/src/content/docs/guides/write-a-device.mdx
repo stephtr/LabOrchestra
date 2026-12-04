@@ -1,0 +1,141 @@
+---
+title: Write a device
+description: "From the generated starting point to a driver for your real instrument."
+sources:
+  - python/src/laborchestra/device.py
+  - python/src/laborchestra/worker.py
+  - python/src/laborchestra/dev.py
+  - python/src/laborchestra/profiles/
+  - templates/device/
+  - drivers/
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+A device is a Python class. LabOrchestra runs it in a process of its own, shows it on the dashboard, and makes it available to scripts. You write what is specific to your instrument: how to open it, how to read it, and what it can do. This page takes the file that [**New device…**](/docs/getting-started/first-device/) made and turns it into a real driver. The rules in short form are in the [device contract](/docs/concepts/device-contract/).
+
+## The four parts
+
+```python title="devices/power_meter.py"
+from laborchestra import Device, action
+
+
+class PowerMeter(Device):
+    """A laser power meter on a serial port."""
+
+    # 1. options: what you set for each device on the Devices page
+    port: str                 # no default: required
+    baudrate: int = 9600      # a default: optional
+    simulate = False          # every driver has this one
+
+    # 2. state: what everyone sees, live, and what is recorded
+    state = {"simulated": False, "power": None, "status": "starting"}
+
+    # 3. how the device starts, runs and stops
+    def connect(self):
+        self.state["simulated"] = self.simulate
+        if not self.simulate:
+            import serial
+            self.meter = serial.Serial(self.port, self.baudrate, timeout=1)
+
+    def run(self):
+        while self.running:
+            self.state["power"] = self._read()
+            self.state["status"] = "ok"
+            self.sleep(1.0)
+
+    def close(self):
+        if not self.simulate:
+            self.meter.close()
+
+    # 4. actions: what dashboard, scripts and other devices can ask for
+    @action
+    def set_wavelength(self, nanometers: float):
+        """Tells the meter which wavelength to correct for."""
+        with self.lock:
+            self.meter.write(f"WAV {nanometers}\n".encode())
+```
+
+**Options** are class attributes. One with a type but no default is required; one with a default is optional. The Devices page makes a form of them, with checks, and the values go into [`devices.json`](/docs/reference/devices-json/).
+
+**`state`** is a dictionary. Whatever you change in it, also nested (`self.state["channels"][0]["power"] = 3`), is sent to every dashboard and script, recorded when it changes, and kept in the history for traces. You never send anything yourself. Keys are `snake_case`.
+
+**`connect()`** opens the instrument. Raise an exception to say why the device cannot start: it is shown as the device's error, and LabOrchestra tries again after a pause. **`run()`** is the loop that reads the instrument. It runs until the device is stopped; use `self.running` as the condition and `self.sleep(seconds)` instead of `time.sleep`, so that stopping is quick. `async def run` works too. **`close()`** releases the instrument.
+
+**Actions** are the methods marked `@action`. Their type hints are checked, and they make the forms and the documentation of the device. When an action returns, its effects are already in `state`, so a script that sets a value and then reads it sees the new value.
+
+## Rules that save you trouble
+
+- **Read errors are not hidden.** If a reading fails, put `None` into the state and say why in a `status` field. Never write `0` for "no value": a recording of zeros looks like a measurement.
+- **Actions run at the same time** (in parallel threads), so that a `stop` can reach a device in the middle of a long move. When two accesses to the instrument must not overlap, use `with self.lock:`. Keep the lock for the access, not for a long wait.
+- **Simulation is an option, never a silent fallback.** Offer `simulate`, put `simulated: True` into the state when it is on, and raise an error that says what to set when the port is missing. People should never record simulated data by accident.
+- **Write the limits of the instrument down.** A bus that times out when it is asked too often gets its polling interval, its retries and its timeouts in the docstring.
+- **Do not crash to survive.** An error in `run` is logged, shown on the dashboard, and the device restarts with growing pauses. You need no `try/except` for that, only where you can do something useful about the error.
+- **Stop quickly.** Use short timeouts on reads, so that `self.running` is checked often.
+
+## Use other devices
+
+A device can read and call the others:
+
+```python
+pressure = self.lab["pressure"].state["channels"][1]["pressure"]   # no round trip: pushed to you
+self.lab["turbo"].start(0)                                          # returns when the pump has started
+self.lab["stage"].wait_for(lambda s: s["channels"][0]["actual_position"] > 40)
+```
+
+`wait_ready()` waits until another device is running, which is useful when a device depends on one that starts later.
+
+## Remember values over a restart
+
+List the state keys that should survive in `persist`:
+
+```python
+persist = ["wavelength"]
+```
+
+They are saved when they change and restored at the next start. Nothing that switches an output on should be restored this way: a restart must never switch anything on by itself.
+
+## Dependencies
+
+A file may name what it needs in a header; devices with the same needs share an environment:
+
+```python
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyserial"]
+# ///
+```
+
+See [Python environments and secrets](/docs/guides/environments-and-secrets/).
+
+## Make it fit a profile
+
+If your device is a pressure gauge, a stage, a generator, a pump or a polarimeter, say so: `profiles = [PressureSensor]`. The state must then have the shape of the [profile](/docs/reference/profiles/) (names, units, `channels`), and the dashboard offers the matching widgets with no further work. Your device may have more fields and actions than the profile asks for.
+
+## Try it and debug it
+
+<Steps>
+
+1. Save the file. The Devices page shows **file changed**; **Restart** runs the new code.
+
+2. Look at the log of the device (Devices page, or the **Log** of its card on the dashboard) for errors.
+
+3. To stop at breakpoints, run the device in your own editor:
+
+   ```sh
+   laborchestra dev devices/power_meter.py
+   ```
+
+   In VS Code, you need no command: LabOrchestra writes a debug configuration for every Python device into `.vscode/launch.json` of the workspace by itself, and keeps it current when you add or change devices (an existing `launch.json` with comments is left alone). Choose **LabOrchestra: debug power_meter** in the Run view.
+
+   `laborchestra dev` runs the device in your process, attached to the running server. The server's own copy of it stops meanwhile (a serial port cannot be opened twice), and the dashboard marks the device as **in editor**. When your process ends, the server starts its own copy again. It works on the lab PC itself.
+
+</Steps>
+
+<Aside>
+**Writing a driver with an AI assistant?** Give it this page and the [device contract](/docs/concepts/device-contract/), let it work on a simulated device first, and have it run `laborchestra dev` to see errors at once. See [AI assistants](/docs/guides/ai-access/).
+</Aside>
+
+## Share it
+
+A single file is a complete device. To share a driver between labs, put it into a Python package with an entry point: [Device packages](/docs/guides/device-packages/). If a device must handle very high data rates, as an oscilloscope does, write it in C# as a [plugin](/docs/guides/plugins/).

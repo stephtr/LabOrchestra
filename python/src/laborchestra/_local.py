@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .errors import LabOrchestraError
 
@@ -62,3 +63,20 @@ def find_server(url: str | None = None, token: str | None = None) -> tuple[str, 
             f"The settings were looked for in {file} (LABORCHESTRA_CONFIG_FILE names another file)."
         )
     return url.rstrip("/"), token
+
+
+def resolve(url: str | None = None, token: str | None = None) -> tuple[str, str | None]:
+    """What a script connects with: what is given, else the environment; without a token, and for a server on this computer only, the
+    passphrase of the server installed here (so that ``laborchestra.connect()`` works on the lab PC without anything to copy). A
+    passphrase is never sent to another computer."""
+    url = url or os.environ.get("LABORCHESTRA_URL")
+    given = token is not None  # also an empty one: the caller chose it
+    token = token if given else os.environ.get("LABORCHESTRA_TOKEN")
+    if token or given:
+        return (url or DEFAULT_URL).rstrip("/"), token
+    if url and urlparse(url).hostname not in ("127.0.0.1", "localhost", "::1"):
+        return url.rstrip("/"), None
+    try:
+        return find_server(url, None)
+    except LabOrchestraError:
+        return (url or DEFAULT_URL).rstrip("/"), None

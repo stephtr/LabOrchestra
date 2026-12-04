@@ -1,0 +1,52 @@
+---
+title: The first start
+description: Choose where recordings and your lab setup live, and open the dashboard.
+sources:
+  - desktop/LabOrchestra.Tray/SetupWindow.cs
+  - desktop/LabOrchestra.Tray/App.cs
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Shot from '../../../components/Shot.astro';
+
+LabOrchestra consists of two parts:
+
+- **LabOrchestra Server**, a small app in the menu bar (macOS) or the system tray (Windows, Linux). It starts the server, keeps it running, and checks for updates. The server keeps running when you close the dashboard.
+- **The dashboard**, which you open in a browser: on the lab PC, or on any other computer of the lab network.
+
+## Setting it up
+
+At the first start, LabOrchestra Server asks three things:
+
+<Shot name="tray-setup" narrow alt="The window 'Welcome to LabOrchestra' with the fields Recordings and Workspace, and switches for Start at login, Check for updates and Also offer test versions." />
+
+**Recordings**
+: Where your measured data goes. LabOrchestra shows the free space on that drive. Oscilloscopes can write a lot of data quickly, so pick a large, fast drive.
+
+**Workspace**
+: The folder for your lab setup: which devices you have, your dashboards, your measurement procedures and your own widgets. Pick a new folder, or an existing workspace, such as a git checkout of your group's setup. LabOrchestra warns you if the folder is synchronized by OneDrive or iCloud, because these services can get in the way of files that change often.
+
+**Start at login**
+: Starts LabOrchestra when you sign in, so that the lab keeps running after a restart of the computer.
+
+**Check for updates** asks laborchestra.com once a day whether there is a new version. Nothing about your lab is sent, and nothing is installed without your OK.
+
+Click **Start LabOrchestra**. You can change all of this later in **Settings…**.
+
+<Aside>
+The **Network** tab lets other computers of the lab network open the dashboard and run scripts. Leave it off for now; [Next steps](/docs/getting-started/next-steps/) explains how to switch it on.
+</Aside>
+
+## The menu
+
+Click the LabOrchestra icon in the menu bar or the system tray. The menu shows whether the server is running, recording or running a procedure, and which devices are not working. From there you can:
+
+- **Open Dashboard**: opens the dashboard in its own window (Edge or Chrome in app mode, otherwise your default browser). You are signed in without a password.
+- **Install Dashboard as App…**: gives the dashboard its own icon in the Dock or the taskbar.
+- Open the workspace, the recordings and the log folder.
+- **Start**, **Restart** and **Stop Server**. While a recording or a procedure is going on, LabOrchestra asks before it stops anything.
+- **Settings…**, **Start at Login** and **Check for Updates…**.
+
+**Quit LabOrchestra Server** stops the server too. Your devices stop with it.
+
+Next: [a tour of the dashboard](/docs/getting-started/dashboard/).
