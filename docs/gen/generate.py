@@ -217,7 +217,7 @@ def ai_profiles() -> str:
     body = profiles_body()
     body = re.sub(r" See also the \[device contract\]\([^)]*\)\.", "", body)
     notes = (
-        "Rules for every profile: **do not put `name` into your channel dicts**: the server adds the channel's name (from `channel_names` in "
+        "Rules for every profile: channel numbers are zero-based. **Do not put `name` into your channel dicts**: the server adds the channel's name (from `channel_names` in "
         "`devices.json`, else `Channel <index>`). A value with no valid reading is `None` and the channel's `status` says why (`\"ok\"` otherwise): "
         "never `0`. An action marked *(optional)* may be left out; one that is there must have these parameter names. A state that does not fit "
         "is logged as an error (`get_problems` shows it) and the device keeps running; extra fields and actions are fine. "

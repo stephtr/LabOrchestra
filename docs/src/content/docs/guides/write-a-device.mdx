@@ -97,7 +97,7 @@ List the state keys that should survive in `persist`:
 persist = ["wavelength"]
 ```
 
-They are saved when they change and restored at the next start. Nothing that switches an output on should be restored this way: a restart must never switch anything on by itself.
+The key must already be in the initial `state` (as `None` if you like), or the device does not start. They are saved when they change and restored at the next start. Nothing that switches an output on should be restored this way: a restart must never switch anything on by itself.
 
 ## Dependencies
 

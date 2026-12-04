@@ -315,6 +315,13 @@ def test_call_action_wants_a_list_and_a_run_can_be_followed_by_run_id(server):
     assert json.loads(text)["device_status"] == "ready"
     _, text = call(url, token, "list_widgets")
     assert "widgets" in json.loads(text)
+    # a value that the device refuses, called as the dashboard does (over the hub): it went to the caller and is not a problem of the server
+    try:
+        lab.knob.set_value("not a number")
+    except Exception:
+        pass
+    _, text = call(url, token, "get_problems")
+    assert json.loads(text)["ok"] is True, text
 
 
 def test_get_problems_lists_bad_channels_and_devices_that_run_old_code_and_restart_device_ends_that(tmp_path):

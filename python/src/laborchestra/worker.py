@@ -426,6 +426,8 @@ class Worker:
         from .profiles import check_state
 
         current = {f"{p.name}: {problem}" for p in self.device.profiles for problem in check_state(p, state)}
+        if self._profile_problems and not current:
+            log.info("The state fits the profile again")  # ends the errors above for get_problems
         for problem in sorted(current - self._profile_problems):
             log.error("The state does not fit the profile (%s)", problem)
         self._profile_problems = current

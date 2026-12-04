@@ -79,8 +79,11 @@ public sealed class McpServer(
 		{
 			var source = (string)e["source"]!;
 			if (source.StartsWith("device:"))
-				return !logs.Get(source, null, (long)e["seq"]!, 300).Any(x => ((string)x["message"]!).StartsWith("Started the worker"));
+				return !logs.Get(source, null, (long)e["seq"]!, 300).Any(x => ((string)x["message"]!).StartsWith("Started the worker")
+					|| (((string)e["message"]!).StartsWith("The state does not fit the profile") && ((string)x["message"]!).StartsWith("The state fits the profile again")));
 			if (((string)e["message"]!).StartsWith('[')) return false;
+			// SignalR logs every action that the device refused (a value out of range) as a failed hub method: that went to the caller, it is not a problem of the server
+			if (((string)e["message"]!).StartsWith("Failed to invoke hub method")) return false;
 			return DateTimeOffset.TryParse((string)e["time"]!, out var t) && t >= cutoff;
 		}
 		return logs.Get(null, "ERROR", 0, 100).Where(Current).TakeLast(10).ToList();

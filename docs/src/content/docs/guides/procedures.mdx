@@ -53,7 +53,9 @@ It appears on the **Procedures** page as soon as you save the file.
 - **What the function returns** is shown as the result of the run.
 
 <Aside type="tip" title="Always restore what you changed">
-Put the cleanup into `finally`. An abort cancels the function at its next `await`, and its `finally` blocks run, so devices go back to a safe state.
+To wait for a device, `await lab.cryostat.wait_for(lambda s: s["temperature"] < 10, timeout=120)` works in a procedure like in a script, and a pause stops its clock. The log keeps a `lab.status` text only when it changes.
+
+Put the cleanup into `finally`. An abort cancels the function at its next `await`, and its `finally` blocks run, so devices go back to a safe state. A procedure whose goal is to leave a device in a new state should restore the old state only when it did not get there (keep a flag and set it after the last step), or a run that succeeds would undo its own work.
 </Aside>
 
 ## Run it

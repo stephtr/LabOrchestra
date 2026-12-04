@@ -168,3 +168,6 @@ def test_a_state_that_does_not_fit_the_profile_is_logged_as_an_error_once(caplog
     records = [r for r in caplog.records if "does not fit the profile" in r.getMessage()]
     assert records and all(r.levelno == logging.ERROR for r in records)
     assert len({r.getMessage() for r in records}) == len(records)
+    with caplog.at_level(logging.INFO, logger="laborchestra.worker"):
+        Worker._check_profiles(fake, {"channels": [{"pressure": 1e-7, "status": "ok", "name": "x"}]})  # fixed: the errors above end
+    assert any(r.getMessage() == "The state fits the profile again" for r in caplog.records)

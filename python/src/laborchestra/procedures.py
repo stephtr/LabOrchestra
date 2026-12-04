@@ -325,7 +325,9 @@ class Run:
 
     def status(self, text: str) -> None:
         """A line that says what the run is doing now, shown next to the progress (and in the run's log)."""
-        logging.getLogger("procedure").info("%s", text)
+        if text != getattr(self, "_last_status", None):  # a loop that says the same thing every second must not fill the log
+            logging.getLogger("procedure").info("%s", text)
+            self._last_status = text
         self._send({"message": str(text)})
 
     def recording(self, name: str, tags: dict | None = None) -> _Recording:

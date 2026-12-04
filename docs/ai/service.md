@@ -28,6 +28,8 @@ class PressureWatch(Service):
 Rules:
 
 - All rules of a device apply (`device` topic). Read other devices through `self.lab[...]`; act through their actions.
+- `state` is a class attribute with every key you will set (as in the example). `self.lab["x"].state` is the state of another device; while that device is not ready its values may be missing or `None`: check before using them.
+- Keep the decision in a plain method that gets its inputs as arguments (`def is_stuck(self, history, temperature, setpoint, now)`), so that it can be tested without waiting: call it on a fake object in a small script.
 - A service that is not set up says so in its state (`status: "not configured: set the url"`) instead of failing or doing nothing silently.
 - **Secrets** (tokens, API keys) are options that hold a secret reference: `{"secret": "slack_token"}` in `devices.json`. Never write the value into a file.
 - Registering (the folder `services/` and `devices.json` may not exist yet: create them; the server notices a hand edit within seconds and starts the service by itself): `"pressure_watch": {"file": "services/pressure_watch.py", "config": {"limit": 1e-5}}`.
