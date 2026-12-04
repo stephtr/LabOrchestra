@@ -28,7 +28,10 @@ def test_the_example_view_shows_devices_of_the_example_workspace_and_only_those(
         elif node["kind"] == "area":
             widgets.extend(node["widgets"])
         else:
-            assert len(node["sizes"]) == len(node["children"]) and abs(sum(node["sizes"]) - 100) < 1e-6
+            # the server keeps the sizes of a split out of the file (they change with every drag); older files have them
+            if "sizes" in node:
+                assert len(node["sizes"]) == len(node["children"]) and abs(sum(node["sizes"]) - 100) < 1e-6
+            assert node["children"]
             for child in node["children"]:
                 walk(child)
 
