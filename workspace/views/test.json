@@ -1,7 +1,51 @@
 {
-	"version": 1,
-	"title": "Test",
-	"root": null,
-	"strip": [],
-	"order": 1
+	"version": 2,
+	"title": "Overview",
+	"order": 1,
+	"root": {
+		"id": "amwwpb31064gs",
+		"kind": "area",
+		"widgets": [
+			{
+				"id": "wmwwpb2pw5lca",
+				"type": "trace",
+				"device": "acq",
+				"props": {
+					"path": "fft_frequency"
+				}
+			},
+			{
+				"id": "wmwwpb5qr7zy5",
+				"type": "trace",
+				"device": "acq",
+				"props": {
+					"path": "fft_frequency"
+				}
+			},
+			{
+				"id": "wmwwpbamd8y9j",
+				"type": "trace",
+				"device": "acq",
+				"props": {
+					"path": "overruns"
+				}
+			},
+			{
+				"id": "wmwwpbkj49vfi",
+				"type": "trace",
+				"device": "pressure",
+				"props": {
+					"path": "channels.0.pressure"
+				}
+			},
+			{
+				"id": "wmwwpbqycab2f",
+				"type": "trace",
+				"device": "pressure",
+				"props": {
+					"path": "channels.1.pressure"
+				}
+			}
+		]
+	}
 }

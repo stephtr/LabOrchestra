@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "presets": {
+    "500_khz_detuning": {
+      "title": "500 kHz detuning",
+      "procedure": "detuning_scan",
+      "params": {
+        "offsets_khz": [
+          -500,
+          0,
+          500
+        ]
+      }
+    }
+  }
+}

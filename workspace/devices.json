@@ -49,9 +49,6 @@
 					"Turbo 2"
 				]
 			}
-		},
-		"test_device": {
-			"remote": true
 		}
 	}
 }

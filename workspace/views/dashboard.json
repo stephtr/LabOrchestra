@@ -1,111 +1,116 @@
 {
-	"version": 1,
+	"version": 2,
 	"title": "Dashboard",
 	"order": 0,
 	"root": {
-		"id": "nmwvvuj5l36e1",
+		"id": "nmwz0hsw2d0py",
 		"kind": "split",
-		"dir": "column",
+		"dir": "row",
 		"children": [
 			{
-				"id": "n_acq",
-				"kind": "main",
-				"widget": {
-					"id": "w_acq",
-					"type": "oscilloscope",
-					"device": "acq"
-				}
+				"id": "nmwwqlxdr4hs8",
+				"kind": "split",
+				"dir": "column",
+				"children": [
+					{
+						"id": "nmx5zmmyr3z70",
+						"kind": "main",
+						"widget": {
+							"id": "wmwwp076q1uao",
+							"type": "oscilloscope",
+							"device": "acq",
+							"props": {}
+						}
+					},
+					{
+						"id": "nmwwp076q4fiu",
+						"kind": "main",
+						"widget": {
+							"id": "wmwwp076q39uz",
+							"type": "oscilloscope",
+							"device": "acq2",
+							"props": {
+								"label": "test"
+							}
+						}
+					},
+					{
+						"id": "amwwqlxdr3mkr",
+						"kind": "area",
+						"widgets": [
+							{
+								"id": "wmwwtw1zv2iz0",
+								"type": "turbo_pump",
+								"device": "turbo",
+								"props": {
+									"channel": 0
+								}
+							},
+							{
+								"id": "wmwwtwazm30hh",
+								"type": "pressure",
+								"device": "pressure",
+								"props": {
+									"channel": 0
+								}
+							},
+							{
+								"id": "wmwwtwd5y43n7",
+								"type": "pressure",
+								"device": "pressure",
+								"props": {
+									"channel": 1
+								}
+							},
+							{
+								"id": "wmwxo61bx1xay",
+								"type": "pressure",
+								"device": "pressure",
+								"props": {
+									"channel": 0
+								}
+							},
+							{
+								"id": "wmwxodlgn28fv",
+								"type": "pressure",
+								"device": "pressure",
+								"props": {
+									"channel": 0
+								}
+							},
+							{
+								"id": "wmx67xfsn6bjc3",
+								"type": "preset",
+								"props": {
+									"procedure": "detuning_scan"
+								}
+							}
+						]
+					}
+				]
 			},
 			{
-				"id": "n_acq2",
-				"kind": "main",
-				"widget": {
-					"id": "w_acq2",
-					"type": "oscilloscope",
-					"device": "acq2"
-				}
+				"id": "amwz0hsw2crz1",
+				"kind": "area",
+				"widgets": [
+					{
+						"id": "wmwz0hsw2b8t1",
+						"type": "trace",
+						"device": "pressure",
+						"props": {
+							"path": "channels.0.pressure"
+						}
+					},
+					{
+						"id": "wmwz0i3ozf0na",
+						"type": "trace",
+						"device": "turbo",
+						"props": {
+							"path": "channels.0.actual_speed"
+						}
+					}
+				]
 			}
-		],
-		"sizes": [
-			50,
-			50
 		]
-	},
-	"strip": [
-		{
-			"id": "w_detuning",
-			"type": "frequency",
-			"device": "rf",
-			"props": {
-				"channel": 0,
-				"label": "Cavity detuning (EOM)"
-			}
-		},
-		{
-			"id": "w_qwp",
-			"type": "positioner",
-			"device": "waveplates",
-			"props": {
-				"channel": 0,
-				"label": "QWP"
-			}
-		},
-		{
-			"id": "w_hwp",
-			"type": "positioner",
-			"device": "waveplates",
-			"props": {
-				"channel": 1,
-				"label": "HWP"
-			}
-		},
-		{
-			"id": "w_turbo2",
-			"type": "turbo_pump",
-			"device": "turbo",
-			"props": {
-				"channel": 1,
-				"label": "Turbo 2"
-			}
-		},
-		{
-			"id": "w_turbo1",
-			"type": "turbo_pump",
-			"device": "turbo",
-			"props": {
-				"channel": 0,
-				"label": "Turbo 1"
-			}
-		},
-		{
-			"id": "w_forevacuum",
-			"type": "pressure",
-			"device": "pressure",
-			"props": {
-				"channel": 0,
-				"label": "Vorvakuum"
-			}
-		},
-		{
-			"id": "w_chamber",
-			"type": "pressure",
-			"device": "pressure",
-			"props": {
-				"channel": 1,
-				"label": "Kammer"
-			}
-		},
-		{
-			"id": "w_recording",
-			"type": "recording"
-		},
-		{
-			"id": "wmwvx7j6i1z1h",
-			"type": "turbo_pump",
-			"device": "turbo",
-			"props": {
-				"channel": 1
-			}
-		}
-	]
+	}
 }
