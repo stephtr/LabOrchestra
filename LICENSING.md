@@ -9,7 +9,7 @@ LabOrchestra uses different licenses for different parts, so that the program st
 | Python package `laborchestra` (`python/`) | Apache-2.0 | [python/LICENSE](python/LICENSE) |
 | Templates for new devices, services, widgets and plugins (`templates/`) | Apache-2.0 | [templates/LICENSE](templates/LICENSE) |
 | PicoSDK API files (`server/Plugins/Picoscope/Vendor/`) | Pico Technology's permissive license | [LICENSE.md](server/Plugins/Picoscope/Vendor/LICENSE.md) |
-| `legacy/` (the previous version, removed at the cutover) | as before | |
+| `legacy/` (lab PC drivers and widgets not yet ported; the old app is on the `legacy` branch) | as before | |
 
 A file with its own license header follows that header.
 

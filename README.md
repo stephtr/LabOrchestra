@@ -100,7 +100,7 @@ lab.blinky.set_on(True)
 | `packaging/` | Release packages, Windows installer, signing tool, tests |
 | `templates/` | Templates for new devices, services and widgets |
 | `docs/` | Device contract and assets |
-| `legacy/` | The previous version, kept until the cutover (also on the `legacy` branch) |
+| `legacy/` | Not yet ported drivers and widgets from the lab PC (Verdi, Innolas, laser status); the old app is on the `legacy` branch |
 
 ## Roadmap
 

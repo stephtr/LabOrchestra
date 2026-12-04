@@ -1,6 +1,6 @@
 # Development
 
-Design and decisions: [CLAUDE.md](CLAUDE.md). Plan: [REWRITE.md](REWRITE.md). The old code is in `legacy/`.
+Design and decisions: [CLAUDE.md](CLAUDE.md). Plan: [REWRITE.md](REWRITE.md). The old app is on the `legacy` branch; `legacy/` only holds drivers and widgets from the lab PC that are not ported yet.
 
 ## Layout
 

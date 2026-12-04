@@ -2,7 +2,7 @@ name: ci
 # Not on every push: pull requests, and on demand (Actions tab, or `gh workflow run ci --ref main`).
 on:
   pull_request:
-    paths-ignore: ['legacy/**', '**.md']
+    paths-ignore: ['**.md']
   workflow_dispatch:
   workflow_call:  # a release (release.yml) runs all of it first
 # a newer run of the same branch makes an older one that is still going pointless
