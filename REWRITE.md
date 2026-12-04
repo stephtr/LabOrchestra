@@ -27,7 +27,7 @@ templates/  docs/  examples/workspace/
 - [x] Push branch `legacy` and tag `legacy-v0`
 - [ ] **Save the lab PC's local code first:** the running UI shows turbo pump widgets (COM7, COM8) and an "X" voltage control that are in no branch on GitHub. Commit and push them to `legacy`
 - [ ] Then switch the lab PC's clone to `legacy` **before** the rewrite reaches `main`
-- [x] Replace `server/.env` by `.env.example`; secret scan of the committed files and of the history of `server/.env` (2026-12-04: placeholders only). Still open: a full-history scan with gitleaks and the lab-specific values
+- [x] Replace `server/.env` by `.env.example`; secret scan of the committed files and of the history of `server/.env` (2026-12-04: placeholders only). gitleaks over all branches and the lab-specific values also done 2026-12-04: clean
 - [ ] License files, plugin exception, CLA text + bot, name policy (after ownership is settled)
 - [ ] ffts redistribution check
 - [x] .NET 11 with `global.json` (.NET 9 reached end of support in November 2026)
