@@ -27,13 +27,13 @@ templates/  docs/  examples/workspace/
 - [x] Push branch `legacy` and tag `legacy-v0`
 - [ ] **Save the lab PC's local code first:** the running UI shows turbo pump widgets (COM7, COM8) and an "X" voltage control that are in no branch on GitHub. Commit and push them to `legacy`
 - [ ] Then switch the lab PC's clone to `legacy` **before** the rewrite reaches `main`
-- [ ] Replace `server/.env` by `.env.example`; full secret scan (e.g. gitleaks)
+- [x] Replace `server/.env` by `.env.example`; secret scan of the committed files and of the history of `server/.env` (2026-12-04: placeholders only). Still open: a full-history scan with gitleaks and the lab-specific values
 - [ ] License files, plugin exception, CLA text + bot, name policy (after ownership is settled)
 - [ ] ffts redistribution check
 - [x] .NET 11 with `global.json` (.NET 9 reached end of support in November 2026)
 - [ ] Capture reference data from legacy: a recording, a snapshot, FFT output for a known input, a screenshot of each UI part
 - [x] Author's Python `MessagePackHubProtocol` (`server/SignalRMessagePackHubProtocol.py`, reference for the own client)
-- [x] CI on Windows, macOS and Linux (spikes; code in `spikes/`)
+- [x] CI on Windows, macOS and Linux (spikes; the code was removed 2026-12-04, it is in the git history before that date)
 
 Spikes (throwaway code, 1-2 days each):
 

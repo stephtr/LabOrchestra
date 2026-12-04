@@ -1,8 +1,0 @@
-# Runs: see ../README.md
-pffft-src/
-*.dll
-*.dylib
-*.so
-ffts-src/
-rust/target/
-rust/Cargo.lock

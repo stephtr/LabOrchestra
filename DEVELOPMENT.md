@@ -12,7 +12,6 @@ Design and decisions: [CLAUDE.md](CLAUDE.md). Plan: [REWRITE.md](REWRITE.md). Th
 | `workspace/` | example workspace with simulators only: two oscilloscopes, waveplates, an RF generator, pressure gauge and turbo pumps, and `views/dashboard.json` (two oscilloscope panes with a strip of compact widgets). Its copies of drivers are checked against `drivers/` by a test |
 | `desktop/` | the tray app and the launcher of an installed LabOrchestra |
 | `packaging/` | makes and tests release packages; `sign/` signs a release |
-| `spikes/` | throwaway experiments of phase 0 |
 
 ## Run it
 

@@ -1,7 +1,0 @@
-bin/
-obj/
-node_modules/
-dist/
-*.venv/
-__pycache__/
-03-widgets/host/public/_lo/
