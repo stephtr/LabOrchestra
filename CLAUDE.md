@@ -6,7 +6,7 @@ The project is being **rewritten and open-sourced**. This file records the curre
 
 ## Current architecture
 
-The old app is on the `legacy` branch (paths below such as `server/...` and `client/...` refer to it; the rewrite's branch `next` became `main` on 2026-12-04). `legacy/` on `main` was removed on 2026-12-04 except `legacy/legacy-devices` and `legacy/legacy-widgets`: drivers and widgets from the lab PC that are in no other branch and not ported yet (see REWRITE.md inventory). Remove them once ported or copied to the `legacy` branch. History was not rewritten (the old app is in it under `server/` and `client/` anyway).
+The old app is on the `legacy` branch (paths below such as `server/...` and `client/...` refer to it; the rewrite's branch `next` became `main` on 2026-12-04). `legacy/` is not tracked on `main` any more (2026-12-04; git-ignored, `legacy/legacy-devices` and `legacy/legacy-widgets` stay as local files: lab PC drivers and widgets in no other branch, not ported yet, see the REWRITE.md inventory; their last tracked version is in the history before 635aa83's successor commit). History was not rewritten (the old app is in it under `server/` and `client/` anyway).
 
 - `server/` – ASP.NET Core (.NET 9), SignalR (JSON + MessagePack), pythonnet.
   - `Program.cs` – initializes embedded Python (hard-coded `python313` paths), maps hubs `/hub/control`, `/hub/streaming`, `/api/ping`, proxies the client via SpaYarp.

@@ -30,3 +30,6 @@ docs/.astro/
 /workspace/.vscode/
 /workspace/AGENTS.md
 /workspace/CLAUDE.md
+
+# lab PC drivers and widgets not yet ported: local only (the old app is on the legacy branch)
+/legacy/
