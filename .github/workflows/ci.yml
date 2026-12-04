@@ -1,6 +1,5 @@
 name: ci
-# Not on every push: pull requests, and on demand (Actions tab, or `gh workflow run ci --ref next`). (A nightly schedule would only run from
-# the default branch, not from `next`.)
+# Not on every push: pull requests, and on demand (Actions tab, or `gh workflow run ci --ref main`).
 on:
   pull_request:
     paths-ignore: ['spikes/**', 'legacy/**', '**.md', '.github/workflows/spikes.yml']

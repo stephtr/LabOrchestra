@@ -6,7 +6,7 @@ The project is being **rewritten and open-sourced**. This file records the curre
 
 ## Current architecture
 
-The old code is in `legacy/` (paths below such as `server/...` and `client/...` refer to `legacy/server/...` and `legacy/client/...`). It also lives on the `legacy` branch, and is deleted from `next` at the cutover.
+The old code is in `legacy/` (paths below such as `server/...` and `client/...` refer to `legacy/server/...` and `legacy/client/...`). It also lives on the `legacy` branch, and is deleted from `main` at the cutover (the rewrite's branch `next` became `main` on 2026-12-04).
 
 - `server/` – ASP.NET Core (.NET 9), SignalR (JSON + MessagePack), pythonnet.
   - `Program.cs` – initializes embedded Python (hard-coded `python313` paths), maps hubs `/hub/control`, `/hub/streaming`, `/api/ping`, proxies the client via SpaYarp.
@@ -392,7 +392,7 @@ What is left, by when it is needed (updated 2026-12-02; the grouping is a propos
 ### Before the first public release
 
 - [ ] Licensing is settled (2026-12-01); license files are in (2026-12-03, `LICENSING.md`); still to write: final wording of the plugin exception; name policy is in (`TRADEMARK.md`, 2026-12-03); no CLA and **no SPDX headers** (decided 2026-12-03)
-- [ ] Repository: `server/.env` is still on `main` (gone on `next`; the author confirms it never held real keys); secret scan including the history; ffts binaries (`legacy/server/ffts-dlls/`, also on `main`): check redistribution rights or remove; lab-specific values (paths, host names, serials, ports, IPs; not scanned systematically yet); GitHub's dependency warnings on `main`
+- [ ] Repository: `server/.env` is gone from `main` since 2026-12-04 but is in the history (the author: only a placeholder; the scan of the committed files is on 2026-12-04, see below); ffts binaries (`legacy/server/ffts-dlls/`, also on `main`): check redistribution rights or remove; lab-specific values (paths, host names, serials, ports, IPs; not scanned systematically yet); GitHub's dependency warnings on `main`
 - [ ] New README (it describes the old version)
 - [ ] User documentation: **started** (see "User documentation": getting started, device contract, generated reference); guides are written (2026-12-04), still to do: review by a person, screenshots for the rest, the AI guides, then publish at laborchestra.com/docs
 - [ ] Update channels: the Cloudflare rule and the release `update-preview` are set up (author, 2026-12-03); still to try by hand: the switch preview → stable with a real older stable version

@@ -5,7 +5,7 @@ How and in which order to build what [CLAUDE.md](CLAUDE.md) describes. CLAUDE.md
 ## Strategy
 
 - **Rebuild the framework, port the domain code.** New: device contract, transport, workers, auth, recording, client shell. Port: oscilloscope pipeline, Picoscope bindings, WebGL chart, device protocol code, UI components.
-- **The old version keeps running the lab until phase 6.** It runs from a separate clone on the `legacy` branch, only fix bugs there. Build in this repo on a `next` branch, merge to `main` when it is usable. Cut over once; no hybrid.
+- **The old version keeps running the lab until phase 6.** It runs from a separate clone on the `legacy` branch, only fix bugs there. The rewrite was built on a `next` branch, which became `main` on 2026-12-04 (the old `main` stays in its history; the old version is on `legacy`). Cut over once; no hybrid.
 - **Vertical slice first:** one demo device through every layer, before any layer gets broad.
 - **Tests from the start** (there are none today). Simulated devices make everything except the real drivers testable without hardware.
 
