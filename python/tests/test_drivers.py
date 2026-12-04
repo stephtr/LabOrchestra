@@ -102,7 +102,7 @@ def test_timeouts_of_the_bus_are_ridden_out_and_counted(lab):
 def test_a_driver_that_cannot_work_says_what_to_set(lab):
     wait_for(lambda: lab.no_hardware.status == "error", 20, "error status")
     assert "Set the option 'port'" in lab.no_hardware.error
-    assert any("Set the option 'port'" in e["message"] for e in lab.no_hardware.logs())  # also in its log
+    assert any("Set the option 'port'" in e["message"] + (e.get("traceback") or "") for e in lab.no_hardware.logs())  # also in its log (the head line, or the traceback of its entry)
 
 
 def test_simulated_polarimeter_says_it_is_simulated(lab):

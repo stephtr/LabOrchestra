@@ -1,3 +1,4 @@
+using System.Text;
 using System.Diagnostics;
 using System.Text.Json;
 using LabOrchestra.Server.Auth;
@@ -382,7 +383,7 @@ public sealed class WorkerSupervisor(
 				lock (tail) lines = tail.ToArray();
 				if ((registry.Get(id)?.Registrations ?? 0) == registrations)
 					// never came up, so nothing was sent over the hub: keep its output in the device's log
-					foreach (var line in lines) logs.Add($"device:{id}", LevelOf(line), "process", line);
+					foreach (var (level, head, trace) in GroupLines(lines)) logs.Add($"device:{id}", level, "process", head, trace);
 				var message = $"The worker ended with exit code {process.ExitCode}" + (lines.Length > 0 ? ":\n" + string.Join('\n', lines) : "");
 				if (lines.Any(l => l.Contains("No module named 'laborchestra'") || l.Contains("No module named laborchestra")))
 					message += "\nThis Python does not have the laborchestra package. Install uv (https://docs.astral.sh/uv/) to get an environment per device, or pip install laborchestra into it.";
@@ -456,6 +457,24 @@ public sealed class WorkerSupervisor(
 		process.BeginOutputReadLine();
 		process.BeginErrorReadLine();
 		return process;
+	}
+
+	/// <summary>Puts the lines of a worker's output into log entries: a line that starts with a level (ERROR, WARNING, ...) begins an entry, the lines
+	/// after it (a traceback) belong to it, so that a filter on the level finds the whole error and not only its first line.</summary>
+	internal static List<(string Level, string Message, string? Trace)> GroupLines(IEnumerable<string> lines)
+	{
+		var entries = new List<(string Level, string Message, StringBuilder? Trace)>();
+		foreach (var line in lines)
+		{
+			var isHead = line.StartsWith("CRITICAL") || line.StartsWith("ERROR") || line.StartsWith("WARNING") || line.StartsWith("INFO") || line.StartsWith("DEBUG");
+			if (isHead || entries.Count == 0) entries.Add((LevelOf(line), line, null));
+			else
+			{
+				var (level, message, trace) = entries[^1];
+				entries[^1] = (level, message, (trace ?? new StringBuilder()).AppendLine(line));
+			}
+		}
+		return entries.Select(e => (e.Level, e.Message, e.Trace?.ToString().TrimEnd())).ToList();
 	}
 
 	private static string LevelOf(string line) =>

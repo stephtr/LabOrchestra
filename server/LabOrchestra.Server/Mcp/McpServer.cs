@@ -55,6 +55,22 @@ public sealed class McpServer(
 
 	private string EffectiveMode(string tokenMode) => settings.Effective(tokenMode);
 
+	/// <summary>The errors of the log that still matter: those of a device until it was started again (a fix and a restart end them), the server's
+	/// copies of a worker's lines are left out (the device's own entry has them), other errors of the server count for 10 minutes.</summary>
+	private List<Dictionary<string, object?>> CurrentErrors()
+	{
+		var cutoff = DateTimeOffset.UtcNow.AddMinutes(-10);
+		bool Current(Dictionary<string, object?> e)
+		{
+			var source = (string)e["source"]!;
+			if (source.StartsWith("device:"))
+				return !logs.Get(source, null, (long)e["seq"]!, 300).Any(x => ((string)x["message"]!).StartsWith("Started the worker"));
+			if (((string)e["message"]!).StartsWith('[')) return false;
+			return DateTimeOffset.TryParse((string)e["time"]!, out var t) && t >= cutoff;
+		}
+		return logs.Get(null, "ERROR", 0, 100).Where(Current).TakeLast(10).ToList();
+	}
+
 	private static JsonObject Error(JsonNode? id, int code, string message) => new() { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone(), ["error"] = new JsonObject { ["code"] = code, ["message"] = message } };
 
 	/// <summary>One JSON-RPC message; null for a notification (nothing to answer).</summary>
@@ -228,11 +244,12 @@ public sealed class McpServer(
 					return Task.FromResult<object?>(new Dictionary<string, object?> { ["topics"] = aiDocs.Topics().Select(t => new Dictionary<string, object?> { ["topic"] = t.Name, ["about"] = t.Description }).ToList() });
 				return Task.FromResult<object?>(aiDocs.Find(topic)?.Text ?? throw new ArgumentException($"No topic '{topic}'. Call get_docs without a topic for the list."));
 			}),
-			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, procedure files that cannot be loaded, and the latest errors in the log. Call this after something went wrong.", None, false, async (_, _, cancel) =>
+			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, procedure files that cannot be loaded, and the errors in the log that are still current (a device\u0027s errors until it was restarted, other errors for 10 minutes). ok is false while any of these exists. Call this after something went wrong.", None, false, async (_, _, cancel) =>
 			{
 				var sick = registry.All().Where(d => (string?)d.Value["status"] is not ("ready" or "stopped" or "waiting")).Select(d => new Dictionary<string, object?> { ["device"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"] }).ToList();
 				var broken = (await procedures.ListAsync(cancel)).Where(p => p.ContainsKey("error")).Select(p => new Dictionary<string, object?> { ["file"] = p["file"], ["error"] = p["error"] }).ToList();
-				return new Dictionary<string, object?> { ["devices"] = sick, ["procedures"] = broken, ["recent_errors"] = logs.Get(null, "ERROR", 0, 10), ["ok"] = sick.Count == 0 && broken.Count == 0 };
+				var current = CurrentErrors();
+				return new Dictionary<string, object?> { ["devices"] = sick, ["procedures"] = broken, ["recent_errors"] = current, ["ok"] = sick.Count == 0 && broken.Count == 0 && current.Count == 0 };
 			}),
 			new("get_logs", "Log entries (newest last). since_cursor: the cursor of an earlier call returns only newer entries. source: e.g. device:pressure, server, run:<id>.", Schema("\"source\":{\"type\":\"string\"},\"level\":{\"type\":\"string\",\"enum\":[\"DEBUG\",\"INFO\",\"WARNING\",\"ERROR\"]},\"since_cursor\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 			{

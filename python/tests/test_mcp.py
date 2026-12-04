@@ -265,3 +265,37 @@ def test_the_guides_for_ai_assistants_come_by_get_docs_and_as_skills_in_the_work
     skill_widget.write_text(skill_widget.read_text().replace("Write a widget", "An old text"))  # ours but out of date (as after an update): refreshed
     assert ".claude/skills/laborchestra-widget/SKILL.md" in invoke(lab, "scaffold_ai_guides")["written"]
     assert "Write a widget" in skill_widget.read_text()
+
+
+def test_a_crash_is_one_log_entry_with_its_traceback_and_get_problems_follows_the_repair(tmp_path):
+    """A driver that fails to start: the error shows up at its level with the whole traceback (not as lines of INFO), get_problems says not ok,
+    and once the file is fixed and the device started again the old error no longer counts."""
+    build_server()
+    workspace, data = tmp_path / "workspace", tmp_path / "data"
+    (workspace / "devices").mkdir(parents=True)
+    broken = workspace / "devices" / "shaky.py"
+    broken.write_text('from laborchestra import Device\n\n\nclass Shaky(Device):\n    state = {"x": 1}\n\n    def connect(self):\n        raise RuntimeError("the port is gone")\n')
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"shaky": {"file": "devices/shaky.py"}}}))
+    url = f"http://127.0.0.1:{free_port()}"
+    process, log = launch(workspace, data, url)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            invoke(lab, "set_mcp_mode", "read_only")
+            token = invoke(lab, "create_mcp_token", "reader", "read_only")["token"]
+
+            def problems():
+                return json.loads(call(url, token, "get_problems")[1])
+
+            wait_for(lambda: not problems()["ok"], 60, "the failure shows in get_problems")
+            entries = json.loads(call(url, token, "get_logs", source="device:shaky", level="ERROR")[1])["entries"]
+            crash = [e for e in entries if "the port is gone" in (e["message"] + (e["traceback"] or ""))]
+            assert crash and "Traceback" in (crash[0]["traceback"] or ""), entries  # one entry, with the traceback in it
+            assert not [e for e in entries if e["message"].startswith("  File")]  # no traceback line is an entry of its own
+
+            broken.write_text('from laborchestra import Device\n\n\nclass Shaky(Device):\n    state = {"x": 1}\n')
+            lab.restart_device("shaky")
+            lab.shaky.wait_ready(60)
+            wait_for(lambda: problems()["ok"], 30, "the repair ends the problem")
+            assert problems()["recent_errors"] == []
+    finally:
+        stop_server(process, log, workspace, url)

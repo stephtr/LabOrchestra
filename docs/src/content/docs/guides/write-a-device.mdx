@@ -110,7 +110,7 @@ See [Python environments and secrets](/docs/guides/environments-and-secrets/).
 
 ## Make it fit a profile
 
-If your device is a pressure gauge, a stage, a generator, a pump or a polarimeter, say so: `profiles = [PressureSensor]`. The state must then have the shape of the [profile](/docs/reference/profiles/) (names, units, `channels`), and the dashboard offers the matching widgets with no further work. Your device may have more fields and actions than the profile asks for.
+If your device is a pressure gauge, a stage, a generator, a pump or a polarimeter, say so: `profiles = [PressureSensor]`. The state must then have the shape of the [profile](/docs/reference/profiles/) (names, units, `channels`), and the dashboard offers the matching widgets with no further work. Your device may have more fields and actions than the profile asks for. If the state is missing a field of the profile or has the wrong type, the device keeps running and the log shows an error that says what to fix.
 
 ## Try it and debug it
 

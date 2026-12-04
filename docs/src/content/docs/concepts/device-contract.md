@@ -58,7 +58,7 @@ actions (`@optional` marks a capability a driver may leave out). A driver says `
   `profiles` and the `units` of its fields (`channels.*.pressure`: `mbar`), and the generated card shows them.
   Every channel of a profile has a `name` (what it is called in the lab: `Chamber`, `QWP`). The host puts it into each channel of the state that leaves the device (Python and C# alike): the device's option `channel_names` (offered automatically for devices with channels), else `Channel <index>`. A driver does not name its channels and a name it sets is overwritten. It is state, so everyone sees it; widgets use it as their title.
 - A driver whose actions do not fit its profile is refused at start with what is wrong. State that does not fit is logged once per problem
-  (the update is still sent, so that a slightly wrong device stays visible).
+  as an error (so `get_problems` shows it; extra fields are fine, only missing or wrongly typed ones count). The update is still sent, so that a slightly wrong device stays visible.
 - Conformance: `check_driver(profile, DriverClass)` (actions) and `check_state(profile, state)`; the tests run both on every driver of
   `drivers/` and on the running simulated devices.
 - New profiles are plain classes with a `name` and a `version`; changes to a published profile need a new version.
