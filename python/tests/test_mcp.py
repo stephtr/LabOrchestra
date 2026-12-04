@@ -244,7 +244,7 @@ def test_the_guides_for_ai_assistants_come_by_get_docs_and_as_skills_in_the_work
     invoke(lab, "set_mcp_mode", "read_only")
     token = invoke(lab, "create_mcp_token", "docs", "read_only")["token"]
     listing = json.loads(call(url, token, "get_docs")[1])["topics"]
-    assert {t["topic"] for t in listing} == {"overview", "device", "service", "procedure", "widget", "script"}
+    assert {t["topic"] for t in listing} == {"overview", "device", "profiles", "service", "procedure", "widget", "script"}
     result, text = call(url, token, "get_docs", topic="device")
     assert not result["isError"] and text.startswith("# Write a device") and "simulate" in text  # the text itself, not JSON
     result, text = call(url, token, "get_docs", topic="nonsense")
@@ -297,5 +297,53 @@ def test_a_crash_is_one_log_entry_with_its_traceback_and_get_problems_follows_th
             lab.shaky.wait_ready(60)
             wait_for(lambda: problems()["ok"], 30, "the repair ends the problem")
             assert problems()["recent_errors"] == []
+    finally:
+        stop_server(process, log, workspace, url)
+
+
+def test_call_action_wants_a_list_and_a_run_can_be_followed_by_run_id(server):
+    url, lab, _, _ = server
+    invoke(lab, "set_mcp_mode", "control")
+    token = invoke(lab, "create_mcp_token", "strict", "control")["token"]
+    result, text = call(url, token, "call_action", device="knob", action="set_value", args={"value": 3})
+    assert result["isError"] and "must be a list" in text and "[0, 30]" in text  # an object used to be ignored: the action ran with its defaults
+    _, text = call(url, token, "run_procedure", name="turn", params={"value": 2.0})
+    run_id = json.loads(text)["run"]["id"]
+    _, text = call(url, token, "wait_for_run", run_id=run_id, timeout_s=30)  # run_id and id are the same argument
+    assert json.loads(text)["status"] == "finished"
+    _, text = call(url, token, "get_state", device="knob")
+    assert json.loads(text)["device_status"] == "ready"
+    _, text = call(url, token, "list_widgets")
+    assert "widgets" in json.loads(text)
+
+
+def test_get_problems_lists_bad_channels_and_devices_that_run_old_code_and_restart_device_ends_that(tmp_path):
+    build_server()
+    workspace, data = tmp_path / "workspace", tmp_path / "data"
+    (workspace / "devices").mkdir(parents=True)
+    device = workspace / "devices" / "gauge.py"
+    code = 'from laborchestra import Device\n\n\nclass Gauge(Device):\n    state = {{"channels": [{{"pressure": None, "status": "{status}"}}]}}\n'
+    device.write_text(code.format(status="error: no answer"))
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"gauge": {"file": "devices/gauge.py"}}}))
+    url = f"http://127.0.0.1:{free_port()}"
+    process, log = launch(workspace, data, url)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            lab.gauge.wait_ready(60)
+            invoke(lab, "set_mcp_mode", "control")
+            token = invoke(lab, "create_mcp_token", "ops", "control")["token"]
+
+            def problems():
+                return json.loads(call(url, token, "get_problems")[1])
+
+            found = problems()
+            assert not found["ok"] and found["channels"] == [{"device": "gauge", "channel": 0, "name": "Channel 0", "status": "error: no answer"}], found  # the device runs, a channel does not read
+            device.write_text(code.format(status="ok"))
+            wait_for(lambda: problems()["needs_restart"] == ["gauge"], 30, "the changed file is listed")
+            call(url, token, "restart_device", device="gauge")
+            wait_for(lambda: problems()["ok"], 30, "the new code runs and nothing fails")
+            assert problems()["needs_restart"] == []
+            result, text = call(url, token, "restart_device", device="nobody")
+            assert result["isError"] and "does not exist" in text
     finally:
         stop_server(process, log, workspace, url)

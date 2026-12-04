@@ -25,9 +25,10 @@ Rules:
 
 - **`default` export** is the component; props are `{ id, device, info, props }`.
 - **`meta`:** `title`; `size` `'main'` (fills a pane), `'S'` (small tile) or `'M'` (wider); `profile` (offer only for devices of that profile; omit for any device); `needsDevice: false` if it belongs to no device; `props`: settings of the instance, a list of `{ name, label, type: 'text'|'number'|'integer'|'boolean'|'select', default, options, min, max, help }`.
-- **Import only** from `react`, `react-dom` and `@laborchestra/widget`. The SDK: `useDevice(id)` (status, state, units, `.action(name, ...args)`), `useDevices`, `callAction`, `useRecording`, `useStream(device, stream, params)`, `Tile`, `NumberField`, `formatSI`, `formatNumber`, `parseFrequency`, `unitFor`. The file `laborchestra-widget.d.ts` next to the widgets has the exact types: read it, do not guess.
+- **Import only** from `react`, `react-dom` and `@laborchestra/widget`. The SDK: `useDevice(id)` (status, state, units, `.action(name, ...args)`), `useDevices`, `callAction`, `useRecording`, `useStream(device, stream, params)`, `Tile`, `NumberField`, `formatSI`, `formatNumber`, `parseFrequency`, `unitFor`. The file `widgets/laborchestra-widget.d.ts` (the server keeps it there) has the exact types: read it, do not guess. `useDevice(id)` is `undefined` while the device does not exist; its `state` is the device's state.
 - **Styling:** Tailwind classes with the lab's theme tokens (`bg-panel`, `bg-field`, `text-muted`, `text-accent`, `border-line`, `text-bad`, ...); no `dark:` variants. Class names built from pieces (`` `bg-${c}-500` ``) are not found: write them out.
 - A missing value is shown as `–`, never as 0.
+- **Actions from a widget:** `d.action('vent', 0.02)` returns a promise that rejects with the device's error message; catch it and show it. For a button use `const { run, error } = useAction(device)` and show `error`. Never leave the promise unhandled.
 - State is on the server: the component keeps no state that must survive a remount.
 - Mistakes show in the widget's place (build errors with the line) and in `get_logs` (source `client`). A widget runs with the dashboard's rights: no `eval`, no loading code from the internet.
 - Start from a template: dashboard, **Edit**, **Add widget**, **New widget…**. Do not overwrite an existing widget file.

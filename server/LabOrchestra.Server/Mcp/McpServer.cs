@@ -17,7 +17,7 @@ namespace LabOrchestra.Server.Mcp;
 /// the lower of the global mode and the token's mode (see <see cref="McpSettings"/>).</summary>
 public sealed class McpServer(
 	DeviceRegistry registry, ActionInvoker invoker, LogStore logs, EventLog eventLog, Procedures.ProcedureService procedures,
-	RecordingService recordings, McpSettings settings, Workspace workspace, AiDocs aiDocs, ILogger<McpServer> log)
+	RecordingService recordings, McpSettings settings, Workspace workspace, AiDocs aiDocs, Supervision.WorkerSupervisor supervisor, Widgets.WidgetService widgets, ILogger<McpServer> log)
 {
 	private static readonly string[] ProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
 	private const int MaxText = 100_000;
@@ -54,6 +54,21 @@ public sealed class McpServer(
 	}
 
 	private string EffectiveMode(string tokenMode) => settings.Effective(tokenMode);
+
+	/// <summary>Channels of a device whose status is not "ok" (a gauge that reads nothing, a stage that does not answer): the device itself is running,
+	/// so only the status in the state says so. Profiles give every channel a status.</summary>
+	private List<Dictionary<string, object?>> BadChannels()
+	{
+		var bad = new List<Dictionary<string, object?>>();
+		foreach (var (id, entry) in registry.All())
+		{
+			if (entry["status"] is not "ready" || entry["state"] is not IDictionary<string, object?> state || !state.TryGetValue("channels", out var list) || list is not IList<object?> channels) continue;
+			for (var i = 0; i < channels.Count; i++)
+				if (channels[i] is IDictionary<string, object?> channel && channel.TryGetValue("status", out var status) && status is string text && !text.StartsWith("ok", StringComparison.OrdinalIgnoreCase))
+					bad.Add(new() { ["device"] = id, ["channel"] = i, ["name"] = Get(channel, "name"), ["status"] = text });
+		}
+		return bad;
+	}
 
 	/// <summary>The errors of the log that still matter: those of a device until it was started again (a fix and a restart end them), the server's
 	/// copies of a worker's lines are left out (the device's own entry has them), other errors of the server count for 10 minutes.</summary>
@@ -163,6 +178,10 @@ public sealed class McpServer(
 		public string? Opt(string name) => json[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : json[name] is null ? null : json[name]!.ToString();
 		public double Num(string name, double fallback) => json[name] is JsonValue v && v.TryGetValue<double>(out var d) ? d : fallback;
 		public int Int(string name, int fallback) => (int)Num(name, fallback);
+		/// <summary>The id of a run: the argument is called id, run_id is understood too (the guides and the Python API say run_id).</summary>
+		public string Id() => Opt("id") ?? Opt("run_id") ?? throw new ArgumentException("The argument 'id' (the id of the run) is required");
+		/// <summary>A list argument. Anything else is refused: an object of named arguments used to be ignored, and the action ran with its defaults.</summary>
+		public object?[] List(string name) => json[name] is null ? [] : Plain(name) is List<object?> list ? [.. list] : throw new ArgumentException($"'{name}' must be a list of the positional arguments in the order of describe_device, e.g. [0, 30], not {(json[name] is JsonObject ? "an object" : "a single value")}");
 		public object? Plain(string name) => json[name] is null ? null : LabOrchestra.Server.Plain.FromJson(JsonSerializer.Deserialize<JsonElement>(json[name]!.ToJsonString()));
 	}
 
@@ -218,12 +237,12 @@ public sealed class McpServer(
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["devices"] = registry.All().OrderBy(d => d.Key).Select(d =>
 				{
 					var schema = d.Value["schema"] as IDictionary<string, object?>;
-					return new Dictionary<string, object?> { ["id"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"], ["kind"] = d.Value["kind"] ?? "device", ["description"] = Describe(d.Key), ["class"] = Get(schema, "class"), ["profiles"] = Get(schema, "profiles") };
+					return new Dictionary<string, object?> { ["id"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"], ["file_changed"] = d.Value["changed"] is true, ["kind"] = d.Value["kind"] ?? "device", ["description"] = Describe(d.Key), ["class"] = Get(schema, "class"), ["profiles"] = Get(schema, "profiles") };
 				}).ToList() })),
 			new("describe_device", "What a device offers: its options, actions (name, parameters with types, what it does), units of state fields and profiles. Read this before calling an action.", Schema(Device, "\"device\""), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["device"] = a.Str("device"), ["description"] = Describe(a.Str("device")), ["status"] = Entry(a.Str("device")).Status, ["schema"] = Entry(a.Str("device")).Schema })),
-			new("get_state", "The live state of a device, or one part of it (path such as channels.1.pressure). Values are in the units of the schema; null means no valid reading.", Schema(Device + ",\"path\":{\"type\":\"string\",\"description\":\"optional, dotted, list indexes as numbers\"}", "\"device\""), false, (a, _, _) =>
-				Task.FromResult<object?>(new Dictionary<string, object?> { ["device"] = a.Str("device"), ["path"] = a.Opt("path"), ["value"] = At(Plain.Clone(Entry(a.Str("device")).State), a.Opt("path")) })),
+			new("get_state", "The live state of a device, or one part of it (path such as channels.1.pressure). Values are in the units of the schema; null means no valid reading. device_status says whether the device is running: while it is in error or starting, the values are the last ones it reported.", Schema(Device + ",\"path\":{\"type\":\"string\",\"description\":\"optional, dotted, list indexes as numbers\"}", "\"device\""), false, (a, _, _) =>
+				Task.FromResult<object?>(new Dictionary<string, object?> { ["device"] = a.Str("device"), ["device_status"] = Entry(a.Str("device")).Status, ["path"] = a.Opt("path"), ["value"] = At(Plain.Clone(Entry(a.Str("device")).State), a.Opt("path")) })),
 			new("wait_for", "Waits until a state field meets a condition, or the time is up (at most 120 s). Use it for slow effects instead of polling. condition: equals, not_equals, above, below, is_null, not_null.",
 				Schema(Device + ",\"path\":{\"type\":\"string\"},\"condition\":{\"type\":\"string\",\"enum\":[\"equals\",\"not_equals\",\"above\",\"below\",\"is_null\",\"not_null\"]},\"value\":{\"description\":\"what to compare with\"},\"timeout_s\":{\"type\":\"number\"}", "\"device\",\"path\",\"condition\""), false, async (a, _, cancel) =>
 				{
@@ -238,18 +257,22 @@ public sealed class McpServer(
 						await Task.Delay(100, CancellationToken.None);
 					}
 				}),
+			new("list_widgets", "The dashboard widgets of the workspace (widgets/*.tsx) with their version and the build error, if any: a widget that built has error null. A build error names file, line and column.", None, false, (_, _, _) =>
+				Task.FromResult<object?>(widgets.List())),
 			new("get_docs", "Guides for writing what is specific to this lab: devices, services, procedures, widgets and scripts, with the rules for names and values. Without a topic: the list of topics. Read the topic before you write such a file.", Schema("\"topic\":{\"type\":\"string\",\"description\":\"overview, device, service, procedure, widget or script\"}"), false, (a, _, _) =>
 			{
 				if (a.Opt("topic") is not { } topic)
 					return Task.FromResult<object?>(new Dictionary<string, object?> { ["topics"] = aiDocs.Topics().Select(t => new Dictionary<string, object?> { ["topic"] = t.Name, ["about"] = t.Description }).ToList() });
 				return Task.FromResult<object?>(aiDocs.Find(topic)?.Text ?? throw new ArgumentException($"No topic '{topic}'. Call get_docs without a topic for the list."));
 			}),
-			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, procedure files that cannot be loaded, and the errors in the log that are still current (a device\u0027s errors until it was restarted, other errors for 10 minutes). ok is false while any of these exists. Call this after something went wrong.", None, false, async (_, _, cancel) =>
+			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, channels whose status is not ok (the device runs but a reading or a stage is not valid), procedure files that cannot be loaded, and the errors in the log that are still current (a device\u0027s errors until it was restarted, other errors for 10 minutes). needs_restart lists devices whose file changed after they started (they still run the old code: restart_device). ok is false while anything else here exists. Call this after something went wrong.", None, false, async (_, _, cancel) =>
 			{
 				var sick = registry.All().Where(d => (string?)d.Value["status"] is not ("ready" or "stopped" or "waiting")).Select(d => new Dictionary<string, object?> { ["device"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"] }).ToList();
 				var broken = (await procedures.ListAsync(cancel)).Where(p => p.ContainsKey("error")).Select(p => new Dictionary<string, object?> { ["file"] = p["file"], ["error"] = p["error"] }).ToList();
 				var current = CurrentErrors();
-				return new Dictionary<string, object?> { ["devices"] = sick, ["procedures"] = broken, ["recent_errors"] = current, ["ok"] = sick.Count == 0 && broken.Count == 0 && current.Count == 0 };
+				var channels = BadChannels();
+				var stale = registry.All().Where(d => d.Value["changed"] is true).Select(d => d.Key).Order().ToList();
+				return new Dictionary<string, object?> { ["devices"] = sick, ["channels"] = channels, ["needs_restart"] = stale, ["procedures"] = broken, ["recent_errors"] = current, ["ok"] = sick.Count == 0 && broken.Count == 0 && current.Count == 0 && channels.Count == 0 };
 			}),
 			new("get_logs", "Log entries (newest last). since_cursor: the cursor of an earlier call returns only newer entries. source: e.g. device:pressure, server, run:<id>.", Schema("\"source\":{\"type\":\"string\"},\"level\":{\"type\":\"string\",\"enum\":[\"DEBUG\",\"INFO\",\"WARNING\",\"ERROR\"]},\"since_cursor\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 			{
@@ -264,13 +287,13 @@ public sealed class McpServer(
 				new Dictionary<string, object?> { ["procedures"] = await procedures.ListAsync(cancel), ["presets"] = (await procedures.ListPresetsAsync(cancel))["presets"] }),
 			new("list_runs", "The latest procedure runs with status, progress and outcome.", Schema("\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["runs"] = procedures.List(Math.Clamp(a.Int("limit", 20), 1, 200)) })),
-			new("get_run", "One procedure run: status, progress, message, result or error.", Schema("\"id\":{\"type\":\"string\"}", "\"id\""), false, (a, _, _) => Task.FromResult<object?>(procedures.Get(a.Str("id")))),
-			new("wait_for_run", "Waits until a procedure run has ended (finished, failed, aborted or crashed) or the time is up (at most 120 s), and returns it.", Schema("\"id\":{\"type\":\"string\"},\"timeout_s\":{\"type\":\"number\"}", "\"id\""), false, async (a, _, _) =>
+			new("get_run", "One procedure run: status, progress, message, result or error.", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"}"), false, (a, _, _) => Task.FromResult<object?>(procedures.Get(a.Id()))),
+			new("wait_for_run", "Waits until a procedure run has ended (finished, failed, aborted or crashed) or the time is up (at most 120 s), and returns it.", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"},\"timeout_s\":{\"type\":\"number\"}"), false, async (a, _, _) =>
 			{
 				var end = DateTime.UtcNow.AddSeconds(Math.Clamp(a.Num("timeout_s", 60), 0, 120));
 				while (true)
 				{
-					var run = procedures.Get(a.Str("id"));
+					var run = procedures.Get(a.Id());
 					if (run["status"] is "finished" or "failed" or "aborted" or "crashed" || DateTime.UtcNow >= end) return run;
 					await Task.Delay(200, CancellationToken.None);
 				}
@@ -282,13 +305,20 @@ public sealed class McpServer(
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["notes"] = eventLog.Notes(a.Opt("reference"), 0, Math.Clamp(a.Int("limit", 50), 1, 500)) })),
 
 			new("call_action", "Calls an action of a device (see describe_device for names and parameters; args is a list in that order). This acts on real hardware. Returns the result when the effect is in the state.", Schema(Device + ",\"action\":{\"type\":\"string\"},\"args\":{\"type\":\"array\",\"items\":{},\"description\":\"positional arguments\"}", "\"device\",\"action\""), true, async (a, caller, cancel) =>
-				new Dictionary<string, object?> { ["result"] = Plain.From(await invoker.ActionAsync(a.Str("device"), a.Str("action"), (a.Plain("args") as List<object?>)?.ToArray() ?? [], caller, cancel)) }),
+				new Dictionary<string, object?> { ["result"] = Plain.From(await invoker.ActionAsync(a.Str("device"), a.Str("action"), a.List("args"), caller, cancel)) }),
+			new("restart_device", "Stops a device or service and starts it again, so that it runs the file as it is now (use it after editing a device file; get_problems lists devices with needs_restart). Refused while a recording goes on. Returns when the new worker has been started; then look at get_problems and get_logs.", Schema(Device, "\"device\""), true, async (a, _, _) =>
+			{
+				var device = a.Str("device");
+				if (recordings.Status().ContainsKey("name") && registry.Get(device) is not null) throw new InvalidOperationException($"A recording is going on: restarting '{device}' would cut it. Stop the recording first.");
+				if (!await supervisor.RestartAsync(device)) throw new KeyNotFoundException($"Device '{device}' does not exist (devices: {string.Join(", ", registry.All().Keys.Order())})");
+				return new Dictionary<string, object?> { ["device"] = device, ["restarted"] = true };
+			}),
 			new("run_procedure", "Starts a measurement procedure (see list_procedures) with parameters, and returns the run at once; follow it with wait_for_run or get_run. Refused when a device it uses is reserved by another run.", Schema("\"name\":{\"type\":\"string\"},\"params\":{\"type\":\"object\"}", "\"name\""), true, async (a, caller, cancel) =>
 				new Dictionary<string, object?> { ["run"] = await procedures.StartAsync(a.Str("name"), a.Plain("params") as Dictionary<string, object?> ?? new(), caller, cancel) }),
-			new("abort_run", "Aborts a procedure run: its cleanup code runs, so devices return to a safe state. force kills it at once without cleanup (last resort).", Schema("\"id\":{\"type\":\"string\"},\"force\":{\"type\":\"boolean\"}", "\"id\""), true, async (a, _, _) =>
+			new("abort_run", "Aborts a procedure run: its cleanup code runs, so devices return to a safe state. force kills it at once without cleanup (last resort).", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"},\"force\":{\"type\":\"boolean\"}"), true, async (a, _, _) =>
 			{
-				await procedures.AbortAsync(a.Str("id"), a.Plain("force") is true);
-				return new Dictionary<string, object?> { ["run"] = procedures.Get(a.Str("id")) };
+				await procedures.AbortAsync(a.Id(), a.Plain("force") is true);
+				return new Dictionary<string, object?> { ["run"] = procedures.Get(a.Id()) };
 			}),
 			new("start_recording", "Starts a recording of every change of every device (with the full state at start and end). tags: free key/values stored in its header. Only one recording at a time.", Schema("\"name\":{\"type\":\"string\",\"description\":\"file name, letters digits _ -\"},\"tags\":{\"type\":\"object\"}", "\"name\""), true, (a, caller, _) =>
 				Task.FromResult<object?>(recordings.Start(a.Str("name"), a.Plain("tags") as Dictionary<string, object?>, caller))),

@@ -384,7 +384,7 @@ public sealed class WorkerSupervisor(
 				if ((registry.Get(id)?.Registrations ?? 0) == registrations)
 					// never came up, so nothing was sent over the hub: keep its output in the device's log
 					foreach (var (level, head, trace) in GroupLines(lines)) logs.Add($"device:{id}", level, "process", head, trace);
-				var message = $"The worker ended with exit code {process.ExitCode}" + (lines.Length > 0 ? ":\n" + string.Join('\n', lines) : "");
+				var message = $"The worker ended with exit code {process.ExitCode}" + (lines.Length > 0 ? ":\n" + string.Join('\n', lines.TakeLast(15)) : "");
 				if (lines.Any(l => l.Contains("No module named 'laborchestra'") || l.Contains("No module named laborchestra")))
 					message += "\nThis Python does not have the laborchestra package. Install uv (https://docs.astral.sh/uv/) to get an environment per device, or pip install laborchestra into it.";
 				registry.SetStatus(id, "error", message);
@@ -467,7 +467,9 @@ public sealed class WorkerSupervisor(
 		foreach (var line in lines)
 		{
 			var isHead = line.StartsWith("CRITICAL") || line.StartsWith("ERROR") || line.StartsWith("WARNING") || line.StartsWith("INFO") || line.StartsWith("DEBUG");
-			if (isHead || entries.Count == 0) entries.Add((LevelOf(line), line, null));
+			// the buffer keeps only the last lines, so the output may begin in the middle of a traceback: it is an error all the same
+			if (entries.Count == 0 && !isHead) entries.Add(("ERROR", "The worker's output (the beginning is cut off):", new StringBuilder().AppendLine(line)));
+			else if (isHead || entries.Count == 0) entries.Add((LevelOf(line), line, null));
 			else
 			{
 				var (level, message, trace) = entries[^1];
@@ -486,7 +488,7 @@ public sealed class WorkerSupervisor(
 		lock (tail)
 		{
 			tail.Enqueue(line);
-			while (tail.Count > 15) tail.Dequeue();
+			while (tail.Count > 60) tail.Dequeue();
 		}
 		if (line.StartsWith("ERROR") || line.StartsWith("CRITICAL")) log.LogError("[{Device}] {Line}", id, line);
 		else if (line.StartsWith("WARNING")) log.LogWarning("[{Device}] {Line}", id, line);

@@ -115,7 +115,9 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 				built = results.ToDictionary(b => b.Name);
 			}
 			foreach (var b in built.Values.Where(b => b.Error is not null && esbuild is not null)) log.LogError("Widget {Widget} was not built:\n{Error}", b.Name, b.Error);
-			log.LogInformation("Widgets of the workspace: {Count} built ({Names})", built.Count, string.Join(", ", built.Keys.Order()));
+			var failed = built.Values.Where(b => b.Error is not null).Select(b => b.Name).Order().ToList();
+			log.LogInformation("Widgets of the workspace: {Count} built ({Names}){Failed}", built.Count - failed.Count, string.Join(", ", built.Values.Where(b => b.Error is null).Select(b => b.Name).Order()),
+				failed.Count == 0 ? "" : $", {failed.Count} with errors ({string.Join(", ", failed)})");
 			lock (_gate) { _workspaceWidgets = built; _workspaceProblem = problem; }
 			await PublishAsync(announce);
 		}
@@ -222,7 +224,7 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 			try { await process.WaitForExitAsync(timeout.Token); }
 			catch (OperationCanceledException) { process.Kill(entireProcessTree: true); return new Built(name, "0", null, "esbuild did not finish within 60 s"); }
-			if (process.ExitCode != 0) return new Built(name, "0", null, (await errors).Trim());
+			if (process.ExitCode != 0) return new Built(name, "0", null, EsbuildMessage((await errors).Trim()));
 			var code = await output;
 			return new Built(name, Hash(code), code, null);
 		}
@@ -230,6 +232,20 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 		{
 			return new Built(name, "0", null, $"esbuild could not be started: {e.Message}");
 		}
+	}
+
+	/// <summary>What esbuild says about the code (file, line, column, the line itself): without the stack of the Node program around it that
+	/// some installations print after it, and without its command line.</summary>
+	internal static string EsbuildMessage(string text)
+	{
+		var keep = new List<string>();
+		foreach (var line in text.Split('\n'))
+		{
+			var l = line.TrimEnd('\r');
+			if (l.StartsWith("node:") || l.StartsWith("Node.js v") || System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s+at ") || l.StartsWith("Error: Command failed")) break;
+			keep.Add(l);
+		}
+		return string.Join('\n', keep).Trim();
 	}
 
 	// --- the stylesheet ----------------------------------------------------------------------------------------------------

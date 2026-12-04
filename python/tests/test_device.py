@@ -200,3 +200,23 @@ def test_channels_get_names_from_the_framework_the_driver_never_mentions_them():
         state = {"channels": []}
 
     assert [o["name"] for o in config_options(Task, Device)] == []  # a service has no channels to name
+
+
+def test_a_driver_cannot_take_a_name_the_framework_relies_on_and_is_told_which():
+    import pytest
+
+    from laborchestra import Device
+
+    class Greedy(Device):
+        state = {}
+
+    device = Greedy()
+    device._setup("greedy", {})
+    with pytest.raises(AttributeError, match="'_stop' is used by LabOrchestra itself"):
+        device._stop = [1]
+    with pytest.raises(AttributeError, match="'lock'"):
+        device.lock = None
+    with pytest.raises(AttributeError, match="'id'"):
+        device.id = "other"
+    device._stop_flags = [1]  # an own name is fine
+    assert device.running

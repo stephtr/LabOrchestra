@@ -46,8 +46,18 @@ class Device:
         for name, value in config.items():
             setattr(self, name, value)
         self.state = copy.deepcopy(type(self).state)
+        object.__setattr__(self, "_setup_done", True)
+
+    # names the framework sets on every device and relies on: a driver that assigns one of them breaks the device in a way that is hard to find
+    # (it used to show up as a crash in the shutdown, hiding the real error)
+    _RESERVED = frozenset({"_stop", "_lab", "_lab_factory", "id", "lock"})
 
     def __setattr__(self, name: str, value: Any) -> None:
+        if name in self._RESERVED and self.__dict__.get("_setup_done"):
+            raise AttributeError(
+                f"'{name}' is used by LabOrchestra itself and cannot be assigned in a driver. Choose another name; names that start with an underscore "
+                f"may be taken by the framework, so give your own a word of your driver (_serial_port, _stop_flags)"
+            )
         if name == "state":
             value = TrackedDict(self._state_changed, value)
             object.__setattr__(self, name, value)
@@ -76,7 +86,7 @@ class Device:
         if self._lab is None:
             if self._lab_factory is None:
                 raise RuntimeError("This device is not connected to a lab")
-            self._lab = self._lab_factory()
+            object.__setattr__(self, "_lab", self._lab_factory())
         return self._lab
 
     # hooks to override -----------------------------------------------------------------------

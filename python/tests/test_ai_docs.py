@@ -12,7 +12,7 @@ def blocks(text: str, lang: str):
 
 
 def test_every_topic_has_a_description():
-    assert {p.stem for p in TOPICS} == {"overview", "device", "service", "procedure", "widget", "script"}
+    assert {p.stem for p in TOPICS} == {"overview", "device", "profiles", "service", "procedure", "widget", "script"}
     for p in TOPICS:
         assert re.match(r"---\ndescription: .+\n---\n", p.read_text()), p
 

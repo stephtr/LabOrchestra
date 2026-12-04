@@ -64,6 +64,10 @@ class PowerMeter(Device):
 
 **Actions** are the methods marked `@action`. Their type hints are checked, and they make the forms and the documentation of the device. When an action returns, its effects are already in `state`, so a script that sets a value and then reads it sees the new value.
 
+## Names that are taken
+
+`id`, `lock` and the framework's own underscore names (`_stop`, `_lab`) belong to LabOrchestra: assigning one raises an error that names it (and do not replace `self.log`). Give your own attributes a word of your driver (`_serial_port`, `_stop_flags`).
+
 ## Rules that save you trouble
 
 - **Read errors are not hidden.** If a reading fails, put `None` into the state and say why in a `status` field. Never write `0` for "no value": a recording of zeros looks like a measurement.

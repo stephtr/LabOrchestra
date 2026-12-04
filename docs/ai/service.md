@@ -30,6 +30,6 @@ Rules:
 - All rules of a device apply (`device` topic). Read other devices through `self.lab[...]`; act through their actions.
 - A service that is not set up says so in its state (`status: "not configured: set the url"`) instead of failing or doing nothing silently.
 - **Secrets** (tokens, API keys) are options that hold a secret reference: `{"secret": "slack_token"}` in `devices.json`. Never write the value into a file.
-- Registering: `"pressure_watch": {"file": "services/pressure_watch.py", "config": {"limit": 1e-5}}`.
+- Registering (the folder `services/` and `devices.json` may not exist yet: create them; the server notices a hand edit within seconds and starts the service by itself): `"pressure_watch": {"file": "services/pressure_watch.py", "config": {"limit": 1e-5}}`.
 - Templates to start from: the dashboard's Devices page, **New service…** (uploader, Slack notifier, Slack pump control, background task).
 - A service never switches hardware on by itself unless the person asked for exactly that.

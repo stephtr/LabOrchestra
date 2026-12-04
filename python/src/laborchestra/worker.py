@@ -284,7 +284,7 @@ class Worker:
         self.hub = Hub(f"{self.url}/hub/devices", self.token, on_connected=self._register)
         self.hub.on("call")(self._on_call)
         self.hub.on("get_state")(self._snapshot)
-        self.device._state_hook = self._on_state_changed
+        object.__setattr__(self.device, "_state_hook", self._on_state_changed)
         await self.hub.start()
         background = [
             asyncio.create_task(self._flush_loop()),
@@ -510,7 +510,10 @@ class Worker:
             else:
                 result = await self.loop.run_in_executor(None, self._in_context, caller, fn, arguments)
         except Exception as e:
-            self.device.log.warning("Action %s failed: %s: %s", name, type(e).__name__, e, exc_info=True)
+            if isinstance(e, InterruptedError):  # a stop that was asked for: the caller hears about it, the log needs no traceback
+                self.device.log.info("Action %s was stopped: %s", name, e)
+            else:
+                self.device.log.warning("Action %s failed: %s: %s", name, type(e).__name__, e, exc_info=True)
             await self._flush()  # what the action changed before it failed
             raise
         # the caller must find the effects of the action in the state when the answer arrives: send the changes first

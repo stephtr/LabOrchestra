@@ -54,7 +54,18 @@ class PowerMeter(Device):
 - **Remember values over a restart:** `persist = ["wavelength"]`. Never persist anything that switches an output on.
 - **Logging:** `self.log.info(...)`, not `print`.
 - **Dependencies** go into a PEP 723 header at the top of the file (`# /// script` ... `dependencies = ["pyserial"]` ... `# ///`).
-- **Profiles:** if the instrument is a pressure gauge, stage, generator, pump or polarimeter, set `profiles = [PressureSensor]` (from `laborchestra.profiles`). The state then has the profile's shape and the dashboard offers the matching widgets. The shape is a typed dict in the installed package: `python -c "import laborchestra.profiles.standard as s; print(s.__file__)"`, or the profiles reference of the documentation. For a pressure gauge: `state = {"channels": [{"pressure": 1e-7, "status": "ok"}]}` (mbar; `None` plus a `status` such as `"error"` when there is no reading). A state that does not fit is logged as an error (it shows in `get_problems`), the device keeps running. Extra fields and actions are fine. A multi-channel device has a `channels` list of dicts; channel names are added by the server, never by the driver (they show as `Channel 0`, `Channel 1` until the person names them with `"channel_names": ["Chamber", "Fore vacuum"]` under `config` in `devices.json`; suggest it, do not put names into the driver).
+- **Profiles** (skill `laborchestra-profiles` has the state and actions of each): if the instrument is a pressure gauge, stage, generator, pump or polarimeter, set `profiles = [PressureSensor]` (from `laborchestra.profiles`). The state then has the profile's shape and the dashboard offers the matching widgets. The shape is a typed dict in the installed package: `python -c "import laborchestra.profiles.standard as s; print(s.__file__)"`, or the profiles reference of the documentation. For a pressure gauge: `state = {"channels": [{"pressure": 1e-7, "status": "ok"}]}` (mbar; `None` plus a `status` such as `"error"` when there is no reading). A state that does not fit is logged as an error (it shows in `get_problems`), the device keeps running. Extra fields and actions are fine. A multi-channel device has a `channels` list of dicts; channel names are added by the server, never by the driver (they show as `Channel 0`, `Channel 1` until the person names them with `"channel_names": ["Chamber", "Fore vacuum"]` under `config` in `devices.json`; suggest it, do not put names into the driver).
+
+## Names you must not use
+
+`id`, `lock` and the names the framework keeps with an underscore (`_stop`, `_lab`) belong to LabOrchestra: assigning one raises an error that names it (and do not replace `self.log`). Give your own attributes a word of your driver (`_serial_port`, `_stop_flags`, `_move_done`).
+
+## Patterns
+
+- **Stop a move:** actions run in parallel threads, so `stop` can run while `set_position` moves. Keep a `threading.Event` per channel, move in small steps, check the event between them and raise `InterruptedError("move stopped")` in the move that was stopped (the caller sees it; the log needs no traceback). Set the channel's target to where it stopped.
+- **Remember the wanted position, do not move at restart:** `persist = ["saved_targets"]` keeps a key of your own; in `connect()` copy it into the channels' `target_position`, and do not send any move. `actual_position` stays `None` until the instrument has been read.
+- **A channel that cannot be read:** `actual_position = None` and `status = "error: <why>"`, once per change in the log; the device itself keeps running (`get_problems` lists the channel).
+- **Restart after editing the file:** call `restart_device` (MCP) or press Restart on the Devices page; a change of an option in `devices.json` restarts it by itself.
 
 ## Register and try
 

@@ -36,7 +36,7 @@ public sealed partial class AiDocs(Workspace workspace)
 	private const string AgentsText = """
 		# This lab's LabOrchestra workspace
 
-		This folder is a LabOrchestra workspace: devices, services, procedures and widgets of the lab. Before you write or change any of them, read the skill `laborchestra` (the rules for names, values and files) and the skill of the kind of file you write (`laborchestra-device`, `-service`, `-procedure`, `-widget`, `-script`). If LabOrchestra is connected as an MCP server, `get_docs` has the same texts, and `get_problems`, `get_logs` and `describe_device` tell you whether your change works.
+		This folder is a LabOrchestra workspace: devices, services, procedures and widgets of the lab. Before you write or change any of them, read the skill `laborchestra` (the rules for names, values and files) and the skill of the kind of file you write (`laborchestra-device`, `-profiles`, `-service`, `-procedure`, `-widget`, `-script`). If LabOrchestra is connected as an MCP server, `get_docs` has the same texts, and `get_problems`, `get_logs` and `describe_device` tell you whether your change works.
 
 		Keep this file for what is specific to this lab. Examples: which instruments exist and how they are connected, which devices must never be moved without asking, the unit conventions of the analysis. The generated skills are replaced when LabOrchestra is updated; this file never is.
 
@@ -75,6 +75,18 @@ public sealed partial class AiDocs(Workspace workspace)
 			var skill = topic.Name == "overview" ? "laborchestra" : $"laborchestra-{topic.Name}";
 			var description = topic.Description.Replace("\"", "'");
 			Write($".claude/skills/{skill}/SKILL.md", $"---\nname: {skill}\ndescription: \"{description}\"\n---\n{Marker}\n\n{topic.Text}", replaceOurs: true);
+		}
+		// the types of the widget SDK next to the widgets, as "New widget…" puts them (a file of ours is refreshed, one that was changed is kept)
+		var types = Path.Combine(AppContext.BaseDirectory, "templates", "widget", "laborchestra-widget.d.ts");
+		if (File.Exists(types) && Directory.Exists(Path.Combine(workspace.Path, "widgets")))
+		{
+			var target = Path.Combine(workspace.Path, "widgets", "laborchestra-widget.d.ts");
+			var wanted = File.ReadAllText(types).Replace("\r\n", "\n");
+			if (!File.Exists(target) || File.ReadAllText(target).Replace("\r\n", "\n") != wanted && File.ReadAllText(target).StartsWith("// Types of the widget SDK"))
+			{
+				File.WriteAllText(target, wanted, new UTF8Encoding(false));
+				written.Add("widgets/laborchestra-widget.d.ts");
+			}
 		}
 		Write("AGENTS.md", AgentsText.Replace("\n\t\t", "\n").TrimStart() + "\n", replaceOurs: false);
 		Write("CLAUDE.md", "@AGENTS.md\n", replaceOurs: false);

@@ -170,7 +170,7 @@ def fields_table(cls, unit_prefix: str, units: dict[str, str]) -> list[str]:
     return rows
 
 
-def profiles_page() -> str:
+def profiles_body() -> str:
     b = io.StringIO()
     w = lambda s="": b.write(s + "\n")  # noqa: E731
     w("A profile is the common shape of devices of one kind: the state fields, their units, and the actions. A driver says which profiles it follows (`profiles = [PressureSensor]`); the dashboard and scripts then know how to show and use it, whoever wrote the driver. Units are fixed per field: drivers convert to them. See also the [device contract](/docs/concepts/device-contract/#profiles-additive-to-version-1).\n")
@@ -205,7 +205,26 @@ def profiles_page() -> str:
                 tag = " *(optional)*" if getattr(f, "__optional__", False) or getattr(f, "_optional", False) else ""
                 w(f"- `{signature(n, f)}`{tag}: {clean(f.__doc__)}")
             w()
-    return page("Profiles", "The standard device profiles: their state fields, units and actions.", ["python/src/laborchestra/profiles/"], 2, b.getvalue())
+    return b.getvalue()
+
+
+def profiles_page() -> str:
+    return page("Profiles", "The standard device profiles: their state fields, units and actions.", ["python/src/laborchestra/profiles/"], 2, profiles_body())
+
+
+def ai_profiles() -> str:
+    """The same tables as a guide for AI assistants (docs/ai/profiles.md): what a device's state and actions must look like for each profile."""
+    body = profiles_body()
+    body = re.sub(r" See also the \[device contract\]\([^)]*\)\.", "", body)
+    notes = (
+        "Rules for every profile: **do not put `name` into your channel dicts**: the server adds the channel's name (from `channel_names` in "
+        "`devices.json`, else `Channel <index>`). A value with no valid reading is `None` and the channel's `status` says why (`\"ok\"` otherwise): "
+        "never `0`. An action marked *(optional)* may be left out; one that is there must have these parameter names. A state that does not fit "
+        "is logged as an error (`get_problems` shows it) and the device keeps running; extra fields and actions are fine. "
+        "A stop pattern for stages: keep one `threading.Event` per channel (your own name, not `_stop`), move in small steps and check it between "
+        "them, and raise `InterruptedError(\"move stopped\")` in the interrupted `set_position`; set the channel's target to where it stopped.\n\n"
+    )
+    return "---\ndescription: \"The shape of the state and the actions of each standard profile (pressure sensor, stage, generator, polarimeter, pump, oscilloscope).\"\n---\n# Profiles\n\n" + notes + body.replace("## ", "## ")
 
 
 # --- Command line -------------------------------------------------------------------------------------------------------------------
@@ -337,6 +356,14 @@ def main() -> int:
                 stale.append(name)
         else:
             file.write_text(text, encoding="utf-8", newline="\n")
+    ai_file = ROOT / "docs" / "ai" / "profiles.md"
+    with redirect_stdout(io.StringIO()):
+        ai_text = ai_profiles()
+    if args.check:
+        if not ai_file.exists() or ai_file.read_text(encoding="utf-8") != ai_text:
+            stale.append("docs/ai/profiles.md")
+    else:
+        ai_file.write_text(ai_text, encoding="utf-8", newline="\n")
     if stale:
         print(f"out of date: {', '.join(stale)}. Run: python docs/gen/generate.py", file=sys.stderr)
         return 1

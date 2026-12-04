@@ -23,7 +23,7 @@ The built-in widgets cover the standard kinds of devices. When you need one that
 
    <Shot name="new-widget" narrow alt="The dialog New widget with two templates, Blank widget and Device with a control, and a field for the name." />
 
-2. Choose a template, name the widget in `snake_case` (`big_pressure`), and click **Create**. The file `widgets/big_pressure.tsx` is in your workspace; a type file, `laborchestra-widget.d.ts`, is put next to it so that your editor knows the SDK.
+2. Choose a template, name the widget in `snake_case` (`big_pressure`), and click **Create**. The file `widgets/big_pressure.tsx` is in your workspace; a type file, `laborchestra-widget.d.ts`, is put next to it so that your editor knows the SDK (the server keeps it there up to date, also for a workspace whose widgets you write by hand).
 
 3. Open the file in your editor and change it. Every time you save, the dashboard loads the new version without a reload.
 
@@ -59,7 +59,7 @@ A widget can also be a folder, `widgets/big_pressure/index.tsx`, with more files
 
 ## Mistakes
 
-A mistake in the file is shown in place of the widget, where you will see it: a build error with the line, or the error that the widget threw while it ran. Other widgets are not affected. The same errors go to the server's log, with the source `client`.
+A mistake in the file is shown in place of the widget, where you will see it: a build error with the line, or the error that the widget threw while it ran. Other widgets are not affected. The build error is just esbuild's message (file, line, column, the line itself). The same errors go to the server's log, with the source `client`; an AI assistant sees build errors with the MCP tools `get_problems` and `list_widgets`.
 
 <Aside type="caution">
 A widget runs in the browser with the same rights as the dashboard itself, including the token. That is the same trust you give a device by installing it, so there is no sandbox: only use widgets from sources you trust.
