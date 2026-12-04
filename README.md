@@ -10,7 +10,12 @@
 
 **Website: [laborchestra.com](https://laborchestra.com)**
 
-> **Status: early alpha (`0.1.0-alpha.1`).** LabOrchestra is being rewritten and opened up. It runs, but parts are still untested on real hardware, and breaking changes will happen. **User documentation is coming**; until then this file, [DEVELOPMENT.md](DEVELOPMENT.md) and the [device contract](docs/src/content/docs/concepts/device-contract.md) are the best sources.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/screenshots/dashboard-dark.webp">
+  <img alt="The LabOrchestra dashboard in a browser, here with simulated instruments" src="docs/src/assets/screenshots/dashboard-light.webp">
+</picture>
+
+> **Status: early alpha.** LabOrchestra has been rewritten and is being opened up. It runs the author's lab, but breaking changes will happen until 1.0. The user documentation (getting started, guides, reference) is written and lives in [`docs/`](docs/); it will be published at laborchestra.com/docs with the first public release. Until then, start with [Getting started](docs/src/content/docs/getting-started/install.mdx), the [device contract](docs/src/content/docs/concepts/device-contract.md) and [DEVELOPMENT.md](DEVELOPMENT.md) (building from source).
 
 ---
 
@@ -82,11 +87,12 @@ A script controls the same device:
 ```python
 import laborchestra
 
-lab = laborchestra.connect("http://127.0.0.1:<port>", token="...")
-lab.blinky.set_on(True)
+lab = laborchestra.connect()   # on the lab PC it finds the server by itself
+lab.blinky.set_on(True)        # returns when the device is done
+print(lab.blinky.state["on"])
 ```
 
-(Ports, tokens and the exact API are still moving; see DEVELOPMENT.md and the contract for what is current.)
+From another computer, give the address and the passphrase: `laborchestra.connect("https://lab-pc:5443", "passphrase")`. More in [Scripts and notebooks](docs/src/content/docs/getting-started/scripts.mdx).
 
 ## Repository layout
 
@@ -99,12 +105,14 @@ lab.blinky.set_on(True)
 | `desktop/` | Tray app and updater |
 | `packaging/` | Release packages, Windows installer, signing tool, tests |
 | `templates/` | Templates for new devices, services and widgets |
-| `docs/` | Device contract and assets |
+| `docs/` | User documentation (Astro Starlight), generated reference, and the guides for AI assistants (`docs/ai/`) |
+| `workspace/` | The development workspace: an example setup with simulated devices, views, procedures and widgets |
+| `native/` | Build of the `pffft` library used for the FFT |
 | `legacy/` | Local only, not in git: lab PC drivers and widgets not yet ported; the old app is on the `legacy` branch |
 
 ## Roadmap
 
-Near term: hardware tests of every driver, a load test of the oscilloscope pipeline, parity with the old dashboard, the first public release, and user documentation. Later: a catalog of installable device packages, camera support (GenICam), an AI-assisted lab notebook. The detailed list is in [CLAUDE.md](CLAUDE.md) ("To do") and [REWRITE.md](REWRITE.md).
+Near term: parity with the old dashboard (voltage outputs, lock buttons), a week of real measurements in the author's lab, and the first public release (signed installers, notarization, checks in more browsers). Later: a catalog of installable device packages, camera support (GenICam), an AI-assisted lab notebook. The detailed list is in [CLAUDE.md](CLAUDE.md) ("To do") and [REWRITE.md](REWRITE.md).
 
 ## Contributing
 
