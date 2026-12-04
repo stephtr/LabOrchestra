@@ -14,7 +14,7 @@ class PowerMeter(Device):
 
     port: str = ""            # option: a type and no default would make it required
     baudrate: int = 9600      # option with a default
-    simulate = False          # every driver has it; see below
+    simulate = True           # every driver has it, and a new one starts simulated; see below
 
     state = {"simulated": False, "power": None, "status": "starting"}   # shown live, recorded on change
 
@@ -54,10 +54,10 @@ class PowerMeter(Device):
 - **Remember values over a restart:** `persist = ["wavelength"]`. Never persist anything that switches an output on.
 - **Logging:** `self.log.info(...)`, not `print`.
 - **Dependencies** go into a PEP 723 header at the top of the file (`# /// script` ... `dependencies = ["pyserial"]` ... `# ///`).
-- **Profiles:** if the instrument is a pressure gauge, stage, generator, pump or polarimeter, set `profiles = [PressureSensor]` (from `laborchestra.profiles`). The state then has the profile's shape (`channels`, units) and the dashboard offers the matching widgets. Extra fields and actions are fine. A multi-channel device has a `channels` list of dicts; channel names are added by the server, never by the driver.
+- **Profiles:** if the instrument is a pressure gauge, stage, generator, pump or polarimeter, set `profiles = [PressureSensor]` (from `laborchestra.profiles`). The state then has the profile's shape and the dashboard offers the matching widgets. The shape is a typed dict in the installed package: `python -c "import laborchestra.profiles.standard as s; print(s.__file__)"`, or the profiles reference of the documentation. For a pressure gauge: `state = {"channels": [{"pressure": 1e-7, "status": "ok"}]}` (mbar; `None` plus a `status` such as `"error"` when there is no reading). A state that does not fit is logged as an error (it shows in `get_problems`), the device keeps running. Extra fields and actions are fine. A multi-channel device has a `channels` list of dicts; channel names are added by the server, never by the driver (they show as `Channel 0`, `Channel 1` until the person names them with `"channel_names": ["Chamber", "Fore vacuum"]` under `config` in `devices.json`; suggest it, do not put names into the driver).
 
 ## Register and try
 
-Add to `devices.json` under `devices`: `"power_meter": {"file": "devices/power_meter.py", "config": {"simulate": true}}` (the server notices the change). Then `get_problems`, `get_logs`, `describe_device power_meter`.
+Add to `devices.json` under `devices` (create the file `{"devices": {}}` first if the workspace has none): `"power_meter": {"file": "devices/power_meter.py", "config": {"simulate": true}}` (the server notices the change). Then `get_problems`, `get_logs`, `describe_device power_meter`.
 
 Very high data rates (oscilloscopes) are written as C# plugins instead; ask the person.

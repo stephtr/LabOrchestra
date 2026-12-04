@@ -422,12 +422,12 @@ class Worker:
 
     def _check_profiles(self, state: dict) -> None:
         """Warns (once per problem, until it is gone) when the state does not fit a profile of the device. The update is still sent: a
-        device that is a little wrong must stay visible; the log says what to fix."""
+        device that is a little wrong must stay visible; the log (an error, so that ``get_problems`` shows it) says what to fix."""
         from .profiles import check_state
 
         current = {f"{p.name}: {problem}" for p in self.device.profiles for problem in check_state(p, state)}
         for problem in sorted(current - self._profile_problems):
-            log.warning("The state does not fit the profile (%s)", problem)
+            log.error("The state does not fit the profile (%s)", problem)
         self._profile_problems = current
 
     async def _flush_loop(self) -> None:

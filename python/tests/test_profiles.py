@@ -150,3 +150,21 @@ def test_a_profile_can_be_mounted_under_a_key_so_that_two_profiles_with_the_same
     assert check_state(generator, bad) == ["generator.channels[0].frequency must be float, got str"]
     with pytest.raises(SchemaError):
         FrequencyGenerator.at("Not Snake")
+
+
+def test_a_state_that_does_not_fit_the_profile_is_logged_as_an_error_once(caplog):
+    """An error, not a warning: get_problems of MCP lists errors, so an AI that wrote the driver sees what is wrong."""
+    import logging
+    from types import SimpleNamespace
+
+    from laborchestra.profiles import PressureSensor
+    from laborchestra.worker import Worker
+
+    fake = SimpleNamespace(device=SimpleNamespace(profiles=[PressureSensor]), _profile_problems=set())
+    bad = {"channels": [{"pressure": 1e-7}]}
+    with caplog.at_level(logging.WARNING, logger="laborchestra.worker"):
+        Worker._check_profiles(fake, bad)
+        Worker._check_profiles(fake, bad)  # the same problem is not reported again
+    records = [r for r in caplog.records if "does not fit the profile" in r.getMessage()]
+    assert records and all(r.levelno == logging.ERROR for r in records)
+    assert len({r.getMessage() for r in records}) == len(records)
