@@ -29,9 +29,7 @@
 							"id": "wmwwp076q39uz",
 							"type": "oscilloscope",
 							"device": "acq2",
-							"props": {
-								"label": "test"
-							}
+							"props": {}
 						}
 					},
 					{
