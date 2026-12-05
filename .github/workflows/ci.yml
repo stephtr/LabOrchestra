@@ -27,6 +27,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: 32-bit Python (for test_python32.py, a device that needs one for a vendor DLL)
+        if: runner.os == 'Windows'
+        id: python32
+        uses: actions/setup-python@v5
+        with: { python-version: '3.13', architecture: x86, update-environment: false }
+      - name: Tell the tests where it is
+        if: runner.os == 'Windows'
+        run: echo "LABORCHESTRA_TEST_PYTHON32=${{ steps.python32.outputs.python-path }}" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with: { python-version: '3.13' }
       - uses: actions/setup-node@v4
