@@ -16,6 +16,10 @@ LabOrchestra has two ways of saving what happens:
 - A **snapshot** saves the state of every device at one moment: all pressures, positions, frequencies and settings.
 - A **recording** runs from start to stop. It saves the state of every device at the start and the end, **every change in between** with its time and who made it, and the data that devices stream, such as the channels of an oscilloscope.
 
+<Aside type="note">
+The oscilloscopes acquire **continuously**: a stream with live FFT, recorded as it comes. Triggered acquisition (waiting for an event, then capturing a block) is not supported yet; the oscilloscope widget and the drivers assume a stream. It is planned.
+</Aside>
+
 ## Start and stop
 
 The recording controls are in the middle of the header (or in the **Recording** widget, if your view has one).
