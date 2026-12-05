@@ -1,21 +1,23 @@
 # LabOrchestra
 
-> **Orchestrate your lab – without the tangle.**
-> *One control layer for your instruments: a shared dashboard in the browser **and** Python scripting access.*
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/laborchestra-logo-dark.svg">
   <img alt="LabOrchestra" src="docs/assets/laborchestra-logo-light.svg" width="400">
 </picture>
 
-**Website: [laborchestra.com](https://laborchestra.com)**
+> **Orchestrate your lab – without the tangle.**
+> *One control layer for your instruments: a shared dashboard in the browser **and** Python scripting access.*
+
+**[Website](https://laborchestra.com)** · **[Documentation](https://laborchestra.com/docs)** · **[Download](https://github.com/stephtr/LabOrchestra/releases)**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/screenshots/dashboard-dark.webp">
   <img alt="The LabOrchestra dashboard in a browser, here with simulated instruments" src="docs/src/assets/screenshots/dashboard-light.webp">
 </picture>
 
-> **Status: early alpha.** LabOrchestra has been rewritten and is being opened up. It runs the author's lab, but breaking changes will happen until 1.0. The user documentation (getting started, guides, reference) is at **[laborchestra.com/docs](https://laborchestra.com/docs)** and its source lives in [`docs/`](docs/). Start with [Getting started](docs/src/content/docs/getting-started/install.mdx), the [device contract](docs/src/content/docs/concepts/device-contract.md) and [DEVELOPMENT.md](DEVELOPMENT.md) (building from source). The oscilloscope acquires **continuously** (a stream with live FFT); triggered acquisition is planned.
+> **Status: pre-release 0.1.0.** LabOrchestra runs the lab it was developed in, but it is young: expect rough edges, and breaking changes until 1.0. The first stable release is planned for December 2026. The oscilloscope acquires **continuously** (a stream with live FFT); triggered acquisition is planned.
+>
+> New here? [Install it](https://laborchestra.com/docs/getting-started/install/), then follow [the first device](https://laborchestra.com/docs/getting-started/first-device/). The documentation's source is in [`docs/`](docs/); how to build the project is in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ---
 
@@ -35,6 +37,7 @@ Scientific experiments juggle many devices, each with its own program, API and q
 | **Devices** | Python devices run as separate worker processes, each with its own environment (managed with `uv`), supervised and restarted on failure. C# devices run inside the server for high data rates. Add, stop, restart and remove them at runtime; configuration lives in `devices.json`. |
 | **Device packages and plugins** | Python drivers are plain files or packages with entry points (PyPI). C# drivers are plugins built against `LabOrchestra.Sdk`, loadable and replaceable while the server runs. |
 | **Dashboard** | Web client with split panes, movable gutters, areas of compact widgets and several views. Widgets for the standard device kinds (oscilloscope with live FFT, pressure, positioners, RF generators, pumps, traces, recording) and your own widgets written in React (`.tsx` in the workspace, compiled by the server). |
+| **Instruments** | Drivers for Thorlabs Elliptec stages, SmarAct positioners, Pfeiffer gauges and turbo pumps, Rohde & Schwarz SMA100B and any SCPI RF generator, the Thorlabs PAX polarimeter and PicoScope 4000a/5000a oscilloscopes come with it ([list](https://laborchestra.com/docs/guides/supported-instruments/)). Yours is not there? A driver is a Python file; an exchange for drivers is planned. |
 | **Oscilloscope pipeline** | Raw data stays inside the server (ring buffers, FFT, disk); the browser gets decimated frames, with backpressure per client. Simulated and PicoScope drivers are included. |
 | **Procedures** | Python functions with typed parameters, run in their own process with pause and abort, presets, and event triggers (for example after a recording finished). |
 | **Python access** | The `laborchestra` package: write devices (`Device`, `@action`), control the lab from scripts (`laborchestra.connect`), load recordings. |
@@ -43,13 +46,15 @@ Scientific experiments juggle many devices, each with its own program, API and q
 
 ## Install
 
-Release packages (Windows, Linux, macOS) are built by CI and published on the [GitHub releases page](https://github.com/stephtr/LabOrchestra/releases). They are self-contained: no .NET, Node or `uv` needs to be installed. Test versions are marked as pre-releases.
+Download the package for your system from the [releases page](https://github.com/stephtr/LabOrchestra/releases): an installer for Windows (x64), a disk image for macOS (Apple silicon), an archive for Linux (x64). They are self-contained: no .NET, Node or `uv` needs to be installed. The [installation guide](https://laborchestra.com/docs/getting-started/install/) has the steps for each system.
 
-The Python package is on PyPI:
+Scripts, notebooks and remote workers use the Python package from PyPI (the installed server brings its own copy):
 
 ```bash
 pip install laborchestra
 ```
+
+The C# plugin SDK is `LabOrchestra.Sdk` on NuGet.
 
 ## Build from source
 
@@ -80,7 +85,7 @@ class Blinky(Device):
             self.sleep(self.period_s)
 ```
 
-Changes to `state` are published to the dashboard and to every script automatically. Actions, profiles, simulation, errors and the other rules are described in the [device contract](docs/src/content/docs/concepts/device-contract.md).
+Changes to `state` are published to the dashboard and to every script automatically. Actions, profiles, simulation, errors and the other rules are described in the [device contract](https://laborchestra.com/docs/concepts/device-contract/).
 
 A script controls the same device:
 
@@ -92,7 +97,7 @@ lab.blinky.set_on(True)        # returns when the device is done
 print(lab.blinky.state["on"])
 ```
 
-From another computer, give the address and the passphrase: `laborchestra.connect("https://lab-pc:5443", "passphrase")`. More in [Scripts and notebooks](docs/src/content/docs/getting-started/scripts.mdx).
+From another computer, give the address and the passphrase: `laborchestra.connect("https://lab-pc:5443", "passphrase")`. More in [Scripts and notebooks](https://laborchestra.com/docs/getting-started/scripts/).
 
 ## Repository layout
 
@@ -108,13 +113,14 @@ From another computer, give the address and the passphrase: `laborchestra.connec
 | `docs/` | User documentation (Astro Starlight), generated reference, and the guides for AI assistants (`docs/ai/`) |
 | `workspace/` | The development workspace: an example setup with simulated devices, views, procedures and widgets |
 | `native/` | Build of the `pffft` library used for the FFT |
-| `legacy/` | Local only, not in git: lab PC drivers and widgets not yet ported; the old app is on the `legacy` branch |
 
 ## Roadmap
 
-Near term: parity with the old dashboard (voltage outputs, lock buttons), a week of real measurements in the author's lab, and the first public release (signed installers, notarization, checks in more browsers). Later: triggered oscilloscope acquisition, a catalog of installable device packages, camera support (GenICam), an AI-assisted lab notebook. The detailed list is in [CLAUDE.md](CLAUDE.md) ("To do") and [REWRITE.md](REWRITE.md).
+Next: the first stable release in December 2026 (signed and notarized installers, checks in more browsers). Later: triggered oscilloscope acquisition, an exchange for device drivers, camera support (GenICam), an AI-assisted lab notebook. The detailed list of open work is under "To do" in [CLAUDE.md](CLAUDE.md).
 
-## Contributing
+## Feedback and contributing
+
+Something broke, is unclear, or is missing? [Open an issue](https://github.com/stephtr/LabOrchestra/issues/new), or use the [form on laborchestra.com](https://laborchestra.com/#contact) if you have no GitHub account. The dashboard's Devices page and every documentation page have the same links.
 
 Contributions are welcome. Because things move fast, please get in touch first, ideally by opening an issue, before working on a larger feature.
 
