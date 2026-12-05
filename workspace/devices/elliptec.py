@@ -2,6 +2,8 @@
 # requires-python = ">=3.11"
 # dependencies = ["elliptec>=0.1,<0.2"]  # what the driver expects of its replies was read in this version
 # ///
+# title: Thorlabs Elliptec stages
+# category: motion
 """Thorlabs Elliptec stages (rotation, linear, slider) on one serial bus.
 
 The bus is slow, times out when it is asked too often, and times out now and then even when it is not. That is why the

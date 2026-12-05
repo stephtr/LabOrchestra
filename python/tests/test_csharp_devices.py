@@ -118,7 +118,9 @@ def test_restart_gives_a_fresh_device(lab):
 
 
 def test_drivers_can_be_listed_and_used_through_the_management_api(lab, cs_server):
-    assert {"driver": "demo_counter", "class": "DemoCounter", "doc": lab.demo.schema["doc"]} in lab.list_drivers()
+    listed = {d["driver"]: d for d in lab.list_drivers()}
+    assert listed["demo_counter"]["class"] == "DemoCounter" and listed["demo_counter"]["doc"] == lab.demo.schema["doc"]
+    assert listed["demo_counter"]["title"] == "Demo counter" and listed["demo_counter"]["category"] == "example"
     assert lab.describe_driver("demo_counter")["class"] == "DemoCounter"
     with pytest.raises(RemoteError, match="no driver 'nope'"):
         lab.describe_driver("nope")
