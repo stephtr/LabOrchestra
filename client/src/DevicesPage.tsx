@@ -5,6 +5,7 @@ import { NewDeviceDialog } from './NewDeviceDialog';
 import { EnvironmentsPanel } from './EnvironmentsPanel';
 import { AiAccessPanel } from './AiAccessPanel';
 import { NetworkPanel } from './NetworkPanel';
+import { PluginsPanel } from './PluginsPanel';
 import { RecordingsPanel } from './RecordingFolderDialog';
 import { RemoteWorkersPanel } from './RemoteWorkersPanel';
 import { SecretsPanel } from './SecretsPanel';
@@ -57,7 +58,8 @@ export function DevicesPage() {
 											</td>
 											<td>
 												<StatusBadge status={info.status} testId={`row-status-${id}`} title={info.error ?? undefined} />
-												{info.changed && <div data-testid={`row-changed-${id}`} className="text-xs text-accent">file changed</div>}
+												{info.changed && !info.file_missing && <div data-testid={`row-changed-${id}`} className="text-xs text-accent">file changed</div>}
+												{info.file_missing && <div data-testid={`row-missing-${id}`} className="text-xs text-warn" title="The file was removed or renamed. The device runs on what it had loaded and will not start again until the file is back or the device points to another file.">file missing</div>}
 												{info.in_editor && <div data-testid={`row-in-editor-${id}`} className="text-xs text-accent">running in an editor</div>}
 												{info.error && <div className="max-w-64 truncate text-xs text-bad" title={info.error}>{info.error.split('\n').filter(Boolean).at(-1)}</div>}
 											</td>
@@ -123,6 +125,7 @@ export function DevicesPage() {
 					>
 						{renderTable(serviceIds, "No services yet. “New service…” makes one from a template.")}
 					</Section>
+					<PluginsPanel />
 					<RecordingsPanel />
 					<NetworkPanel />
 					<AiAccessPanel />

@@ -152,7 +152,12 @@ export function DeviceCard({ id, info }: { id: string; info: DeviceInfo }) {
 						in editor · stop editing
 					</Button>
 				)}
-				{info.changed && (
+				{info.file_missing && (
+					<span data-testid={`missing-${id}`} className="rounded bg-warn/15 px-2 py-0.5 text-xs text-warn" title="The file was removed or renamed. The device runs on what it had loaded and will not start again until the file is back or the device points to another file.">
+						file missing
+					</span>
+				)}
+				{info.changed && !info.file_missing && (
 					<Button data-testid={`changed-${id}`} className="!h-6 !px-2 text-xs" icon="restart" title="The device file changed after the device started. Click to restart it with the new file." onClick={() => void api.restartDevice(id)}>
 						changed · restart
 					</Button>

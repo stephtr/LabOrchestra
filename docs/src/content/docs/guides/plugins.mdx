@@ -4,7 +4,9 @@ description: "Drivers that run inside the server, for high data rates and vendor
 sources:
   - templates/plugin/
   - server/LabOrchestra.Sdk/
-  - server/LabOrchestra.Server/Plugins/
+  - server/Plugins/
+  - client/src/PluginsPanel.tsx
+  - client/src/NewPluginDialog.tsx
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
@@ -12,6 +14,8 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 Python devices run in their own process, and a call costs about 0.1 ms. That is fine for nearly everything. For an instrument that streams hundreds of megabytes per second, such as an oscilloscope, the driver runs **inside the server** as a C# plugin. It looks like any other device from the outside: options, state, actions, logs, restart after errors.
 
 ## Start a plugin
+
+On the lab PC, the Devices page has a section **C# plugins** with **New plugin…**: enter a name written like a C# class (`Camera`), and the dialog creates the project and shows the build command. The section also lists the loaded plugins with their drivers and problems, and refreshes by itself, so a plugin you just built appears. The same from the command line:
 
 ```sh
 laborchestra new plugin Camera

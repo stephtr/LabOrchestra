@@ -28,6 +28,8 @@ public sealed class DeviceEntry
 	public string? DegradedBy { get; set; }
 	/// <summary>The device's source file changed after the worker started: what runs is not what is on disk.</summary>
 	public bool Changed { get; set; }
+	/// <summary>The device's file is gone (removed or renamed) while the device is known: it runs on what it loaded, and starts no more.</summary>
+	public bool FileMissing { get; set; }
 	/// <summary>The device runs in somebody's editor (a debugger), not in a worker of the server: see EditorSessions.</summary>
 	public bool Held { get; set; }
 	/// <summary>"service" when the device is configured from the services folder: known before the worker has registered a schema, so a service that fails to start is still listed as one.</summary>
@@ -44,10 +46,11 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 	private readonly object _lock = new();
 	private readonly Dictionary<string, DeviceEntry> _devices = new();
 
-	public void Declare(string id, string? kindHint = null) => Mutate(id, true, e => { e.KindHint = kindHint ?? e.KindHint; e.Status = "starting"; e.Error = null; e.ConnectionId = null; e.Changed = false; return true; });
+	public void Declare(string id, string? kindHint = null) => Mutate(id, true, e => { e.KindHint = kindHint ?? e.KindHint; e.Status = "starting"; e.Error = null; e.ConnectionId = null; e.Changed = false; e.FileMissing = false; return true; });
 
 	public void SetHeld(string id, bool held) => Mutate(id, false, e => { if (e.Held == held) return false; e.Held = held; return true; });
 
+	public void SetFileMissing(string id, bool missing) => Mutate(id, false, e => { if (e.FileMissing == missing) return false; e.FileMissing = missing; return true; });
 	public void SetChanged(string id, bool changed) => Mutate(id, false, e => { if (e.Changed == changed) return false; e.Changed = changed; return true; });
 
 	/// <summary>A device that can be used: connected, and either fine ("ready") or working with problems ("degraded").</summary>
@@ -249,6 +252,7 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		["state"] = e.State,
 		["revision"] = e.Revision,
 		["changed"] = e.Changed,
+		["file_missing"] = e.FileMissing,
 		["in_editor"] = e.Held,
 		["kind"] = (e.Schema as Dictionary<string, object?>)?.GetValueOrDefault("kind") as string ?? e.KindHint,
 		["version"] = e.Version,

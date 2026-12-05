@@ -240,7 +240,7 @@ public sealed class McpServer(
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["devices"] = registry.All().OrderBy(d => d.Key).Select(d =>
 				{
 					var schema = d.Value["schema"] as IDictionary<string, object?>;
-					return new Dictionary<string, object?> { ["id"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"], ["file_changed"] = d.Value["changed"] is true, ["kind"] = d.Value["kind"] ?? "device", ["description"] = Describe(d.Key), ["class"] = Get(schema, "class"), ["profiles"] = Get(schema, "profiles") };
+					return new Dictionary<string, object?> { ["id"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"], ["file_changed"] = d.Value["changed"] is true, ["file_missing"] = d.Value["file_missing"] is true, ["kind"] = d.Value["kind"] ?? "device", ["description"] = Describe(d.Key), ["class"] = Get(schema, "class"), ["profiles"] = Get(schema, "profiles") };
 				}).ToList() })),
 			new("describe_device", "What a device offers: its options, actions (name, parameters with types, what it does), units of state fields and profiles. Read this before calling an action.", Schema(Device, "\"device\""), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["device"] = a.Str("device"), ["description"] = Describe(a.Str("device")), ["status"] = Entry(a.Str("device")).Status, ["schema"] = Entry(a.Str("device")).Schema })),
@@ -268,14 +268,15 @@ public sealed class McpServer(
 					return Task.FromResult<object?>(new Dictionary<string, object?> { ["topics"] = aiDocs.Topics().Select(t => new Dictionary<string, object?> { ["topic"] = t.Name, ["about"] = t.Description }).ToList() });
 				return Task.FromResult<object?>(aiDocs.Find(topic)?.Text ?? throw new ArgumentException($"No topic '{topic}'. Call get_docs without a topic for the list."));
 			}),
-			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, channels whose status is not ok (the device runs but a reading or a stage is not valid), procedure files that cannot be loaded, and the errors in the log that are still current (a device that keeps failing and restarting is in error only between its attempts, so look at recent_errors when ok is false and devices is empty) (a device\u0027s errors until it was restarted, other errors for 10 minutes). needs_restart lists devices whose file changed after they started (they still run the old code: restart_device). ok is false while anything else here exists. Call this after something went wrong.", None, false, async (_, _, cancel) =>
+			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, channels whose status is not ok (the device runs but a reading or a stage is not valid), procedure files that cannot be loaded, and the errors in the log that are still current (a device that keeps failing and restarting is in error only between its attempts, so look at recent_errors when ok is false and devices is empty) (a device\u0027s errors until it was restarted, other errors for 10 minutes). file_missing lists devices that run but whose file was removed or renamed (they will not start again). needs_restart lists devices whose file changed after they started (they still run the old code: restart_device). ok is false while anything else here exists. Call this after something went wrong.", None, false, async (_, _, cancel) =>
 			{
 				var sick = registry.All().Where(d => (string?)d.Value["status"] is not ("ready" or "stopped" or "waiting")).Select(d => new Dictionary<string, object?> { ["device"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"] }).ToList();
 				var broken = (await procedures.ListAsync(cancel)).Where(p => p.ContainsKey("error")).Select(p => new Dictionary<string, object?> { ["file"] = p["file"], ["error"] = p["error"] }).ToList();
 				var current = CurrentErrors();
 				var channels = BadChannels();
 				var stale = registry.All().Where(d => d.Value["changed"] is true).Select(d => d.Key).Order().ToList();
-				return new Dictionary<string, object?> { ["devices"] = sick, ["channels"] = channels, ["needs_restart"] = stale, ["procedures"] = broken, ["recent_errors"] = current, ["ok"] = sick.Count == 0 && broken.Count == 0 && current.Count == 0 && channels.Count == 0 };
+				var missing = registry.All().Where(d => d.Value["file_missing"] is true).Select(d => d.Key).Order().ToList();
+				return new Dictionary<string, object?> { ["devices"] = sick, ["channels"] = channels, ["needs_restart"] = stale, ["file_missing"] = missing, ["procedures"] = broken, ["recent_errors"] = current, ["ok"] = sick.Count == 0 && missing.Count == 0 && broken.Count == 0 && current.Count == 0 && channels.Count == 0 };
 			}),
 			new("get_logs", "Log entries (newest last). since_cursor: the cursor of an earlier call returns only newer entries. source: e.g. device:pressure, server, run:<id>.", Schema("\"source\":{\"type\":\"string\"},\"level\":{\"type\":\"string\",\"enum\":[\"DEBUG\",\"INFO\",\"WARNING\",\"ERROR\"]},\"since_cursor\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 			{

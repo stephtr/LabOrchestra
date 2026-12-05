@@ -353,6 +353,23 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await rowMenu('gen_one', 'remove-gen_one');
 	await page.getByTestId('row-gen_one').waitFor({ state: 'detached' });
 
+	// "New plugin": a C# project in plugin_src, with what to do next; the Plugins section lists what is built
+	await page.getByTestId('new-plugin').click();
+	await page.getByTestId('new-plugin-name').fill('bad name');
+	await page.getByTestId('create-plugin').click();
+	assert.match(await text('dialog-error'), /like a C# class/);
+	await page.getByTestId('new-plugin-name').fill('BrowserProbe');
+	await page.getByTestId('create-plugin').click();
+	await page.getByTestId('new-plugin-done').waitFor();
+	assert.match(await text('new-plugin-command'), /BrowserProbe.*dotnet build/);
+	assert.ok(fs.existsSync(path.join(dir, 'workspace/plugin_src/BrowserProbe/BrowserProbe.csproj')) && fs.existsSync(path.join(dir, 'workspace/plugin_src/BrowserProbe/BrowserProbeDevice.cs')));
+	await page.getByTestId('new-plugin-done').getByTestId('open-editor-plugin_src/BrowserProbe/BrowserProbeDevice.cs').click();
+	for (let i = 0; i < 50 && !(fs.existsSync(editorLog) && fs.readFileSync(editorLog, 'utf8').includes('BrowserProbeDevice.cs')); i++) await new Promise((r) => setTimeout(r, 100));
+	assert.ok(fs.readFileSync(editorLog, 'utf8').includes('BrowserProbeDevice.cs'), 'the editor was asked to open the plugin source');
+	await page.getByTestId('new-plugin-dialog').getByRole('button', { name: 'Done' }).click();
+	await page.getByTestId('plugins').waitFor();
+	ok('new C# plugin from the Devices page: project written, next steps shown, source opens in the editor');
+
 	// a device that runs on another machine: added without a file, a token for its worker
 	await page.getByTestId('add-device').click();
 	const remoteDialog = page.getByTestId('device-dialog');

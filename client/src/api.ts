@@ -38,6 +38,10 @@ export type PythonInfo = { version: string; path: string; implementation: string
 export type TemplateInfo = { id: string; title: string; description: string; profile: string | null; source: string };
 export type Scaffolded = { device: string; file: string; path: string; template: string };
 
+export type PluginInfo = { file: string; drivers: string[]; reloadable: boolean; generation: number; problem?: string };
+
+export type ScaffoldedPlugin = { path: string; driver: string; project: string; output: string; files: string[] };
+
 export type ScaffoldedWidget = { widget: string; name: string; file: string; path: string; template: string };
 
 export type PackageContents = {
@@ -66,6 +70,8 @@ export const api = {
 	listWidgetTemplates: () => invokeHub<TemplateInfo[]>('list_widget_templates'),
 	scaffoldWidget: (template: string, name: string) => invokeHub<ScaffoldedWidget>('scaffold_widget', template, name),
 	scaffoldAiGuides: () => invokeHub<{ written: string[]; kept: string[] }>('scaffold_ai_guides'),
+	listPlugins: () => invokeHub<{ plugins: PluginInfo[]; still_loaded: number }>('list_plugins'),
+	scaffoldPlugin: (name: string) => invokeHub<ScaffoldedPlugin>('scaffold_plugin', name),
 	listTemplates: () => invokeHub<TemplateInfo[]>('list_templates'),
 	scaffoldDevice: (template: string, id: string, connection: string, python: string | null) => invokeHub<Scaffolded>('scaffold_device', template, id, connection, python),
 	listEnvironments: () => invokeHub<EnvironmentInfo[]>('list_environments'),

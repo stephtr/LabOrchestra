@@ -169,7 +169,9 @@ public sealed class WorkerSupervisor(
 					if (IsHeldCore(id)) continue; // the editor has its own copy of the file
 					if (runner.Config.File is null || !_loaded.TryGetValue(id, out var loaded)) continue;
 					var path = Path.GetFullPath(runner.Config.File, workspace.Path);
-					var now = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : loaded;
+					var missing = !File.Exists(path); // removed or renamed: the device runs on what it loaded; the page says so, and nothing restarts it into an error
+					registry.SetFileMissing(id, missing);
+					var now = missing ? loaded : File.GetLastWriteTimeUtc(path);
 					var isChanged = now != loaded;
 					registry.SetChanged(id, isChanged);
 					// a service restarts by itself unless told otherwise: it has no hardware that a restart could touch
@@ -380,6 +382,8 @@ public sealed class WorkerSupervisor(
 				else
 				{
 					var file = Path.GetFullPath(device.File!, workspace.Path);
+					if (!File.Exists(file))
+						throw new FileNotFoundException($"The file {device.File} does not exist: it was removed or renamed. Put it back, change \"file\" of the device in devices.json (or on the Devices page), or remove the device.");
 					lock (_loaded) _loaded[id] = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
 					python = await environments.GetPythonAsync(id, file, device.Python, stop);
 				}
