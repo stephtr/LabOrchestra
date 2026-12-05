@@ -131,7 +131,7 @@ export function DevicesPage() {
 				</div>
 			</main>
 			{creating && <NewDeviceDialog key={creating} kind={creating} onClose={() => setCreating(null)} />}
-			{dialog && <DeviceDialog key={dialog.id ?? '+'} deviceId={dialog.id} onClose={() => setDialog(null)} />}
+			{dialog && <DeviceDialog key={dialog.id ?? '+'} deviceId={dialog.id} onClose={() => setDialog(null)} onNewPython={() => { setDialog(null); setCreating('device'); }} />}
 		</>
 	);
 }

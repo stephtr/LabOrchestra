@@ -19,6 +19,8 @@
 	<ItemGroup>
 		<!-- templates of "New device" etc., found next to the server -->
 		<Content Include="../../templates/**/*" Link="templates/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+		<!-- the Python drivers of the lab that ship with LabOrchestra (drivers/): "Add device" offers them and copies the chosen one into the workspace -->
+		<Content Include="../../drivers/*.py" Link="python-drivers/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
 		<!-- procedures and presets that ship with LabOrchestra (Content Remove: presets.json would be taken by the SDK a second time) -->
 		<Content Remove="Builtin/**/*" />
 		<Content Include="Builtin/**/*" Link="builtin/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

@@ -35,6 +35,40 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 			: [];
 	}
 
+	private static string ShippedFolder => Path.Combine(AppContext.BaseDirectory, "python-drivers");
+
+	/// <summary>The Python drivers that ship with LabOrchestra: name and the first line of the docstring.</summary>
+	public List<Dictionary<string, object?>> ListShipped() =>
+		Directory.Exists(ShippedFolder)
+			? Directory.EnumerateFiles(ShippedFolder, "*.py").Select(f => Path.GetFileNameWithoutExtension(f)).Where(n => !n.StartsWith('_')).Order()
+				.Select(n => new Dictionary<string, object?> { ["name"] = n, ["doc"] = FirstDocLine(Path.Combine(ShippedFolder, n + ".py")) }).ToList()
+			: [];
+
+	private static string? FirstDocLine(string path)
+	{
+		var text = File.ReadAllText(path);
+		var start = text.IndexOf("\"\"\"", StringComparison.Ordinal);
+		if (start < 0) return null;
+		start += 3;
+		var end = text.IndexOfAny(['\r', '\n'], start);
+		var line = (end < 0 ? text[start..] : text[start..end]).Trim().TrimEnd('"');
+		return line.Length > 0 ? line : null;
+	}
+
+	/// <summary>Copies a shipped driver to <c>devices/&lt;name&gt;.py</c> of the workspace (the lab's own file from then on: editable, in git; never overwritten)
+	/// and returns its path relative to the workspace.</summary>
+	public string InstallShipped(string name)
+	{
+		if (!ListShipped().Any(d => (string?)d["name"] == name)) throw new ArgumentException($"There is no shipped driver '{name}'");
+		var relative = $"devices/{name}.py";
+		var target = Path.Combine(workspace.Path, relative);
+		if (File.Exists(target)) return relative;
+		Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+		File.Copy(Path.Combine(ShippedFolder, name + ".py"), target);
+		log.LogInformation("Copied the shipped driver {Name} to {Path}", name, relative);
+		return relative;
+	}
+
 	private static string Normalize(string file) => file.Replace('\\', '/').TrimStart('.', '/');
 
 	/// <summary>Full path of a file inside the workspace (the UI does not reach outside it).</summary>

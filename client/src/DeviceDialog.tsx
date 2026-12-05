@@ -86,7 +86,7 @@ function OptionField({ param, value, secrets, onChange }: { param: Param; value:
 }
 
 /** Add a device (deviceId null) or change one: choose the file, fill in the options the file offers. */
-export function DeviceDialog({ deviceId, onClose }: { deviceId: string | null; onClose: () => void }) {
+export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: string | null; onClose: () => void; onNewPython?: () => void }) {
 	const editing = deviceId !== null;
 	const saved = useRef<Record<string, unknown> | null>(null); // the options now in devices.json (when changing)
 	const [id, setId] = useState(deviceId ?? '');
@@ -94,6 +94,7 @@ export function DeviceDialog({ deviceId, onClose }: { deviceId: string | null; o
 	const [file, setFile] = useState('');
 	const [driver, setDriver] = useState('');
 	const [drivers, setDrivers] = useState<DriverInfo[]>([]);
+	const [shipped, setShipped] = useState<{ name: string; doc: string | null }[]>([]);
 	const [python, setPython] = useState('');
 	const [pythons, setPythons] = useState<PythonInfo[]>([]);
 	useEffect(() => void api.listPythons().then(setPythons, () => setPythons([])), []);
@@ -110,7 +111,8 @@ export function DeviceDialog({ deviceId, onClose }: { deviceId: string | null; o
 	const [contents, setContents] = useState<PackageContents | null>(null);
 
 	useEffect(() => {
-		void Promise.all([api.listDeviceFiles(), api.listSecrets(), api.listDrivers()]).then(([f, s, d]) => {
+		void Promise.all([api.listDeviceFiles(), api.listSecrets(), api.listDrivers(), api.listShippedDrivers()]).then(([f, s, d, sh]) => {
+			setShipped(sh);
 			setFiles(f);
 			setSecrets(s);
 			setDrivers(d);
@@ -214,12 +216,22 @@ export function DeviceDialog({ deviceId, onClose }: { deviceId: string | null; o
 		{ value: 'package', label: 'Package', title: 'A device that a Python package offers (entry point laborchestra.devices)', testId: 'kind-package' },
 		{ value: 'remote', label: 'Remote', title: 'The device runs in a worker on another machine, which connects with a token', testId: 'kind-remote' },
 	] as const;
+	const notCopied = shipped.filter((s) => !files.some((f) => f.file === `devices/${s.name}.py`));
 	const shownKind = kind === 'file' || kind === 'driver' ? 'device' : kind;
 	/** The choice in the one list: `file:devices/x.py` or `driver:name`. */
 	const choice = kind === 'file' ? (file ? `file:${file}` : '') : kind === 'driver' ? (driver ? `driver:${driver}` : '') : '';
 	function choose(value: string) {
 		const [which, ...rest] = value.split(':');
 		const name = rest.join(':');
+		if (which === 'shipped') {
+			// a driver that ships with LabOrchestra becomes the lab's own file in devices/ (listed with the workspace's files from then on)
+			setError(null);
+			void api.installShippedDriver(name).then((f) => {
+				setFiles((old) => (old.some((x) => x.file === f) ? old : [{ file: f, devices: [] }, ...old]));
+				setKind('file'); setFile(f); setDriver(''); setSchema(null);
+			}, (e: Error) => setError(e.message));
+			return;
+		}
 		if (which === 'driver') { setKind('driver'); setDriver(name); setFile(''); }
 		else { setKind('file'); setFile(name); setDriver(''); }
 		setSchema(null);
@@ -245,10 +257,16 @@ export function DeviceDialog({ deviceId, onClose }: { deviceId: string | null; o
 									<optgroup label="Python files of the workspace">
 										{files.map((f) => <option key={f.file} value={`file:${f.file}`}>{f.file}{f.devices.length > 0 ? `  (used by ${f.devices.join(', ')})` : ''}</option>)}
 									</optgroup>
+									{notCopied.length > 0 && (
+										<optgroup label="Python drivers that come with LabOrchestra (copied into devices/)">
+											{notCopied.map((s) => <option key={s.name} value={`shipped:${s.name}`} title={s.doc ?? undefined}>{s.name}{s.doc ? `  (${s.doc})` : ''}</option>)}
+										</optgroup>
+									)}
 									<optgroup label="Drivers of the server and its plugins (C#)">
 										{drivers.map((d) => <option key={d.driver} value={`driver:${d.driver}`} title={d.doc ?? undefined}>{d.driver}</option>)}
 									</optgroup>
 								</Select>
+								{!editing && onNewPython && <button type="button" data-testid="new-python-driver" className="mt-1 self-start text-xs text-accent hover:underline" onClick={onNewPython}>Write a new Python driver instead…</button>}
 							</FormRow>
 						)}
 						{kind === 'package' && (

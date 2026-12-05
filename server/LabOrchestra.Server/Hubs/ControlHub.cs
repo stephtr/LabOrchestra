@@ -274,6 +274,20 @@ public sealed class ControlHub(
 	[HubMethodName("list_device_files")]
 	public List<Dictionary<string, object?>> ListDeviceFiles() => catalog.ListFiles();
 
+	/// <summary>Python drivers that ship with LabOrchestra: name, doc.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("list_shipped_drivers")]
+	public List<Dictionary<string, object?>> ListShippedDrivers() => catalog.ListShipped();
+
+	/// <summary>Copies a shipped driver into the workspace's devices/ (if not there yet) and returns the file.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("install_shipped_driver")]
+	public string InstallShippedDriver(string name)
+	{
+		try { return catalog.InstallShipped(name); }
+		catch (Exception e) when (e is ArgumentException or IOException) { throw DeviceFileError(e); }
+	}
+
 	/// <summary>What a device file offers: class, doc, options (name, type, default, required) and actions. Loads it in its environment.</summary>
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("describe_device_file")]
