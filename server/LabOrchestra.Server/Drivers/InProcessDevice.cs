@@ -31,6 +31,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private Dictionary<string, object?> _sent = new();
 	private int _dirtyFlag;
 	private string? _savedSettings;
+	private HashSet<string> _profileProblems = [];
 
 	public Device Device => _device;
 
@@ -48,6 +49,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		schema["streams"] = _device.Streams.Names().Cast<object?>().ToList();
 		RestoreSettings();
 		_sent = Snapshot();
+		CheckProfiles(_sent);
 		registry.Registered(id, _connection, schema, _sent);
 		registry.SetLocalCall(id, _connection, Invoke, _device.Streams, _device);
 		_device.StateChanged += OnChanged;
@@ -95,6 +97,19 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		var state = (Dictionary<string, object?>)Plain.FromJson(element)!;
 		ChannelNames.Apply(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.Option, out var names) ? names : null);
 		return state;
+	}
+
+	/// <summary>Reports (as an error, once per problem, until it is gone) that the state or the actions do not fit a profile the driver claims.
+	/// The update is still sent: a device that is a little wrong must stay visible, and the log says what to fix. As the Python worker does.</summary>
+	private void CheckProfiles(Dictionary<string, object?> state)
+	{
+		var claimed = driver.GetCustomAttributes<ProfileAttribute>(inherit: true).ToList();
+		if (claimed.Count == 0) return;
+		var current = ProfileCheck.Check(claimed, state, _actions.Keys, name => _actions[name].Parameters.Select(p => Wire.Name(p.Name!)).ToList()).ToHashSet();
+		if (_profileProblems.Count > 0 && current.Count == 0) logs.Add($"device:{id}", "INFO", "supervisor", "The state fits the profile again"); // ends the errors above for get_problems
+		foreach (var problem in current.Except(_profileProblems).Order())
+			logs.Add($"device:{id}", "ERROR", "supervisor", $"The state does not fit the profile ({problem})");
+		_profileProblems = current;
 	}
 
 	/// <summary>The settings as JSON, or null if the device keeps none (or cannot say).</summary>
@@ -159,6 +174,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		{
 			Interlocked.Exchange(ref _dirtyFlag, 0);
 			var now = Snapshot();
+			CheckProfiles(now);
 			var patch = StateDiff.Diff(_sent, now);
 			string by;
 			lock (_callers) { by = _callers.Count == 0 ? "device" : string.Join(',', _callers.Order()); _callers.Clear(); }
@@ -192,9 +208,11 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		{
 			var cause = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
 			if (cause is DeviceActionException) throw cause;
-			_device.Log.LogWarning(cause, "Action {Action} failed: {Type}: {Message}", name, cause.GetType().Name, cause.Message);
+			var refused = cause is ArgumentException or FormatException or JsonException; // wrong arguments: the caller's mistake, not a failure of the device
+			if (refused) _device.Log.LogInformation("Action {Action} refused: {Message}", name, cause.Message);
+			else _device.Log.LogWarning(cause, "Action {Action} failed: {Type}: {Message}", name, cause.GetType().Name, cause.Message);
 			await FlushAsync(); // what the action changed before it failed
-			throw new DeviceActionException(cause is ArgumentException or FormatException or JsonException ? "ValueError" : cause.GetType().Name, cause.Message, cause.ToString());
+			throw new DeviceActionException(refused ? "ValueError" : cause.GetType().Name, cause.Message, Tracebacks.Tidy(cause.ToString()));
 		}
 		finally { Caller.Value = null; }
 	}

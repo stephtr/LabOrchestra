@@ -364,6 +364,14 @@ def main() -> int:
             stale.append("docs/ai/profiles.md")
     else:
         ai_file.write_text(ai_text, encoding="utf-8", newline="\n")
+    # the profiles as JSON for the server, which checks the state and actions of C# devices against them (Python devices are checked by the worker)
+    profiles_file = ROOT / "server" / "LabOrchestra.Server" / "Builtin" / "profiles.json"
+    profiles_text = json.dumps({"profiles": {p.name: profiles.describe(p) for p in profiles.STANDARD}}, indent=1, sort_keys=True) + "\n"
+    if args.check:
+        if not profiles_file.exists() or profiles_file.read_text(encoding="utf-8") != profiles_text:
+            stale.append("server/LabOrchestra.Server/Builtin/profiles.json")
+    else:
+        profiles_file.write_text(profiles_text, encoding="utf-8", newline="\n")
     if stale:
         print(f"out of date: {', '.join(stale)}. Run: python docs/gen/generate.py", file=sys.stderr)
         return 1

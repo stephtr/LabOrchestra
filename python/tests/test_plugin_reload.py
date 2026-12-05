@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -52,8 +53,8 @@ class Plugin:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "ReloadProbe.csproj").write_text(CSPROJ_TEXT.replace("SDK", str(SDK_DLL)))
 
-    def build(self, version):
-        (self.folder / "Probe.cs").write_text(CODE.replace("VERSION", str(version)))
+    def build(self, version, code=None):
+        (self.folder / "Probe.cs").write_text((code or CODE).replace("VERSION", str(version)))
         done = subprocess.run([DOTNET, "build", str(self.folder / "ReloadProbe.csproj"), "-c", "Release", "-o", str(self.output), "-v", "q", "--nologo"], capture_output=True, text=True)
         assert done.returncode == 0, done.stdout + done.stderr
 
@@ -189,5 +190,42 @@ def test_a_new_plugin_project_builds_and_its_driver_is_there_at_once(built, tmp_
             lab.camera.stop_ramp()
             thread.join(10)
             assert result and "was stopped" in result[0], result
+            with_trace = [e for e in lab.camera.logs() if e.get("traceback")]
+            assert with_trace and all(" in /" not in e["traceback"] and ":\\" not in e["traceback"] and ".cs:line" in e["traceback"] for e in with_trace), with_trace  # no paths of the building computer
+    finally:
+        print(stop_server(process, log, workspace, url))
+
+
+POSITIONER = """using LabOrchestra.Sdk;
+
+namespace ReloadProbe;
+
+public sealed class Options { }
+public sealed class Axis { public string Type { get; set; } = "linear"; UNIT public double? TargetPosition { get; set; } public double? ActualPosition { get; set; } public string Status { get; set; } = "ok"; }
+public sealed class State { public List<Axis> Channels { get; set; } = new() { new() }; public int Version { get; set; } }
+
+[Driver("reload_probe")]
+[Profile("positioner", 1)]
+public sealed class Probe : Device<Options, State>
+{
+	public override Task ConnectAsync(CancellationToken cancel) { Update(s => s.Version = VERSION); return Task.CompletedTask; }
+	[Action] public void SetPosition(int channel, double position) => Update(s => s.Channels[channel].TargetPosition = position);
+	[Action] public void Stop(int? channel = null) { }
+}
+"""
+
+
+def test_a_csharp_device_is_checked_against_its_profile_and_the_report_ends_when_it_is_fixed(built, tmp_path):
+    plugin, workspace, url, process, log = start(tmp_path, reload=True)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
+            plugin.build(1, POSITIONER.replace("UNIT", ""))  # no `unit` in the channel: not a Positioner
+            wait_for(lambda: call("get_devices")["probe"]["status"] == "ready", 60, "the device to start")
+            wait_for(lambda: any("does not fit the profile" in e["message"] and "channels[0].unit is missing" in e["message"] for e in lab.probe.logs()), 20, "the profile error in the log")
+            plugin.build(2, POSITIONER.replace("UNIT", 'public string Unit { get; set; } = "um";'))  # fixed
+            wait_for(lambda: call("get_devices")["probe"]["state"].get("version") == 2, 60, "the new version")
+            time.sleep(1)
+            assert sum("does not fit the profile" in e["message"] for e in lab.probe.logs()) == 1  # the fixed device says nothing more
     finally:
         print(stop_server(process, log, workspace, url))

@@ -1,0 +1,536 @@
+{
+ "profiles": {
+  "frequency_generator": {
+   "actions": [
+    {
+     "doc": "Hz.",
+     "name": "set_frequency",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "frequency",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "Switches the output on or off.",
+     "name": "set_on",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "is_on",
+       "required": true,
+       "type": "bool"
+      }
+     ]
+    },
+    {
+     "doc": "dBm.",
+     "name": "set_power",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "power",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    }
+   ],
+   "doc": "An RF signal generator with one or more outputs.",
+   "name": "frequency_generator",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "frequency": {
+        "required": true,
+        "type": "float",
+        "unit": "Hz"
+       },
+       "is_on": {
+        "required": true,
+        "type": "bool"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "power": {
+        "required": true,
+        "type": "float",
+        "unit": "dBm"
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    }
+   },
+   "units": {
+    "channels.*.frequency": "Hz",
+    "channels.*.power": "dBm"
+   },
+   "version": 1
+  },
+  "oscilloscope": {
+   "actions": [
+    {
+     "doc": "Switches an input on or off.",
+     "name": "set_channel_active",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "active",
+       "required": true,
+       "type": "bool"
+      }
+     ]
+    },
+    {
+     "doc": "AC or DC.",
+     "name": "set_coupling",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "coupling",
+       "required": true,
+       "type": "str"
+      }
+     ]
+    },
+    {
+     "doc": "The top of the spectrum in Hz; the sample rate is twice that.",
+     "name": "set_fft_frequency",
+     "optional": false,
+     "params": [
+      {
+       "name": "frequency",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "The full range of an input, in millivolts.",
+     "name": "set_range",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "range_in_millivolts",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "Starts the acquisition.",
+     "name": "start",
+     "optional": false,
+     "params": []
+    },
+    {
+     "doc": "Stops it.",
+     "name": "stop",
+     "optional": false,
+     "params": []
+    }
+   ],
+   "doc": "An oscilloscope that streams samples to a pipeline on the server (spectrum and trace as the ``display`` stream, raw channels into\nrecordings). Its drivers are written in C# (the data rate does not allow a process in between), so the profile is declared there with\n``[Profile(\"oscilloscope\", 1)]``; this class is the definition they are checked against.",
+   "name": "oscilloscope",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "channel_active": {
+        "required": true,
+        "type": "bool"
+       },
+       "coupling": {
+        "required": true,
+        "type": "enum",
+        "values": [
+         "AC",
+         "DC"
+        ]
+       },
+       "range_in_millivolts": {
+        "required": true,
+        "type": "int",
+        "unit": "mV"
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    },
+    "fft_frequency": {
+     "type": "float",
+     "unit": "Hz"
+    },
+    "fft_length": {
+     "type": "int"
+    },
+    "recording": {
+     "type": "bool"
+    },
+    "running": {
+     "type": "bool"
+    },
+    "sample_rate": {
+     "type": "float",
+     "unit": "Hz"
+    }
+   },
+   "units": {
+    "channels.*.range_in_millivolts": "mV",
+    "fft_frequency": "Hz",
+    "sample_rate": "Hz"
+   },
+   "version": 1
+  },
+  "polarimeter": {
+   "actions": [],
+   "doc": "Polarization of a light beam: the ellipse (theta, eta), the degree of polarization and the power.",
+   "name": "polarimeter",
+   "state": {
+    "dop": {
+     "nullable": true,
+     "type": "float",
+     "unit": "1"
+    },
+    "eta": {
+     "nullable": true,
+     "type": "float",
+     "unit": "rad"
+    },
+    "power": {
+     "nullable": true,
+     "type": "float",
+     "unit": "W"
+    },
+    "status": {
+     "type": "str"
+    },
+    "theta": {
+     "nullable": true,
+     "type": "float",
+     "unit": "rad"
+    }
+   },
+   "units": {
+    "dop": "1",
+    "eta": "rad",
+    "power": "W",
+    "theta": "rad"
+   },
+   "version": 1
+  },
+  "positioner": {
+   "actions": [
+    {
+     "doc": "Moves a channel to a position and returns when it is there.",
+     "name": "set_position",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "position",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "Stops a move in progress (one channel, or all); the interrupted set_position fails with InterruptedError.",
+     "name": "stop",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": false,
+       "type": "int"
+      }
+     ]
+    }
+   ],
+   "doc": "Motorized stages, one channel each: rotation (degrees), linear (micrometers), sliders (slot number). The unit of a channel is in its\n``unit`` field and follows its type; the driver converts. A stage with modes (SmarAct) uses \"percent\" (scan range) or \"steps\" (open\nloop) while it is in such a mode.",
+   "name": "positioner",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "actual_position": {
+        "nullable": true,
+        "required": true,
+        "type": "float"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "status": {
+        "required": true,
+        "type": "str"
+       },
+       "target_position": {
+        "nullable": true,
+        "required": true,
+        "type": "float"
+       },
+       "type": {
+        "required": true,
+        "type": "enum",
+        "values": [
+         "rotation",
+         "linear",
+         "slider",
+         "unknown"
+        ]
+       },
+       "unit": {
+        "required": true,
+        "type": "enum",
+        "values": [
+         "deg",
+         "um",
+         "slot",
+         "percent",
+         "steps",
+         "none"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    }
+   },
+   "units": {},
+   "version": 1
+  },
+  "pressure_sensor": {
+   "actions": [],
+   "doc": "A vacuum gauge controller with one or more gauges.",
+   "name": "pressure_sensor",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "pressure": {
+        "nullable": true,
+        "required": true,
+        "type": "float",
+        "unit": "mbar"
+       },
+       "status": {
+        "required": true,
+        "type": "str"
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    }
+   },
+   "units": {
+    "channels.*.pressure": "mbar"
+   },
+   "version": 1
+  },
+  "turbo_pump": {
+   "actions": [
+    {
+     "doc": "Switches the pump off and leaves standby, without waiting for anything else.",
+     "name": "emergency_stop",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "The speed the pump runs at, in Hz.",
+     "name": "set_speed",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "speed",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "Switches the reduced-speed mode on or off.",
+     "name": "set_standby",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "is_standby",
+       "required": true,
+       "type": "bool"
+      }
+     ]
+    },
+    {
+     "doc": "Switches the pump on; the speed follows.",
+     "name": "start",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "Switches the pump off; it runs down.",
+     "name": "stop",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    }
+   ],
+   "doc": "Turbo molecular pumps, one channel each (a controller per pump or several in one box).",
+   "name": "turbo_pump",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "actual_speed": {
+        "nullable": true,
+        "required": true,
+        "type": "float",
+        "unit": "Hz"
+       },
+       "current": {
+        "nullable": true,
+        "required": true,
+        "type": "float",
+        "unit": "A"
+       },
+       "error_code": {
+        "nullable": true,
+        "required": true,
+        "type": "str"
+       },
+       "is_running": {
+        "nullable": true,
+        "required": true,
+        "type": "bool"
+       },
+       "is_standby": {
+        "nullable": true,
+        "required": true,
+        "type": "bool"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "operating_hours": {
+        "nullable": true,
+        "required": true,
+        "type": "int",
+        "unit": "h"
+       },
+       "power": {
+        "nullable": true,
+        "required": true,
+        "type": "float",
+        "unit": "W"
+       },
+       "status": {
+        "required": true,
+        "type": "str"
+       },
+       "target_speed": {
+        "nullable": true,
+        "required": true,
+        "type": "float",
+        "unit": "Hz"
+       },
+       "voltage": {
+        "nullable": true,
+        "required": true,
+        "type": "float",
+        "unit": "V"
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    }
+   },
+   "units": {
+    "channels.*.actual_speed": "Hz",
+    "channels.*.current": "A",
+    "channels.*.operating_hours": "h",
+    "channels.*.power": "W",
+    "channels.*.target_speed": "Hz",
+    "channels.*.voltage": "V"
+   },
+   "version": 1
+  }
+ }
+}

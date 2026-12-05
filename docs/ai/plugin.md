@@ -131,11 +131,43 @@ public sealed class SimulatedCryoController : Device<Options, State>
 ## What the framework does for you
 
 - **Names:** C# stays PascalCase; on the wire everything is `snake_case` (`TimeConstantS` becomes `time_constant_s`, `SetSetpoint` becomes `set_setpoint`). Keep the acronym rule: `Fft`, not `FFT`.
-- **Actions** are public methods with `[Action]`; `Task` and `void` and returning a value work; parameters with defaults are optional. **They run in parallel** (a long move and a `stop` at the same time): guard the hardware with your own lock, and make a long action interruptible as above. A thrown exception reaches the caller with its message (`ArgumentOutOfRangeException` appears as `ValueError`, `InvalidOperationException` as itself); say what is wrong and what is allowed. When an action returns, its effects are in the state the caller sees (use `Update`).
+- **Actions** are public methods with `[Action]`; `Task` and `void` and returning a value work; parameters with defaults are optional. **They run in parallel** (a long move and a `stop` at the same time): guard the hardware with your own lock, and make a long action interruptible as above. A thrown exception reaches the caller with its message (`ArgumentException` and its subclasses appear as `ValueError` and are logged as a refusal at INFO level, `InvalidOperationException` and others as themselves with a warning and a traceback; tracebacks show file name and line only); say what is wrong and what is allowed. When an action returns, its effects are in the state the caller sees (use `Update`).
 - **Doc comments:** a `/// <summary>` on an action or on the class is shown as its description when the project writes the XML file (the scaffold's `.csproj` does: `GenerateDocumentationFile`).
 - **State:** public properties. `double?` is fine and means "no reading" (`null`, never 0). Units come from `[Unit("K")]`. Do not write `Channels[i].Name`: the host names channels (`channel_names` in `devices.json`).
+- **Numbers in messages** use the machine's culture (`$"{x:F2}"` prints `20,00` on a German computer): write `x.ToString("F2", CultureInfo.InvariantCulture)` (`using System.Globalization;`) for what a caller or a log reader should see the same everywhere.
 - **Errors:** an exception in `ConnectAsync` or `RunAsync` is logged with its traceback, shown as the device's error, and the device restarts with growing pauses (`get_problems`, `get_logs source=device:<id>`). A `HttpRequestException`/`IOException`-style loss of the instrument is a failure too; keep the loop simple and let it throw. Use `Log` (an `ILogger`) for messages.
-- **Profiles:** `[Profile("frequency_generator", 1)]` on the class says that the state and actions follow that profile (names and shapes: skill `laborchestra-profiles`, which lists them in Python; the C# state must have the same field names in PascalCase). A mounted second profile: `[Profile("frequency_generator", 1, At = "generator")]`. A device that fits no profile (like the example) gets the generated card.
+- **Profiles:** `[Profile("positioner", 1)]` on the class says that the state and the actions follow that profile (skill `laborchestra-profiles` lists each profile's fields and actions; it is written for Python, the same names apply). The server checks it, as it does for Python devices: a state that does not fit is logged as an **error** (`The state does not fit the profile (positioner: channels[0].unit is missing)`, visible in `get_problems` and `get_logs`), the device keeps running. Types: `float` is `double` (or `double?` where the profile allows `None`), `int` is `int`, `str` and `Literal[...]` are `string` (one of the listed values), a list of objects is `List<YourClass>`, `bool` is `bool`; property names are the field names in PascalCase (`ActualPosition`). Every field of the profile must be there; extra fields and actions are fine; an optional action (like `stop`) may be left out, but if you have it, its parameters must be called as in the profile. **Units are fixed by the profile**, you convert: a linear stage reports `unit = "um"` and micrometres even if the instrument speaks millimetres; a rotation stage degrees. Rules that need code (a `unit` that must fit the stage's `type`) are not checked in C#, the Python check knows them. The host fills in `Name` of each channel; do not set it.
+
+```csharp
+using LabOrchestra.Sdk;
+
+namespace StagePlugin;
+
+public sealed class Options { }
+public sealed class Axis                                    // one entry of `channels` of the Positioner profile
+{
+	public string Type { get; set; } = "linear";              // rotation, linear, slider or unknown
+	public string Unit { get; set; } = "um";                  // for a linear stage: um (convert from millimetres yourself)
+	public double? TargetPosition { get; set; }
+	public double? ActualPosition { get; set; }               // null while unknown, with a Status that says why
+	public string Status { get; set; } = "ok";                // "ok", or why the position is not known
+}
+public sealed class State { public List<Axis> Channels { get; set; } = new() { new(), new() }; }
+
+[Driver("simulated_stage")]
+[Profile("positioner", 1)]
+public sealed class SimulatedStage : Device<Options, State>
+{
+	/// <summary>Moves a channel to a position in micrometres and returns when it is there.</summary>
+	[Action]
+	public void SetPosition(int channel, double position) => Update(s => s.Channels[channel].TargetPosition = position);
+
+	/// <summary>Stops a move (optional in the profile; the parameter must be called channel).</summary>
+	[Action]
+	public void Stop(int? channel = null) { }                 // an optional parameter is `int? x = null`
+}
+```
+
 - **Settings:** `SaveSettings`/`LoadSettings` as above (JSON, snake_case); there is no `persist` list in C#.
 - **Recording and streams** for oscilloscopes and cameras (`OnRecordingStartAsync`, `Streams`) are advanced: look at the Oscilloscope plugin of LabOrchestra, or ask the person.
 

@@ -34,6 +34,7 @@ public sealed class LogStore
 
 	public Dictionary<string, object?> Add(string source, string? level, string logger, string message, string? traceback = null, DateTimeOffset? time = null)
 	{
+		traceback = Tracebacks.Tidy(traceback);
 		var known = Array.IndexOf(Levels, (level ?? "").ToUpperInvariant());
 		var normalized = Levels[known < 0 ? 1 : known];
 		Dictionary<string, object?> entry;

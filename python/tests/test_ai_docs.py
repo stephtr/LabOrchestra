@@ -46,8 +46,10 @@ def test_the_csharp_example_of_the_plugin_guide_builds(tmp_path):
 
     from helpers import DOTNET
 
-    (code,) = blocks((ROOT / "docs" / "ai" / "plugin.md").read_text(), "csharp")
-    (tmp_path / "Device.cs").write_text(code)
+    examples = blocks((ROOT / "docs" / "ai" / "plugin.md").read_text(), "csharp")
+    assert len(examples) >= 2
+    for i, code in enumerate(examples):
+        (tmp_path / f"Example{i}.cs").write_text(code)
     sdk = ROOT / "server" / "LabOrchestra.Sdk" / "LabOrchestra.Sdk.csproj"
     (tmp_path / "CryoController.csproj").write_text(
         f"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>

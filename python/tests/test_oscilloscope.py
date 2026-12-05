@@ -55,6 +55,12 @@ def spectra(frame):
     return np.linspace(meta["x_min_decimated"], meta["x_max_decimated"], meta["length"]), values
 
 
+def test_the_oscilloscope_fits_its_profiles(lab):
+    """The server checks C# devices against the profiles they claim (the oscilloscope and its signal generator, mounted): no complaint."""
+    assert lab.osc.schema["profiles"]
+    assert not [e for e in lab.osc.logs() if "profile" in e["message"] and e["level"] == "ERROR"]
+
+
 def test_the_spectrum_shows_the_tones_where_they_are(lab):
     schema = lab.osc.schema
     assert schema["class"] == "SimulatedOscilloscope" and schema["streams"] == ["display"]

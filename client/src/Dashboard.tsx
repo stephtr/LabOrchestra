@@ -117,8 +117,8 @@ function WidgetView({ instance }: { instance: WidgetInstance }) {
 				<Component id={instance.id} device={instance.device} info={info} props={instance.props ?? {}} />
 			</div>
 			{offline && (
-				<div className="absolute inset-0 flex items-center justify-center p-1 text-center" title={info.error ?? undefined}>
-					<span className="max-w-full truncate rounded bg-panel/90 px-2 py-0.5 text-xs font-medium text-warn">offline{info.error ? `: ${info.error}` : ''}</span>
+				<div className="absolute inset-0 flex items-center justify-center p-1 text-center" title={info.error ? `offline: ${info.error}` : 'offline'}>
+					<span className="rounded bg-panel/90 px-2 py-0.5 text-xs font-medium text-warn shadow-sm">offline</span>
 				</div>
 			)}
 		</div>
