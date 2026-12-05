@@ -61,22 +61,6 @@
 								}
 							},
 							{
-								"id": "wmwxo61bx1xay",
-								"type": "pressure",
-								"device": "pressure",
-								"props": {
-									"channel": 0
-								}
-							},
-							{
-								"id": "wmwxodlgn28fv",
-								"type": "pressure",
-								"device": "pressure",
-								"props": {
-									"channel": 0
-								}
-							},
-							{
 								"id": "wmx67xfsn6bjc3",
 								"type": "preset",
 								"props": {
