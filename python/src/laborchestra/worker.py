@@ -641,8 +641,8 @@ def _die_with_parent() -> None:
         logging.getLogger("laborchestra").debug("Could not set PR_SET_PDEATHSIG: %s", e)
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="laborchestra-worker", description="Run one LabOrchestra device.")
+def build_parser(prog: str = "laborchestra worker") -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog=prog, description="Run one LabOrchestra device in this process, connected to a server (for a device on another computer: see the guide Remote workers).")
     parser.add_argument("target", nargs="?", help="path/to/device.py[:Class], module:Class, or entry:<name> (a device an installed package offers)")
     parser.add_argument("--id", default=os.environ.get("LABORCHESTRA_DEVICE_ID"), help="device id (snake_case)")
     parser.add_argument("--url", default=os.environ.get("LABORCHESTRA_URL", DEFAULT_URL))
@@ -650,6 +650,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", default=os.environ.get("LABORCHESTRA_CONFIG", "{}"), help="options as JSON")
     parser.add_argument("--describe", action="store_true", help="print what the device offers (options, actions) and stop")
     parser.add_argument("--list-entry-points", action="store_true", help="print the devices and widgets that installed packages offer, and stop")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = build_parser()
     args = parser.parse_args(argv)
     logging.basicConfig(
         stream=sys.stderr,

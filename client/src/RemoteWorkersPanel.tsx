@@ -36,11 +36,11 @@ export function RemoteWorkersPanel({ entries }: { entries: Record<string, Device
 
 	const url = network?.urls[0] ?? location.origin;
 	const command = created
-		? `python -m laborchestra.worker path/to/${created.device}.py --id ${created.device} --url ${url} --token ${created.token}`
+		? `laborchestra worker path/to/${created.device}.py --id ${created.device} --url ${url} --token ${created.token}`
 		: '';
 	return (
 		<Section testId="remote-workers" title="Remote workers" description="Devices that run on another machine connect with a token that works for that device only, over the network address (see Network access).">
-			{remote.length === 0 && tokens.length === 0 && <p className="px-4 py-4 text-sm text-muted">No remote devices yet. Add one with “Add existing…”, kind “Remote”.</p>}
+			{remote.length === 0 && tokens.length === 0 && <p className="px-4 py-4 text-sm text-muted">No remote devices yet. Add one with “Add device…”, kind “Remote”.</p>}
 			{tokens.length > 0 && (
 				<table className={TABLE}>
 					<thead><tr><th>Device</th><th>Label</th><th>Created</th><th /></tr></thead>

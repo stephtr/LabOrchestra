@@ -11,7 +11,9 @@ sources:
 
 import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-LabOrchestra runs on the computer that is connected to your instruments, the **lab PC**. Everything it needs comes with it: you do not have to install .NET, Node or Python packages yourself. Only Python itself must be there for devices written in Python. If no suitable Python is found, LabOrchestra offers to download one.
+LabOrchestra runs on the computer that is connected to your instruments, the **lab PC**. Everything it needs comes with it: you do not have to install .NET, Node or Python packages yourself. Devices written in Python need Python 3.11 or newer: if none is found, LabOrchestra offers to download one (this needs internet the first time). Python devices also get their own environment, which is built the first time they start.
+
+LabOrchestra is in an early, pre-release state, and a few things are not there yet: the oscilloscope acquires **continuously** (a stream with live FFT, no triggered acquisition yet) and the C# plugin interface may still change between versions. Packages exist for Windows (x64), macOS (Apple silicon) and Linux (x64).
 
 Download the package for your system from the [releases page](https://github.com/stephtr/LabOrchestra/releases).
 

@@ -11,9 +11,9 @@ sources:
 import { Steps, Aside } from '@astrojs/starlight/components';
 import Shot from '../../../components/Shot.astro';
 
-A new workspace has no devices yet, so the dashboard starts empty:
+A new workspace has no devices yet, so the dashboard starts empty. To look around first, click **Load the demo setup** there (simulated instruments, a dashboard and a procedure; remove them whenever you like) and skip to [arrange a dashboard](/docs/getting-started/layouts/). To build your own, read on:
 
-<Shot name="empty-dashboard" alt="The empty dashboard saying that no devices are configured, with a link to the Devices page." />
+<Shot name="empty-dashboard" alt="The empty dashboard saying that no devices are configured, with a link to the Devices page and a button to load the demo setup." />
 
 In this step you add a pressure gauge that runs on **simulated values**. It needs no hardware, and later you replace the simulation with the code for your real instrument.
 
@@ -21,7 +21,7 @@ In this step you add a pressure gauge that runs on **simulated values**. It need
 
 1. Open the **Devices** page and scroll to **Drivers** and click **New Python driver…**.
 
-2. Choose **Pressure gauge**, name it `vacuum_gauge`, and set **Connection** to how your instrument is connected (here: serial port; the choices are Serial port, Network (TCP), VISA and Other). For a serial port, TCP or VISA the new file already has the code that opens it (with `laborchestra.transport`) and its dependencies; it runs on simulated values until you set `simulate` to `False`.
+2. Choose **Pressure gauge**, name it `vacuum_gauge`, and set **Connection** to how your instrument is connected (here: serial port; the choices are Serial port, Network (TCP), VISA and Other). For a serial port, TCP or VISA the new file already has the code that opens it (with `laborchestra.transport`) and its dependencies; it runs on simulated values until you switch `simulate` off: either in the file (the line `simulate = True`) or, without touching the file, as an option of the device (the menu **⋯** of the device on the Devices page, **Change…**). The option wins over the file.
 
    <Shot name="new-device" alt="The dialog New device with four kinds (Blank device, RF / signal generator, Motorized stage, Pressure gauge), the name vacuum_gauge and the connection Serial port." />
 
@@ -37,7 +37,7 @@ In this step you add a pressure gauge that runs on **simulated values**. It need
 
 </Steps>
 
-Go back to the **Dashboard**: the gauge is there, with its two pressures changing slowly.
+Go back to the **Dashboard**: the gauge is there, with its two pressures changing slowly. The two channels are numbered **0** and **1**: channels (and everything else in LabOrchestra that is a list) are counted from zero, in the dashboard, in scripts and in recordings.
 
 <Shot name="dashboard-first" alt="The dashboard showing the vacuum_gauge device as a card with two pressure channels." />
 
@@ -78,6 +78,12 @@ A device that cannot find its instrument shows an **error** with the reason, rat
 
 ## Devices that already exist
 
-**Add device…** on the Devices page adds a device that has already been written (the list also offers the Python drivers that come with LabOrchestra, such as Elliptec or the SCPI generator, which are used where they are and updated with LabOrchestra; if you need to change one, **Change…** on the device offers “Make my own copy to change it…”. The dialog has a link to write a new Python driver instead): a Python file of the workspace, a Python package (for example from PyPI), or a driver built into LabOrchestra, such as the PicoScope oscilloscopes. The form for its options is generated from the device itself.
+**Add device…** on the Devices page adds a device that has already been written. Choose from one list:
+
+- a **Python file of the workspace**,
+- a **Python driver that comes with LabOrchestra**, such as Elliptec or the SCPI generator. It is used where it is and updated with LabOrchestra. If you need to change one, choose **Change…** on the device and then **Make my own copy to change it…**,
+- a **C# driver** built into LabOrchestra, such as the PicoScope oscilloscopes, or one from a plugin.
+
+The form for the options is generated from the device itself. For a Python package (for example from PyPI) or a device on another computer, choose the kind **Package** or **Remote** at the top of the dialog. The dialog also has a link to write a new Python driver instead.
 
 Next: [arrange a dashboard](/docs/getting-started/layouts/).

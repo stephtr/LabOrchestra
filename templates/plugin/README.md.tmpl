@@ -8,7 +8,7 @@ A LabOrchestra plugin: the C# driver `{{driver}}` (in `{{name}}Device.cs`). It r
 dotnet build
 ```
 
-This puts `{{name}}.dll` into the `plugins` folder of the workspace. The server watches that folder: a new plugin is loaded at once. Add the device on the Devices page (**Add existing…** with the driver `{{driver}}`) or in `devices.json`:
+This puts `{{name}}.dll` into the `plugins` folder of the workspace. The server watches that folder: a new plugin is loaded at once. Add the device on the Devices page (**Add device…** with the driver `{{driver}}`) or in `devices.json`:
 
 ```json
 {"devices": {"my_{{driver}}": {"driver": "{{driver}}"}}}

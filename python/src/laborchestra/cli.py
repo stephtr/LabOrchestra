@@ -1,8 +1,8 @@
 """The ``laborchestra`` command: trusts a server's certificate, and connects AI clients to a LabOrchestra server over MCP.
 
     laborchestra trust       --url https://lab-pc:5443 --fingerprint AB:CD:..   trust the server's certificate (once per computer)
-    laborchestra mcp serve   --url https://lab-pc:5095            a local MCP server (stdio) that forwards to the server's /mcp
-    laborchestra mcp install --url https://lab-pc:5095 --token .. sets up Claude Code / Claude Desktop / a project file on this computer
+    laborchestra mcp serve   --url https://lab-pc:5443            a local MCP server (stdio) that forwards to the server's /mcp
+    laborchestra mcp install --url https://lab-pc:5443 --token .. sets up Claude Code / Claude Desktop / a project file on this computer
     laborchestra dev devices/gauge.py                              runs a device of the server in this process, to debug it
     laborchestra new plugin Camera                                 a project for a C# plugin in the workspace of the server on this computer
 
@@ -188,7 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = top.add_parser("mcp", help="connect an AI client to LabOrchestra").add_subparsers(dest="action", required=True)
     for action, help_text in (("serve", "a local MCP server (stdio) that forwards to LabOrchestra"), ("install", "set up an AI client on this computer")):
         sub = mcp.add_parser(action, help=help_text)
-        sub.add_argument("--url", required=True, help="the LabOrchestra server, e.g. https://lab-pc:5095")
+        sub.add_argument("--url", required=True, help="the LabOrchestra server, e.g. https://lab-pc:5443")
         sub.add_argument("--token", help=f"an MCP token (or {TOKEN_ENV})")
     serve_parser = mcp.choices["serve"]
     serve_parser.add_argument("--ca-file", help="certificate of the lab's own CA (or LABORCHESTRA_CA_FILE)")
@@ -203,6 +203,7 @@ def build_parser() -> argparse.ArgumentParser:
     plugin.add_argument("name", help="its name, like a C# class: Camera")
     plugin.add_argument("--url", help="the server (default: the one on this computer)")
     plugin.add_argument("--token", help="its passphrase (default: read from the server's data folder)")
+    top.add_parser("worker", help="run a device in this process, connected to a server (a worker on another computer; see laborchestra worker --help)", add_help=False)
     top.add_parser("dev", help="run a device of the server in this process, for debugging (see laborchestra dev --help)", add_help=False)
     trusting = top.add_parser("trust", help="trust the certificate of a LabOrchestra server on this computer")
     trusting.add_argument("--url", required=True, help="the server, e.g. https://lab-pc:5443")
@@ -215,6 +216,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     given = sys.argv[1:] if argv is None else list(argv)
+    if given[:1] == ["worker"]:  # the options are the worker's own
+        from . import worker
+
+        worker.main(given[1:])
+        return 0
     if given[:1] == ["dev"]:  # has options of its own
         from . import dev
 

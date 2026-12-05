@@ -170,7 +170,7 @@ Off by default. Settings (the tray app's dialog writes them to config.json): `ne
 A device that runs elsewhere is configured with `"remote": true` in `devices.json` (no file, no driver); the server shows it as `waiting`. `lab.create_token("remote_pressure", "lab PC 2")` returns a token (shown once, stored hashed, valid for that one device); on the other machine:
 
 ```
-uvx --from laborchestra laborchestra-worker pressure.py --id remote_pressure --url https://lab-server:5095 --token lo_...
+uvx --from laborchestra laborchestra worker pressure.py --id remote_pressure --url https://lab-server:5095 --token lo_...
 ```
 
 Switch network access on, and run `laborchestra trust` once on that machine. `lab.revoke_token(id)` stops a token from connecting again. A certificate of the lab's own (e.g. from the university IT) works instead of network access: give Kestrel the certificate, e.g. `Kestrel__Certificates__Default__Path` and `...__KeyPath` (PEM files) with an `https://` URL in `--urls`; a client that must trust the lab's own certificate or authority sets `LABORCHESTRA_CA_FILE`. Without that it says that the certificate is not trusted instead of waiting.

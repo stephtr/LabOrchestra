@@ -1,6 +1,6 @@
 ---
 title: "Command line"
-description: "The laborchestra command: trust a server, connect AI clients, debug devices, start a plugin."
+description: "The laborchestra command: trust a server, connect AI clients, run a worker, debug devices, start a plugin."
 sidebar:
   order: 3
 sources:
@@ -34,7 +34,7 @@ usage: laborchestra mcp serve [-h] --url URL [--token TOKEN] [--ca-file CA_FILE]
 
 options:
   -h, --help         show this help message and exit
-  --url URL          the LabOrchestra server, e.g. https://lab-pc:5095
+  --url URL          the LabOrchestra server, e.g. https://lab-pc:5443
   --token TOKEN      an MCP token (or LABORCHESTRA_MCP_TOKEN)
   --ca-file CA_FILE  certificate of the lab's own CA (or LABORCHESTRA_CA_FILE)
 ```
@@ -49,7 +49,7 @@ usage: laborchestra mcp install [-h] --url URL [--token TOKEN]
 
 options:
   -h, --help            show this help message and exit
-  --url URL             the LabOrchestra server, e.g. https://lab-pc:5095
+  --url URL             the LabOrchestra server, e.g. https://lab-pc:5443
   --token TOKEN         an MCP token (or LABORCHESTRA_MCP_TOKEN)
   --client {claude-code,claude-desktop,all,project}
   --bridge {python,uvx}
@@ -85,6 +85,30 @@ options:
   -h, --help     show this help message and exit
   --url URL      the server (default: the one on this computer)
   --token TOKEN  its passphrase (default: read from the server's data folder)
+```
+
+### `laborchestra worker`
+
+```text
+usage: laborchestra worker [-h] [--id ID] [--url URL] [--token TOKEN] [--config CONFIG]
+                           [--describe] [--list-entry-points]
+                           [target]
+
+Run one LabOrchestra device in this process, connected to a server (for a device on another
+computer: see the guide Remote workers).
+
+positional arguments:
+  target               path/to/device.py[:Class], module:Class, or entry:<name> (a device an
+                       installed package offers)
+
+options:
+  -h, --help           show this help message and exit
+  --id ID              device id (snake_case)
+  --url URL
+  --token TOKEN
+  --config CONFIG      options as JSON
+  --describe           print what the device offers (options, actions) and stop
+  --list-entry-points  print the devices and widgets that installed packages offer, and stop
 ```
 
 ### `laborchestra dev`

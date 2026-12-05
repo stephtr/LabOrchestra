@@ -359,7 +359,7 @@ class AsyncLab:
 
     async def create_token(self, device_id: str, label: str | None = None) -> dict:
         """A token for a worker on another machine that runs the remote device ``device_id``. Returns ``{"token", "id", ...}``; the token is
-        shown only now. Start the worker with ``laborchestra-worker device.py --id <device_id> --url <server> --token <token>``."""
+        shown only now. Start the worker with ``laborchestra worker device.py --id <device_id> --url <server> --token <token>``."""
         return await self._hub.invoke("create_token", device_id, label)
 
     async def list_tokens(self) -> list[dict]:

@@ -39,7 +39,7 @@ export function NewPluginDialog({ onClose }: { onClose: () => void }) {
 							<p className="break-all rounded-md bg-ground p-2.5 font-mono text-xs" data-testid="new-plugin-command">cd "{made.path}" &amp;&amp; dotnet build</p>
 							<p className="text-sm text-muted">
 								The build writes <code className="font-mono text-ink">{name}.dll</code> into the plugins folder of the workspace; the server loads it as soon as it appears (without a restart), and the driver shows up in the list.
-								Then add a device with <b className="text-ink">Add existing…</b> and the driver <code className="font-mono text-ink">{made.driver}</code>. The README in the project folder says how to replace the plugin while the server runs, and how to debug it.
+								Then add a device with <b className="text-ink">Add device…</b> and the driver <code className="font-mono text-ink">{made.driver}</code>. The README in the project folder says how to replace the plugin while the server runs, and how to debug it.
 							</p>
 							<OpenFileButtons file={`plugin_src/${name}/${name}Device.cs`} />
 						</DialogBody>

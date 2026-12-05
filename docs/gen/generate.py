@@ -239,11 +239,13 @@ def cli_page() -> str:
     w = lambda s="": b.write(s + "\n")  # noqa: E731
     w("The `laborchestra` command comes with the Python package (`pip install laborchestra`, or without installing: `uvx --from laborchestra laborchestra ...`).\n")
 
-    from laborchestra import dev
+    from laborchestra import dev, worker
 
     def walk(p: argparse.ArgumentParser, path: list[str], depth: int):
         if path == ["dev"]:
             p = dev.build_parser()
+        elif path == ["worker"]:
+            p = worker.build_parser()
         sub = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
         if path:
             w(f"{'#' * min(depth + 1, 4)} `laborchestra {' '.join(path)}`\n")
@@ -253,7 +255,7 @@ def cli_page() -> str:
                 walk(child, path + [name], depth + 1)
 
     walk(parser, [], 1)
-    return page("Command line", "The laborchestra command: trust a server, connect AI clients, debug devices, start a plugin.", ["python/src/laborchestra/cli.py", "python/src/laborchestra/dev.py", "python/src/laborchestra/trust.py"], 3, b.getvalue())
+    return page("Command line", "The laborchestra command: trust a server, connect AI clients, run a worker, debug devices, start a plugin.", ["python/src/laborchestra/cli.py", "python/src/laborchestra/dev.py", "python/src/laborchestra/trust.py"], 3, b.getvalue())
 
 
 # --- Server settings ----------------------------------------------------------------------------------------------------------------

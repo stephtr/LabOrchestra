@@ -51,7 +51,7 @@ export default defineConfig({
 						'guides/updates',
 					],
 				},
-				{ label: 'Concepts', items: ['concepts/device-contract'] },
+				{ label: 'Concepts', items: ['concepts/glossary', 'concepts/device-contract'] },
 				{ label: 'Reference', items: [{ autogenerate: { directory: 'reference' } }] },
 			],
 		}),

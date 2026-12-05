@@ -283,7 +283,7 @@ Layered, so a Python-only device author gets a UI without touching JavaScript:
 - `laborchestra` version per environment: see Updates and compatibility.
 - Minimum Python 3.11 *(proposed)*. The UI lists compatible interpreters (`uv python list`); uv may download one after confirmation. 32-bit interpreters are possible for 32-bit vendor DLLs.
 - Keep the dependencies of `laborchestra` few, so they can be bundled for offline PCs.
-- Own scripts/Jupyter: `pip install laborchestra`. Remote workers: `uvx --from laborchestra==<version> laborchestra-worker ...`; the UI shows the exact command, token supplied separately.
+- Own scripts/Jupyter: `pip install laborchestra`. Remote workers: `uvx --from laborchestra==<version> laborchestra worker ...`; the UI shows the exact command, token supplied separately.
 - On request, create an editing venv (in app data) and set its path in the workspace's `.vscode/settings.json`.
 
 ### Scaffolding ("New..." buttons) *(devices implemented: `Scaffolder.cs`, `templates/device/`, `NewDeviceDialog.tsx`; procedures and widgets still to do)*
