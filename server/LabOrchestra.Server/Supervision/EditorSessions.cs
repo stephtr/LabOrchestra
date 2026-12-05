@@ -42,11 +42,11 @@ public sealed class EditorSessions(
 		var (deviceId, device) = Find(file, id);
 		var python = device.Package is not null
 			? await environments.GetPackagePythonAsync("_editor", device.Package, device.Python, cancel)
-			: await environments.GetPythonAsync("_editor", Path.GetFullPath(device.File!, workspace.Path), device.Python, cancel);
+			: await environments.GetPythonAsync("_editor", Workspace.ResolveFile(workspace.Path, device.File!), device.Python, cancel);
 		return new()
 		{
 			["id"] = deviceId, ["python"] = python, ["workspace"] = workspace.Path,
-			["target"] = device.Package is not null ? $"entry:{device.Entry}" : Path.GetFullPath(device.File!, workspace.Path),
+			["target"] = device.Package is not null ? $"entry:{device.Entry}" : Workspace.ResolveFile(workspace.Path, device.File!),
 		};
 	}
 
@@ -55,7 +55,7 @@ public sealed class EditorSessions(
 		if (id is null)
 		{
 			if (string.IsNullOrWhiteSpace(file)) throw new ArgumentException("Name the device file, or its id");
-			var found = workspace.Devices.Where(d => d.Value.File is not null && SamePath(Path.GetFullPath(d.Value.File, workspace.Path), file)).Select(d => d.Key).Order().ToList();
+			var found = workspace.Devices.Where(d => d.Value.File is not null && SamePath(Workspace.ResolveFile(workspace.Path, d.Value.File), file)).Select(d => d.Key).Order().ToList();
 			if (found.Count == 0) throw new ArgumentException($"{file} is not a device of this server: add it to devices.json first (Devices page, “Add existing…”)");
 			if (found.Count > 1) throw new ArgumentException($"{Path.GetFileName(file)} is used by the devices {string.Join(", ", found)}: say which one (--id)");
 			id = found[0];

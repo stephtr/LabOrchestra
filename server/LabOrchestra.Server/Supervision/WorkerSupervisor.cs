@@ -168,7 +168,7 @@ public sealed class WorkerSupervisor(
 				{
 					if (IsHeldCore(id)) continue; // the editor has its own copy of the file
 					if (runner.Config.File is null || !_loaded.TryGetValue(id, out var loaded)) continue;
-					var path = Path.GetFullPath(runner.Config.File, workspace.Path);
+					var path = Workspace.ResolveFile(workspace.Path, runner.Config.File);
 					var missing = !File.Exists(path); // removed or renamed: the device runs on what it loaded; the page says so, and nothing restarts it into an error
 					registry.SetFileMissing(id, missing);
 					var now = missing ? loaded : File.GetLastWriteTimeUtc(path);
@@ -381,7 +381,7 @@ public sealed class WorkerSupervisor(
 				if (device.Package is not null) python = await environments.GetPackagePythonAsync(id, device.Package, device.Python, stop);
 				else
 				{
-					var file = Path.GetFullPath(device.File!, workspace.Path);
+					var file = Workspace.ResolveFile(workspace.Path, device.File!);
 					if (!File.Exists(file))
 						throw new FileNotFoundException($"The file {device.File} does not exist: it was removed or renamed. Put it back, change \"file\" of the device in devices.json (or on the Devices page), or remove the device.");
 					lock (_loaded) _loaded[id] = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
@@ -453,7 +453,7 @@ public sealed class WorkerSupervisor(
 			RedirectStandardError = true,
 			UseShellExecute = false,
 		};
-		foreach (var arg in new[] { "-u", "-m", "laborchestra.worker", device.Package is not null ? $"entry:{device.Entry}" : Path.GetFullPath(device.File!, workspace.Path) })
+		foreach (var arg in new[] { "-u", "-m", "laborchestra.worker", device.Package is not null ? $"entry:{device.Entry}" : Workspace.ResolveFile(workspace.Path, device.File!) })
 			startInfo.ArgumentList.Add(arg);
 		startInfo.Environment["LABORCHESTRA_URL"] = info.WorkerUrl;
 		startInfo.Environment["LABORCHESTRA_TOKEN"] = token;

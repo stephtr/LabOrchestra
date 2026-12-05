@@ -47,6 +47,7 @@ export default defineConfig({
 						'guides/remote-workers',
 						'guides/network-access',
 						'guides/ai-access',
+						'guides/ai-workflow',
 						'guides/updates',
 					],
 				},

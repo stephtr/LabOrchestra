@@ -55,17 +55,22 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 		return line.Length > 0 ? line : null;
 	}
 
-	/// <summary>Copies a shipped driver to <c>devices/&lt;name&gt;.py</c> of the workspace (the lab's own file from then on: editable, in git; never overwritten)
-	/// and returns its path relative to the workspace.</summary>
-	public string InstallShipped(string name)
+	/// <summary>The device uses its own copy of a shipped driver from now on: copies <c>devices/&lt;name&gt;.py</c> (never overwritten) and points the device's "file" at it.
+	/// For when the lab wants to change the driver; the copy no longer gets the fixes of LabOrchestra updates.</summary>
+	public async Task<string> CustomizeAsync(string id)
 	{
-		if (!ListShipped().Any(d => (string?)d["name"] == name)) throw new ArgumentException($"There is no shipped driver '{name}'");
+		var device = workspace.Devices.GetValueOrDefault(id) ?? throw new ArgumentException($"There is no device '{id}'");
+		if (device.File is not { } file || !file.StartsWith(Workspace.ShippedPrefix, StringComparison.Ordinal)) throw new ArgumentException($"'{id}' does not use a driver that ships with LabOrchestra");
+		var name = file[Workspace.ShippedPrefix.Length..];
 		var relative = $"devices/{name}.py";
 		var target = Path.Combine(workspace.Path, relative);
-		if (File.Exists(target)) return relative;
+		if (File.Exists(target)) relative = $"devices/{name}_{id}.py"; // (another copy is there already: the device gets one of its own)
+		target = Path.Combine(workspace.Path, relative);
 		Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-		File.Copy(Path.Combine(ShippedFolder, name + ".py"), target);
-		log.LogInformation("Copied the shipped driver {Name} to {Path}", name, relative);
+		File.Copy(Workspace.ResolveFile(workspace.Path, file), target, overwrite: false);
+		workspace.Update(devices => devices[id] = devices[id] with { File = relative });
+		log.LogInformation("Device {Device} now uses its own copy of the shipped driver {Name}: {Path}", id, name, relative);
+		await supervisor.ReconcileAsync();
 		return relative;
 	}
 
@@ -74,6 +79,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 	/// <summary>Full path of a file inside the workspace (the UI does not reach outside it).</summary>
 	private string Resolve(string file)
 	{
+		if (file.StartsWith(Workspace.ShippedPrefix, StringComparison.Ordinal) && File.Exists(Workspace.ResolveFile(workspace.Path, file))) return Workspace.ResolveFile(workspace.Path, file);
 		var root = Path.GetFullPath(workspace.Path);
 		var full = Path.GetFullPath(Path.Combine(root, file));
 		if (!full.StartsWith(root + Path.DirectorySeparatorChar) || !File.Exists(full) || !full.EndsWith(".py"))
@@ -194,6 +200,11 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 		}
 		if (config.Remote == true) return; // no file: the worker runs elsewhere
 		if (config.Package is not null) return; // the package is looked at when the device starts (or by "look inside" before)
+		if (config.File!.StartsWith(Workspace.ShippedPrefix, StringComparison.Ordinal))
+		{
+			if (!File.Exists(Workspace.ResolveFile(workspace.Path, config.File))) throw new ArgumentException($"There is no shipped driver '{config.File[Workspace.ShippedPrefix.Length..]}'");
+			return;
+		}
 		Resolve(Normalize(config.File!)); // must exist inside the workspace
 	}
 

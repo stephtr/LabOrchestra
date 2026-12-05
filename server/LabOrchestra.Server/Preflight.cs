@@ -96,7 +96,7 @@ public static class Preflight
 					DriverSchema.Build(device.Driver, type); // a plugin built against another version of the SDK fails here
 					return;
 				}
-				var file = device.File is null ? null : Path.GetFullPath(Path.Combine(folder, device.File));
+				var file = device.File is null ? null : Workspace.ResolveFile(folder, device.File);
 				var python = file is null
 					? await environments.GetPackagePythonAsync("_preflight", device.Package!, device.Python, CancellationToken.None)
 					: await environments.GetPythonAsync("_preflight", file, device.Python, CancellationToken.None);

@@ -1,10 +1,12 @@
-"""The Python drivers that ship with LabOrchestra are offered by "Add device" and copied into the workspace when chosen."""
+"""The Python drivers that ship with LabOrchestra are offered by "Add device" and used from where they are; a copy into the workspace is a choice."""
+
+import json
 
 import laborchestra
 from helpers import PASSPHRASE, build_server, free_port, launch, stop_server
 
 
-def test_shipped_python_drivers_are_listed_and_copied_once(tmp_path):
+def test_shipped_python_drivers_are_listed_used_in_place_and_copied_on_request(tmp_path):
     build_server()
     workspace, data = tmp_path / "workspace", tmp_path / "data"
     workspace.mkdir()
@@ -16,17 +18,21 @@ def test_shipped_python_drivers_are_listed_and_copied_once(tmp_path):
             names = {d["name"]: d["doc"] for d in call("list_shipped_drivers")}
             assert {"elliptec", "scpi_frequency_generator"} <= set(names)
             assert names["elliptec"] and "Elliptec" in names["elliptec"]
-            assert call("install_shipped_driver", "elliptec") == "devices/elliptec.py"
-            mine = workspace / "devices" / "elliptec.py"
-            assert mine.exists()
-            mine.write_text(mine.read_text() + "\n# the lab's change\n")
-            assert call("install_shipped_driver", "elliptec") == "devices/elliptec.py"  # never overwritten
-            assert "the lab's change" in mine.read_text()
+            schema = call("describe_device_file", "shipped:elliptec")
+            assert schema.get("class") == "Elliptec" or schema.get("name") == "Elliptec" or "Elliptec" in str(schema)
+            call("add_device", "stages", {"file": "shipped:elliptec", "config": {"simulate": True}})
+            assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"]["file"] == "shipped:elliptec"
+            assert not (workspace / "devices").exists()  # nothing was copied
+            lab.stages.wait_ready(60)
+            assert call("get_devices")["stages"]["file_missing"] is False
             try:
-                call("install_shipped_driver", "../evil")
-                raise AssertionError("a name outside the list must be refused")
+                call("add_device", "bad", {"file": "shipped:nothing_here"})
+                raise AssertionError("an unknown shipped driver must be refused")
             except Exception as e:
                 assert "no shipped driver" in str(e)
-            assert any(f["file"] == "devices/elliptec.py" for f in call("list_device_files"))
+            own = call("customize_shipped_driver", "stages")
+            assert own == "devices/elliptec.py" and (workspace / "devices" / "elliptec.py").exists()
+            assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"]["file"] == "devices/elliptec.py"
+            lab.stages.wait_ready(60)
     finally:
         stop_server(process, log, workspace, url)

@@ -279,12 +279,12 @@ public sealed class ControlHub(
 	[HubMethodName("list_shipped_drivers")]
 	public List<Dictionary<string, object?>> ListShippedDrivers() => catalog.ListShipped();
 
-	/// <summary>Copies a shipped driver into the workspace's devices/ (if not there yet) and returns the file.</summary>
+	/// <summary>The device gets its own copy of the shipped driver it uses (to change it) and uses that; returns the new file.</summary>
 	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("install_shipped_driver")]
-	public string InstallShippedDriver(string name)
+	[HubMethodName("customize_shipped_driver")]
+	public async Task<string> CustomizeShippedDriver(string device)
 	{
-		try { return catalog.InstallShipped(name); }
+		try { return await catalog.CustomizeAsync(device); }
 		catch (Exception e) when (e is ArgumentException or IOException) { throw DeviceFileError(e); }
 	}
 

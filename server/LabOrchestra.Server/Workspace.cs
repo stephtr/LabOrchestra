@@ -36,6 +36,15 @@ public sealed partial class Workspace : IDisposable
 	private ILogger? _log;
 
 	public string Path { get; }
+
+	/// <summary>The prefix of a "file" that is a Python driver shipped with LabOrchestra (<c>shipped:elliptec</c>): no file in the workspace, so a LabOrchestra update fixes it.</summary>
+	public const string ShippedPrefix = "shipped:";
+
+	/// <summary>The full path of a device's Python file: relative to the workspace, or a shipped driver in <c>python-drivers/</c> next to the server.</summary>
+	public static string ResolveFile(string workspaceFolder, string file) =>
+		file.StartsWith(ShippedPrefix, StringComparison.Ordinal)
+			? System.IO.Path.Combine(AppContext.BaseDirectory, "python-drivers", System.IO.Path.GetFileName(file[ShippedPrefix.Length..]) + ".py")
+			: System.IO.Path.GetFullPath(file, workspaceFolder);
 	public IReadOnlyDictionary<string, DeviceConfig> Devices { get; private set; }
 	public event Action? Changed;
 	/// <summary>The device list was changed through <see cref="Update"/> (the UI, a script), not by editing the file: nothing needs reloading, but those who care (the widgets of packages) can look again.</summary>
