@@ -135,6 +135,14 @@ def test_without_reloading_a_new_plugin_is_loaded_but_a_changed_one_waits_for_a_
         print(stop_server(process, log, workspace, url))
 
 
+def _error(fn):
+    try:
+        fn()
+    except Exception as e:
+        return str(e)
+    return None
+
+
 def test_a_new_plugin_project_builds_and_its_driver_is_there_at_once(built, tmp_path):
     workspace, data = tmp_path / "ws", tmp_path / "data"
     workspace.mkdir()
@@ -169,5 +177,17 @@ def test_a_new_plugin_project_builds_and_its_driver_is_there_at_once(built, tmp_
             assert lab.camera.state["simulated"] is True
             lab.camera.set_value(2.5)
             assert lab.camera.state["value"] == pytest.approx(2.5, abs=0.1)
+            actions = {a["name"]: a for a in lab.camera.schema["actions"]}  # the /// comments of the scaffold are the descriptions (the project writes the XML file)
+            assert "long action" in actions["ramp"]["doc"] and "Interrupts a running ramp" in actions["stop_ramp"]["doc"], actions
+            assert "{" not in lab.camera.schema["doc"] and lab.camera.schema["doc"].startswith("SmarActCamera")
+            import threading
+
+            result = []
+            thread = threading.Thread(target=lambda: result.append(_error(lambda: lab.camera.ramp(1000.0, 5.0))))  # the example action can be interrupted by another
+            thread.start()
+            wait_for(lambda: lab.camera.state["value"] > 3.0 and lab.camera.state["value"] != 1000.0, 20, "the ramp to move")
+            lab.camera.stop_ramp()
+            thread.join(10)
+            assert result and "was stopped" in result[0], result
     finally:
         print(stop_server(process, log, workspace, url))

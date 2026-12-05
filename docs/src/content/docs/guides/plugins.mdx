@@ -33,7 +33,7 @@ public class Camera : Device<CameraOptions, CameraState>
 }
 ```
 
-Options and state are public properties; on the wire they are snake_case (`Exposure` becomes `exposure`). `Update(s => ...)` changes the state under a lock and publishes it.
+Options and state are public properties; on the wire they are snake_case (`Exposure` becomes `exposure`). `Update(s => ...)` changes the state under a lock and publishes it. A `/// <summary>` comment on an action is its description in the dashboard and in MCP (the project file writes the XML file next to the DLL). Override `SaveSettings()` and `LoadSettings(...)` for values that must survive a restart. Making the project needs the passphrase of the server (an MCP token is refused), and the scaffolded action `Ramp` shows how a long action can be interrupted by another one. The guide for AI assistants (`get_docs` topic `plugin`) has a complete example.
 
 ## Build and load
 

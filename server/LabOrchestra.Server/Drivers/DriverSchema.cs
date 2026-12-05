@@ -78,7 +78,7 @@ public static class DriverSchema
 		var actions = Actions(driver).Values.OrderBy(a => a.Name).Select(a => (object?)new Dictionary<string, object?>
 		{
 			["name"] = a.Name,
-			["doc"] = null,
+			["doc"] = XmlDocs.Method(a.Method),
 			["params"] = a.Parameters.Select(p => (object?)new Dictionary<string, object?>
 			{
 				["name"] = Wire.Name(p.Name!),
@@ -91,7 +91,7 @@ public static class DriverSchema
 		{
 			["id"] = id,
 			["class"] = driver.Name,
-			["doc"] = driver.GetCustomAttribute<DriverAttribute>()?.Description,
+			["doc"] = driver.GetCustomAttribute<DriverAttribute>()?.Description ?? XmlDocs.Type(driver),
 			["widget"] = driver.GetCustomAttribute<DriverAttribute>()?.Widget,
 			["kind"] = "device",
 			["laborchestra_version"] = typeof(Device).Assembly.GetName().Version?.ToString(3),

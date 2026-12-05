@@ -12,6 +12,9 @@
 		<OutputPath>$(MSBuildProjectDirectory)/../../plugins/</OutputPath>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<GenerateDependencyFile>true</GenerateDependencyFile>
+		<!-- the XML file next to the dll: the /// comments of actions become their descriptions in the dashboard and in MCP -->
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+		<NoWarn>$(NoWarn);CS1591</NoWarn>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -21,7 +24,6 @@
 		<PackageReference Include="LabOrchestra.Sdk" Version="{{sdk_version}}">
 			<ExcludeAssets>runtime</ExcludeAssets>
 		</PackageReference>
-		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="{{logging_version}}" />
 	</ItemGroup>
 
 </Project>

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LabOrchestra.Sdk;
 
 namespace {{name}}Plugin;
@@ -21,6 +22,9 @@ public sealed class State
 [Driver("{{driver}}", Description = "{{name}}: a starting point (simulated until it is filled in)")]
 public sealed class {{name}}Device : Device<Options, State>
 {
+	readonly object _rampLock = new();
+	CancellationTokenSource? _ramp;
+
 	/// <summary>Called when the device starts. Open the connection here; an exception shows up as the device's error (and it is tried again).</summary>
 	public override Task ConnectAsync(CancellationToken cancel)
 	{
@@ -38,6 +42,30 @@ public sealed class {{name}}Device : Device<Options, State>
 		Update(s => s.Value = value);
 	}
 
+	/// <summary>A long action: it returns when it is done, and another action can interrupt it (the interrupted caller gets the error). Actions
+	/// run in parallel, so a stop can reach the device in the middle of a move.</summary>
+	[Action]
+	public async Task Ramp(double target, double ratePerSecond)
+	{
+		var cts = new CancellationTokenSource();
+		lock (_rampLock) { _ramp?.Cancel(); _ramp = cts; }
+		try
+		{
+			while (State.Value != target)
+			{
+				await Task.Delay(100, cts.Token);
+				var step = ratePerSecond / 10;
+				Update(s => s.Value = Math.Abs(target - s.Value) <= step ? target : s.Value + Math.Sign(target - s.Value) * step);
+			}
+		}
+		catch (OperationCanceledException) when (cts.IsCancellationRequested) { throw new InvalidOperationException($"the ramp was stopped before it reached {target}"); }
+		finally { lock (_rampLock) { if (_ramp == cts) _ramp = null; } }
+	}
+
+	/// <summary>Interrupts a running ramp; the value stays where it is.</summary>
+	[Action]
+	public void StopRamp() { lock (_rampLock) { _ramp?.Cancel(); } }
+
 	/// <summary>The loop of the device: runs until it is stopped (cancel). Read the instrument here and put the results into the state.</summary>
 	public override async Task RunAsync(CancellationToken cancel)
 	{
@@ -52,6 +80,15 @@ public sealed class {{name}}Device : Device<Options, State>
 			}
 		}
 		catch (OperationCanceledException) { }
+	}
+
+	/// <summary>What must survive a restart of the device, the server or the computer (JSON, snake_case); never an output that is switched on.</summary>
+	public override object? SaveSettings() => new { value = State.Value };
+
+	/// <summary>Applies what SaveSettings returned, after ConnectAsync and before RunAsync. It comes from a file: check it like any input.</summary>
+	public override void LoadSettings(JsonElement saved)
+	{
+		if (saved.TryGetProperty("value", out var v) && v.TryGetDouble(out var value)) Update(s => s.Value = value);
 	}
 
 	/// <summary>Release the hardware (after RunAsync ended).</summary>

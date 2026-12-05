@@ -199,7 +199,13 @@ class Hub:
                     self._connected.set()
                     return
                 if e.response.status_code in (401, 403):
-                    self.fatal = AuthError(f"The server rejected the token (HTTP {e.response.status_code})")
+                    code = e.response.status_code
+                    why = (
+                        "no token was given, or it is wrong: use the passphrase of the server (or a token made for this purpose)"
+                        if code == 401
+                        else "this token is valid but its role may not do this (an MCP token works only for the /mcp endpoint; scripts, scaffolding and management need the passphrase)"
+                    )
+                    self.fatal = AuthError(f"The server rejected the token (HTTP {code}): {why}")
                     self._connected.set()
                     return
                 log.warning("Connection failed: %s", e)

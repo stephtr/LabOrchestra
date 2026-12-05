@@ -12,7 +12,7 @@ def blocks(text: str, lang: str):
 
 
 def test_every_topic_has_a_description():
-    assert {p.stem for p in TOPICS} == {"overview", "device", "profiles", "service", "procedure", "widget", "script"}
+    assert {p.stem for p in TOPICS} == {"overview", "device", "profiles", "service", "procedure", "widget", "script", "plugin"}
     for p in TOPICS:
         assert re.match(r"---\ndescription: .+\n---\n", p.read_text()), p
 
@@ -38,3 +38,22 @@ def test_device_and_service_examples_load_as_classes(tmp_path):
         from laborchestra import Device, Service
         classes = [v for v in vars(module).values() if isinstance(v, type) and issubclass(v, (Device, Service)) and v not in (Device, Service)]
         assert len(classes) == 1, topic
+
+
+def test_the_csharp_example_of_the_plugin_guide_builds(tmp_path):
+    """The example in docs/ai/plugin.md is a real driver: it compiles against the SDK of this repository and the server takes it."""
+    import subprocess
+
+    from helpers import DOTNET
+
+    (code,) = blocks((ROOT / "docs" / "ai" / "plugin.md").read_text(), "csharp")
+    (tmp_path / "Device.cs").write_text(code)
+    sdk = ROOT / "server" / "LabOrchestra.Sdk" / "LabOrchestra.Sdk.csproj"
+    (tmp_path / "CryoController.csproj").write_text(
+        f"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+<GenerateDocumentationFile>true</GenerateDocumentationFile><TreatWarningsAsErrors>false</TreatWarningsAsErrors><NoWarn>$(NoWarn);CS1591</NoWarn></PropertyGroup>
+<ItemGroup><ProjectReference Include="{sdk}" /></ItemGroup></Project>"""
+    )
+    done = subprocess.run([DOTNET, "build", str(tmp_path), "-v", "q", "--nologo", "-nodeReuse:false", "--disable-build-servers"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "warning CS" not in done.stdout.replace("CS1591", ""), done.stdout

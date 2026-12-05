@@ -13,7 +13,8 @@ LabOrchestra is a server that runs the instruments of a lab, a dashboard in the 
 | a background service | `services/<id>.py`, registered in `devices.json` |
 | a procedure | `procedures/<name>.py` |
 | a dashboard widget | `widgets/<name>.tsx` |
-| the devices and their options | `devices.json` (`{"devices": {"<id>": {"file": "devices/x.py", "config": {...}}}}`) |
+| a C# plugin (a driver that runs inside the server) | project in `plugin_src/<Name>/` (made by `laborchestra new plugin`), built into `plugins/`; see the skill `laborchestra-plugin` |
+| the devices and their options | `devices.json` (`{"devices": {"<id>": {"file": "devices/x.py", "config": {...}}}}`; a C# driver has `"driver": "<name>"` instead of `file`) |
 | saved parameters of procedures | `presets.json` |
 | dashboard layouts | `views/<id>.json` (written by the dashboard; do not edit by hand) |
 
@@ -56,4 +57,4 @@ Arguments are named as shown; lists are lists (`args` is the **positional** argu
 
 ## Topics
 
-The details are in the skills of the same name: `laborchestra-device`, `laborchestra-profiles`, `laborchestra-service`, `laborchestra-procedure`, `laborchestra-widget`, `laborchestra-script`. (A client that cannot read files gets the same texts from the MCP tool `get_docs`.)
+The details are in the skills of the same name: `laborchestra-device`, `laborchestra-profiles`, `laborchestra-service`, `laborchestra-procedure`, `laborchestra-widget`, `laborchestra-script`, `laborchestra-plugin`. (A client that cannot read files gets the same texts from the MCP tool `get_docs`.)
