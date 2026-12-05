@@ -259,7 +259,7 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 									</optgroup>
 									{notCopied.length > 0 && (
 										<optgroup label="Python drivers that come with LabOrchestra (copied into devices/)">
-											{notCopied.map((s) => <option key={s.name} value={`shipped:${s.name}`} title={s.doc ?? undefined}>{s.name}{s.doc ? `  (${s.doc})` : ''}</option>)}
+											{notCopied.map((s) => <option key={s.name} value={`shipped:${s.name}`} title={s.doc ?? undefined}>{s.name}</option>)}
 										</optgroup>
 									)}
 									<optgroup label="Drivers of the server and its plugins (C#)">
