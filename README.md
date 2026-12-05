@@ -15,7 +15,7 @@
   <img alt="The LabOrchestra dashboard in a browser, here with simulated instruments" src="docs/src/assets/screenshots/dashboard-light.webp">
 </picture>
 
-> **Status: early alpha.** LabOrchestra has been rewritten and is being opened up. It runs the author's lab, but breaking changes will happen until 1.0. The user documentation (getting started, guides, reference) is written and lives in [`docs/`](docs/); it will be published at laborchestra.com/docs with the first public release. Until then, start with [Getting started](docs/src/content/docs/getting-started/install.mdx), the [device contract](docs/src/content/docs/concepts/device-contract.md) and [DEVELOPMENT.md](DEVELOPMENT.md) (building from source).
+> **Status: early alpha.** LabOrchestra has been rewritten and is being opened up. It runs the author's lab, but breaking changes will happen until 1.0. The user documentation (getting started, guides, reference) is at **[laborchestra.com/docs](https://laborchestra.com/docs)** and its source lives in [`docs/`](docs/). Start with [Getting started](docs/src/content/docs/getting-started/install.mdx), the [device contract](docs/src/content/docs/concepts/device-contract.md) and [DEVELOPMENT.md](DEVELOPMENT.md) (building from source). The oscilloscope acquires **continuously** (a stream with live FFT); triggered acquisition is planned.
 
 ---
 
@@ -101,7 +101,7 @@ From another computer, give the address and the passphrase: `laborchestra.connec
 | `server/` | C# server, `LabOrchestra.Sdk`, built-in plugins (oscilloscopes, Picoscope) |
 | `client/` | Dashboard (Vite, React, Tailwind) and the widget SDK |
 | `python/` | The `laborchestra` package: device SDK, worker, scripts, CLI, MCP bridge, tests |
-| `drivers/` | First-party Python drivers (Elliptec, Thorlabs polarimeter, RS SMA100B, Pfeiffer, SmarAct, ...) |
+| `drivers/` | First-party Python drivers (Elliptec, Thorlabs polarimeter, RS SMA100B, Pfeiffer, SmarAct, ...), used in place by a device as `shipped:<name>` |
 | `desktop/` | Tray app and updater |
 | `packaging/` | Release packages, Windows installer, signing tool, tests |
 | `templates/` | Templates for new devices, services and widgets |
@@ -112,7 +112,7 @@ From another computer, give the address and the passphrase: `laborchestra.connec
 
 ## Roadmap
 
-Near term: parity with the old dashboard (voltage outputs, lock buttons), a week of real measurements in the author's lab, and the first public release (signed installers, notarization, checks in more browsers). Later: a catalog of installable device packages, camera support (GenICam), an AI-assisted lab notebook. The detailed list is in [CLAUDE.md](CLAUDE.md) ("To do") and [REWRITE.md](REWRITE.md).
+Near term: parity with the old dashboard (voltage outputs, lock buttons), a week of real measurements in the author's lab, and the first public release (signed installers, notarization, checks in more browsers). Later: triggered oscilloscope acquisition, a catalog of installable device packages, camera support (GenICam), an AI-assisted lab notebook. The detailed list is in [CLAUDE.md](CLAUDE.md) ("To do") and [REWRITE.md](REWRITE.md).
 
 ## Contributing
 
