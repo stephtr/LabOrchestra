@@ -71,11 +71,18 @@ def test_the_connection_decides_the_options_and_none_gives_a_clean_file(server):
         device.wait_ready(60)
         names = {o["name"] for o in device.schema["config"]}
         assert options <= names and not ({"port", "baudrate", "host", "tcp_port", "resource"} - options) & names
-    hints = {"serial": "Serial(self.port", "tcp": "Scpi(Tcp(self.host", "visa": "Scpi(Visa(self.resource"}
+    hints = {"serial": "Serial(self.port", "tcp": "Tcp(self.host, self.tcp_port).open()", "visa": "Visa(self.resource).open()"}
+    dependencies = {"serial": '"pyserial"', "visa": '"pyvisa"'}
     for connection in ("none", "serial", "tcp", "visa"):
         text = (workspace / "devices" / f"via_{connection}.py").read_text()
         assert "{{" not in text
-        assert all(hint in text for hint in ([hints[connection]] if connection in hints else [])) and ("laborchestra.transport" in text) == (connection != "none")
+        if connection == "none":  # nothing of a transport, the template's own TODO stays
+            assert "laborchestra.transport" not in text and "# /// script" not in text and "TODO: open the connection" in text and "def close" not in text
+            continue
+        assert hints[connection] in text and "from laborchestra.transport import" in text  # real code, not a comment
+        assert "TODO: open the connection" not in text and "def close(self)" in text
+        assert ("# dependencies = [" + dependencies[connection] + "]" in text) if connection in dependencies else "# dependencies" not in text
+        compile(text, f"via_{connection}.py", "exec")
     assert "\n\n\n    " not in (workspace / "devices" / "via_none.py").read_text()  # no gap inside the class where the options would be
 
 

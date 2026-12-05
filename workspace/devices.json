@@ -49,10 +49,6 @@
 					"Turbo 2"
 				]
 			}
-		},
-		"test": {
-			"file": "devices/test.py",
-			"description": "New blank device, running on simulated values until its code is written"
 		}
 	}
 }

@@ -21,7 +21,7 @@ In this step you add a pressure gauge that runs on **simulated values**. It need
 
 1. Open the **Devices** page and click **New device…**.
 
-2. Choose **Pressure gauge**, name it `vacuum_gauge`, and set **Connection** to how your instrument is connected (here: serial port).
+2. Choose **Pressure gauge**, name it `vacuum_gauge`, and set **Connection** to how your instrument is connected (here: serial port; the choices are Serial port, Network (TCP), VISA and Other). For a serial port, TCP or VISA the new file already has the code that opens it (with `laborchestra.transport`) and its dependencies; it runs on simulated values until you set `simulate` to `False`.
 
    <Shot name="new-device" alt="The dialog New device with four kinds (Blank device, RF / signal generator, Motorized stage, Pressure gauge), the name vacuum_gauge and the connection Serial port." />
 

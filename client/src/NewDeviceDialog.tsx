@@ -5,7 +5,7 @@ import { api, PythonInfo, Scaffolded, TemplateInfo } from './api';
 
 const SNAKE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 const CONNECTIONS = [
-	['none', 'None (software only)'],
+	['none', 'Other'],
 	['serial', 'Serial port'],
 	['tcp', 'Network (TCP)'],
 	['visa', 'VISA'],

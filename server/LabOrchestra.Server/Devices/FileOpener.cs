@@ -45,13 +45,18 @@ public sealed class FileOpener(Workspace workspace, IConfiguration config, ILogg
 	private (string Program, string[] Arguments) Edit(string full)
 	{
 		var editor = config["editor"];
-		if (!string.IsNullOrWhiteSpace(editor)) return (editor, [full]);
+		// VS Code and its relatives open the whole workspace (so that the explorer, the git view and the debug configurations are there) with the file
+		// selected: `code <workspace> --goto <file>`. Any other editor gets the file.
+		if (!string.IsNullOrWhiteSpace(editor)) return (editor, IsVsCodeLike(editor) ? [Path.GetFullPath(workspace.Path), "--goto", full] : [full]);
 		var code = OperatingSystem.IsWindows() ? "code.cmd" : "code";
-		if (OnPath(code)) return (code, [Path.GetDirectoryName(full)!, "--goto", full]); // the workspace folder, with the file in it
+		if (OnPath(code)) return (code, [Path.GetFullPath(workspace.Path), "--goto", full]);
 		if (OperatingSystem.IsMacOS()) return ("open", [full]);
 		if (OperatingSystem.IsWindows()) return ("cmd", ["/c", "start", "", full]);
 		return ("xdg-open", [full]);
 	}
+
+	private static bool IsVsCodeLike(string editor) =>
+		Path.GetFileNameWithoutExtension(editor).ToLowerInvariant() is "code" or "code-insiders" or "codium" or "cursor" or "windsurf";
 
 	private static bool OnPath(string program) =>
 		(Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Any(d => d.Length > 0 && File.Exists(Path.Combine(d, program)));

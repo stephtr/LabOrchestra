@@ -19,14 +19,32 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		["visa"] = "    resource: str = \"\"  # VISA resource name, e.g. \"TCPIP0::192.168.0.10::INSTR\"\n",
 	};
 
-	/// <summary>Lines for the place in <c>connect</c> where the connection is opened (the template's <c>{{connection_hint}}</c>): how to use
-	/// <c>laborchestra.transport</c> for this kind of connection. Comments, so that the file stays a runnable simulation.</summary>
-	private static readonly Dictionary<string, string> ConnectionHints = new()
+	/// <summary>What a connection puts into a new device (the template's placeholders): the dependencies of its PEP 723 header, the import, the lines
+	/// in <c>connect</c> that open it (inside <c>if not self.simulate</c>, replacing the template's "TODO: open the connection"), and a <c>close</c>.
+	/// The transports are <c>laborchestra.transport</c>: a lost link raises <c>ConnectionLost</c> / <c>TransportTimeout</c>, which make the device
+	/// offline and reconnect it by itself.</summary>
+	private sealed record ConnectionCode(string[] Dependencies, string Import, string Connect, string Close);
+
+	private const string CloseTransport = "    def close(self):\n        if getattr(self, \"transport\", None):\n            self.transport.close()\n";
+
+	private static readonly Dictionary<string, ConnectionCode> ConnectionCodes = new()
 	{
-		["none"] = "",
-		["serial"] = "            # from laborchestra.transport import Serial\n            # self.transport = Serial(self.port, self.baudrate, termination=\"\\r\").open()\n            # reply = self.transport.query(\"ID?\")   # TransportTimeout / ConnectionLost are what a lost cable raises\n",
-		["tcp"] = "            # from laborchestra.transport import Scpi, Tcp\n            # self.scpi = Scpi(Tcp(self.host, self.tcp_port)).open()\n            # self.state[\"identity\"] = self.scpi.idn()   # query(), query_float(), write(), check_errors()\n",
-		["visa"] = "            # from laborchestra.transport import Scpi, Visa   (add \"pyvisa\" to the dependencies in the header)\n            # self.scpi = Scpi(Visa(self.resource)).open()\n            # self.state[\"identity\"] = self.scpi.idn()\n",
+		["none"] = new([], "", "", ""),
+		["serial"] = new(["pyserial"], "from laborchestra.transport import Serial\n",
+			"            if not self.port:\n                raise ValueError(\"Set the option 'port' (e.g. COM3 or /dev/ttyUSB0), or 'simulate' to run without hardware\")\n" +
+			"            self.transport = Serial(self.port, self.baudrate, termination=\"\\r\").open()  # TODO: the termination and the timeout of your instrument\n" +
+			"            # TODO: self.transport.query(\"ID?\") asks and returns the reply line; write() only sends. A cable that is pulled raises ConnectionLost: the\n" +
+			"            # device goes offline and connects again by itself.\n", CloseTransport),
+		["tcp"] = new([], "from laborchestra.transport import Scpi, Tcp\n",
+			"            if not self.host:\n                raise ValueError(\"Set the option 'host' (address of the instrument), or 'simulate' to run without hardware\")\n" +
+			"            self.transport = Tcp(self.host, self.tcp_port).open()\n" +
+			"            self.scpi = Scpi(self.transport)\n" +
+			"            self.state[\"identity\"] = self.scpi.idn()  # TODO: query_float(\"...\"), write(\"...\"), check_errors(); an unreachable instrument makes the device offline\n", CloseTransport),
+		["visa"] = new(["pyvisa"], "from laborchestra.transport import Scpi, Visa\n",
+			"            if not self.resource:\n                raise ValueError(\"Set the option 'resource' (VISA resource name), or 'simulate' to run without hardware\")\n" +
+			"            self.transport = Visa(self.resource).open()\n" +
+			"            self.scpi = Scpi(self.transport)\n" +
+			"            self.state[\"identity\"] = self.scpi.idn()  # TODO: query_float(\"...\"), write(\"...\"), check_errors(); an unreachable instrument makes the device offline\n", CloseTransport),
 	};
 
 	[GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
@@ -117,6 +135,17 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		.Select(t => new Dictionary<string, object?> { ["id"] = t.Id, ["title"] = t.Title, ["description"] = t.Description, ["profile"] = t.Profile, ["source"] = t.Source })
 		.ToList();
 
+	/// <summary>Fills the connection's placeholders. With a real connection the "TODO: open the connection" line that follows <c>{{connection}}</c> is replaced
+	/// by the code; without one the template's own line stays. A template of the lab's own that has no placeholder is left as it is.</summary>
+	private static string ApplyConnection(string text, ConnectionCode code)
+	{
+		var header = code.Dependencies.Length == 0 ? "" : $"# /// script\n# requires-python = \">=3.11\"\n# dependencies = [{string.Join(", ", code.Dependencies.Select(d => $"\"{d}\""))}]\n# ///\n";
+		text = text.Replace("{{header}}\n", header).Replace("{{imports}}\n", code.Import).Replace("{{close}}\n", code.Close.Length == 0 ? "" : "\n" + code.Close);
+		return code.Connect.Length == 0
+			? text.Replace("{{connection_hint}}\n", "")
+			: Regex.Replace(text, @"\{\{connection_hint\}\}\n[ ]*raise NotImplementedError\(""TODO: open the connection[^\n]*\n", _ => code.Connect);
+	}
+
 	/// <summary>Creates <c>devices/&lt;id&gt;.py</c> and the entry in devices.json; the device starts at once. Returns what was made.</summary>
 	/// <summary><paramref name="kind"/> "service" makes a background task (templates/service, file in services/): no connection, and it runs for real from the start.</summary>
 	public async Task<Dictionary<string, object?>> CreateAsync(string templateId, string id, string connection, string? python, string kind = "device")
@@ -136,7 +165,8 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		var title = char.ToUpper(id[0]) + id[1..].Replace('_', ' ');
 		var text = File.ReadAllText(template.Path).Replace("\r\n", "\n"); // a checkout on Windows has CRLF
 		text = text[(text.IndexOf('\n') + 1)..]; // the header line is not part of the device
-		text = text.Replace("{{connection_hint}}\n", ConnectionHints[connection]);
+		var code = ConnectionCodes[connection];
+		text = ApplyConnection(text, code);
 		text = text.Replace("{{options}}", options.TrimEnd('\n')).Replace("{{class_name}}", ClassName(id)).Replace("{{title}}", title).Replace("{{name}}", id);
 		text = Regex.Replace(text, @"\n{3,}(?=    (simulate|poll_s|channel_count))", "\n\n"); // no empty option block: no blank-line gap
 

@@ -1,7 +1,9 @@
 # template {"title": "Motorized stage", "description": "One or more stages (profile Positioner): rotation in degrees, linear in micrometers.", "profile": "positioner"}
+{{header}}
 """{{title}}: motorized stages, one channel each. Rotation stages are in degrees, linear stages in micrometers."""
 
 from laborchestra import Device, action
+{{imports}}
 from laborchestra.profiles import Positioner
 
 STAGES = [{"type": "rotation", "unit": "deg"}]  # TODO: one entry per stage ("linear" stages have the unit "um")
@@ -39,3 +41,4 @@ class {{class_name}}(Device):
         state["target_position"] = position
         with self.lock:  # one move at a time on the bus
             state["actual_position"] = self._move(channel, position)
+{{close}}

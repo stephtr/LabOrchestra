@@ -1,9 +1,11 @@
 # template {"title": "Blank device", "description": "A device with one value, one action and a loop. Starting point for anything."}
+{{header}}
 """{{title}}. Runs on simulated values until you write the real thing (see the TODOs)."""
 
 import random
 
 from laborchestra import Device, action
+{{imports}}
 
 
 class {{class_name}}(Device):
@@ -36,3 +38,4 @@ class {{class_name}}(Device):
             else:
                 pass  # TODO: self.state["value"] = read the instrument
             self.sleep(1.0)  # waits, but wakes up at once when the device is stopped
+{{close}}

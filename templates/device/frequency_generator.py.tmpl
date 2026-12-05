@@ -1,7 +1,9 @@
 # template {"title": "RF / signal generator", "description": "A generator with one or more outputs (profile FrequencyGenerator: frequency in Hz, power in dBm, output on/off).", "profile": "frequency_generator"}
+{{header}}
 """{{title}}: a signal generator. Frequencies are in Hz, powers in dBm."""
 
 from laborchestra import Device, action
+{{imports}}
 from laborchestra.profiles import FrequencyGenerator
 
 
@@ -50,3 +52,4 @@ class {{class_name}}(Device):
         """Switches the output on or off."""
         self._channel(channel)
         self._send(channel, is_on=is_on)
+{{close}}

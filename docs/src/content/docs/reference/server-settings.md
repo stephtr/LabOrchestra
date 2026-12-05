@@ -62,5 +62,5 @@ The server reads its settings from `config.json` in the app data folder (`%LOCAL
 | `plugin_dirs` | none | More folders with C# plugins, `;`-separated, relative to the workspace (for example the build output of a plugin you develop). Watched like the workspace's `plugins/`. |
 | `plugin_reload` | `false` | Replaces a C# plugin while the server runs when it is built again (its devices stop and start). Off by default; for developing plugins. |
 | `esbuild` | the bundled one | The `esbuild` program that builds widgets of the workspace. |
-| `editor` | VS Code, else the system's | The program that **Open in editor** starts (on the server's own computer only). |
+| `editor` | VS Code, else the system's | The program that **Open in editor** starts (on the server's own computer only). VS Code (and `code`, `codium`, `cursor`) opens the whole workspace folder with the file selected; any other program gets the file. |
 | `workspace_files` | `true` | The server keeps `.vscode/launch.json` (a debug configuration per Python device) and the guides for AI assistants (`.claude/skills/`, and `AGENTS.md` / `CLAUDE.md` when they are missing) in the workspace up to date by itself. Set to `false` to write nothing there. |

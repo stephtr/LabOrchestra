@@ -1,4 +1,5 @@
 # template {"title": "Pressure gauge", "description": "A vacuum gauge controller with one or more gauges (profile PressureSensor: pressure in mbar per channel).", "profile": "pressure_sensor"}
+{{header}}
 """{{title}}: a vacuum gauge. Pressures are in mbar; a reading that is not valid is None with a status that says why, never 0."""
 
 import math
@@ -6,6 +7,7 @@ import random
 import time
 
 from laborchestra import Device
+{{imports}}
 from laborchestra.profiles import PressureSensor
 
 
@@ -38,3 +40,4 @@ class {{class_name}}(Device):
         while self.running:
             self.state["channels"] = [{"pressure": p if s == "ok" else None, "status": s} for s, p in self._read()]
             self.sleep(self.poll_s)
+{{close}}

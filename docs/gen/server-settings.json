@@ -127,7 +127,7 @@
 	},
 	"editor": {
 		"default": "VS Code, else the system's",
-		"text": "The program that **Open in editor** starts (on the server's own computer only)."
+		"text": "The program that **Open in editor** starts (on the server's own computer only). VS Code (and `code`, `codium`, `cursor`) opens the whole workspace folder with the file selected; any other program gets the file."
 	},
 	"workspace_files": {
 		"default": "`true`",
