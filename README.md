@@ -45,10 +45,10 @@ Scientific experiments juggle many devices, each with its own program, API and q
 
 Release packages (Windows, Linux, macOS) are built by CI and published on the [GitHub releases page](https://github.com/stephtr/LabOrchestra/releases). They are self-contained: no .NET, Node or `uv` needs to be installed. Test versions are marked as pre-releases.
 
-The Python package is on PyPI (alpha):
+The Python package is on PyPI:
 
 ```bash
-pip install --pre laborchestra
+pip install laborchestra
 ```
 
 ## Build from source

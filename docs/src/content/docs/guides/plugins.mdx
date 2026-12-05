@@ -13,7 +13,7 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 Python devices run in their own process, and a call costs about 0.1 ms. That is fine for nearly everything. For an instrument that streams hundreds of megabytes per second, such as an oscilloscope, the driver runs **inside the server** as a C# plugin. It looks like any other device from the outside: options, state, actions, logs, restart after errors.
 
-Building a plugin needs the **.NET SDK** (version 11, or the one named in the README of the new project) on the computer where you build; LabOrchestra itself does not need it to run. The SDK is a `0.1.0-alpha` version: until 1.0, any minor version may break plugins that were built against an older one.
+Building a plugin needs the **.NET SDK** (version 11, or the one named in the README of the new project) on the computer where you build; LabOrchestra itself does not need it to run. The SDK is version 0.x: until 1.0, any minor version may break plugins that were built against an older one.
 
 ## Start a plugin
 
@@ -70,6 +70,6 @@ Build in debug mode and use the VS Code configuration **Attach to LabOrchestra s
 
 ## Versions
 
-The SDK has its own version. Within one major version a built plugin keeps working with the same or a newer server. A new major may need a rebuild, and LabOrchestra tells you before an update which plugins would stop working. The SDK is still `0.1.0-alpha.1`: until 1.0, any minor version may break plugins.
+The SDK has its own version. Within one major version a built plugin keeps working with the same or a newer server. A new major may need a rebuild, and LabOrchestra tells you before an update which plugins would stop working. The SDK is still 0.x: until 1.0, any minor version may break plugins.
 
 Vendor SDKs such as PicoSDK are not shipped. Your plugin should load them at runtime and report a clear device error when they are missing.

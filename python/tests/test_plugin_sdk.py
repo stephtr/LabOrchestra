@@ -123,7 +123,7 @@ def test_a_plugin_builds_against_the_nuget_package_and_loads(built, tmp_path):  
     assert done.returncode == 0, done.stdout + done.stderr
     package = next(feed.glob("LabOrchestra.Sdk.*.nupkg"))
     major, minor, _ = sdk_version()
-    assert package.name == f"LabOrchestra.Sdk.{major}.{minor}.0-alpha.1.nupkg"
+    assert package.name == f"LabOrchestra.Sdk.{major}.{minor}.0.nupkg"
     with zipfile.ZipFile(package) as z:
         names = z.namelist()
         spec = next(z.read(n).decode() for n in names if n.endswith(".nuspec"))
@@ -135,7 +135,7 @@ def test_a_plugin_builds_against_the_nuget_package_and_loads(built, tmp_path):  
     project.mkdir()
     (project / "SomeLab.Camera.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><RestoreSources>{feed};https://api.nuget.org/v3/index.json</RestoreSources></PropertyGroup>
-  <ItemGroup><PackageReference Include="LabOrchestra.Sdk" Version="{major}.{minor}.0-alpha.1" /></ItemGroup>
+  <ItemGroup><PackageReference Include="LabOrchestra.Sdk" Version="{major}.{minor}.0" /></ItemGroup>
 </Project>""")
     (project / "Camera.cs").write_text(PLUGIN)
     build(project / "SomeLab.Camera.csproj")
