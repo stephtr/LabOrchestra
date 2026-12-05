@@ -387,7 +387,6 @@ function PumpPanel({ p, channel, c, onClose, anchor }: { p: WidgetProps; channel
 				<div className="flex gap-2">
 					<Button className="!flex-1" variant={c.is_running ? 'default' : 'primary'} icon="play" data-testid="pump-start" disabled={c.is_running === true} onClick={() => run('start', channel)}>Start</Button>
 					<Button className="!flex-1" icon="stop" data-testid="pump-stop" disabled={c.is_running === false} onClick={() => run('stop', channel)}>Stop</Button>
-					<Button className="!bg-bad/15 !text-bad hover:!bg-bad/25" icon="warning" data-testid="pump-emergency" onClick={() => window.confirm('Emergency stop?') && run('emergency_stop', channel)}>Emergency stop</Button>
 				</div>
 				{error && <p role="alert" className="text-xs text-bad">{error}</p>}
 			</div>

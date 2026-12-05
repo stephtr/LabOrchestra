@@ -162,5 +162,4 @@ Each entry of `channels` (`TurboPumpChannel`):
 - `stop(channel: int)`: Switches the pump off; it runs down.
 - `set_speed(channel: int, speed: float)`: The speed the pump runs at, in Hz.
 - `set_standby(channel: int, is_standby: bool)`: Switches the reduced-speed mode on or off.
-- `emergency_stop(channel: int)`: Switches the pump off and leaves standby, without waiting for anything else.
 

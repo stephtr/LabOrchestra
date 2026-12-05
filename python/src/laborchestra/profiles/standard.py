@@ -123,10 +123,6 @@ class TurboPump(Profile):
     def set_standby(self, channel: int, is_standby: bool):
         """Switches the reduced-speed mode on or off."""
 
-    @optional
-    def emergency_stop(self, channel: int):
-        """Switches the pump off and leaves standby, without waiting for anything else."""
-
 
 class OscilloscopeChannel(TypedDict):
     channel_active: bool

@@ -236,14 +236,3 @@ class PfeifferTurboPump(Device):
     def set_standby(self, channel: int, is_standby: bool):
         """Switches the reduced-speed mode on or off."""
         self._command(channel, lambda unit: unit.set_standby(bool(is_standby)))
-
-    @action
-    def emergency_stop(self, channel: int):
-        """Switches the pump off and leaves standby."""
-
-        def stop(unit):
-            unit.set_running(False)
-            time.sleep(self.pause_s * 2)
-            unit.set_standby(False)
-
-        self._command(channel, stop)

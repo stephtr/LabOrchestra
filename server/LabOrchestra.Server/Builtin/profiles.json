@@ -381,18 +381,6 @@
   "turbo_pump": {
    "actions": [
     {
-     "doc": "Switches the pump off and leaves standby, without waiting for anything else.",
-     "name": "emergency_stop",
-     "optional": true,
-     "params": [
-      {
-       "name": "channel",
-       "required": true,
-       "type": "int"
-      }
-     ]
-    },
-    {
      "doc": "The speed the pump runs at, in Hz.",
      "name": "set_speed",
      "optional": false,

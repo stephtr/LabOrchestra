@@ -440,8 +440,8 @@ def test_turbo_pumps_run_up_and_down_and_the_state_shows_the_effect_when_the_act
     assert pumps.state["channels"][0]["power"] > 0 and pumps.state["channels"][0]["error_code"] is None
     pumps.set_standby(0, True)
     assert pumps.state["channels"][0]["is_standby"] is True
-    pumps.emergency_stop(0)
-    assert pumps.state["channels"][0]["is_running"] is False and pumps.state["channels"][0]["is_standby"] is False
+    pumps.stop(0)
+    assert pumps.state["channels"][0]["is_running"] is False
     wait_for(lambda: pumps.state["channels"][0]["actual_speed"] == 0, 10, "the pump to stand still")
 
 
