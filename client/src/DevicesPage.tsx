@@ -108,14 +108,9 @@ export function DevicesPage() {
 					<Section
 						title="Devices"
 						description="Instruments and the like: what the dashboards show."
-						actions={
-							<span className="flex gap-2">
-								<Button data-testid="add-device" variant="primary" icon="plus" onClick={() => setDialog({ id: null })}>Add existing…</Button>
-								<Button data-testid="new-device" onClick={() => setCreating('device')}>New device…</Button>
-							</span>
-						}
+						actions={<Button data-testid="add-device" variant="primary" icon="plus" onClick={() => setDialog({ id: null })}>Add device…</Button>}
 					>
-						{renderTable(deviceIds, "No devices yet. Start with “Add existing…” (a driver or a file you have), or “New device…” for a template.")}
+						{renderTable(deviceIds, "No devices yet. Start with “Add device…” (a driver or a file you have), or write a new driver under “Drivers” below.")}
 					</Section>
 					<Section
 						title="Background services"
@@ -125,7 +120,7 @@ export function DevicesPage() {
 					>
 						{renderTable(serviceIds, "No services yet. “New service…” makes one from a template.")}
 					</Section>
-					<PluginsPanel />
+					<PluginsPanel onNewPython={() => setCreating('device')} />
 					<RecordingsPanel />
 					<NetworkPanel />
 					<AiAccessPanel />

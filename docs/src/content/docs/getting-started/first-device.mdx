@@ -19,7 +19,7 @@ In this step you add a pressure gauge that runs on **simulated values**. It need
 
 <Steps>
 
-1. Open the **Devices** page and click **New device…**.
+1. Open the **Devices** page and scroll to **Drivers** and click **New Python driver…**.
 
 2. Choose **Pressure gauge**, name it `vacuum_gauge`, and set **Connection** to how your instrument is connected (here: serial port; the choices are Serial port, Network (TCP), VISA and Other). For a serial port, TCP or VISA the new file already has the code that opens it (with `laborchestra.transport`) and its dependencies; it runs on simulated values until you set `simulate` to `False`.
 
@@ -78,6 +78,6 @@ A device that cannot find its instrument shows an **error** with the reason, rat
 
 ## Devices that already exist
 
-**Add existing…** on the Devices page adds a device that has already been written: a Python file of the workspace, a Python package (for example from PyPI), or a driver built into LabOrchestra, such as the PicoScope oscilloscopes. The form for its options is generated from the device itself.
+**Add device…** on the Devices page adds a device that has already been written: a Python file of the workspace, a Python package (for example from PyPI), or a driver built into LabOrchestra, such as the PicoScope oscilloscopes. The form for its options is generated from the device itself.
 
 Next: [arrange a dashboard](/docs/getting-started/layouts/).

@@ -8,7 +8,7 @@ sources:
   - server/LabOrchestra.Server/Devices/
 ---
 
-`devices.json` in the workspace lists every device and background service. The Devices page writes it for you (**New device…**, **Add existing…**, **Change…**, **Remove…**), but it is plain JSON that you can also edit by hand or take from git. The server watches it: devices you add start, devices you remove stop, devices whose entry changed restart. A file that cannot be read is reported in the log, and the devices that run keep running.
+`devices.json` in the workspace lists every device and background service. The Devices page writes it for you (**New Python driver…**, **Add device…**, **Change…**, **Remove…**), but it is plain JSON that you can also edit by hand or take from git. The server watches it: devices you add start, devices you remove stop, devices whose entry changed restart. A file that cannot be read is reported in the log, and the devices that run keep running.
 
 ```json title="devices.json"
 {

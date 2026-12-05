@@ -6,7 +6,7 @@ import { Button } from './ui';
 
 /** The C# plugins the server has loaded (drivers that run inside it), and "New plugin…". The list looks again every few seconds: a plugin that
  *  has just been built appears by itself. */
-export function PluginsPanel() {
+export function PluginsPanel({ onNewPython }: { onNewPython: () => void }) {
 	const [plugins, setPlugins] = useState<PluginInfo[] | null>(null);
 	const [creating, setCreating] = useState(false);
 
@@ -20,10 +20,15 @@ export function PluginsPanel() {
 
 	return (
 		<Section
-			title="C# plugins"
+			title="Drivers"
 			testId="plugins"
-			description="Drivers written in C# that run inside the server: for high data rates and vendor libraries for .NET. A plugin is built code (a .dll); the server loads it as soon as it appears."
-			actions={<Button data-testid="new-plugin" onClick={() => setCreating(true)}>New plugin…</Button>}
+			description="Write a new driver: a Python file (simple, runs in its own process) or a C# plugin (runs inside the server: for high data rates and vendor libraries for .NET; built code that the server loads as soon as it appears). The list shows the loaded C# plugins."
+			actions={
+				<span className="flex gap-2">
+					<Button data-testid="new-device" variant="primary" icon="plus" onClick={onNewPython}>New Python driver…</Button>
+					<Button data-testid="new-plugin" onClick={() => setCreating(true)}>New C# plugin…</Button>
+				</span>
+			}
 		>
 			{plugins && plugins.length > 0 ? (
 				<table className={TABLE}>
@@ -39,7 +44,7 @@ export function PluginsPanel() {
 					</tbody>
 				</table>
 			) : (
-				<p className="px-4 py-3 text-sm text-muted">{plugins ? '“New plugin…” makes a project for one. Built plugins in the plugins folder of the workspace appear here.' : 'Loading…'}</p>
+				<p className="px-4 py-3 text-sm text-muted">{plugins ? '“New C# plugin…” makes a project for one. Built plugins in the plugins folder of the workspace appear here.' : 'Loading…'}</p>
 			)}
 			{creating && <NewPluginDialog onClose={() => setCreating(false)} />}
 		</Section>
