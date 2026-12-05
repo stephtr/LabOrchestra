@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace LabOrchestra.Plugins.Demo;
 
 /// <summary>A small C# device that shows the whole contract: options, state, actions (also slow and failing ones), a run loop.</summary>
-[Driver("demo_counter", Title = "Demo counter", Category = "Examples", Description = "A counter that also ticks by itself (a demonstration of C# devices).")]
+[Driver("demo_counter", Title = "Demo counter", Category = "example", Description = "A counter that also ticks by itself (a demonstration of C# devices).")]
 public sealed class DemoCounter : Device<DemoCounter.Settings, DemoCounter.Data>
 {
 	public sealed class Settings

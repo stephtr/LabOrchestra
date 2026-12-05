@@ -3,7 +3,7 @@
 # dependencies = ["pfeiffer-turbo"]
 # ///
 # title: Pfeiffer turbo pumps (TM 700 drive unit)
-# category: Vacuum
+# category: vacuum
 """Pfeiffer turbo pumps with a TM 700 drive unit, one serial port per pump (the library is `pfeiffer-turbo`).
 
 Every pump is a channel. A pump that cannot be reached does not stop the others: its channel says why (`status`), its values are

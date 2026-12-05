@@ -3,7 +3,7 @@
 # dependencies = ["smaract.ctl"]
 # ///
 # title: SmarAct MCS2 positioners
-# category: Positioners
+# category: motion
 """SmarAct positioners on an MCS2 controller (SmarAct CTL library).
 
 Positions depend on the mode of the channel: **closed-loop** µm (or degrees for a rotary axis), **scan** percent of the scan

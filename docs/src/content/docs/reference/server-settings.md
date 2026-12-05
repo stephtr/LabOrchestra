@@ -54,6 +54,7 @@ The server reads its settings from `config.json` in the app data folder (`%LOCAL
 | --- | --- | --- |
 | `abort_grace_s` | `30` | Seconds an aborted procedure has to clean up (its `finally` blocks) before it is killed. |
 | `history_interval_s` | `10` | The history of numeric state fields (traces, `lab.history`) keeps at most one value per field in this many seconds. |
+| `recording_float_interval_s` | `1` | A number that changes continuously (a position, a pressure) is written to a recording's `events.json` at most once in this many seconds per field: the first change at once, then the latest value when the time is over. Whole numbers, booleans and text are always written at once. `0` writes every change. |
 
 ## Plugins and widgets
 

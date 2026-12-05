@@ -3,7 +3,7 @@
 # dependencies = []
 # ///
 # title: RF generator over SCPI (any make)
-# category: RF generators
+# category: source
 """An RF signal generator that speaks plain SCPI over a TCP socket (port 5025): Rohde & Schwarz SMA100B/SMB100, Keysight, Anritsu and others.
 
 Commands used: ``FREQ``, ``POW``, ``OUTP`` and their queries, ``*IDN?``, ``SYST:ERR?``. The instrument is read back every `poll_s`, so

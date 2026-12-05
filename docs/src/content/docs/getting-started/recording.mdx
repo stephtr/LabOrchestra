@@ -61,6 +61,8 @@ A recording named `42 alignment` is a file and a folder:
     acq_C1.npy, acq_C2.npy  streamed data, one file per oscilloscope channel (NumPy format)
 ```
 
+A value that changes all the time, such as a position read ten times a second, is written at most once per second per field (the first change at once, then the latest value), so the file stays small. Whole numbers, switches and text are always written at once. The setting `recording_float_interval_s` changes the interval; `0` writes every change.
+
 Months later, you can still see at what pressure, laser power and detuning a measurement was taken, without having written any of it down.
 
 ## Reading recordings in Python

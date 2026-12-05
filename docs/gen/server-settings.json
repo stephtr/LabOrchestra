@@ -31,7 +31,8 @@
 		],
 		"Procedures and history": [
 			"abort_grace_s",
-			"history_interval_s"
+			"history_interval_s",
+			"recording_float_interval_s"
 		],
 		"Plugins and widgets": [
 			"plugin_dirs",
@@ -112,6 +113,10 @@
 	"history_interval_s": {
 		"default": "`10`",
 		"text": "The history of numeric state fields (traces, `lab.history`) keeps at most one value per field in this many seconds."
+	},
+	"recording_float_interval_s": {
+		"default": "`1`",
+		"text": "A number that changes continuously (a position, a pressure) is written to a recording's `events.json` at most once in this many seconds per field: the first change at once, then the latest value when the time is over. Whole numbers, booleans and text are always written at once. `0` writes every change."
 	},
 	"plugin_dirs": {
 		"default": "none",

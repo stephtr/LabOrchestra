@@ -120,7 +120,7 @@ var numbering = !bool.TryParse(config["recording_numbering"] ?? (configFile is n
 builder.Services.AddSingleton(sp => new RecordingDirectory(Path.GetFullPath(recordingsPattern), recordingsFixed, numbering, numberingFixed,
 	(name, value) => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, string> { [name] = value }),
 	dataDir, sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Recordings")));
-builder.Services.AddSingleton(sp => new RecordingService(sp.GetRequiredService<RecordingDirectory>(), sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()));
+builder.Services.AddSingleton(sp => new RecordingService(sp.GetRequiredService<RecordingDirectory>(), sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()) { ContinuousInterval = TimeSpan.FromSeconds(double.Parse(config["recording_float_interval_s"] ?? "1", System.Globalization.CultureInfo.InvariantCulture)) });
 builder.Services.AddSingleton(sp => new WorkerGuard(dataDir, sp.GetRequiredService<ILogger<WorkerGuard>>()));
 builder.Services.AddSingleton<WorkerSupervisor>();
 builder.Services.AddSingleton<EditorSessions>();

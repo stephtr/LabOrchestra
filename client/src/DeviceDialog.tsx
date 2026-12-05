@@ -4,6 +4,15 @@ import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver
 import { Param, Schema } from './store';
 
 type OptionValue = { text: string; checked: boolean; touched: boolean; secret: string | null };
+/** The short words a driver names as its `category`, in the order of the list, with the name shown. Another word gets a group of its own (its words capitalized). */
+const CATEGORIES: [string, string][] = [
+	['oscilloscope', 'Oscilloscopes and digitizers'], ['source', 'Signal sources'], ['optics', 'Lasers and optics'], ['imaging', 'Cameras and spectrometers'],
+	['motion', 'Positioners and motion'], ['vacuum', 'Vacuum'], ['environment', 'Temperature and environment'], ['electrical', 'Electrical measurement'],
+	['power', 'Power supplies and magnets'], ['io', 'Digital I/O and infrastructure'], ['other', 'Other'], ['example', 'Examples'],
+];
+const CATEGORY_ORDER = CATEGORIES.map(([key]) => key);
+const categoryLabel = (key: string) => CATEGORIES.find(([k]) => k === key)?.[1] ?? key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
 const SNAKE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 
 const secretName = (v: unknown): string | null =>
@@ -220,13 +229,14 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 	const instrumentGroups = (() => {
 		const groups = new Map<string, { value: string; title: string; doc: string | null }[]>();
 		const add = (category: string | null | undefined, value: string, title: string | null | undefined, name: string, doc: string | null) => {
-			const key = category ?? 'Other';
+			const key = (category ?? 'other').trim().toLowerCase().replace(/[\s-]+/g, '_');
 			groups.set(key, [...(groups.get(key) ?? []), { value, title: title ?? name, doc }]);
 		};
 		for (const s of shipped) add(s.category, `file:shipped:${s.name}`, s.title, s.name, s.doc);
 		for (const d of drivers) add(d.category, `driver:${d.driver}`, d.title, d.driver, d.doc);
-		return [...groups.entries()].sort(([a], [b]) => Number(a === 'Examples') - Number(b === 'Examples') || Number(a === 'Other') - Number(b === 'Other') || a.localeCompare(b))
-			.map(([c, items]) => [c, items.sort((x, y) => x.title.localeCompare(y.title))] as const);
+		const rank = (key: string) => { const i = CATEGORY_ORDER.indexOf(key); return key === 'example' ? 1001 : key === 'other' ? 1000 : i < 0 ? 500 : i; };
+		return [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+			.map(([key, items]) => [categoryLabel(key), items.sort((x, y) => x.title.localeCompare(y.title))] as const);
 	})();
 	const shownKind = kind === 'file' || kind === 'driver' ? 'device' : kind;
 	/** The choice in the one list: `file:devices/x.py` or `driver:name`. */

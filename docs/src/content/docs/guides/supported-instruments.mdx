@@ -12,15 +12,15 @@ These are the drivers written so far. They come from the lab where LabOrchestra 
 
 | Instrument | Category | Driver | Needs |
 | --- | --- | --- | --- |
-| Thorlabs Elliptec stages (rotation, linear, slider) | Positioners | Python, `shipped:elliptec` | serial port |
-| SmarAct MCS2 positioners | Positioners | Python, `shipped:smaract` | SmarAct CTL library |
-| Pfeiffer vacuum gauge controller (TPG 36x) | Vacuum | Python, `shipped:pfeiffer_pressure` | serial port |
-| Pfeiffer turbo pumps (TM 700 drive unit) | Vacuum | Python, `shipped:pfeiffer_turbo_pump` | serial port per pump |
-| Rohde & Schwarz SMA100B | RF generators | Python, `shipped:rs_sma100b` | network (HiSLIP) |
-| Any RF generator that speaks SCPI over TCP | RF generators | Python, `shipped:scpi_frequency_generator` | network, port 5025 |
-| Thorlabs PAX polarimeter | Polarimeters | Python, `shipped:thorlabs_polarimeter` | VISA |
-| PicoScope 4000a and 5000a series | Oscilloscopes | C# plugin, `picoscope_4000a`, `picoscope_5000a` | PicoSDK, installed by you |
-| Simulated oscilloscope | Oscilloscopes | C# plugin, `simulated_oscilloscope` | nothing |
+| Thorlabs Elliptec stages (rotation, linear, slider) | `motion` | Python, `shipped:elliptec` | serial port |
+| SmarAct MCS2 positioners | `motion` | Python, `shipped:smaract` | SmarAct CTL library |
+| Pfeiffer vacuum gauge controller (TPG 36x) | `vacuum` | Python, `shipped:pfeiffer_pressure` | serial port |
+| Pfeiffer turbo pumps (TM 700 drive unit) | `vacuum` | Python, `shipped:pfeiffer_turbo_pump` | serial port per pump |
+| Rohde & Schwarz SMA100B | `source` | Python, `shipped:rs_sma100b` | network (HiSLIP) |
+| Any RF generator that speaks SCPI over TCP | `source` | Python, `shipped:scpi_frequency_generator` | network, port 5025 |
+| Thorlabs PAX polarimeter | `optics` | Python, `shipped:thorlabs_polarimeter` | VISA |
+| PicoScope 4000a and 5000a series | `oscilloscope` | C# plugin, `picoscope_4000a`, `picoscope_5000a` | PicoSDK, installed by you |
+| Simulated oscilloscope | `oscilloscope` | C# plugin, `simulated_oscilloscope` | nothing |
 
 Every Python driver has the option `simulate`, so you can build a dashboard before the instrument is connected. Vendor SDKs are not shipped: you install them yourself. The oscilloscope acquires continuously; triggered acquisition is planned.
 

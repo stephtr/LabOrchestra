@@ -258,27 +258,72 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 	}
 
 	// -------------------------------------------------------------------------------------
+	/// <summary>How often a continuously changing number (a position, a pressure: a floating-point value) is written to the events file, per field:
+	/// the first change at once, later ones only the latest value once the interval is over. A reading that changes in its last digit ten times a
+	/// second would otherwise fill the file. Whole numbers, booleans, text and everything else are always written at once. Zero writes every change.</summary>
+	public TimeSpan ContinuousInterval { get; set; } = TimeSpan.FromSeconds(1);
+
 	private async Task WriteEvents(Active active)
 	{
 		var reader = active.Queue.Reader;
+		var last = new Dictionary<(string Device, string Key), DateTimeOffset>();
+		var pending = new Dictionary<(string Device, string Key), (object? Value, string By)>();
+		void Write(DateTimeOffset time, string device, string by, Dictionary<string, object?> data)
+		{
+			var line = new Dictionary<string, object?>
+			{
+				["t"] = Math.Round((time - active.Start).TotalSeconds, 6),
+				["device"] = device,
+				["by"] = by,
+			};
+			foreach (var (key, value) in data) line[key] = value;
+			active.Events.Write((Interlocked.Read(ref active.Count) == 0 ? "" : ",") + JsonSerializer.Serialize(line, Json) + "\n");
+			Interlocked.Increment(ref active.Count);
+		}
+		void FlushPending(bool all)
+		{
+			var now = DateTimeOffset.UtcNow;
+			foreach (var group in pending.Where(p => all || now - last[p.Key] >= ContinuousInterval).GroupBy(p => (p.Key.Device, p.Value.By)).ToList())
+			{
+				Write(now, group.Key.Device, group.Key.By, new() { ["set"] = group.ToDictionary(p => p.Key.Key, p => p.Value.Value) });
+				foreach (var p in group) { pending.Remove(p.Key); last[p.Key] = now; }
+			}
+		}
 		try
 		{
-			while (await reader.WaitToReadAsync())
+			var wait = reader.WaitToReadAsync().AsTask();
+			while (true)
 			{
+				if (pending.Count > 0)
+				{
+					var due = pending.Keys.Min(k => last[k]) + ContinuousInterval - DateTimeOffset.UtcNow;
+					if (await Task.WhenAny(wait, Task.Delay(due > TimeSpan.Zero ? due : TimeSpan.Zero)) != wait) { FlushPending(false); active.Events.Flush(); continue; }
+				}
+				if (!await wait) break;
 				while (reader.TryRead(out var e))
 				{
-					var line = new Dictionary<string, object?>
+					var data = e.Data;
+					if (ContinuousInterval > TimeSpan.Zero && e.Kind == "patch" && data.TryGetValue("set", out var set) && set is Dictionary<string, object?> values)
 					{
-						["t"] = Math.Round((e.Time - active.Start).TotalSeconds, 6),
-						["device"] = e.Device,
-						["by"] = e.By,
-					};
-					foreach (var (key, value) in e.Data) line[key] = value;
-					active.Events.Write((Interlocked.Read(ref active.Count) == 0 ? "" : ",") + JsonSerializer.Serialize(line, Json) + "\n");
-					Interlocked.Increment(ref active.Count);
+						var now = new Dictionary<string, object?>();
+						foreach (var (key, value) in values)
+						{
+							if (value is not (double or float) || !double.IsFinite(Convert.ToDouble(value, CultureInfo.InvariantCulture))) { now[key] = value; pending.Remove((e.Device, key)); continue; }
+							var id = (e.Device, key);
+							if (!last.TryGetValue(id, out var when) || e.Time - when >= ContinuousInterval) { now[key] = value; last[id] = e.Time; pending.Remove(id); }
+							else pending[id] = (value, e.By);
+						}
+						data = new Dictionary<string, object?>(data) { ["set"] = now };
+						if (now.Count == 0 && !data.ContainsKey("del")) continue;
+						if (now.Count == 0) data.Remove("set");
+					}
+					Write(e.Time, e.Device, e.By, data);
 				}
 				active.Events.Flush(); // to the operating system: survives a crash of the server
+				wait = reader.WaitToReadAsync().AsTask();
 			}
+			FlushPending(true);
+			active.Events.Flush();
 		}
 		catch (Exception e)
 		{

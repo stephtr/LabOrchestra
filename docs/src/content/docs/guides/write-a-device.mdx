@@ -14,6 +14,31 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 A device is a Python class. LabOrchestra runs it in a process of its own, shows it on the dashboard, and makes it available to scripts. You write what is specific to your instrument: how to open it, how to read it, and what it can do. This page takes the file that [**New Python driver…**](/docs/getting-started/first-device/) made and turns it into a real driver. The rules in short form are in the [device contract](/docs/concepts/device-contract/).
 
+## Show it in the Add device list
+
+A driver that others may use can say what it is. Two comment lines right after the `# /// script` block of the file give the name a person looks for and a short category:
+
+```python
+# title: Thorlabs Elliptec stages
+# category: motion
+```
+
+| `category` | Shown as |
+| --- | --- |
+| `oscilloscope` | Oscilloscopes and digitizers |
+| `source` | Signal sources (RF, function, pulse generators) |
+| `optics` | Lasers and optics |
+| `imaging` | Cameras and spectrometers |
+| `motion` | Positioners and motion |
+| `vacuum` | Vacuum |
+| `environment` | Temperature and environment |
+| `electrical` | Electrical measurement (multimeters, source-measure units, lock-ins, counters) |
+| `power` | Power supplies and magnets |
+| `io` | Digital I/O and infrastructure |
+| `other` | Other |
+
+Another word works too and gets a group of its own, but a word from the table keeps the list tidy for everyone.
+
 ## The four parts
 
 ```python title="devices/power_meter.py"

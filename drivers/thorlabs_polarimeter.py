@@ -3,7 +3,7 @@
 # dependencies = ["pyvisa", "pyvisa-py"]
 # ///
 # title: Thorlabs PAX polarimeter
-# category: Polarimeters
+# category: optics
 """Thorlabs PAX polarimeter. theta and eta (the polarization ellipse) are in radians, dop is the degree of polarization,
 power in watts."""
 

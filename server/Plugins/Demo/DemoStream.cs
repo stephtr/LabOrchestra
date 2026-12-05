@@ -3,7 +3,7 @@ using LabOrchestra.Sdk;
 namespace LabOrchestra.Plugins.Demo;
 
 /// <summary>Produces numbered frames fast (to test that slow clients are not flooded and that every client can ask for its own view).</summary>
-[Driver("demo_stream", Title = "Demo stream", Category = "Examples", Description = "Produces frames at a configurable rate (a demonstration of streams).")]
+[Driver("demo_stream", Title = "Demo stream", Category = "example", Description = "Produces frames at a configurable rate (a demonstration of streams).")]
 public sealed class DemoStream : Device<DemoStream.Settings, DemoStream.Data>
 {
 	public sealed class Settings

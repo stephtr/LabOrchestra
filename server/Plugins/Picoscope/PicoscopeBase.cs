@@ -168,7 +168,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	};
 }
 
-[Driver("picoscope_5000a", Title = "PicoScope 5000a series", Category = "Oscilloscopes", Description = "PicoScope 5000a series (needs the PicoSDK installed).", Widget = "oscilloscope")]
+[Driver("picoscope_5000a", Title = "PicoScope 5000a series", Category = "oscilloscope", Description = "PicoScope 5000a series (needs the PicoSDK installed).", Widget = "oscilloscope")]
 [Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
 public sealed class Picoscope5000a : PicoscopeBase
 {
@@ -184,7 +184,7 @@ public sealed class Picoscope5000a : PicoscopeBase
 	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
 }
 
-[Driver("picoscope_4000a", Title = "PicoScope 4000a series", Category = "Oscilloscopes", Description = "PicoScope 4000a series (needs the PicoSDK installed).", Widget = "oscilloscope")]
+[Driver("picoscope_4000a", Title = "PicoScope 4000a series", Category = "oscilloscope", Description = "PicoScope 4000a series (needs the PicoSDK installed).", Widget = "oscilloscope")]
 public sealed class Picoscope4000a : PicoscopeBase
 {
 	internal override IPicoApi Api { get; } = new Api4000a();
