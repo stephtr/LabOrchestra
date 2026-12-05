@@ -42,7 +42,6 @@ export function NewPluginDialog({ onClose }: { onClose: () => void }) {
 								Then add a device with <b className="text-ink">Add existing…</b> and the driver <code className="font-mono text-ink">{made.driver}</code>. The README in the project folder says how to replace the plugin while the server runs, and how to debug it.
 							</p>
 							<OpenFileButtons file={`plugin_src/${name}/${name}Device.cs`} />
-							<OpenFileButtons file={`plugin_src/${name}/README.md`} compact />
 						</DialogBody>
 						<DialogFooter>
 							<Button variant="primary" onClick={close}>Done</Button>
