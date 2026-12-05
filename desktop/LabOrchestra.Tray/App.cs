@@ -195,7 +195,10 @@ public sealed class App : Application
 			Item("Open Log Folder", () => { Browser.OpenFolder(Path.Combine(_server.Config.DataDir, "logs")); return Task.CompletedTask; }),
 			new NativeMenuItemSeparator(),
 			_start, _restart, _stop, new NativeMenuItemSeparator(),
-			Item("Settings…", () => ShowSettingsAsync()), _autostart, _update, new NativeMenuItemSeparator(),
+			Item("Settings…", () => ShowSettingsAsync()), _autostart, _update,
+			// opens the form of laborchestra.com in the browser with the version in the message; nothing is sent from here
+			Item("Send Feedback…", () => { Browser.Open($"https://laborchestra.com/?topic=feedback&version={Uri.EscapeDataString(AppVersion.Text)}&from={Uri.EscapeDataString("the tray app")}#contact"); return Task.CompletedTask; }),
+			new NativeMenuItemSeparator(),
 			Item("Quit LabOrchestra Server", QuitAsync),
 		}) menu.Items.Add(item);
 
