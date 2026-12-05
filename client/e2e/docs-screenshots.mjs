@@ -75,7 +75,7 @@ async function open(url, scheme, size = { width: 1280, height: 760 }, at = '/') 
 	const page = await context.newPage();
 	page.setDefaultTimeout(60000);
 	await page.goto(`${url}${at}#token=${PASSPHRASE}`);
-	await page.getByTestId('nav-dashboard').waitFor();
+	await page.getByTestId('nav-devices').waitFor();
 	return page;
 }
 

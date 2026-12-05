@@ -147,6 +147,31 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 	}
 
 	/// <summary>Creates <c>devices/&lt;id&gt;.py</c> and the entry in devices.json; the device starts at once. Returns what was made.</summary>
+	/// <summary>"Load the demo setup": the simulated instruments, a dashboard and a procedure of <c>templates/demo</c>, for a workspace that has no devices yet. Files that
+	/// exist are never overwritten; the devices use the shipped drivers in place.</summary>
+	public async Task<Dictionary<string, object?>> LoadDemoAsync()
+	{
+		if (workspace.Devices.Count > 0) throw new ArgumentException("This workspace has devices already: the demo is only offered to an empty one");
+		var source = Path.Combine(AppContext.BaseDirectory, "templates", "demo");
+		if (!Directory.Exists(source)) throw new InvalidOperationException("This installation has no demo setup");
+		var copied = new List<string>();
+		foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+		{
+			var relative = Path.GetRelativePath(source, file).Replace('\\', '/');
+			if (relative == "devices.json") continue;
+			var target = Path.Combine(workspace.Path, relative);
+			if (File.Exists(target)) continue;
+			Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+			File.Copy(file, target);
+			copied.Add(relative);
+		}
+		var demo = System.Text.Json.JsonSerializer.Deserialize<DevicesFile>(File.ReadAllText(Path.Combine(source, "devices.json")), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))
+			?? throw new InvalidOperationException("The demo's devices.json is empty");
+		foreach (var (id, config) in demo.Devices ?? []) await catalog.AddAsync(id, config);
+		log.LogInformation("Demo setup loaded: {Devices} devices, {Files} files", demo.Devices?.Count ?? 0, copied.Count);
+		return new() { ["devices"] = (demo.Devices ?? []).Keys.Order().ToList(), ["files"] = copied };
+	}
+
 	/// <summary><paramref name="kind"/> "service" makes a background task (templates/service, file in services/): no connection, and it runs for real from the start.</summary>
 	public async Task<Dictionary<string, object?>> CreateAsync(string templateId, string id, string connection, string? python, string kind = "device")
 	{

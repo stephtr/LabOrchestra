@@ -1,0 +1,54 @@
+{
+	"version": 1,
+	"devices": {
+		"acq": {
+			"description": "Simulated oscilloscope (tones and noise). With a real PicoScope: \"driver\": \"picoscope_5000a\".",
+			"driver": "simulated_oscilloscope"
+		},
+		"acq2": {
+			"config": {
+				"active_channels": 3
+			},
+			"driver": "simulated_oscilloscope"
+		},
+		"waveplates": {
+			"file": "shipped:elliptec",
+			"config": {
+				"simulate": true,
+				"channels": [
+					{
+						"type": "rotation",
+						"address": "0"
+					},
+					{
+						"type": "rotation",
+						"address": "1"
+					}
+				]
+			}
+		},
+		"rf": {
+			"file": "shipped:rs_sma100b",
+			"config": {
+				"simulate": true
+			}
+		},
+		"pressure": {
+			"file": "devices/demo_pressure.py"
+		},
+		"turbo": {
+			"file": "shipped:pfeiffer_turbo_pump",
+			"config": {
+				"simulate": true,
+				"pumps": [
+					{},
+					{}
+				],
+				"channel_names": [
+					"Turbo 1",
+					"Turbo 2"
+				]
+			}
+		}
+	}
+}

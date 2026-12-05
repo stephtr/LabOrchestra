@@ -98,8 +98,8 @@ public sealed class DriverCatalog
 		lock (_lock)
 		{
 			_unloaded.RemoveAll(w => !w.IsAlive);
-			var loaded = _plugins.Values.Select(p => new Dictionary<string, object?> { ["file"] = p.File, ["drivers"] = p.Drivers.Order().ToList(), ["reloadable"] = p.Reloadable, ["generation"] = p.Generation, ["problem"] = null });
-			var failed = _problems.Select(p => new Dictionary<string, object?> { ["file"] = p.Key, ["drivers"] = new List<string>(), ["reloadable"] = false, ["generation"] = 0, ["problem"] = p.Value.Message });
+			var loaded = _plugins.Values.Select(p => new Dictionary<string, object?> { ["file"] = p.File, ["drivers"] = p.Drivers.Order().ToList(), ["reloadable"] = p.Reloadable, ["generation"] = p.Generation, ["problem"] = null, ["builtin"] = _folders.Any(f => !f.Dynamic && Path.GetDirectoryName(p.File) == f.Path) });
+			var failed = _problems.Select(p => new Dictionary<string, object?> { ["file"] = p.Key, ["drivers"] = new List<string>(), ["reloadable"] = false, ["generation"] = 0, ["problem"] = p.Value.Message, ["builtin"] = false });
 			return [.. loaded, .. failed];
 		}
 	}

@@ -490,6 +490,15 @@ public sealed class ControlHub(
 		catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
 	}
 
+	/// <summary>Loads the demo setup (simulated instruments, a dashboard, a procedure) into a workspace without devices.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("load_demo")]
+	public async Task<Dictionary<string, object?>> LoadDemo()
+	{
+		try { return await scaffolder.LoadDemoAsync(); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+	}
+
 	/// <summary>A project for a C# plugin in the workspace (plugin_src/&lt;Name&gt;). Never overwrites.</summary>
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("scaffold_plugin")]

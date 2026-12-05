@@ -10,6 +10,7 @@ import { UpdateIndicator } from './UpdateIndicator';
 function NavLink({ to, children }: { to: string; children: string }) {
 	const path = usePath();
 	const active = to === '/' ? path === '/' || path.startsWith('/views') : path.startsWith(to);
+	if (to === '/' && active) return null; // on the dashboard itself, a button to it says nothing (the tabs of the views are there)
 	return (
 		<a
 			href={to}

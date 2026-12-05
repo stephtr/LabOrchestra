@@ -38,7 +38,7 @@ export type PythonInfo = { version: string; path: string; implementation: string
 export type TemplateInfo = { id: string; title: string; description: string; profile: string | null; source: string };
 export type Scaffolded = { device: string; file: string; path: string; template: string };
 
-export type PluginInfo = { file: string; drivers: string[]; reloadable: boolean; generation: number; problem?: string };
+export type PluginInfo = { file: string; drivers: string[]; reloadable: boolean; generation: number; problem?: string; builtin?: boolean };
 
 export type ScaffoldedPlugin = { path: string; driver: string; project: string; output: string; files: string[] };
 
@@ -80,6 +80,7 @@ export const api = {
 	installPython: () => invokeHub('install_python'),
 	listDeviceFiles: () => invokeHub<DeviceFile[]>('list_device_files'),
 	listShippedDrivers: () => invokeHub<{ name: string; doc: string | null }[]>('list_shipped_drivers'),
+	loadDemo: () => invokeHub<{ devices: string[]; files: string[] }>('load_demo'),
 	customizeShippedDriver: (device: string) => invokeHub<string>('customize_shipped_driver', device),
 	describeDeviceFile: (file: string) => invokeHub<Schema>('describe_device_file', file),
 	listDrivers: () => invokeHub<DriverInfo[]>('list_drivers'),

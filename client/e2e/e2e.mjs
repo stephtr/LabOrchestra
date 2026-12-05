@@ -531,7 +531,6 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await page.waitForFunction((n) => Number(document.querySelector('[data-testid="osc-frames"]')?.textContent) > n + 10, framesWhenStopped);
 	ok('stop and start');
 
-	await page.getByTestId('nav-dashboard').click();
 	await page.getByTestId('device-pressure').waitFor();
 
 	const pid = Number(await text('state-pressure-process_id'));

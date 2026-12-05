@@ -31,6 +31,7 @@ import {
 import { CustomForm } from './generic';
 import { Header } from './Header';
 import { Button, Dialog, DialogBody, DialogFooter, FormRow, Icon, IconButton, Input, Reveal, Select } from './ui';
+import { api } from './api';
 import { NewWidgetDialog } from './NewWidgetDialog';
 import { WidgetSettingsDialog } from './WidgetSettingsDialog';
 import { DockContext } from './dock';
@@ -919,6 +920,7 @@ function AutoGrid({ devices }: { devices: Record<string, DeviceInfo> }) {
 }
 
 export function Dashboard() {
+	const [demoError, setDemoError] = useState<string | null>(null);
 	const { connection, devices, info, views } = useStore();
 	const path = usePath();
 	const [editing, setEditing] = useState(false);
@@ -1360,6 +1362,11 @@ export function Dashboard() {
 										{info?.devices_file ? ', and its devices.json lists no devices.' : ', and it has no devices.json yet.'} Add one on the{' '}
 										<a href="/devices" className="underline" onClick={(e) => { e.preventDefault(); navigate('/devices'); }}>Devices</a>{' '}
 										page, or start the server with <code className="font-mono">--workspace &lt;folder&gt;</code> to use another workspace.
+										<span className="mt-6 block">
+											<Button data-testid="load-demo" onClick={() => { setDemoError(null); void api.loadDemo().catch((e: Error) => setDemoError(e.message)); }}>Load the demo setup</Button>
+											<span className="mt-1 block text-xs text-faint">Simulated instruments (two oscilloscopes, a stage, a generator, a pressure gauge, a turbo pump), a dashboard and a procedure, to look around. You can remove them again.</span>
+											{demoError && <span className="mt-1 block text-xs text-bad">{demoError}</span>}
+										</span>
 									</>
 								) : empty ? (
 									editing ? 'This view is empty. Add a widget, or drag one here.' : 'This view is empty. Press Edit to add widgets.'

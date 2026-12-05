@@ -18,6 +18,8 @@ def test_shipped_python_drivers_are_listed_used_in_place_and_copied_on_request(t
             names = {d["name"]: d["doc"] for d in call("list_shipped_drivers")}
             assert {"elliptec", "scpi_frequency_generator"} <= set(names)
             assert names["elliptec"] and "Elliptec" in names["elliptec"]
+            plugins = call("list_plugins")["plugins"]
+            assert plugins and all(p["builtin"] for p in plugins)  # the server's own plugins/ folder: shown as "come with LabOrchestra", not as the lab's plugins
             schema = call("describe_device_file", "shipped:elliptec")
             assert schema.get("class") == "Elliptec" or schema.get("name") == "Elliptec" or "Elliptec" in str(schema)
             call("add_device", "stages", {"file": "shipped:elliptec", "config": {"simulate": True}})

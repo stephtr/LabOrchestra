@@ -25,7 +25,7 @@ try {
 		page.setDefaultTimeout(30000);
 		const shot = async (name, opts = {}) => { await page.waitForTimeout(opts.wait ?? 1500); await page.screenshot({ path: path.join(out, `${name}-${scheme}.png`) }); console.log('shot', `${name}-${scheme}`); };
 		await page.goto(`${url}/#token=${PASSPHRASE}`);
-		await page.getByTestId('nav-dashboard').waitFor();
+		await page.getByTestId('nav-devices').waitFor();
 		await shot('dashboard', { wait: 4000 });
 
 		await page.getByTestId('edit-toggle').click();
@@ -53,7 +53,7 @@ try {
 		const context = await browser.newContext({ viewport: { width: 1366, height: 806 }, deviceScaleFactor: 2, colorScheme: 'dark' });
 		const page = await context.newPage();
 		await page.goto(`${url}/#token=${PASSPHRASE}`);
-		await page.getByTestId('nav-dashboard').waitFor();
+		await page.getByTestId('nav-devices').waitFor();
 		await page.waitForTimeout(4000);
 		await sharp(await page.screenshot()).webp({ quality: 85 }).toFile(path.join(out, 'hero.webp'));
 		console.log('shot hero');
