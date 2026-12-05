@@ -329,16 +329,17 @@ The encrypted private keys go to `~/.laborchestra-signing/` (`--folder` for anot
 
 ## Python package on PyPI
 
-`python/` is the package `laborchestra` (Apache-2.0, `python/LICENSE`; README, metadata and URLs are in `python/`). The release folder brings its own wheel, so a lab does not need PyPI; PyPI serves scripts and notebooks on other computers, remote workers, and the `uvx` commands the app shows. It is published **by the author, from their own terminal** (a token must never go to a chat, a repository or CI):
+`python/` is the package `laborchestra` (Apache-2.0, `python/LICENSE`; README, metadata and URLs are in `python/`). The release folder brings its own wheel, so a lab does not need PyPI; PyPI serves scripts and notebooks on other computers, remote workers, and the `uvx` commands the app shows. It is published from GitHub Actions (`.github/workflows/publish-python.yml`) with **trusted publishing: no token is stored anywhere**; GitHub proves the workflow's identity (OIDC) and PyPI hands out an upload key that lives a few minutes. Once, by the author:
 
-```sh
-cd python && rm -rf dist && uv build && uvx twine check dist/*
-uv publish --publish-url https://test.pypi.org/legacy/ --token pypi-…   # optional rehearsal on TestPyPI (its own account and token)
-uv publish --token pypi-…                                                 # the real one; or set UV_PUBLISH_TOKEN
-uvx --from laborchestra==0.1.0a1 laborchestra --version                  # check it from the index (pip needs --pre)
-```
+1. pypi.org, the project `laborchestra`, *Manage*, *Publishing*, add a trusted publisher (GitHub): owner and repository of this repo, workflow `publish-python.yml`, environment `pypi`.
+2. GitHub, Settings, Environments, new environment `pypi`, with yourself as *Required reviewer*: the upload waits for your click, because a version can never be uploaded twice.
+3. Then delete the API tokens of the project on PyPI (none is needed any more).
 
-The first upload creates the project, so it needs an account-wide token; make a token for the project alone afterwards and delete the first. A version can never be uploaded twice (a mistake means the next number; "yank" hides a version). Publish a version that has the number of a tag. Pre-releases (`a1`, `b1`, `rc1`) are not installed unless asked for (`pip install --pre`; `uv` takes them while there is nothing else). Not done: trusted publishing from CI (no token at all), which can come later.
+**Each release:** set `version` in `python/pyproject.toml` (and `laborchestra.__version__`; a test keeps them equal to the server's), commit, tag `py-v<version>` (PEP 440 spelling, e.g. `py-v0.1.0`, `py-v0.2.0a1`) and push the tag. The workflow refuses a tag that does not match `pyproject.toml`, builds, runs `twine check`, and waits for your approval in the environment before it uploads. Without a tag: Actions, *publish-python*, Run workflow (upload off) builds and checks only. Afterwards check it from the index: `uvx --from laborchestra==0.1.0 laborchestra --version` (pip needs `--pre` for a pre-release).
+
+A version can never be uploaded twice (a mistake means the next number; "yank" hides a version). Publish a version that has the number of a release tag. Pre-releases (`a1`, `b1`, `rc1`) are not installed unless asked for (`pip install --pre`).
+
+By hand (if the workflow is unavailable), from your own terminal, and a token must never go to a chat or a repository: `cd python && rm -rf dist && uv build && uvx twine check dist/* && uv publish --token pypi-…`.
 
 **What the signature does not prove:** that the packages were built from the sources. They come from GitHub's machines, and the commit in a package is only what the package says. Someone who controls the GitHub account could change a draft before you sign it. So protect that account (two-factor sign-in), and sign only a draft made by a run for a tag that you pushed.
 

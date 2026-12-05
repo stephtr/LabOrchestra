@@ -1,0 +1,52 @@
+# Publishes the Python package (laborchestra) to PyPI with trusted publishing: no token is stored, GitHub proves to PyPI who is asking (OIDC).
+# Setup once on pypi.org (see DEVELOPMENT.md, "Python package on PyPI"). Start it with a tag `py-v<version>` (the version must be the one in
+# python/pyproject.toml, written the PEP 440 way: 0.1.0, 0.2.0a1), or by hand for a check without uploading.
+# The upload waits in the GitHub environment `pypi`: it needs your approval there (Settings, Environments), because a version can never be uploaded twice.
+name: publish-python
+on:
+  push:
+    tags: ['py-v*']
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload to PyPI (otherwise only build and check the package)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: The tag says what the package is
+        if: startsWith(github.ref, 'refs/tags/py-v')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' python/pyproject.toml | head -1)
+          test "${GITHUB_REF_NAME#py-v}" = "$version" || { echo "::error::the tag ${GITHUB_REF_NAME} does not match python/pyproject.toml (version $version)"; exit 1; }
+      - name: Build and check
+        working-directory: python
+        run: |
+          uv build
+          uvx twine check dist/*
+          ls dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: python/dist/
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/py-v') || inputs.upload
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # the OIDC token that PyPI exchanges for an upload key that lives a few minutes
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
