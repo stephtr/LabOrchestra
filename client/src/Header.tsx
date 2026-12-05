@@ -46,7 +46,7 @@ export function useRecordingTime(): string | null {
 /** `recording`: controls that replace the small recording indicator (the dashboard's recording bar). */
 export function Header({ children, actions, recording: recordingControls }: { children?: ReactNode; actions?: ReactNode; recording?: ReactNode }) {
 	const { connection, recording, runs, devices, info } = useStore();
-	const failing = Object.entries(devices).filter(([, d]) => isService(d) && (d.status === 'error' || d.status === 'degraded'));
+	const failing = Object.entries(devices).filter(([, d]) => isService(d) && (d.status === 'error' || d.status === 'degraded' || d.status === 'offline'));
 	// a timed recording is what the recording bar shows (its time left on the stop button): no chip of its own, also not in the moments
 	// before its recording has started and after it has stopped, while the run starts and ends (that was a green flash)
 	const running = Object.values(runs).filter((r) => runIsActive(r) && !(recordingControls && r.procedure === 'timed_recording'));

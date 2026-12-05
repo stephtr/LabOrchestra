@@ -109,7 +109,20 @@ function WidgetView({ instance }: { instance: WidgetInstance }) {
 			</div>
 		);
 	const Component = def.component;
-	return <Component id={instance.id} device={instance.device} info={info} props={instance.props ?? {}} />;
+	// the instrument cannot be reached: its last values are shown dimmed, with the reason (the wrapper is always there, so that the widget is not rebuilt when this changes)
+	const offline = info.status === 'offline';
+	return (
+		<div className="relative h-full w-full" data-testid={offline ? `offline-${instance.id}` : undefined}>
+			<div className={`h-full w-full ${offline ? 'pointer-events-none opacity-40' : ''}`} aria-hidden={offline || undefined}>
+				<Component id={instance.id} device={instance.device} info={info} props={instance.props ?? {}} />
+			</div>
+			{offline && (
+				<div className="absolute inset-0 flex items-center justify-center p-1 text-center" title={info.error ?? undefined}>
+					<span className="max-w-full truncate rounded bg-panel/90 px-2 py-0.5 text-xs font-medium text-warn">offline{info.error ? `: ${info.error}` : ''}</span>
+				</div>
+			)}
+		</div>
+	);
 }
 
 /** Where a widget dropped on item `i` lands: before it on its first half, after it on its second (`vertical`: halves are top and bottom). */

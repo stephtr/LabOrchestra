@@ -18,6 +18,7 @@ class {{class_name}}(Device):
         """Called once when the device starts. Open the connection here; an exception shows up as the device's error."""
         self.state["simulated"] = self.simulate
         if not self.simulate:
+{{connection_hint}}
             raise NotImplementedError("TODO: open the connection to the instrument, or keep 'simulate' on")
 
     @action

@@ -20,6 +20,7 @@ class {{class_name}}(Device):
     def connect(self):
         self.state["simulated"] = self.simulate
         if not self.simulate:
+{{connection_hint}}
             raise NotImplementedError("TODO: open the connection to the controller, or keep 'simulate' on")
         self.state["channels"] = [{**stage, "target_position": 0.0, "actual_position": 0.0, "status": "ok"} for stage in STAGES]
 

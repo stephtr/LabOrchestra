@@ -1,0 +1,103 @@
+"""Helpers for testing and simulating drivers without hardware."""
+from __future__ import annotations
+
+import socket
+import threading
+import time
+from typing import Callable
+
+
+class FakeScpiServer:
+    """A fake SCPI instrument on a loopback TCP port, so that ``simulate = True`` takes the same path as hardware: real sockets, real
+    termination, real timeouts.
+
+    It answers ``*IDN?``, ``*OPC?``, ``*CLS`` and ``SYST:ERR?`` itself. For the rest give it ``handler(command: str) -> str | None``
+    (the command without its termination; return the reply, or ``None`` for a command that has none). Instrument errors:
+    ``push_error(-113, "Undefined header")`` shows up in ``SYST:ERR?``.
+
+    ``drop()`` closes the current connection (a lost link), ``refuse_for(seconds)`` makes it refuse new ones, ``silent_for(seconds)`` makes it
+    stop answering (a timeout), ``stop()`` ends it."""
+
+    def __init__(self, handler: Callable[[str], str | None] | None = None, idn: str = "LabOrchestra,Simulated,0,1.0", port: int = 0, host: str = "127.0.0.1"):
+        self.handler = handler or (lambda command: None)
+        self.idn = idn
+        self.errors: list[str] = []
+        self.commands: list[str] = []
+        self._refuse_until = 0.0
+        self._silent_until = 0.0
+        self._alive = True
+        self._conns: list[socket.socket] = []
+        self._srv = socket.socket()
+        self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._srv.bind((host, port))
+        self._srv.listen(2)
+        self.host, self.port = self._srv.getsockname()
+        threading.Thread(target=self._accept, name="fake-scpi", daemon=True).start()
+
+    def push_error(self, code: int, message: str) -> None:
+        self.errors.append(f'{code},"{message}"')
+
+    def drop(self) -> None:
+        for c in list(self._conns):
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            c.close()
+        self._conns.clear()
+
+    def refuse_for(self, seconds: float) -> None:
+        self._refuse_until = time.monotonic() + seconds
+
+    def silent_for(self, seconds: float) -> None:
+        self._silent_until = time.monotonic() + seconds
+
+    def stop(self) -> None:
+        self._alive = False
+        self.drop()
+        self._srv.close()
+
+    def _accept(self) -> None:
+        while self._alive:
+            try:
+                c, _ = self._srv.accept()
+            except OSError:
+                return
+            if time.monotonic() < self._refuse_until:
+                c.close()
+                continue
+            self._conns.append(c)
+            threading.Thread(target=self._serve, args=(c,), name="fake-scpi-conn", daemon=True).start()
+
+    def _serve(self, c: socket.socket) -> None:
+        buf = b""
+        try:
+            while self._alive:
+                data = c.recv(4096)
+                if not data:
+                    return
+                buf += data
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    command = line.decode("ascii", "replace").strip()
+                    self.commands.append(command)
+                    reply = self._answer(command)
+                    if reply is not None and time.monotonic() >= self._silent_until:
+                        c.sendall((reply + "\n").encode("ascii"))
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+    def _answer(self, command: str) -> str | None:
+        upper = command.upper()
+        if upper == "*IDN?":
+            return self.idn
+        if upper == "*OPC?":
+            return "1"
+        if upper == "*CLS":
+            self.errors.clear()
+            return None
+        if upper in ("SYST:ERR?", "SYSTEM:ERROR?"):
+            return self.errors.pop(0) if self.errors else '0,"No error"'
+        return self.handler(command)

@@ -54,6 +54,9 @@ DEVICES_GROUP = "laborchestra.devices"
 WIDGETS_GROUP = "laborchestra.widgets"
 
 
+RECONNECT_MAX_S = 30.0  # longest wait between attempts to reach an instrument that went away
+
+
 def _entry_points(group: str):
     from importlib.metadata import entry_points
 
@@ -265,6 +268,7 @@ class Worker:
 
     # ---------------------------------------------------------------------------------------
     async def _main(self) -> int:
+        self._conn_tasks: set = set()
         self.loop = asyncio.get_running_loop()
         self.stop = asyncio.Event()
         self.dirty = asyncio.Event()
@@ -285,6 +289,7 @@ class Worker:
         self.hub.on("call")(self._on_call)
         self.hub.on("get_state")(self._snapshot)
         object.__setattr__(self.device, "_state_hook", self._on_state_changed)
+        object.__setattr__(self.device, "_connection_hook", self._on_connection_changed)
         await self.hub.start()
         background = [
             asyncio.create_task(self._flush_loop()),
@@ -363,22 +368,101 @@ class Worker:
             self._run_thread.start()
 
     async def _run_async(self) -> None:
-        try:
-            await self.device.run()
-            log.info("run() finished")
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("run() failed")
-            self._fail()
+        while True:
+            try:
+                await self.device.run()
+                log.info("run() finished")
+                return
+            except asyncio.CancelledError:
+                raise
+            except (ConnectionError, TimeoutError) as e:
+                if not await self._reconnect_async(e):
+                    return
+            except Exception:
+                log.exception("run() failed")
+                self._fail()
+                return
 
     def _run_sync(self) -> None:
         try:
-            self.device.run()
-            log.info("run() finished")
+            while True:
+                try:
+                    self.device.run()
+                    log.info("run() finished")
+                    return
+                except (ConnectionError, TimeoutError) as e:
+                    if not self._reconnect_sync(e):
+                        return
         except Exception:
             log.exception("run() failed")
             self.loop.call_soon_threadsafe(self._fail)
+
+    # connection loss: offline, then close/connect again with backoff ---------------------------
+    @staticmethod
+    def _reason(e: BaseException) -> str:
+        return str(e) or type(e).__name__
+
+    def _backoffs(self):
+        delay = 1.0
+        while True:
+            yield delay
+            delay = min(delay * 2, RECONNECT_MAX_S)
+
+    def _reconnect_sync(self, e: BaseException) -> bool:
+        """Blocks until the instrument is back (True) or the device is asked to stop (False)."""
+        device = self.device
+        log.warning("Connection lost: %s", self._reason(e))
+        device.offline(self._reason(e))
+        for delay in self._backoffs():
+            if device._stop.wait(delay):
+                return False
+            try:
+                try:
+                    device.close()
+                except Exception:
+                    log.debug("close() after connection loss failed", exc_info=True)
+                device.connect()
+            except (ConnectionError, TimeoutError, OSError) as err:
+                log.debug("Reconnect failed: %s", self._reason(err))
+                device.offline(self._reason(err))
+                continue
+            log.info("Connection restored")
+            device.online()
+            return True
+        return False
+
+    async def _reconnect_async(self, e: BaseException) -> bool:
+        device = self.device
+        log.warning("Connection lost: %s", self._reason(e))
+        device.offline(self._reason(e))
+        for delay in self._backoffs():
+            await asyncio.sleep(delay)
+            try:
+                try:
+                    await self._hook(device.close)
+                except Exception:
+                    log.debug("close() after connection loss failed", exc_info=True)
+                await self._hook(device.connect)
+            except (ConnectionError, TimeoutError, OSError) as err:
+                log.debug("Reconnect failed: %s", self._reason(err))
+                device.offline(self._reason(err))
+                continue
+            log.info("Connection restored")
+            device.online()
+            return True
+        return False
+
+    def _on_connection_changed(self) -> None:
+        reason = self.device.__dict__.get("_offline_reason")
+        try:
+            self.loop.call_soon_threadsafe(self._send_connection, reason)
+        except RuntimeError:
+            pass  # the loop is gone: shutting down
+
+    def _send_connection(self, reason: str | None) -> None:
+        task = asyncio.ensure_future(self.hub.send("set_offline", reason) if reason is not None else self.hub.send("set_online"))
+        self._conn_tasks.add(task)
+        task.add_done_callback(self._conn_tasks.discard)
 
     def _on_state_changed(self) -> None:
         caller = _current_caller.get()
@@ -417,6 +501,9 @@ class Worker:
         snapshot = self._snapshot()
         self._check_profiles(snapshot)
         await self.hub.invoke("register", self.schema, snapshot)
+        reason = self.device.__dict__.get("_offline_reason")
+        if reason is not None:
+            await self.hub.invoke("set_offline", reason)  # a new connection starts as ready: say again that the instrument is away
         self._sent = snapshot
         self._registered_gen = generation
 

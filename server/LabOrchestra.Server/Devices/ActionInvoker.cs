@@ -29,6 +29,8 @@ public sealed class ActionInvoker(DeviceRegistry registry, EventBus bus, Procedu
 	private async Task<object?> InvokeAsync(string device, string name, object?[] args, string caller, CancellationToken cancel)
 	{
 		var entry = registry.Get(device) ?? throw new HubException(Errors.Json("LookupError", $"Device '{device}' does not exist"));
+		if (entry.Status == "offline")
+			throw new HubException(Errors.Json("DeviceNotReady", $"Device '{device}' is offline: {entry.Error}. It tries to connect again by itself"));
 		if (entry.ConnectionId is null || !DeviceRegistry.IsUp(entry.Status))
 			throw new HubException(Errors.Json("DeviceNotReady", $"Device '{device}' is not ready (status: {entry.Status})"));
 		if (caller.StartsWith("run:")) procedures.CheckAccess(caller[4..], device); // a procedure uses the devices it declared

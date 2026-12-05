@@ -18,7 +18,7 @@ def drivers_server(tmp_path_factory):
     build_server()
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
     (workspace / "devices").mkdir()
-    for name in ("elliptec.py", "thorlabs_polarimeter.py", "pfeiffer_pressure.py", "smaract.py", "rs_sma100b.py", "pfeiffer_turbo_pump.py"):
+    for name in ("elliptec.py", "thorlabs_polarimeter.py", "pfeiffer_pressure.py", "smaract.py", "rs_sma100b.py", "scpi_frequency_generator.py", "pfeiffer_turbo_pump.py"):
         shutil.copy(ROOT / "drivers" / name, workspace / "devices" / name)
     for name in ("physics_polarimeter.py", "polarization_lock.py"):  # test devices: a lab-internal control loop and some physics
         shutil.copy(DEVICES / name, workspace / "devices" / name)
@@ -35,6 +35,7 @@ def drivers_server(tmp_path_factory):
         "pressure_faulty": {"file": "devices/pfeiffer_pressure.py", "config": {"simulate": True, "simulate_fault": True}},
         "stage": {"file": "devices/smaract.py", "config": {"simulate": True}},
         "rf": {"file": "devices/rs_sma100b.py", "config": {"simulate": True, "poll_s": 0.2}},
+        "scpi_rf": {"file": "devices/scpi_frequency_generator.py", "config": {"simulate": True, "poll_s": 0.2, "timeout_s": 0.5}},
         "turbo": {"file": "devices/pfeiffer_turbo_pump.py", "config": {"simulate": True, "poll_s": 0.1, "pumps": [{}, {}], "channel_names": ["Turbo 1", "Turbo 2"]}},
         "no_hardware": {"file": "devices/elliptec.py"},  # neither a port nor simulate
     }
@@ -50,7 +51,7 @@ def drivers_server(tmp_path_factory):
 @pytest.fixture()
 def lab(drivers_server):
     with laborchestra.connect(drivers_server[0], PASSPHRASE) as lab:
-        for name in ("elliptec", "elliptec_linear", "elliptec_quiet", "elliptec_flaky", "tweezer_polarization", "real_polarimeter", "polarization_lock", "pressure", "pressure_faulty", "stage", "rf", "turbo"):
+        for name in ("elliptec", "elliptec_linear", "elliptec_quiet", "elliptec_flaky", "tweezer_polarization", "real_polarimeter", "polarization_lock", "pressure", "pressure_faulty", "stage", "rf", "scpi_rf", "turbo"):
             lab[name].wait_ready(30)
         yield lab
 
@@ -570,3 +571,25 @@ def test_a_reply_without_a_position_from_the_elliptec_library_is_a_failed_access
     assert axis.read() == 0.0, "zero is a position"
     with pytest.raises(TimeoutError):
         axis.read()
+
+
+def test_scpi_generator_goes_offline_when_the_link_drops_and_comes_back(lab):
+    rf = lab.scpi_rf
+    assert rf.state["simulated"] is True and rf.state["identity"].startswith("Simulated")
+    rf.set_frequency(0, 2.5e9)
+    rf.set_power(0, -12.5)
+    rf.set_on(0, True)
+    assert rf.state["channels"][0] == {"name": "Channel 0", "frequency": 2.5e9, "power": -12.5, "is_on": True}
+    with pytest.raises(RemoteError, match="outside"):
+        rf.set_frequency(0, 1e12)
+    rf.simulate_connection_loss(3.0)
+    wait_for(lambda: rf.status == "offline", 15, "offline")
+    assert rf.error  # the reason
+    assert rf.state["channels"][0]["frequency"] == 2.5e9  # the last values stay
+    with pytest.raises(RemoteError, match="offline"):
+        rf.set_frequency(0, 1e9)
+    wait_for(lambda: rf.status == "ready", 30, "back online")
+    assert rf.state["channels"][0]["frequency"] == 2.5e9
+    assert rf.state["channels"][0]["is_on"] is True  # read back from the instrument, which kept it; a reconnect never switches anything on
+    rf.set_frequency(0, 1e9)
+    assert rf.state["channels"][0]["frequency"] == 1e9

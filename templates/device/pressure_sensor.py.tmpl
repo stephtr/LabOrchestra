@@ -23,6 +23,7 @@ class {{class_name}}(Device):
     def connect(self):
         self.state["simulated"] = self.simulate
         if not self.simulate:
+{{connection_hint}}
             raise NotImplementedError("TODO: open the connection to the controller, or keep 'simulate' on")
         self.state["channels"] = [{"pressure": None, "status": "starting"}, {"pressure": None, "status": "starting"}]
 

@@ -37,6 +37,8 @@ class Device:
 
     def _setup(self, device_id: str, config: dict, lab_factory: Callable[[], Any] | None = None) -> None:
         object.__setattr__(self, "_state_hook", None)
+        object.__setattr__(self, "_connection_hook", None)
+        object.__setattr__(self, "_offline_reason", None)
         self.id = device_id
         self.log = logging.getLogger(f"lab.{device_id}")
         self._stop = threading.Event()
@@ -88,6 +90,28 @@ class Device:
                 raise RuntimeError("This device is not connected to a lab")
             object.__setattr__(self, "_lab", self._lab_factory())
         return self._lab
+
+    def offline(self, reason: str) -> None:
+        """Say that the instrument cannot be reached (cable, power, network). The device stays alive: it is shown as offline with the reason,
+        actions are refused with it, and the state keeps its last values. Call :meth:`online` when it is back. Raising ``ConnectionError`` or
+        ``TimeoutError`` in ``run()`` does this for you and reconnects with backoff (``close()``, then ``connect()``, then ``run()`` again)."""
+        object.__setattr__(self, "_offline_reason", str(reason) or "offline")
+        self._connection_changed()
+
+    def online(self) -> None:
+        """The instrument answers again (after :meth:`offline`)."""
+        if self.__dict__.get("_offline_reason") is not None:
+            object.__setattr__(self, "_offline_reason", None)
+            self._connection_changed()
+
+    @property
+    def is_offline(self) -> bool:
+        return self.__dict__.get("_offline_reason") is not None
+
+    def _connection_changed(self) -> None:
+        hook = self.__dict__.get("_connection_hook")
+        if hook:
+            hook()
 
     # hooks to override -----------------------------------------------------------------------
     def connect(self) -> None:

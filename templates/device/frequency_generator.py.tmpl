@@ -19,6 +19,7 @@ class {{class_name}}(Device):
     def connect(self):
         self.state["simulated"] = self.simulate
         if not self.simulate:
+{{connection_hint}}
             raise NotImplementedError("TODO: open the connection to the instrument, or keep 'simulate' on")
         self.state["channels"] = [{"frequency": 1e6, "power": -10.0, "is_on": False} for _ in range(self.channel_count)]
 

@@ -39,7 +39,7 @@ public static class LocalControl
 				["devices"] = devices.Count,
 				["network"] = network.Describe(),
 				["update"] = updates.Version,
-				["devices_failing"] = devices.Where(d => (string?)d.Value["status"] is "error" or "degraded").Select(d => d.Key).Order().ToList(),
+				["devices_failing"] = devices.Where(d => (string?)d.Value["status"] is "error" or "degraded" or "offline").Select(d => d.Key).Order().ToList(),
 			});
 		}).RequireAuthorization(signedIn);
 

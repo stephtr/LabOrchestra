@@ -21,6 +21,14 @@ public sealed class DeviceHub(DeviceRegistry registry, LogStore logs, SettingsSt
 		log.LogInformation("Device {Device} registered", DeviceId);
 	}
 
+	/// <summary>The instrument cannot be reached: the status becomes "offline" with the reason (the driver tries again by itself).</summary>
+	[HubMethodName("set_offline")]
+	public void SetOffline(string reason) => registry.SetOffline(DeviceId, Context.ConnectionId, string.IsNullOrWhiteSpace(reason) ? "The instrument cannot be reached" : reason);
+
+	/// <summary>The instrument can be reached again.</summary>
+	[HubMethodName("set_online")]
+	public void SetOnline() => registry.SetOnline(DeviceId, Context.ConnectionId);
+
 	/// <summary>Replaces the whole state. Normally the device sends patches; this is the way back to a known state.</summary>
 	[HubMethodName("update_state")]
 	public void UpdateState(object state)

@@ -77,6 +77,30 @@ class PowerMeter(Device):
 - **Do not crash to survive.** An error in `run` is logged, shown on the dashboard, and the device restarts with growing pauses. You need no `try/except` for that, only where you can do something useful about the error.
 - **Stop quickly.** Use short timeouts on reads, so that `self.running` is checked often.
 
+## Talk to the instrument: sockets, serial, VISA
+
+`laborchestra.transport` has one small interface for the three usual links, with no dependencies for TCP:
+
+```python
+from laborchestra.transport import Scpi, Tcp   # also Serial(port, baudrate) and Visa(resource)
+
+def connect(self):
+    self.scpi = Scpi(Tcp(self.host, self.tcp_port)).open()
+    self.state["identity"] = self.scpi.idn()
+
+@action
+def set_frequency(self, channel: int, frequency: float):
+    with self.lock:
+        self.scpi.write(f"FREQ {frequency!r}")
+        self.scpi.check_errors("FREQ")      # the instrument's own error queue, as a ValueError for the caller
+```
+
+`query`, `query_float`, `write`, `opc()`, `idn()` and `check_errors()` are there; one message is in flight at a time. A reply that does not come in time raises `TransportTimeout` (a `TimeoutError`), a closed or refused link `ConnectionLost` (a `ConnectionError`). Use a plain `Tcp` socket (port 5025) where the instrument has one; `Visa` needs `pyvisa` in the device's dependencies. `laborchestra.testing.FakeScpiServer` is a fake instrument on a real socket, so `simulate = True` takes the same path as hardware (see `drivers/scpi_frequency_generator.py`).
+
+## When the instrument goes away
+
+A cable pulled or an instrument switched off is a property of the **device**, not of each value. Raise `ConnectionError` or `TimeoutError` (the transport does) in `run()`: the device is shown as **offline** with the reason, its values keep what they were, actions are refused with "Device is offline: ...", and LabOrchestra calls `close()` and `connect()` again with growing pauses (1 s up to 30 s) and then `run()` again. You may also call `self.offline("reason")` and `self.online()` yourself. Profile values stay numbers, so you do not need `None` for a lost connection; a per-channel `status` is for instruments that report a failure of one channel (a gauge with one unplugged sensor).
+
 ## Use other devices
 
 A device can read and call the others:

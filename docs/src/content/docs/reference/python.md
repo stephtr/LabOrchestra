@@ -49,6 +49,28 @@ Sleep, but wake up early when the device is asked to stop. Returns True if stopp
 
 Access to all devices of the lab: `self.lab["pressure"].state`.
 
+### `self.offline()`
+
+```python
+self.offline(reason: str) -> None
+```
+
+Say that the instrument cannot be reached (cable, power, network). The device stays alive: it is shown as offline with the reason,
+actions are refused with it, and the state keeps its last values. Call `online` when it is back. Raising `ConnectionError` or
+`TimeoutError` in `run()` does this for you and reconnects with backoff (`close()`, then `connect()`, then `run()` again).
+
+### `self.online()`
+
+```python
+self.online() -> None
+```
+
+The instrument answers again (after `offline`).
+
+### `self.is_offline`
+
+*(no description yet)*
+
 ### `self.connect()`
 
 ```python

@@ -19,6 +19,16 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		["visa"] = "    resource: str = \"\"  # VISA resource name, e.g. \"TCPIP0::192.168.0.10::INSTR\"\n",
 	};
 
+	/// <summary>Lines for the place in <c>connect</c> where the connection is opened (the template's <c>{{connection_hint}}</c>): how to use
+	/// <c>laborchestra.transport</c> for this kind of connection. Comments, so that the file stays a runnable simulation.</summary>
+	private static readonly Dictionary<string, string> ConnectionHints = new()
+	{
+		["none"] = "",
+		["serial"] = "            # from laborchestra.transport import Serial\n            # self.transport = Serial(self.port, self.baudrate, termination=\"\\r\").open()\n            # reply = self.transport.query(\"ID?\")   # TransportTimeout / ConnectionLost are what a lost cable raises\n",
+		["tcp"] = "            # from laborchestra.transport import Scpi, Tcp\n            # self.scpi = Scpi(Tcp(self.host, self.tcp_port)).open()\n            # self.state[\"identity\"] = self.scpi.idn()   # query(), query_float(), write(), check_errors()\n",
+		["visa"] = "            # from laborchestra.transport import Scpi, Visa   (add \"pyvisa\" to the dependencies in the header)\n            # self.scpi = Scpi(Visa(self.resource)).open()\n            # self.state[\"identity\"] = self.scpi.idn()\n",
+	};
+
 	[GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
 	private static partial Regex SnakeCase();
 
@@ -126,6 +136,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		var title = char.ToUpper(id[0]) + id[1..].Replace('_', ' ');
 		var text = File.ReadAllText(template.Path).Replace("\r\n", "\n"); // a checkout on Windows has CRLF
 		text = text[(text.IndexOf('\n') + 1)..]; // the header line is not part of the device
+		text = text.Replace("{{connection_hint}}\n", ConnectionHints[connection]);
 		text = text.Replace("{{options}}", options.TrimEnd('\n')).Replace("{{class_name}}", ClassName(id)).Replace("{{title}}", title).Replace("{{name}}", id);
 		text = Regex.Replace(text, @"\n{3,}(?=    (simulate|poll_s|channel_count))", "\n\n"); // no empty option block: no blank-line gap
 

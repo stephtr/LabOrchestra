@@ -94,6 +94,25 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		});
 	}
 
+	/// <summary>The driver says that its instrument cannot be reached (a lost connection, a powered-off instrument). Unlike "error" the process lives and
+	/// keeps its connection, and the driver tries again by itself; actions are refused with the reason, and clients show no values.</summary>
+	public void SetOffline(string id, string connectionId, string reason) =>
+		Mutate(id, false, e =>
+		{
+			if (e.ConnectionId != connectionId || !(IsUp(e.Status) || e.Status == "offline")) return false;
+			e.Status = "offline"; e.Error = reason; e.DegradedBy = null; e.ActionFailures = 0;
+			return true;
+		});
+
+	/// <summary>The instrument can be reached again.</summary>
+	public void SetOnline(string id, string connectionId) =>
+		Mutate(id, false, e =>
+		{
+			if (e.ConnectionId != connectionId || e.Status != "offline") return false;
+			(e.Status, e.Error) = ("ready", null);
+			return true;
+		});
+
 	/// <summary>The device sent a state update that could not be applied (the device resends its whole state; accepting that ends this).</summary>
 	public void StateRejected(string id, string connectionId, string reason) =>
 		Mutate(id, false, e =>
