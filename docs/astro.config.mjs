@@ -37,6 +37,7 @@ export default defineConfig({
 				{
 					label: 'Guides',
 					items: [
+						'guides/supported-instruments',
 						'guides/write-a-device',
 						'guides/procedures',
 						'guides/widgets',

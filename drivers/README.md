@@ -8,9 +8,9 @@ device gets an environment with exactly that.
 |---|---|
 | `elliptec.py` | Thorlabs Elliptec rotation / linear / slider stages |
 | `thorlabs_polarimeter.py` | Thorlabs PAX polarimeter |
-| `rs_sma100b.py` | Rohde & Schwarz SMA100B RF generator (frequency, power, output) over HiSLIP. Not yet tried on hardware |
-| `scpi_frequency_generator.py` | Any RF generator with SCPI over a TCP socket (`FREQ`, `POW`, `OUTP`); offline and reconnecting when the link drops; simulates over a real socket. Not yet tried on hardware |
-| `smaract.py` | SmarAct MCS2 positioners (closed-loop, open-loop, scan); `stop` ends a move in progress. Not yet tried on hardware |
+| `rs_sma100b.py` | Rohde & Schwarz SMA100B RF generator (frequency, power, output) over HiSLIP |
+| `scpi_frequency_generator.py` | Any RF generator with SCPI over a TCP socket (`FREQ`, `POW`, `OUTP`); offline and reconnecting when the link drops; simulates over a real socket |
+| `smaract.py` | SmarAct MCS2 positioners (closed-loop, open-loop, scan); `stop` ends a move in progress |
 | `pfeiffer_pressure.py` | Pfeiffer vacuum gauge controller (TPG 36x), continuous mode; invalid readings are `None` with a status |
 
 Lab-specific control loops (a polarization lock, a position lock) are not drivers and do not belong here: they live in the

@@ -2,7 +2,8 @@ import type { ProcedureListing } from './procedureForm';
 import { invokeHub, RunInfo, Schema } from './store';
 
 export type DeviceFile = { file: string; devices: string[] };
-export type DriverInfo = { driver: string; class: string; doc: string | null };
+export type DriverInfo = { driver: string; class: string; doc: string | null; title?: string | null; category?: string | null };
+export type ShippedDriver = { name: string; doc: string | null; title?: string | null; category?: string | null };
 /** An entry of devices.json: {"noise": {"secret": "name"}} in config refers to a secret. */
 export type DeviceEntry = {
 	file: string | null;
@@ -79,7 +80,7 @@ export const api = {
 	listPythons: () => invokeHub<PythonInfo[]>('list_pythons'),
 	installPython: () => invokeHub('install_python'),
 	listDeviceFiles: () => invokeHub<DeviceFile[]>('list_device_files'),
-	listShippedDrivers: () => invokeHub<{ name: string; doc: string | null }[]>('list_shipped_drivers'),
+	listShippedDrivers: () => invokeHub<ShippedDriver[]>('list_shipped_drivers'),
 	loadDemo: () => invokeHub<{ devices: string[]; files: string[] }>('load_demo'),
 	customizeShippedDriver: (device: string) => invokeHub<string>('customize_shipped_driver', device),
 	describeDeviceFile: (file: string) => invokeHub<Schema>('describe_device_file', file),

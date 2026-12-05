@@ -6,7 +6,7 @@ namespace LabOrchestra.Plugins.Oscilloscope;
 /// <summary>An oscilloscope without hardware: channel n shows a tone at (n+1) times the frequency of its signal generator (while that is
 /// on) plus noise, delivered in real time at the sample rate that the FFT frequency asks for. For trying out dashboards and for testing
 /// the pipeline. It is an oscilloscope and a frequency generator at once, like the PicoScopes that have a generator.</summary>
-[Driver("simulated_oscilloscope", Description = "An oscilloscope without hardware: tones and noise in real time.", Widget = "oscilloscope")]
+[Driver("simulated_oscilloscope", Title = "Simulated oscilloscope", Category = "Oscilloscopes", Description = "An oscilloscope without hardware: tones and noise in real time.", Widget = "oscilloscope")]
 [Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
 public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscilloscope.Settings>
 {

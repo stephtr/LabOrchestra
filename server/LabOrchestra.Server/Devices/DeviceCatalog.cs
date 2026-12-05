@@ -41,8 +41,17 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 	public List<Dictionary<string, object?>> ListShipped() =>
 		Directory.Exists(ShippedFolder)
 			? Directory.EnumerateFiles(ShippedFolder, "*.py").Select(f => Path.GetFileNameWithoutExtension(f)).Where(n => !n.StartsWith('_')).Order()
-				.Select(n => new Dictionary<string, object?> { ["name"] = n, ["doc"] = FirstDocLine(Path.Combine(ShippedFolder, n + ".py")) }).ToList()
+				.Select(n => new Dictionary<string, object?> { ["name"] = n, ["doc"] = FirstDocLine(Path.Combine(ShippedFolder, n + ".py")),
+					["title"] = HeaderComment(Path.Combine(ShippedFolder, n + ".py"), "title"), ["category"] = HeaderComment(Path.Combine(ShippedFolder, n + ".py"), "category") }).ToList()
 			: [];
+
+	/// <summary>A line <c># title: ...</c> or <c># category: ...</c> in the first lines of a driver file.</summary>
+	private static string? HeaderComment(string path, string key)
+	{
+		foreach (var line in File.ReadLines(path).Take(20))
+			if (line.StartsWith($"# {key}:", StringComparison.Ordinal)) return line[(key.Length + 3)..].Trim();
+		return null;
+	}
 
 	private static string? FirstDocLine(string path)
 	{

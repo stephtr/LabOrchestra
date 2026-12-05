@@ -1,0 +1,31 @@
+---
+title: Supported instruments
+description: "The drivers that come with LabOrchestra, and what to do when yours is not among them."
+sources:
+  - drivers/
+  - server/Plugins/
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+These are the drivers written so far. They come from the lab where LabOrchestra was developed, so the list follows the instruments that lab owns, not a plan of what matters most. If your instrument is missing, that means nobody has written the driver yet, not that it cannot be done: a driver is a Python file of a few dozen lines, see [Write a device](/docs/guides/write-a-device/).
+
+| Instrument | Category | Driver | Needs |
+| --- | --- | --- | --- |
+| Thorlabs Elliptec stages (rotation, linear, slider) | Positioners | Python, `shipped:elliptec` | serial port |
+| SmarAct MCS2 positioners | Positioners | Python, `shipped:smaract` | SmarAct CTL library |
+| Pfeiffer vacuum gauge controller (TPG 36x) | Vacuum | Python, `shipped:pfeiffer_pressure` | serial port |
+| Pfeiffer turbo pumps (TM 700 drive unit) | Vacuum | Python, `shipped:pfeiffer_turbo_pump` | serial port per pump |
+| Rohde & Schwarz SMA100B | RF generators | Python, `shipped:rs_sma100b` | network (HiSLIP) |
+| Any RF generator that speaks SCPI over TCP | RF generators | Python, `shipped:scpi_frequency_generator` | network, port 5025 |
+| Thorlabs PAX polarimeter | Polarimeters | Python, `shipped:thorlabs_polarimeter` | VISA |
+| PicoScope 4000a and 5000a series | Oscilloscopes | C# plugin, `picoscope_4000a`, `picoscope_5000a` | PicoSDK, installed by you |
+| Simulated oscilloscope | Oscilloscopes | C# plugin, `simulated_oscilloscope` | nothing |
+
+Every Python driver has the option `simulate`, so you can build a dashboard before the instrument is connected. Vendor SDKs are not shipped: you install them yourself. The oscilloscope acquires continuously; triggered acquisition is planned.
+
+In **Add device…** the same drivers are listed by category, under the names above. A driver that comes with LabOrchestra is updated with it; "Make my own copy to change it…" copies it into your workspace.
+
+<Aside title="An exchange for drivers is planned">
+Drivers should not have to be rewritten in every lab. We are planning a place where labs can share drivers and find those of others, on top of PyPI for Python packages. Until it exists, a driver you wrote can be shared as a Python package ([Device packages](/docs/guides/device-packages/)) or as a pull request to this repository.
+</Aside>

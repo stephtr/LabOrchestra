@@ -9,6 +9,10 @@ public sealed class DriverAttribute(string name) : Attribute
 {
 	public string Name { get; } = name;
 	public string? Description { get; init; }
+	/// <summary>The name a person looks for in the "Add device" list ("PicoScope 5000a series"); without one, the driver name is shown.</summary>
+	public string? Title { get; init; }
+	/// <summary>What kind of instrument it is ("Oscilloscopes"): the list is grouped by it.</summary>
+	public string? Category { get; init; }
 	/// <summary>The built-in widget of the client that shows this device (e.g. "oscilloscope"); without one, the generated card is used.</summary>
 	public string? Widget { get; init; }
 }

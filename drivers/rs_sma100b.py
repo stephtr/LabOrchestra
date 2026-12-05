@@ -2,6 +2,8 @@
 # requires-python = ">=3.11"
 # dependencies = ["RsSmab"]
 # ///
+# title: Rohde & Schwarz SMA100B
+# category: RF generators
 """Rohde & Schwarz SMA100B RF signal generator over the network (HiSLIP). Frequency in Hz, power in dBm.
 
 The state is read back from the instrument every `poll_s`, so a change at its front panel shows up too."""

@@ -90,6 +90,8 @@ public sealed class DriverCatalog
 		["driver"] = n,
 		["class"] = _drivers[n].Name,
 		["doc"] = _drivers[n].GetCustomAttribute<DriverAttribute>()?.Description,
+		["title"] = _drivers[n].GetCustomAttribute<DriverAttribute>()?.Title,
+		["category"] = _drivers[n].GetCustomAttribute<DriverAttribute>()?.Category,
 	}).ToList(); }
 
 	/// <summary>The plugins: where they are, what they offer, whether they can be replaced, and the ones that failed.</summary>

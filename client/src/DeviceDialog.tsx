@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, Segmented, Select } from './ui';
-import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo } from './api';
+import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { Param, Schema } from './store';
 
 type OptionValue = { text: string; checked: boolean; touched: boolean; secret: string | null };
@@ -94,7 +94,7 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 	const [file, setFile] = useState('');
 	const [driver, setDriver] = useState('');
 	const [drivers, setDrivers] = useState<DriverInfo[]>([]);
-	const [shipped, setShipped] = useState<{ name: string; doc: string | null }[]>([]);
+	const [shipped, setShipped] = useState<ShippedDriver[]>([]);
 	const [python, setPython] = useState('');
 	const [pythons, setPythons] = useState<PythonInfo[]>([]);
 	useEffect(() => void api.listPythons().then(setPythons, () => setPythons([])), []);
@@ -216,6 +216,18 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 		{ value: 'package', label: 'Package', title: 'A device that a Python package offers (entry point laborchestra.devices)', testId: 'kind-package' },
 		{ value: 'remote', label: 'Remote', title: 'The device runs in a worker on another machine, which connects with a token', testId: 'kind-remote' },
 	] as const;
+	/** The drivers that come with LabOrchestra (Python files and C#, one list) grouped by what the instrument is: a person looks for "PicoScope", not for a language. */
+	const instrumentGroups = (() => {
+		const groups = new Map<string, { value: string; title: string; doc: string | null }[]>();
+		const add = (category: string | null | undefined, value: string, title: string | null | undefined, name: string, doc: string | null) => {
+			const key = category ?? 'Other';
+			groups.set(key, [...(groups.get(key) ?? []), { value, title: title ?? name, doc }]);
+		};
+		for (const s of shipped) add(s.category, `file:shipped:${s.name}`, s.title, s.name, s.doc);
+		for (const d of drivers) add(d.category, `driver:${d.driver}`, d.title, d.driver, d.doc);
+		return [...groups.entries()].sort(([a], [b]) => Number(a === 'Examples') - Number(b === 'Examples') || Number(a === 'Other') - Number(b === 'Other') || a.localeCompare(b))
+			.map(([c, items]) => [c, items.sort((x, y) => x.title.localeCompare(y.title))] as const);
+	})();
 	const shownKind = kind === 'file' || kind === 'driver' ? 'device' : kind;
 	/** The choice in the one list: `file:devices/x.py` or `driver:name`. */
 	const choice = kind === 'file' ? (file ? `file:${file}` : '') : kind === 'driver' ? (driver ? `driver:${driver}` : '') : '';
@@ -247,18 +259,16 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 									<optgroup label="Python files of the workspace">
 										{files.map((f) => <option key={f.file} value={`file:${f.file}`}>{f.file}{f.devices.length > 0 ? `  (used by ${f.devices.join(', ')})` : ''}</option>)}
 									</optgroup>
-									{shipped.length > 0 && (
-										<optgroup label="Python drivers that come with LabOrchestra">
-											{shipped.map((s) => <option key={s.name} value={`file:shipped:${s.name}`} title={s.doc ?? undefined}>{s.name}</option>)}
+									{instrumentGroups.map(([category, items]) => (
+										<optgroup key={category} label={category}>
+											{items.map((d) => <option key={d.value} value={d.value} title={d.doc ?? undefined}>{d.title}</option>)}
 										</optgroup>
-									)}
-									<optgroup label="Drivers of the server and its plugins (C#)">
-										{drivers.map((d) => <option key={d.driver} value={`driver:${d.driver}`} title={d.doc ?? undefined}>{d.driver}</option>)}
-									</optgroup>
+									))}
 								</Select>
 								{editing && deviceId && file.startsWith('shipped:') && (
 									<p className="mt-1 text-xs text-muted">This driver comes with LabOrchestra and is updated with it. <button type="button" data-testid="customize-driver" className="text-accent hover:underline" onClick={() => void api.customizeShippedDriver(deviceId).then(onClose, (e: Error) => setError(e.message))}>Make my own copy to change it…</button></p>
 								)}
+								{!editing && <p className="mt-1 text-xs text-muted">These are the drivers written so far. Your instrument is not here? Write a driver for it: a Python file is enough.</p>}
 								{!editing && onNewPython && <button type="button" data-testid="new-python-driver" className="mt-1 self-start text-xs text-accent hover:underline" onClick={onNewPython}>Write a new Python driver instead…</button>}
 							</FormRow>
 						)}

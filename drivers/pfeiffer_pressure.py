@@ -2,6 +2,8 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyserial"]
 # ///
+# title: Pfeiffer vacuum gauge controller (TPG 36x)
+# category: Vacuum
 """Pfeiffer vacuum gauge controller (TPG 36x series and compatible) on a serial port. Pressures are in mbar (the controller's
 unit 0, or 4 = hPa, which is the same number).
 
