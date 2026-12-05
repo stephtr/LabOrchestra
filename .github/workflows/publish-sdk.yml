@@ -1,5 +1,6 @@
 # Publishes the C# plugin SDK (LabOrchestra.Sdk) to nuget.org with trusted publishing: no API key is stored, GitHub proves
 # to nuget.org who is asking (OIDC) and gets a key that lives one hour. Setup once on nuget.org (see DEVELOPMENT.md, "Publishing the SDK").
+# The push waits in the GitHub environment `nuget`: it needs your approval there (Settings, Environments), because a version cannot be replaced.
 # Start it with a tag `sdk-v<version>` (the version must be the PackageVersion of the csproj), or by hand for a check without pushing.
 name: publish-sdk
 on:
@@ -14,11 +15,8 @@ on:
 permissions:
   contents: read
 jobs:
-  publish:
+  pack:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write # asks GitHub for the OIDC token that NuGet/login exchanges
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -32,12 +30,31 @@ jobs:
           expected="LabOrchestra.Sdk.${GITHUB_REF_NAME#sdk-v}.nupkg"
           ls artifacts
           test -f "artifacts/$expected" || { echo "::error::the tag ${GITHUB_REF_NAME} does not match the package version (expected artifacts/$expected)"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-package
+          path: artifacts/*.nupkg
+  publish:
+    needs: pack
+    if: startsWith(github.ref, 'refs/tags/sdk-v') || inputs.push
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write # asks GitHub for the OIDC token that NuGet/login exchanges
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-package
+          path: artifacts/
       - name: NuGet login (OIDC)
-        if: startsWith(github.ref, 'refs/tags/sdk-v') || inputs.push
         id: login
         uses: NuGet/login@v1
         with:
           user: ${{ secrets.NUGET_USER }} # the nuget.org profile name (not the e-mail address); not a secret value, but it is kept out of the file
       - name: Push
-        if: startsWith(github.ref, 'refs/tags/sdk-v') || inputs.push
         run: dotnet nuget push artifacts/*.nupkg --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

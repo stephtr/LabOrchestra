@@ -352,7 +352,8 @@ By hand (if the workflow is unavailable), from your own terminal, and a token mu
 
 1. nuget.org, your name, *Trusted Publishing*, add a policy: owner = you (or the organization), repository owner and repository of this repo, workflow file `publish-sdk.yml` (the file name only), environment empty. Scope: new packages and new versions, glob `LabOrchestra.*`. (For a private repository the policy is active for 7 days until a first successful login makes it permanent; start the workflow in time, or re-activate it.)
 2. GitHub, Settings, Secrets and variables, Actions: the secret `NUGET_USER` = the nuget.org profile name (not the e-mail address).
-3. Test without pushing: Actions, *publish-sdk*, Run workflow (push off). It packs and checks only.
-4. Publish: set `PackageVersion` in `server/LabOrchestra.Sdk/LabOrchestra.Sdk.csproj`, commit, tag `sdk-v<PackageVersion>` (e.g. `sdk-v0.1.0-alpha.1`) and push the tag. The workflow refuses a tag that does not match the package.
+3. GitHub, Settings, Environments, new environment `nuget`, with yourself as *Required reviewer*: the push waits for your click. (The policy on nuget.org may keep the environment empty, or name `nuget`.)
+4. Test without pushing: Actions, *publish-sdk*, Run workflow (push off). It packs and checks only.
+5. Publish: set `PackageVersion` in `server/LabOrchestra.Sdk/LabOrchestra.Sdk.csproj`, commit, tag `sdk-v<PackageVersion>` (e.g. `sdk-v0.1.0-alpha.1`) and push the tag. The workflow refuses a tag that does not match the package.
 
 Whether a policy may publish a package id that does not exist yet is not stated outright in NuGet's documentation (the scope "publish new packages" with a matching glob should cover it): if the first push is refused, push that one version by hand with a key limited to `LabOrchestra.*` and use the workflow from then on. Afterwards ask for the id prefix `LabOrchestra.` (mail to account@nuget.org).
