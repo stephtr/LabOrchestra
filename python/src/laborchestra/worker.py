@@ -279,8 +279,13 @@ class Worker:
         if self.watch_stdin:
             threading.Thread(target=self._watch_stdin, name="stdin-watch", daemon=True).start()
 
+        unreachable = None
         try:
             await self._hook(self.device.connect)
+        except (ConnectionError, TimeoutError) as e:  # the instrument is switched off or unplugged: offline, not a broken driver
+            unreachable = e
+            log.warning("Cannot reach the instrument: %s", self._reason(e))
+            self.device.offline(self._reason(e))  # reported when the device registers
         except Exception:
             log.exception("connect() failed")
             return EXIT_ERROR
@@ -296,7 +301,10 @@ class Worker:
             asyncio.create_task(self._log_loop()),
             asyncio.create_task(self._watch_hub()),
         ]
-        self._start_run()
+        if unreachable is None:
+            self._start_run()
+        else:
+            self._run_task = asyncio.create_task(self._connect_then_run())
 
         await self.stop.wait()
         return await self._shutdown(background)
@@ -397,6 +405,16 @@ class Worker:
             log.exception("run() failed")
             self.loop.call_soon_threadsafe(self._fail)
 
+    async def _connect_then_run(self) -> None:
+        """The first connect() failed because the instrument cannot be reached: try again with backoff, then start run()."""
+        if inspect.iscoroutinefunction(self.device.connect):
+            back = await self._reconnect_async(None)
+        else:
+            back = await self.loop.run_in_executor(None, self._reconnect_sync, None)
+        if back:
+            self._run_task = None
+            self._start_run()
+
     # connection loss: offline, then close/connect again with backoff ---------------------------
     @staticmethod
     def _reason(e: BaseException) -> str:
@@ -411,8 +429,9 @@ class Worker:
     def _reconnect_sync(self, e: BaseException) -> bool:
         """Blocks until the instrument is back (True) or the device is asked to stop (False)."""
         device = self.device
-        log.warning("Connection lost: %s", self._reason(e))
-        device.offline(self._reason(e))
+        if e is not None:
+            log.warning("Connection lost: %s", self._reason(e))
+            device.offline(self._reason(e))
         for delay in self._backoffs():
             if device._stop.wait(delay):
                 return False
@@ -433,8 +452,9 @@ class Worker:
 
     async def _reconnect_async(self, e: BaseException) -> bool:
         device = self.device
-        log.warning("Connection lost: %s", self._reason(e))
-        device.offline(self._reason(e))
+        if e is not None:
+            log.warning("Connection lost: %s", self._reason(e))
+            device.offline(self._reason(e))
         for delay in self._backoffs():
             await asyncio.sleep(delay)
             try:

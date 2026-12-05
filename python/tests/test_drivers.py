@@ -20,7 +20,7 @@ def drivers_server(tmp_path_factory):
     (workspace / "devices").mkdir()
     for name in ("elliptec.py", "thorlabs_polarimeter.py", "pfeiffer_pressure.py", "smaract.py", "rs_sma100b.py", "scpi_frequency_generator.py", "pfeiffer_turbo_pump.py"):
         shutil.copy(ROOT / "drivers" / name, workspace / "devices" / name)
-    for name in ("physics_polarimeter.py", "polarization_lock.py"):  # test devices: a lab-internal control loop and some physics
+    for name in ("physics_polarimeter.py", "polarization_lock.py", "switched_off.py"):  # test devices: a lab-internal control loop and some physics
         shutil.copy(DEVICES / name, workspace / "devices" / name)
     devices = {
         "elliptec": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS, "poll_seconds": 1}},
@@ -37,6 +37,7 @@ def drivers_server(tmp_path_factory):
         "rf": {"file": "devices/rs_sma100b.py", "config": {"simulate": True, "poll_s": 0.2}},
         "scpi_rf": {"file": "devices/scpi_frequency_generator.py", "config": {"simulate": True, "poll_s": 0.2, "timeout_s": 0.5}},
         "turbo": {"file": "devices/pfeiffer_turbo_pump.py", "config": {"simulate": True, "poll_s": 0.1, "pumps": [{}, {}], "channel_names": ["Turbo 1", "Turbo 2"]}},
+        "switched_off": {"file": "devices/switched_off.py", "config": {"switch_file": str(tmp_path_factory.getbasetemp() / "switch_on")}},
         "no_hardware": {"file": "devices/elliptec.py"},  # neither a port nor simulate
     }
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
@@ -95,8 +96,8 @@ def test_timeouts_of_the_bus_are_ridden_out_and_counted(lab):
     assert lab.elliptec_flaky.state["channels"][0]["actual_position"] == 9.0 and lab.elliptec_flaky.state["timeouts"] == start + 4
     assert not lab.elliptec_flaky.logs(level="WARNING")  # nothing to complain about: the attempts did their job
 
-    # too many timeouts for the attempts: the device cannot start, and says why
-    wait_for(lambda: lab.elliptec_hopeless.status == "error", 20, "error status")
+    # too many timeouts for the attempts: the bus does not answer, so the device is offline (it tries again by itself), and says why
+    wait_for(lambda: lab.elliptec_hopeless.status == "offline", 20, "offline status")
     assert "simulated timeout" in lab.elliptec_hopeless.error
 
 
@@ -593,3 +594,14 @@ def test_scpi_generator_goes_offline_when_the_link_drops_and_comes_back(lab):
     assert rf.state["channels"][0]["is_on"] is True  # read back from the instrument, which kept it; a reconnect never switches anything on
     rf.set_frequency(0, 1e9)
     assert rf.state["channels"][0]["frequency"] == 1e9
+
+
+def test_an_instrument_that_is_off_at_start_is_offline_not_an_error_and_starts_when_it_is_on(lab, tmp_path_factory):
+    device = lab.switched_off
+    wait_for(lambda: device.status == "offline", 20, "offline")
+    assert "refused" in device.error
+    with pytest.raises(RemoteError, match="offline"):
+        device.get_value()
+    (tmp_path_factory.getbasetemp() / "switch_on").write_text("on")
+    wait_for(lambda: device.status == "ready", 30, "ready once the instrument is on")
+    assert device.get_value() == 1.0

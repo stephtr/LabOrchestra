@@ -99,7 +99,7 @@ def set_frequency(self, channel: int, frequency: float):
 
 ## When the instrument goes away
 
-A cable pulled or an instrument switched off is a property of the **device**, not of each value. Raise `ConnectionError` or `TimeoutError` (the transport does) in `run()`: the device is shown as **offline** with the reason, its values keep what they were, actions are refused with "Device is offline: ...", and LabOrchestra calls `close()` and `connect()` again with growing pauses (1 s up to 30 s) and then `run()` again. You may also call `self.offline("reason")` and `self.online()` yourself. Profile values stay numbers, so you do not need `None` for a lost connection; a per-channel `status` is for instruments that report a failure of one channel (a gauge with one unplugged sensor).
+A cable pulled or an instrument switched off is a property of the **device**, not of each value. Raise `ConnectionError` or `TimeoutError` (the transport does) in `run()` or in `connect()` (an instrument that is off when the device starts is offline too; any other exception in `connect()` is a startup error): the device is shown as **offline** with the reason, its values keep what they were, actions are refused with "Device is offline: ...", and LabOrchestra calls `close()` and `connect()` again with growing pauses (1 s up to 30 s) and then `run()` again. You may also call `self.offline("reason")` and `self.online()` yourself. Profile values stay numbers, so you do not need `None` for a lost connection; a per-channel `status` is for instruments that report a failure of one channel (a gauge with one unplugged sensor).
 
 ## Use other devices
 
