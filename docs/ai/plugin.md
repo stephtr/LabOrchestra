@@ -19,7 +19,7 @@ It makes `plugin_src/CryoController/` (`CryoController.csproj`, `CryoControllerD
 dotnet build          # needs the .NET SDK; the first build needs internet (the NuGet package LabOrchestra.Sdk)
 ```
 
-The DLL lands in `<workspace>/plugins/`, which the server watches: the driver appears **without restarting the server**. Register a device in `devices.json` with `driver` (not `file`):
+The DLL lands in `<workspace>/plugins/`, which the server watches: the driver appears **without restarting the server**. Register a device in `devices.json` with `driver` (not `file`; create the file if the workspace has none, it is read within seconds):
 
 ```json
 {"devices": {"cryo": {"driver": "simulated_cryo_controller", "config": {"time_constant_s": 2}}}}
@@ -168,8 +168,30 @@ public sealed class SimulatedStage : Device<Options, State>
 }
 ```
 
-- **Settings:** `SaveSettings`/`LoadSettings` as above (JSON, snake_case); there is no `persist` list in C#.
+- **A lost instrument is offline, not an error.** Throw `ConnectionLostException` (from `LabOrchestra.Sdk`), `TimeoutException`, `IOException`, `SocketException` or `HttpRequestException` from `ConnectAsync`, `RunAsync` or an action when the link is gone (also when the instrument is off at start): the status is `offline` with the reason (`list_devices`, `get_state` has `device_status`), the last values stay, actions are refused with "Device is offline: <reason>", and the server calls `CloseAsync` and `ConnectAsync` again with growing pauses (0.25 s up to 30 s) and then `RunAsync`. It is logged as a warning, not an error. Anything else you throw (a wrong reply, a bug) is an `error` of the driver. `Offline("reason")` and `Online()` do the same without leaving `RunAsync` (the device keeps running, you call `Online()` when the instrument answers). Profile fields stay non-null: do not invent `null` for a lost link. A reconnect runs `ConnectAsync` again, so **never switch an output on in `ConnectAsync`**; read what the instrument has, switch an output **off** if the person asked for safety, and report what is there.
+- **Settings:** `SaveSettings`/`LoadSettings` as above (JSON, snake_case); there is no `persist` list in C#. `LoadSettings` runs **after** `ConnectAsync` and before `RunAsync`: if the instrument must get the saved values, send them to it there (the state read in `ConnectAsync` shows the old ones until you do). A simulated instrument must be a `static` object (or live outside the device class) if it is to keep its values across a restart of the device, as a real instrument does.
 - **Recording and streams** for oscilloscopes and cameras (`OnRecordingStartAsync`, `Streams`) are advanced: look at the Oscilloscope plugin of LabOrchestra, or ask the person.
+
+A generator (`FrequencyGenerator`, one output) needs the same shape: `Channels` with `Frequency` (Hz), `Power` (dBm), `IsOn`, and actions `SetFrequency(int channel, double frequency)`, `SetPower(int channel, double power)`, `SetOn(int channel, bool isOn)`. `Name` may be left out (the host adds it), `[Unit("Hz")]` is optional for the check but gives the dashboard its units.
+
+```csharp
+using LabOrchestra.Sdk;
+
+namespace GeneratorPlugin;
+
+public sealed class Options { public double PollS { get; set; } = 1; }
+public sealed class Output { [Unit("Hz")] public double Frequency { get; set; } [Unit("dBm")] public double Power { get; set; } public bool IsOn { get; set; } }
+public sealed class State { public List<Output> Channels { get; set; } = new() { new() }; }
+
+[Driver("simulated_generator")]
+[Profile("frequency_generator", 1)]
+public sealed class SimulatedGenerator : Device<Options, State>
+{
+	[Action] public void SetFrequency(int channel, double frequency) => Update(s => s.Channels[channel].Frequency = frequency);
+	[Action] public void SetPower(int channel, double power) => Update(s => s.Channels[channel].Power = power);
+	[Action] public void SetOn(int channel, bool isOn) => Update(s => s.Channels[channel].IsOn = isOn);
+}
+```
 
 ## Check your work
 

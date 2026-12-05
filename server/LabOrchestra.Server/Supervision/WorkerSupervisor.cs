@@ -328,11 +328,17 @@ public sealed class WorkerSupervisor(
 				break; // stopped
 			}
 			catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
+			catch (Exception e) when (IsConnectionLoss(e))
+			{
+				// the instrument cannot be reached: offline, not a broken driver (as a ConnectionError of a Python device)
+				registry.SetStatus(id, "offline", e.Message);
+				logs.Add($"device:{id}", "WARNING", "supervisor", $"Connection lost: {e.Message}; trying again in {delay.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} s");
+			}
 			catch (Exception e)
 			{
 				registry.SetStatus(id, "error", e.Message);
 				log.LogWarning("The device {Device} failed: {Message}", id, e.Message);
-				logs.Add($"device:{id}", "ERROR", "supervisor", $"{e.GetType().Name}: {e.Message}; starting again in {delay.TotalSeconds:0.#} s", e.ToString());
+				logs.Add($"device:{id}", "ERROR", "supervisor", $"{e.GetType().Name}: {e.Message}; starting again in {delay.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} s", Tracebacks.Tidy(e.ToString()));
 			}
 			if (DateTime.UtcNow - started > TimeSpan.FromSeconds(30)) delay = TimeSpan.FromMilliseconds(250);
 			try { await Task.Delay(delay, stop); } catch (OperationCanceledException) { break; }
@@ -341,6 +347,9 @@ public sealed class WorkerSupervisor(
 		}
 		registry.SetStatus(id, "stopped");
 	}
+
+	/// <summary>An exception that says "the link to the instrument is gone", not "the driver is wrong".</summary>
+	private static bool IsConnectionLoss(Exception e) => e is LabOrchestra.Sdk.ConnectionLostException or TimeoutException or System.IO.IOException or System.Net.Sockets.SocketException or System.Net.Http.HttpRequestException;
 
 	/// <summary>A device whose worker runs on another machine: nothing to start here, the worker connects with a token (create_token).</summary>
 	private async Task SuperviseRemoteAsync(string id, CancellationToken stop)

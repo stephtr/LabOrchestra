@@ -55,6 +55,32 @@ public abstract class Device
 	/// <summary>Raised when the state changed; the server collects and publishes it.</summary>
 	public event Action? StateChanged;
 
+	/// <summary>Raised by <see cref="Offline"/> (the reason) and <see cref="Online"/> (null).</summary>
+	public event Action<string?>? ConnectionChanged;
+
+	/// <summary>Says that the instrument cannot be reached (cable, power, network) while the device itself keeps running: it is shown as offline with
+	/// the reason, its last values stay, and actions are refused with the reason. Call <see cref="Online"/> when the instrument answers again.
+	/// Throwing a <see cref="ConnectionLostException"/>, a <see cref="TimeoutException"/>, an <see cref="System.IO.IOException"/> or a
+	/// <see cref="System.Net.Sockets.SocketException"/> from <see cref="ConnectAsync"/> or <see cref="RunAsync"/> does the same and the server then calls
+	/// <see cref="CloseAsync"/> and <see cref="ConnectAsync"/> again with increasing pauses; use these for a lost link.</summary>
+	protected void Offline(string reason)
+	{
+		var text = string.IsNullOrEmpty(reason) ? "offline" : reason;
+		if (_offlineReason == text) return; // said before: no new report
+		_offlineReason = text;
+		ConnectionChanged?.Invoke(text);
+	}
+
+	private volatile string? _offlineReason;
+
+	/// <summary>The instrument answers again (after <see cref="Offline"/>).</summary>
+	protected void Online()
+	{
+		if (_offlineReason is null) return;
+		_offlineReason = null;
+		ConnectionChanged?.Invoke(null);
+	}
+
 	/// <summary>Streams of this device (frames for displays); see <see cref="IStreamSource"/>.</summary>
 	public StreamRegistry Streams { get; } = new();
 
@@ -89,6 +115,10 @@ public abstract class Device
 
 	protected void NotifyChanged() => StateChanged?.Invoke();
 }
+
+/// <summary>The instrument cannot be reached. Throw it from <see cref="Device.ConnectAsync"/>, <see cref="Device.RunAsync"/> or an action when the
+/// link is gone: the device is then offline (not in error) and the server reconnects it by itself.</summary>
+public sealed class ConnectionLostException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>Options are the public properties of <typeparamref name="TOptions"/> (a <c>required</c> property is a required option),
 /// the state is the public properties of <typeparamref name="TState"/>. Names are snake_case on the wire.</summary>

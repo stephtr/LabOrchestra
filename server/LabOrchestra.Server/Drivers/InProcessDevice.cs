@@ -53,6 +53,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		registry.Registered(id, _connection, schema, _sent);
 		registry.SetLocalCall(id, _connection, Invoke, _device.Streams, _device);
 		_device.StateChanged += OnChanged;
+		_device.ConnectionChanged += OnConnectionChanged;
 		using var publishing = CancellationTokenSource.CreateLinkedTokenSource(stop);
 		var publisher = Task.Run(() => PublishLoopAsync(publishing.Token), CancellationToken.None);
 		try
@@ -68,6 +69,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		finally
 		{
 			_device.StateChanged -= OnChanged;
+			_device.ConnectionChanged -= OnConnectionChanged;
 			publishing.Cancel();
 			try { await publisher; } catch (OperationCanceledException) { }
 			try { await _device.CloseAsync(); }
@@ -88,6 +90,12 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		{
 			throw new InvalidOperationException($"The options of '{id}' are not valid: {e.Message}");
 		}
+	}
+
+	private void OnConnectionChanged(string? offlineReason)
+	{
+		if (offlineReason is not null) { registry.SetOffline(id, _connection, offlineReason); logs.Add($"device:{id}", "WARNING", "supervisor", $"Offline: {offlineReason}"); }
+		else { registry.SetOnline(id, _connection); logs.Add($"device:{id}", "INFO", "supervisor", "Online again"); }
 	}
 
 	private Dictionary<string, object?> Snapshot()

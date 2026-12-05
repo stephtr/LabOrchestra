@@ -229,3 +229,65 @@ def test_a_csharp_device_is_checked_against_its_profile_and_the_report_ends_when
             assert sum("does not fit the profile" in e["message"] for e in lab.probe.logs()) == 1  # the fixed device says nothing more
     finally:
         print(stop_server(process, log, workspace, url))
+
+
+LOSS = """using LabOrchestra.Sdk;
+
+namespace ReloadProbe;
+
+public sealed class Options { public string Switch { get; set; } = ""; }
+public sealed class State { public int Ticks { get; set; } public int Connects { get; set; } }
+
+[Driver("reload_probe")]
+public sealed class Probe : Device<Options, State>
+{
+	// the instrument is "on" while the file exists; ConnectAsync throws while it is not (a lost link at the start), RunAsync reports a loss by itself
+	public override Task ConnectAsync(CancellationToken cancel)
+	{
+		if (!File.Exists(Options.Switch)) throw new ConnectionLostException("Cannot connect to 10.0.0.9:5025: refused");
+		Update(s => s.Connects++);
+		return Task.CompletedTask;
+	}
+
+	public override async Task RunAsync(CancellationToken cancel)
+	{
+		try
+		{
+			while (true)
+			{
+				await Task.Delay(100, cancel);
+				if (File.Exists(Options.Switch + ".cable")) Offline("cable pulled"); else Online();
+				Update(s => s.Ticks++);
+			}
+		}
+		catch (OperationCanceledException) { }
+	}
+
+	[Action] public double Value() => 1.5;
+}
+"""
+
+
+def test_a_csharp_device_that_loses_its_instrument_is_offline_and_comes_back_by_itself(built, tmp_path):
+    plugin, workspace, url, process, log = start(tmp_path, reload=False)
+    switch = tmp_path / "on"
+    (workspace / "devices.json").write_text(json.dumps({"version": 1, "devices": {"probe": {"driver": "reload_probe", "config": {"switch": str(switch)}}}}))
+    plugin.build(1, LOSS)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
+            status = lambda: call("get_devices")["probe"]
+            wait_for(lambda: status()["status"] == "offline", 60, "offline: the instrument is off when the device starts (a ConnectionLostException, not an error)")
+            assert "refused" in status()["error"]
+            switch.write_text("on")  # switched on: connected by itself
+            wait_for(lambda: status()["status"] == "ready", 60, "ready once the instrument is on")
+            assert lab.probe.value() == 1.5
+            (tmp_path / "on.cable").write_text("pulled")  # a loss while running, reported with Offline()
+            wait_for(lambda: status()["status"] == "offline" and status()["error"] == "cable pulled", 20, "offline by Offline()")
+            with pytest.raises(laborchestra.RemoteError, match="offline: cable pulled"):
+                lab.probe.value()
+            (tmp_path / "on.cable").unlink()
+            wait_for(lambda: status()["status"] == "ready", 20, "online again")
+            assert not [e for e in lab.probe.logs() if e["level"] == "ERROR" and "no driver" not in e["message"]]  # (before the plugin appeared the driver was missing) a lost link is a warning, never an error of the driver
+    finally:
+        print(stop_server(process, log, workspace, url))
