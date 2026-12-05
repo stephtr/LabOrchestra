@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45 # the Python tests alone take 15 minutes on Windows, the browser test comes after them
     defaults:
       run:
         shell: bash
