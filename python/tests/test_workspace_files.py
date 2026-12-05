@@ -32,6 +32,15 @@ def test_the_workspace_gets_its_debug_configurations_and_ai_guides_and_keeps_the
             shutil.copy(DEVICES / "knob.py", workspace / "devices" / "knob2.py")
             lab.add_device("knob2", file="devices/knob2.py")
             wait_for(lambda: "LabOrchestra: debug knob2" in launch_json.read_text(), 90, "the configuration of the new device")
+            settings = workspace / ".vscode" / "settings.json"
+            wait_for(lambda: settings.exists(), 30, "settings.json with the interpreter")
+            interpreter = json.loads(settings.read_text())["python.defaultInterpreterPath"]
+            assert (workspace / ".vscode").is_dir() and __import__("pathlib").Path(interpreter).exists()  # an interpreter that has laborchestra: the editor stops complaining
+            settings.write_text(json.dumps({"python.defaultInterpreterPath": "/the/users/own/python", "editor.tabSize": 2}))
+            shutil.copy(DEVICES / "knob.py", workspace / "devices" / "knob3.py")
+            lab.add_device("knob3", file="devices/knob3.py")
+            wait_for(lambda: "LabOrchestra: debug knob3" in launch_json.read_text(), 90, "the next change")
+            assert json.loads(settings.read_text()) == {"python.defaultInterpreterPath": "/the/users/own/python", "editor.tabSize": 2}  # the user's choice stays
             before = launch_json.stat().st_mtime_ns
             lab.knob2.wait_ready(60)
             assert launch_json.stat().st_mtime_ns == before  # nothing changed: the file is not rewritten

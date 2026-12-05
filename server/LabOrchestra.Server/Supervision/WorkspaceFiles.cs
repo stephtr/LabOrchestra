@@ -45,5 +45,7 @@ public sealed class WorkspaceFiles(Workspace workspace, VsCodeSetup vsCode, AiDo
 	{
 		try { await vsCode.WriteAsync(stop); }
 		catch (Exception e) when (e is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException) { log.LogWarning("The VS Code debug configurations were not updated: {Reason}", e.Message); }
+		try { await vsCode.WriteSettingsAsync(stop); }
+		catch (Exception e) when (e is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException) { log.LogWarning("The Python interpreter of the workspace was not set for VS Code: {Reason}", e.Message); }
 	}
 }

@@ -154,7 +154,7 @@ If your device is a pressure gauge, a stage, a generator, a pump or a polarimete
    laborchestra dev devices/power_meter.py
    ```
 
-   In VS Code, you need no command: LabOrchestra writes a debug configuration for every Python device into `.vscode/launch.json` of the workspace by itself, and keeps it current when you add or change devices (an existing `launch.json` with comments is left alone). Choose **LabOrchestra: debug power_meter** in the Run view.
+   In VS Code, you need no command: LabOrchestra writes a debug configuration for every Python device into `.vscode/launch.json` of the workspace by itself, and keeps it current when you add or change devices (an existing `launch.json` with comments is left alone). Choose **LabOrchestra: debug power_meter** in the Run view. LabOrchestra also sets `python.defaultInterpreterPath` in `.vscode/settings.json` to a Python that has the `laborchestra` package, so that the editor finds `import laborchestra`. A path you have set yourself is never replaced, and neither is a `settings.json` with comments.
 
    `laborchestra dev` runs the device in your process, attached to the running server. The server's own copy of it stops meanwhile (a serial port cannot be opened twice), and the dashboard marks the device as **in editor**. When your process ends, the server starts its own copy again. It works on the lab PC itself.
 
