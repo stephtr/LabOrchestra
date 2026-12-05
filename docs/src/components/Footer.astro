@@ -1,0 +1,18 @@
+---
+// The default footer of a page, with two ways to report a problem with it. Nothing is sent from here: both open a page, with this page's address filled in.
+import Default from '@astrojs/starlight/components/Footer.astro';
+const path = Astro.url.pathname;
+const title = Astro.locals.starlightRoute?.entry?.data?.title ?? path;
+const issue = 'https://github.com/stephtr/LabOrchestra/issues/new?' + new URLSearchParams({
+	title: `Docs: ${title}`,
+	body: `**What is wrong or missing on this page?**\n\n\n\n---\nPage: https://laborchestra.com${path}\n`,
+});
+const form = 'https://laborchestra.com/?' + new URLSearchParams({ topic: 'feedback', from: `the docs page ${path}` }) + '#contact';
+---
+
+<Default {...Astro.props}><slot /></Default>
+<p class="feedback">Something wrong or missing on this page? <a href={issue}>Open a GitHub issue</a> or <a href={form}>use the form</a> (no account needed).</p>
+
+<style>
+	.feedback { margin-top: 1rem; font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); }
+</style>

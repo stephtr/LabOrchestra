@@ -1526,6 +1526,14 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('nav-devices').click();
 	assert.equal(await text('version'), `LabOrchestra ${wanted}`);
 	assert.equal(await page.getByTestId('nav-logo').getAttribute('title'), `LabOrchestra ${wanted}: the first dashboard`);
+	// feedback: two links that open a page with the version filled in; nothing is sent from the dashboard
+	await page.getByTestId('feedback').click();
+	const issueLink = await page.getByTestId('feedback-github').getAttribute('href');
+	const formLink = await page.getByTestId('feedback-form').getAttribute('href');
+	assert.ok(issueLink.startsWith('https://github.com/stephtr/LabOrchestra/issues/new?') && new URL(issueLink).searchParams.get('body').includes(`LabOrchestra ${wanted}`), issueLink);
+	assert.ok(formLink.startsWith('https://laborchestra.com/?') && formLink.includes(`version=${wanted}`) && formLink.endsWith('#contact'), formLink);
+	await page.keyboard.press('Escape');
+	ok('feedback: a GitHub issue and the website form, both with the version, nothing sent');
 
 	// a newer version: the tray app (here: this test, in its place) tells the server, and every dashboard says so until it is taken back
 	assert.equal(await page.getByTestId('update-notice').count(), 0);

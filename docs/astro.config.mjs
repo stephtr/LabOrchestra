@@ -17,7 +17,8 @@ export default defineConfig({
 			head: [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex' } }],
 			customCss: ['./src/styles/theme.css'],
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/stephtr/LabOrchestra' }],
-			editLink: { baseUrl: 'https://github.com/stephtr/LabOrchestra/edit/next/docs/' },
+			editLink: { baseUrl: 'https://github.com/stephtr/LabOrchestra/edit/main/docs/' },
+			components: { Footer: './src/components/Footer.astro' },
 			lastUpdated: false,
 			sidebar: [
 				{ label: 'Introduction', link: '/' },
