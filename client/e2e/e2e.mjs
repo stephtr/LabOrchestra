@@ -1073,19 +1073,22 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.waitForTimeout(300); // arrived
 	const lefts = page.evaluate(() => new Promise((done) => {
 		const seen = [];
+		let transitions = 0;
 		const start = performance.now();
 		const tick = () => {
-			seen.push(document.querySelector('[data-testid=drop-indicator]')?.getBoundingClientRect().left);
-			if (performance.now() - start < 500) requestAnimationFrame(tick); else done(seen);
+			const indicator = document.querySelector('[data-testid=drop-indicator]');
+			seen.push(indicator?.getBoundingClientRect().left);
+			transitions += indicator?.getAnimations().filter((a) => a.transitionProperty === 'left').length ?? 0; // a slow runner draws too few frames to see the middle of 150 ms: the transition itself is the evidence
+			if (performance.now() - start < 500) requestAnimationFrame(tick); else done({ seen, transitions });
 		};
 		tick();
 	}));
 	await page.mouse.move(firstPane.x + firstPane.width - 40, firstPane.y + firstPane.height / 2, { steps: 8 });
 	await page.mouse.move(firstPane.x + firstPane.width - 45, firstPane.y + firstPane.height / 2 + 2, { steps: 4 });
-	const path_ = await lefts;
+	const { seen: path_, transitions } = await lefts;
 	const [from, to] = [path_[0], path_.at(-1)];
 	assert.ok(to - from > 100, `the indicator went from one half to the other (${from} -> ${to})`);
-	assert.ok(path_.some((x) => x > from + 10 && x < to - 10), `it passed places in between, it did not jump: ${path_.map((x) => Math.round(x)).join(' ')}`);
+	assert.ok(transitions > 0 || path_.some((x) => x > from + 10 && x < to - 10), `it passed places in between, it did not jump: ${path_.map((x) => Math.round(x)).join(' ')}`);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.mouse.move(source.x + 100, source.y + 300, { steps: 8 }); // back over the panel
 	await page.waitForFunction(() => !document.querySelector('[data-testid=drop-indicator][data-visible=true]')); // gone again (it fades out, so it is still there, invisible)
