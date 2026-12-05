@@ -65,10 +65,11 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 	/// otherwise an environment is made (and reused when it exists).</summary>
 	public async Task<string> GetPythonAsync(string deviceId, string deviceFile, string? explicitPython, CancellationToken cancel)
 	{
-		explicitPython ??= config["python"];
-		if (explicitPython is not null && File.Exists(explicitPython)) return explicitPython;
+		// the server's own setting "python" is a prepared interpreter that is used as it is (the tests and some labs do this); a device's own `python` is only the
+		// base of its environment: the laborchestra package and the file's dependencies are installed into a venv made from it (a 32-bit Python for a 32-bit DLL)
+		if (explicitPython is null && config["python"] is { } configured && File.Exists(configured)) return configured;
 		var (requires, dependencies) = ReadScriptMetadata(deviceFile);
-		return await BuildAsync(deviceId, requires, dependencies, explicitPython, cancel);
+		return await BuildAsync(deviceId, requires, dependencies, explicitPython ?? config["python"], cancel, asIs: explicitPython is null);
 	}
 
 	/// <summary>An interpreter that has the laborchestra package and nothing else: for the MCP bridge that Claude Desktop starts on this computer. The
@@ -78,11 +79,11 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 	/// <summary>The interpreter for a device that an installed package offers: an environment with the package (a pip requirement, or the
 	/// folder or wheel of one) and its dependencies. A folder is installed editable, so that changes to it are seen by the next start.</summary>
 	public Task<string> GetPackagePythonAsync(string deviceId, string package, string? explicitPython, CancellationToken cancel) =>
-		BuildAsync(deviceId, null, [package.Trim()], explicitPython ?? config["python"], cancel);
+		BuildAsync(deviceId, null, [package.Trim()], explicitPython ?? config["python"], cancel, asIs: explicitPython is null);
 
-	private async Task<string> BuildAsync(string deviceId, string? requires, List<string> dependencies, string? explicitPython, CancellationToken cancel)
+	private async Task<string> BuildAsync(string deviceId, string? requires, List<string> dependencies, string? explicitPython, CancellationToken cancel, bool asIs = true)
 	{
-		if (explicitPython is not null && File.Exists(explicitPython)) return explicitPython;
+		if (asIs && explicitPython is not null && File.Exists(explicitPython)) return explicitPython;
 		var uv = _uv.Value;
 		if (uv is null)
 		{
