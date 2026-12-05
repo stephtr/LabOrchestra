@@ -43,6 +43,10 @@ Switching network access on or off does not interrupt your devices.
 
 </Steps>
 
+## Who is who
+
+There are no user accounts. Everybody who knows the passphrase has the same rights in the browser and in scripts. LabOrchestra still records who did what: every change in the event log and in a recording carries its cause (the dashboard, a script, a procedure run, a remote worker, or an AI connection by the name of its token). Workers and AI clients get tokens of their own that you can revoke without changing the passphrase.
+
 ## Ports and renewal
 
 The local port and the network port (5095 and 5443 by default) can be changed in the tab under **Advanced: ports**. They must differ. The certificate runs out after about two years: the tab warns early and has a **Renew…** button. After renewing, trust the new one on the other computers.

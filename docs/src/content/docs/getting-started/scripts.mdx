@@ -35,8 +35,12 @@ print(lab.devices)                    # ['vacuum_gauge', ...]
 From another computer, give the address of the lab PC and the passphrase. This needs network access (see [Next steps](/docs/getting-started/next-steps/#other-computers)):
 
 ```python
-lab = laborchestra.connect("https://lab-pc:5443", "the passphrase")
+import os
+
+lab = laborchestra.connect("https://lab-pc:5443", os.environ["LABORCHESTRA_PASSPHRASE"])
 ```
+
+Keep the passphrase out of the script (an environment variable, or a file that is not in git). The computer also has to trust the server's certificate once: `laborchestra trust` (see [Network access](/docs/guides/network-access/)).
 
 ## Read the state
 
@@ -99,6 +103,8 @@ async def angle_scan(lab, angles: list[float], duration_s: float = 10):
         async with lab.recording(f"angle {angle}", tags={"angle": angle}):
             await lab.sleep(duration_s)
 ```
+
+In a script, `lab.recording(...)` is a normal `with` block and device calls simply wait. A procedure is `async` instead: its `lab` has the same names, but calls are written `await lab.stage.set_position(...)` and `async with lab.recording(...)`, so that pause and abort can take effect between the steps.
 
 It appears on the **Procedures** page at once. Scripts can start it too: `lab.start_procedure("angle_scan", angles=[0, 45, 90])`.
 

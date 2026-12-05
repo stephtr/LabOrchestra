@@ -41,12 +41,16 @@ The **Network** tab lets other computers of the lab network open the dashboard a
 
 Click the LabOrchestra icon in the menu bar or the system tray. The menu shows whether the server is running, recording or running a procedure, and which devices are not working. From there you can:
 
-- **Open Dashboard**: opens the dashboard in its own window (Edge or Chrome in app mode, otherwise your default browser). You are signed in without a password.
+- **Open Dashboard**: opens the dashboard in its own window (Edge or Chrome in app mode, otherwise your default browser). You are signed in without typing a password: the tray app opens a one-time login link that works only on this computer.
 - **Install Dashboard as App…**: gives the dashboard its own icon in the Dock or the taskbar.
 - Open the workspace, the recordings and the log folder.
 - **Start**, **Restart** and **Stop Server**. While a recording or a procedure is going on, LabOrchestra asks before it stops anything.
 - **Settings…**, **Start at Login** and **Check for Updates…**.
 
 **Quit LabOrchestra Server** stops the server too. Your devices stop with it.
+
+### What happens to the instruments
+
+LabOrchestra never switches an output off or on by itself. When a device stops (a restart, **Stop Server**, quitting), its `close()` runs, and what that does is up to the driver: a driver may switch its output off there, or leave it. An instrument that is not told anything keeps its last setting. If the server or the computer crashes, nothing is sent at all, so a generator that was on stays on. After a restart, values that a driver remembers are restored, but an output is never switched on by that: you do it again. If an instrument must go to a safe state when the connection is lost, put that in its driver and check it by pulling the cable once.
 
 Next: [a tour of the dashboard](/docs/getting-started/dashboard/).

@@ -91,6 +91,16 @@ The icon appears in the system tray. Some desktops, such as plain GNOME, show tr
 </TabItem>
 </Tabs>
 
+## Without the tray app
+
+The tray app is a convenience. The server is a program of its own, `LabOrchestra.Server` in the folder of the installed version (`versions/<version>/`), and runs without it, for example on a Linux machine with no desktop:
+
+```sh
+LabOrchestra.Server --workspace /path/to/workspace
+```
+
+It prints a login link with a token and serves the dashboard on `http://127.0.0.1:5095`. Settings that the tray's dialogs would set (recordings folder, passphrase, network access) are in `config.json` or on the command line: see the [server settings](/docs/reference/server-settings/). To start it at boot, use your system's service manager (a systemd unit, a scheduled task). Updates are installed by the tray app, so a server without it is updated by installing the new version's folder by hand.
+
 ## What gets installed where
 
 | What | Where |
