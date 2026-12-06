@@ -25,6 +25,10 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 	private readonly Lazy<string?> _uv = new(() => FindUv(config["uv"]));
 	private bool _warnedNoUv;
 	private readonly ConcurrentDictionary<string, string> _inUse = new(); // device -> the environment it runs in
+	/// <summary>Environments that were built again and still do not start (the Python under them is broken): not tried again for a while, so a device
+	/// that keeps restarting does not build an environment every second.</summary>
+	private readonly ConcurrentDictionary<string, (DateTimeOffset At, string Message)> _broken = new();
+	private static readonly TimeSpan BrokenRetry = TimeSpan.FromMinutes(2);
 
 	// \r?: files saved on Windows have CRLF line endings
 	[GeneratedRegex(@"(?m)^# /// script\r?$\s(?<content>(?:^#(?:| .*?)\r?$\s)+)^# ///\r?$")]
@@ -112,9 +116,17 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 		await gate.WaitAsync(cancel);
 		try
 		{
-			if (File.Exists(marker)) { Touch(deviceId, key, directory); return python; }
-			if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); // an earlier attempt that did not finish
 			var source = $"device:{deviceId}";
+			if (_broken.TryGetValue(key, out var broken) && DateTimeOffset.UtcNow - broken.At < BrokenRetry) throw new InvalidOperationException(broken.Message);
+			if (File.Exists(marker))
+			{
+				// ready once does not mean it still works: the Python under it can be removed, moved or cleaned up
+				var problem = await WhyBrokenAsync(python, cancel);
+				if (problem is null) { Touch(deviceId, key, directory); return python; }
+				log.LogWarning("The environment {Key} no longer works ({Problem}); building it again", key, problem);
+				logs.Add(source, "WARNING", "environment", $"The environment {key} no longer works ({problem}); building it again");
+			}
+			if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); // an earlier attempt that did not finish, or one that no longer works
 			logs.Add(source, "INFO", "environment", $"Preparing the Python environment {key} ({(dependencies.Count == 0 ? "no extra dependencies" : string.Join(", ", dependencies))})");
 			var venv = new List<string> { "venv", "--quiet" };
 			// without a wish, any Python that laborchestra runs on: uv would otherwise take the first one it finds, which can be too old
@@ -133,6 +145,14 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 				else install.Add(dependency);
 			}
 			await RunAsync(uv, install, source, cancel);
+			if (await WhyBrokenAsync(python, cancel) is { } stillBroken)
+			{
+				// a new environment on the same Python is no better: say so once, and do not build again for a while
+				var message = $"The Python environment cannot start although it was just built: {stillBroken}. It is built on {BaseOf(directory) ?? "a Python that uv chose"}, which is probably broken or incomplete. Install a working Python 3.11 or newer, or remove the broken one (\"uv python list\" shows where they are). LabOrchestra tries again in {BrokenRetry.TotalMinutes:0} minutes.";
+				_broken[key] = (DateTimeOffset.UtcNow, message);
+				throw new InvalidOperationException(message);
+			}
+			_broken.TryRemove(key, out _);
 			File.WriteAllText(marker, JsonSerializer.Serialize(new { wanted, package = identity, dependencies }));
 			logs.Add(source, "INFO", "environment", $"The environment {key} is ready");
 			Touch(deviceId, key, directory);
@@ -144,6 +164,38 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 			throw;
 		}
 		finally { gate.Release(); }
+	}
+
+	/// <summary>Why an environment's Python does not run (null: it starts and can import laborchestra): a quick start of the interpreter, at most 30 s.</summary>
+	private static async Task<string?> WhyBrokenAsync(string python, CancellationToken cancel)
+	{
+		try
+		{
+			var info = new ProcessStartInfo(python) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+			foreach (var a in new[] { "-I", "-c", "import laborchestra" }) info.ArgumentList.Add(a);
+			using var process = new Process { StartInfo = info };
+			process.Start();
+			var output = Task.WhenAll(process.StandardOutput.ReadToEndAsync(cancel), process.StandardError.ReadToEndAsync(cancel));
+			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+			timeout.CancelAfter(TimeSpan.FromSeconds(30));
+			try { await process.WaitForExitAsync(timeout.Token); }
+			catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+			{
+				try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+				return "it did not answer within 30 seconds";
+			}
+			if (process.ExitCode == 0) return null;
+			var lines = string.Concat(await output).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+			return string.Join(" | ", lines.TakeLast(3));
+		}
+		catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException) { return e.Message; }
+	}
+
+	/// <summary>The folder of the Python an environment was made from (the "home" line of its pyvenv.cfg).</summary>
+	private static string? BaseOf(string directory)
+	{
+		try { return File.ReadLines(Path.Combine(directory, "pyvenv.cfg")).Select(l => l.Split('=', 2)).FirstOrDefault(p => p.Length == 2 && p[0].Trim() == "home")?[1].Trim(); }
+		catch (IOException) { return null; }
 	}
 
 	private static string DependencyIdentity(string dependency) =>

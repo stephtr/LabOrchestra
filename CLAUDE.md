@@ -279,6 +279,7 @@ Layered, so a Python-only device author gets a UI without touching JavaScript:
 - `views/<id>.json`: one file per view (filename = ID, URL `/views/<id>`), with `version`, `title`, `order` and `widgets`. Written by the layout editor.
 
 ### Python environments
+- **Rebuild if broken (2026-12-06):** before a device starts, `EnvironmentManager` runs the environment's `python -I -c "import laborchestra"` (30 s at most); if that fails (the Python under it was removed or half-deleted: found when a test left `python3.x` links in `~/.local/bin` pointing into a cleaned `/tmp`, which uv found on the PATH) the environment is deleted and built again; if the fresh one does not start either, the error names the base Python (`pyvenv.cfg` home) and the key is not tried again for 2 minutes (no rebuild loop). `uv python install` runs with `--no-bin`. Test `test_an_environment_that_no_longer_works_is_built_again` (the no-loop path is not tested).
 - The selected Python is only the base interpreter and is never modified. Per environment: `uv venv --python <selected>` in app data, then the bundled `laborchestra` wheel plus the device's dependencies. Reused until dependencies, Python or LabOrchestra version change.
 - `laborchestra` version per environment: see Updates and compatibility.
 - Minimum Python 3.11 *(proposed)*. The UI lists compatible interpreters (`uv python list`); uv may download one after confirmation. 32-bit interpreters are possible for 32-bit vendor DLLs.

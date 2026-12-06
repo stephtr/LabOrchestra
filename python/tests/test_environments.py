@@ -111,6 +111,17 @@ def test_restart_reuses_the_environment(uv_server, lab):
     assert finished(data) == before
 
 
+def test_an_environment_that_no_longer_works_is_built_again(uv_server, lab):
+    data = uv_server[1]
+    until(lab, "six_idna", lambda: lab.six_idna.status == "ready", 120, "six_idna ready")
+    environment = Path(lab.six_idna.state["python"]).parent.parent
+    (environment / "pyvenv.cfg").unlink()  # the interpreter now runs as the plain one, without the packages of the environment: like a Python that was removed
+    lab.six_idna.restart()
+    until(lab, "six_idna", lambda: (environment / "pyvenv.cfg").exists() and lab.six_idna.status == "ready", 120, "the environment to be built again")
+    assert any("no longer works" in e["message"] for e in lab.six_idna.logs())
+    assert environment.name in finished(data)
+
+
 def test_a_dependency_that_cannot_be_installed_is_reported_and_leaves_nothing_behind(uv_server, lab):
     workspace, data, _ = uv_server
     until(lab, "wrong", lambda: lab.wrong.status == "error" and "no-such-package-xyz-123" in (lab.wrong.error or ""), 120, "install error")
