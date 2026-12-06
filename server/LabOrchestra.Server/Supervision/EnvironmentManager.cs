@@ -245,7 +245,8 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 	{
 		var uv = _uv.Value ?? throw new InvalidOperationException("uv was not found, so LabOrchestra cannot download Python: install Python 3.11 or newer yourself");
 		if (config["uv_python_downloads"] == "never") throw new InvalidOperationException("Downloading Python is switched off on this server (uv_python_downloads=never): install Python 3.11 or newer yourself");
-		await RunAsync(uv, ["python", "install", DownloadedPython], "server", cancel, downloads: "manual");
+		// --no-bin: uv would otherwise put `python3.x` links into ~/.local/bin, on the PATH of the whole account (and uv finds them again as "a Python")
+		await RunAsync(uv, ["python", "install", "--no-bin", DownloadedPython], "server", cancel, downloads: "manual");
 		log.LogInformation("Python {Version} was downloaded", DownloadedPython);
 	}
 
