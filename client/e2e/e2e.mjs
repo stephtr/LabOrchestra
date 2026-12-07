@@ -713,6 +713,20 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	ok('pressure widget shows the profile\'s channel, follows it and is named by its channel');
 
 	await page.getByTestId('edit-toggle').click(); // Done
+	// outside edit mode a large widget with settings has its settings button; a frequency may be typed with a unit
+	const scopePane = page.locator('[data-testid^="pane-"]').first();
+	await scopePane.getByLabel('Widget settings').click();
+	let offsetDialog = page.getByTestId('widget-settings');
+	await offsetDialog.getByTestId('prop-frequency_offset').fill('5 MHz');
+	await offsetDialog.getByTestId('settings-save').click();
+	await offsetDialog.waitFor({ state: 'detached' });
+	await scopePane.getByLabel('Widget settings').click();
+	offsetDialog = page.getByTestId('widget-settings');
+	assert.equal(await offsetDialog.getByTestId('prop-frequency_offset').inputValue(), '5 MHz');
+	await offsetDialog.getByTestId('prop-frequency_offset').fill('');
+	await offsetDialog.getByTestId('settings-save').click();
+	await offsetDialog.waitFor({ state: 'detached' });
+	ok('a large widget with settings has its settings button outside edit mode too; frequencies take units');
 	await page.getByTestId('record-start').isDisabled().then((d) => assert.ok(d, 'no recording without a name'));
 	await page.getByTestId('recording-name').fill('widget_test');
 	await page.getByTestId('record-start').click();

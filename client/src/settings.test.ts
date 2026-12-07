@@ -33,3 +33,13 @@ test('mistakes are reported per field and nothing is guessed', () => {
 test('a text that is emptied is removed', () => {
 	assert.deepEqual(buildProps(specs, { ...initialValues(specs, { label: 'old' }), label: '' }, { label: 'old' }).props, {});
 });
+
+test('a frequency may be typed with an SI suffix and is stored in Hz', () => {
+	const offset: PropSpec[] = [{ name: 'offset', type: 'number', unit: 'Hz', default: 0 }];
+	assert.deepEqual(buildProps(offset, { offset: '80 MHz' }, {}).props, { offset: 80e6 });
+	assert.deepEqual(buildProps(offset, { offset: '-1.5kHz' }, {}).props, { offset: -1500 });
+	assert.deepEqual(buildProps(offset, { offset: '2e6' }, {}).props, { offset: 2e6 });
+	assert.deepEqual(buildProps(offset, { offset: '0 Hz' }, {}).props, {});
+	assert.match(buildProps(offset, { offset: 'fast' }, {}).errors.offset!, /frequency/);
+	assert.deepEqual(initialValues(offset, { offset: 80e6 }), { offset: '80 MHz' });
+});

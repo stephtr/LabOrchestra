@@ -15,11 +15,12 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 	[GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
 	private static partial Regex SnakeCase();
 
-	/// <summary>Folders of the workspace whose Python files are not devices: procedures run as their own processes, templates are patterns,
-	/// plugin_src holds the sources of C# plugins (and their helper scripts).</summary>
-	private static readonly string[] NotDevices = ["procedures", "templates", "plugin_src"];
+	/// <summary>The only folder of the workspace that is searched for drivers (what "New device" writes to). A lab may keep everything in its
+	/// workspace (analysis scripts, procedures, templates, sources of plugins): those are not drivers. Services have their own section on
+	/// the Devices page.</summary>
+	private static readonly string[] DeviceFolders = ["devices"];
 
-	/// <summary>The *.py files under the workspace (devices/ first) that can be a device, with the ids of the devices that use them.</summary>
+	/// <summary>The *.py files under devices/ of the workspace that can be a device, with the ids of the devices that use them.</summary>
 	public List<Dictionary<string, object?>> ListFiles()
 	{
 		var root = Path.GetFullPath(workspace.Path);
@@ -28,7 +29,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 			? Directory.EnumerateFiles(root, "*.py", SearchOption.AllDirectories)
 				.Select(f => Path.GetRelativePath(root, f).Replace('\\', '/'))
 				.Where(f => !f.Split('/').Any(part => part.StartsWith('_') || part.StartsWith('.') || part == "node_modules"))
-				.Where(f => !NotDevices.Contains(f.Split('/')[0]) || used.ContainsKey(f)) // (one that is a device already stays listed)
+				.Where(f => DeviceFolders.Contains(f.Split('/')[0]))
 				.OrderBy(f => f.StartsWith("devices/") ? 0 : 1).ThenBy(f => f)
 				.Select(f => new Dictionary<string, object?> { ["file"] = f, ["devices"] = used.GetValueOrDefault(f) ?? [] })
 				.ToList()

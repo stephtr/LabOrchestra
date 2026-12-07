@@ -19,3 +19,10 @@ export function parseFrequency(text: string): number {
 	if (!match) return NaN;
 	return Number(match[1]) * SI_PREFIX[match[2]!]!;
 }
+
+/** 80e6 -> "80 MHz", 1500 -> "1.5 kHz", 0 -> "0 Hz": the form a person types it in (parseFrequency reads it back). */
+export function formatHz(value: number): string {
+	if (!Number.isFinite(value) || value === 0) return `${value} Hz`;
+	const exponent = Math.max(0, Math.min(3, Math.floor(Math.log10(Math.abs(value)) / 3)));
+	return `${Number((value / 10 ** (exponent * 3)).toPrecision(6))} ${['', 'k', 'M', 'G'][exponent]}Hz`;
+}

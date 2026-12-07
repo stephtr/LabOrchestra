@@ -267,7 +267,7 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 								<Select id="device-choice" data-testid="field-device" value={choice} disabled={editing} onChange={(e) => choose(e.target.value)}>
 									<option value="">choose…</option>
 									<optgroup label="Python files of the workspace">
-										{files.map((f) => <option key={f.file} value={`file:${f.file}`}>{f.file}{f.devices.length > 0 ? `  (used by ${f.devices.join(', ')})` : ''}</option>)}
+										{(file === '' || files.some((f) => f.file === file) ? files : [...files, { file, devices: [] }]).map((f) => <option key={f.file} value={`file:${f.file}`}>{f.file}{f.devices.length > 0 ? `  (used by ${f.devices.join(', ')})` : ''}</option>)}
 									</optgroup>
 									{instrumentGroups.map(([category, items]) => (
 										<optgroup key={category} label={category}>

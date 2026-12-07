@@ -24,7 +24,7 @@ export default function BigPressure({ device }: { device: string }) {
 Rules:
 
 - **`default` export** is the component; props are `{ id, device, info, props }`.
-- **`meta`:** `title`; `size` `'main'` (fills a pane), `'S'` (small tile) or `'M'` (wider); `profile` (offer only for devices of that profile; omit for any device); `needsDevice: false` if it belongs to no device; `props`: settings of the instance, a list of `{ name, label, type: 'text'|'number'|'integer'|'boolean'|'select', default, options, min, max, help }`.
+- **`meta`:** `title`; `size` `'main'` (fills a pane), `'S'` (small tile) or `'M'` (wider); `profile` (offer only for devices of that profile; omit for any device); `needsDevice: false` if it belongs to no device; `props`: settings of the instance, a list of `{ name, label, type: 'text'|'number'|'integer'|'boolean'|'select', default, options, min, max, help, unit }` (`unit: 'Hz'` lets the user type "5 MHz"; you get Hz).
 - **Import only** from `react`, `react-dom` and `@laborchestra/widget`. The SDK: `useDevice(id)` (status, state, units, `.action(name, ...args)`), `useDevices`, `callAction`, `useRecording`, `useStream(device, stream, params)`, `Tile`, `NumberField`, `formatSI`, `formatNumber`, `parseFrequency`, `unitFor`. The file `widgets/laborchestra-widget.d.ts` (the server keeps it there) has the exact types: read it, do not guess. `useDevice(id)` is `undefined` while the device does not exist; its `state` is the device's state.
 - **Styling:** Tailwind classes with the lab's theme tokens (`bg-panel`, `bg-field`, `text-muted`, `text-accent`, `border-line`, `text-bad`, ...); no `dark:` variants. Class names built from pieces (`` `bg-${c}-500` ``) are not found: write them out.
 - A missing value is shown as `–`, never as 0.

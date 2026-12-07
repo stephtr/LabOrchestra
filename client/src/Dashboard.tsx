@@ -190,6 +190,12 @@ function Pane({ instance }: { instance: WidgetInstance }) {
 			<div className="min-h-0 flex-1 overflow-auto">
 				<WidgetView instance={instance} />
 			</div>
+			{!ctx.editing && instance.id !== SETUP_ID && hasSettings(instance) && (
+				// outside edit mode a large widget with settings shows its button while the pointer is over it; one without has none
+				<span className="absolute right-1 top-1 z-30 flex rounded-md bg-panel/90 opacity-0 shadow-sm transition-opacity has-[:focus-visible]:opacity-100 group-hover/pane:opacity-100">
+					<IconButton small icon="settings" label="Widget settings" data-testid={`settings-${instance.id}`} onClick={() => ctx.configure(instance)} />
+				</span>
+			)}
 			{ctx.editing && instance.id !== SETUP_ID && (
 				<>
 					{/* While editing the widget is not used, it is moved: a transparent layer over it makes the whole widget the handle (what is in it, such

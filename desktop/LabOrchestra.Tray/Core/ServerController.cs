@@ -137,7 +137,8 @@ public sealed class ServerController(LauncherConfig config, string serverProgram
 			}
 			await Task.Delay(250);
 		}
-		throw new InvalidOperationException($"The server did not answer in time:\n{Output}");
+		var said = Output;
+		throw new InvalidOperationException($"The server did not answer in time:\n{(said.Length > 0 ? said : "(it printed nothing: it was busy starting, for example loading a plugin or a very large database; its log is in " + Path.Combine(Config.DataDir, "logs") + ")")}");
 	}
 
 	/// <summary>Windows hands every inheritable handle to a new process. The server must not get this app's own console pipes: a script that

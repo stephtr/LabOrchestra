@@ -193,10 +193,11 @@ def test_a_backup_puts_the_settings_back_as_they_were(built, tmp_path):  # noqa:
     for folder in (workspace / "views", data / "settings", data / "logs", data / "envs" / "abc"):
         folder.mkdir(parents=True)
     before = {workspace / "devices.json": b'{"version": 1}', workspace / "views" / "main.json": b'{"version": 2}', workspace / "presets.json": b"{}",
-              data / "tokens.json": b"[]", data / "settings" / "scope.json": b'{"fft": 1}', data / "events.db": b"the old database", data / "passphrase": b"secret-passphrase"}
+              data / "tokens.json": b"[]", data / "settings" / "scope.json": b'{"fft": 1}', data / "runs.db": b"the old database", data / "passphrase": b"secret-passphrase"}
     for file, content in before.items():
         file.write_bytes(content)
     (data / "passphrase").chmod(0o600)
+    (data / "events.db").write_bytes(b"history, possibly gigabytes")
     for file in (data / "logs" / "server.log", data / "envs" / "abc" / "big", workspace / "devices.py"):
         file.write_bytes(b"not a setting")
     backup = Path(tray.run("backup"))
@@ -210,12 +211,14 @@ def test_a_backup_puts_the_settings_back_as_they_were(built, tmp_path):  # noqa:
     # what a newer version might do: change, convert, and leave a journal beside its database
     for file in before:
         file.write_bytes(b"changed by a newer version")
-    (data / "events.db-wal").write_bytes(b"journal of the new database")
+    (data / "runs.db-wal").write_bytes(b"journal of the new database")
+    (data / "events.db").write_bytes(b"history of the newer version")
     (workspace / "views" / "main.json").unlink()
     (workspace / "new_file.json").write_text("{}")
     tray.run("restore", folder=str(backup))
     assert {file: file.read_bytes() for file in before} == before
-    assert not (data / "events.db-wal").exists()  # it must not be applied to the old database
+    assert not (data / "runs.db-wal").exists()  # it must not be applied to the old database
+    assert (data / "events.db").read_bytes() == b"history of the newer version"  # the event log is not part of a backup
     assert (workspace / "new_file.json").exists()  # nothing is deleted that was not saved
     assert "not a backup" in tray.run("restore", ok=False, folder=str(tmp_path))
 

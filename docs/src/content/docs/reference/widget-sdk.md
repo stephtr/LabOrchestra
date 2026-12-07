@@ -54,6 +54,8 @@ export type PropSpec = {
     min?: number;
     max?: number;
     help?: string;
+    /** `'Hz'`: the user may type a number with an SI suffix ("5 MHz"); the widget gets Hz. */
+    unit?: 'Hz';
 };
 /** What a widget module exports as `meta`, so that the picker knows it. */
 export type WidgetMeta = { title: string; description?: string; size: 'main' | 'S' | 'M'; profile?: string; needsDevice?: boolean; props?: PropSpec[] };

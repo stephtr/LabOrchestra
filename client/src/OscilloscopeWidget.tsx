@@ -56,7 +56,7 @@ type YViews = Record<string, { min: number; max: number }>;
  * whose peak grows or shrinks would otherwise make the whole plot jump. Spectrum: one axis in dB. Time trace: every channel has its own axis
  * of its own range (as on a real oscilloscope: the same divisions, each channel scaled to its range), labelled in the channel's colour;
  * the first two axes are on the left, the others on the right. */
-function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number; max: number } | null, ranges: number[], gl: GlTraces | null, yViews: YViews) {
+function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number; max: number } | null, ranges: number[], gl: GlTraces | null, yViews: YViews, offset = 0) {
 	const ratio = window.devicePixelRatio || 1;
 	const width = canvas.clientWidth;
 	const height = canvas.clientHeight;
@@ -94,8 +94,9 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 	context.strokeStyle = gridColor;
 	context.fillStyle = textColor;
 	context.lineWidth = 1;
-	for (const t of niceTicks(xMin, xMax, 8)) {
-		const x = left + ((t - xMin) / (xMax - xMin)) * plotW;
+	const shift = isFft ? -offset : 0; // the labels of a spectrum say the frequency minus the offset (the data and the zoom stay as measured)
+	for (const t of niceTicks(xMin + shift, xMax + shift, 8)) {
+		const x = left + ((t - shift - xMin) / (xMax - xMin)) * plotW;
 		context.beginPath(); context.moveTo(x, top); context.lineTo(x, top + plotH); context.stroke();
 		context.textAlign = 'center';
 		context.fillText(formatSI(t, isFft ? 'Hz' : 's'), x, height - 8);
@@ -160,7 +161,7 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 }
 
 /** The oscilloscope: spectrum or time trace from the display stream, with the controls of the instrument. */
-export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** the device */ instanceId?: string; info: DeviceInfo }) {
+export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }: { id: string; /** the device */ instanceId?: string; info: DeviceInfo; /** Hz subtracted from the frequencies of the spectrum (for example the frequency of a local oscillator): f' = f - offset */ frequencyOffset?: number }) {
 	const dock = useContext(DockContext);
 	const state = (info.state ?? {}) as Record<string, any>;
 	const ready = info.status === 'ready' || info.status === 'degraded';
@@ -168,6 +169,8 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 	const glCanvas = useRef<HTMLCanvasElement>(null);
 	const gl = useRef<GlTraces | null>(null);
 	const yViews = useRef<YViews>({});
+	const offsetRef = useRef(frequencyOffset);
+	offsetRef.current = frequencyOffset;
 	const [zoomedY, setZoomedY] = useState(false); // only for the button that undoes it
 	const stream = useRef<StreamSubscription | null>(null);
 	const lastFrame = useRef<StreamFrame | null>(null);
@@ -228,14 +231,14 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 			frames.current += 1;
 			const el = canvas.current;
 			if (!el) return;
-			draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current);
+			draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current, offsetRef.current);
 			showLevels(frame.meta.channels, frame.meta.peaks, frame.meta.clipped_ago);
 			el.dataset.mode = frame.meta.mode;
 			el.dataset.channels = frame.meta.channels.join(',');
 			el.dataset.fftLength = String(frame.meta.fft_length);
 			el.dataset.length = String(frame.meta.length);
 			if (counter.current) counter.current.textContent = String(frames.current);
-			if (range.current) range.current.textContent = `${formatSI(viewRef.current?.min ?? frame.meta.x_min_decimated, frame.meta.mode === 'fft' ? 'Hz' : 's')} to ${formatSI(viewRef.current?.max ?? frame.meta.x_max_decimated, frame.meta.mode === 'fft' ? 'Hz' : 's')}`;
+			if (range.current) range.current.textContent = `${formatSI((viewRef.current?.min ?? frame.meta.x_min_decimated) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')} to ${formatSI((viewRef.current?.max ?? frame.meta.x_max_decimated) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')}`;
 		});
 		stream.current = subscription;
 		return () => {
@@ -251,7 +254,7 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 		if (!el) return;
 		const repaint = () => {
 			const frame = lastFrame.current;
-			if (frame) draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current);
+			if (frame) draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current, offsetRef.current);
 		};
 		const observer = new ResizeObserver(repaint);
 		observer.observe(el);
@@ -283,9 +286,10 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 
 	const redraw = () => {
 		const el = canvas.current, frame = lastFrame.current;
-		if (el && frame) draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current);
+		if (el && frame) draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current, offsetRef.current);
 		if (el) el.dataset.yZoomed = Object.keys(yViews.current).join(',');
 	};
+	useEffect(redraw, [frequencyOffset]); // also while stopped
 	/** Which vertical axis is under the pointer (`fft`, or the channel), if any. */
 	function axisAt(event: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }): { key: string; row: number; full: [number, number] } | null {
 		const frame = lastFrame.current;
@@ -401,7 +405,7 @@ export function OscilloscopeWidget({ id, instanceId, info }: { id: string; /** t
 				{instanceId && dock?.render(instanceId)}
 			</div>
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-				<div className="flex min-h-10 flex-none flex-wrap items-center gap-1.5">
+				<div className="flex min-h-10 flex-none flex-wrap items-center gap-1.5 pr-8">{/* (room for the widget's settings button in the corner) */}
 					<span className="relative inline-flex items-center gap-1">
 						<Segmented tall label="Display" disabled={!ready} value={state.display_mode}
 							// FFT once more starts the averaging anew (as in the old version)

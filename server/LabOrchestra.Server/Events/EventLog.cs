@@ -22,6 +22,8 @@ public sealed class EventLog : IHostedService, IDisposable
 	private readonly BlockingCollection<Action<SqliteConnection>> _work = new(boundedCapacity: 100_000);
 	private readonly Dictionary<(string, string), DateTimeOffset> _lastSampled = new();
 	private Thread? _writer;
+	private Task? _pruner;
+	private readonly CancellationTokenSource _stopPrune = new();
 	private Action<DeviceEvent>? _listener;
 
 	public EventLog(string dataDir, EventBus bus, double historyIntervalSeconds, ILogger<EventLog> log)
@@ -38,7 +40,6 @@ public sealed class EventLog : IHostedService, IDisposable
 			CREATE INDEX IF NOT EXISTS history_series ON history (device, path, time);
 			CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, time REAL NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, refs TEXT NOT NULL);
 			""");
-		Prune(db);
 	}
 
 	public Task StartAsync(CancellationToken cancel)
@@ -47,12 +48,14 @@ public sealed class EventLog : IHostedService, IDisposable
 		_bus.Published += _listener;
 		_writer = new Thread(WriteLoop) { Name = "event-log", IsBackground = true };
 		_writer.Start();
+		_pruner = Task.Run(() => PruneLoopAsync(_stopPrune.Token));
 		return Task.CompletedTask;
 	}
 
 	public Task StopAsync(CancellationToken cancel)
 	{
 		if (_listener is not null) _bus.Published -= _listener;
+		_stopPrune.Cancel();
 		_work.CompleteAdding();
 		_writer?.Join(TimeSpan.FromSeconds(5)); // what is queued gets written
 		return Task.CompletedTask;
@@ -136,20 +139,44 @@ public sealed class EventLog : IHostedService, IDisposable
 	private void WriteLoop()
 	{
 		using var db = Open();
-		var lastPrune = DateTime.UtcNow;
 		foreach (var work in _work.GetConsumingEnumerable())
 		{
 			try { work(db); }
 			catch (Exception e) when (e is SqliteException or IOException) { _log.LogWarning("Could not write to the event log: {Message}", e.Message); }
-			if (DateTime.UtcNow - lastPrune > TimeSpan.FromHours(6)) { Prune(db); lastPrune = DateTime.UtcNow; }
 		}
 	}
 
-	private static void Prune(SqliteConnection db)
+	/// <summary>Removes old rows in the background, in small steps with a pause between them: a database that grew large (gigabytes)
+	/// must neither hold up the start of the server nor block the writer for minutes. The file keeps its size (SQLite reuses the space).</summary>
+	private async Task PruneLoopAsync(CancellationToken cancel)
+	{
+		try
+		{
+			while (!cancel.IsCancellationRequested)
+			{
+				using (var db = Open()) await PruneAsync(db, cancel);
+				await Task.Delay(TimeSpan.FromHours(6), cancel);
+			}
+		}
+		catch (OperationCanceledException) { }
+		catch (Exception e) when (e is SqliteException or IOException) { _log.LogWarning("Could not clean up the event log: {Message}", e.Message); }
+	}
+
+	private static async Task PruneAsync(SqliteConnection db, CancellationToken cancel)
 	{
 		var now = DateTimeOffset.UtcNow;
-		Run(db, "DELETE FROM events WHERE time < $t", ("$t", (now - KeepEvents).ToUnixTimeSeconds()));
-		Run(db, "DELETE FROM history WHERE time < $t", ("$t", (now - KeepHistory).ToUnixTimeSeconds()));
+		foreach (var (table, keep) in new[] { ("events", KeepEvents), ("history", KeepHistory) })
+		{
+			var limit = (now - keep).ToUnixTimeSeconds();
+			while (true)
+			{
+				using var command = db.CreateCommand();
+				command.CommandText = $"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE time < $t LIMIT 5000)";
+				Bind(command, ("$t", limit));
+				if (command.ExecuteNonQuery() == 0) break;
+				await Task.Delay(20, cancel);
+			}
+		}
 	}
 
 	// --- reading ---------------------------------------------------------------------------------------------------

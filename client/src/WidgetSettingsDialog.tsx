@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatHz } from './format';
 import { buildProps, initialValues, PropSpec, Values } from './settings';
 import type { WidgetInstance } from './layout';
 import { Button, Dialog, DialogBody, DialogFooter, FormRow, Input, Select } from './ui';
@@ -39,7 +40,7 @@ export function WidgetSettingsDialog({ instance, title, specs, onSave, onClose }
 											{(spec.options ?? []).map((o) => <option key={o}>{o}</option>)}
 										</Select>
 									) : (
-										<Input {...shared} value={String(values[spec.name])} placeholder={spec.default === undefined ? '' : `default: ${String(spec.default)}`} onChange={(e) => setValues({ ...values, [spec.name]: e.target.value })} />
+										<Input {...shared} value={String(values[spec.name])} placeholder={spec.default === undefined ? '' : `default: ${spec.unit === 'Hz' && typeof spec.default === 'number' ? formatHz(spec.default) : String(spec.default)}`} onChange={(e) => setValues({ ...values, [spec.name]: e.target.value })} />
 									)}
 								</FormRow>
 							);

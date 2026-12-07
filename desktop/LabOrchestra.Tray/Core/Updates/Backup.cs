@@ -1,7 +1,7 @@
 namespace LabOrchestra.Tray.Core.Updates;
 
 /// <summary>A copy of what a version might change: config.json, the workspace's JSON files and the server's data (settings, tokens, secrets,
-/// the histories) but not recordings, logs and Python environments. Taken while no server runs; restored when a new version does not work.</summary>
+/// the small histories) but not recordings, logs, Python environments and the event log (events.db is only history and can grow to many gigabytes). Taken while no server runs; restored when a new version does not work.</summary>
 public sealed class Backup
 {
 	private const string Index = "files.txt";
@@ -24,7 +24,7 @@ public sealed class Backup
 			foreach (var file in Directory.GetFiles(views, "*.json")) yield return file;
 		if (!Directory.Exists(config.DataDir)) yield break;
 		foreach (var file in Directory.GetFiles(config.DataDir))
-			if (Path.GetFileName(file) is var name && name != UpdateOutcome.FileName && !name.EndsWith(".lock", StringComparison.Ordinal) && Path.GetFullPath(file) != config.File) yield return file;
+			if (Path.GetFileName(file) is var name && name != UpdateOutcome.FileName && !name.StartsWith("events.db", StringComparison.Ordinal) && !name.EndsWith(".lock", StringComparison.Ordinal) && Path.GetFullPath(file) != config.File) yield return file;
 		foreach (var sub in new[] { "settings", "network", "view-sizes" })
 			if (Path.Combine(config.DataDir, sub) is var folder && Directory.Exists(folder))
 				foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories)) yield return file;
@@ -66,9 +66,23 @@ public sealed class Backup
 			foreach (var journal in new[] { original + "-wal", original + "-shm", original + "-journal" }) File.Delete(journal);
 		foreach (var (copy, original) in entries)
 		{
-			if (File.Exists(original) && File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(original))) continue;
+			if (File.Exists(original) && SameContent(copy, original)) continue;
 			Directory.CreateDirectory(Path.GetDirectoryName(original)!);
 			File.Copy(copy, original, overwrite: true);
 		}
+	}
+
+	/// <summary>Compares in blocks: a file may be larger than ReadAllBytes takes (2 GB).</summary>
+	private static bool SameContent(string a, string b)
+	{
+		using var x = File.OpenRead(a);
+		using var y = File.OpenRead(b);
+		if (x.Length != y.Length) return false;
+		var bx = new byte[81920];
+		var by = new byte[81920];
+		int n;
+		while ((n = x.ReadAtLeast(bx, bx.Length, throwOnEndOfStream: false)) > 0)
+			if (y.ReadAtLeast(by, n, throwOnEndOfStream: false) != n || !bx.AsSpan(0, n).SequenceEqual(by.AsSpan(0, n))) return false;
+		return true;
 	}
 }
