@@ -166,13 +166,13 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 		finally { gate.Release(); }
 	}
 
-	/// <summary>Why an environment's Python does not run (null: it starts and can import laborchestra): a quick start of the interpreter, at most 30 s.</summary>
+	/// <summary>Why an environment's Python does not run (null: it starts as the virtual environment it is and can import laborchestra): a quick start of the interpreter, at most 30 s.</summary>
 	private static async Task<string?> WhyBrokenAsync(string python, CancellationToken cancel)
 	{
 		try
 		{
 			var info = new ProcessStartInfo(python) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-			foreach (var a in new[] { "-I", "-c", "import laborchestra" }) info.ArgumentList.Add(a);
+			foreach (var a in new[] { "-I", "-c", "import sys, laborchestra; assert sys.prefix != sys.base_prefix, 'not running as a virtual environment (pyvenv.cfg is gone)'" }) info.ArgumentList.Add(a);
 			using var process = new Process { StartInfo = info };
 			process.Start();
 			var output = Task.WhenAll(process.StandardOutput.ReadToEndAsync(cancel), process.StandardError.ReadToEndAsync(cancel));
