@@ -1,6 +1,6 @@
 <Project>
 	<!-- the version of LabOrchestra: server and its plugins (the SDK has its own, see its project file). python/pyproject.toml and laborchestra.__version__ carry the same, spelled as PEP 440 wants it (0.1.0-alpha.1 is 0.1.0a1; a test checks it). -->
 	<PropertyGroup>
-		<Version>0.1.1</Version>
+		<Version>0.1.2</Version>
 	</PropertyGroup>
 </Project>
