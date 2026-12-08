@@ -29,6 +29,15 @@ export function formatSI(value: number, unit: string): string {
 	return `${Number(scaled.toPrecision(4))} ${prefixes[exponent + 4]}${unit}`;
 }
 
+/** Sets the text of an element that is updated at the frame rate: the text node is changed in place (and only when the text differs), where
+ *  `textContent = ...` makes a new node every time, which the browser then has to collect (60 per second per readout). */
+function setText(element: HTMLElement, text: string) {
+	const node = element.firstChild;
+	if (node instanceof Text) {
+		if (node.data !== text) node.data = text;
+	} else element.textContent = text;
+}
+
 function niceTicks(min: number, max: number, count: number): number[] {
 	const span = max - min;
 	if (!(span > 0)) return [min];
@@ -237,8 +246,8 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 			el.dataset.channels = frame.meta.channels.join(',');
 			el.dataset.fftLength = String(frame.meta.fft_length);
 			el.dataset.length = String(frame.meta.length);
-			if (counter.current) counter.current.textContent = String(frames.current);
-			if (range.current) range.current.textContent = `${formatSI((viewRef.current?.min ?? frame.meta.x_min_decimated) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')} to ${formatSI((viewRef.current?.max ?? frame.meta.x_max_decimated) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')}`;
+			if (counter.current) setText(counter.current, String(frames.current));
+			if (range.current) setText(range.current, `${formatSI((viewRef.current?.min ?? frame.meta.x_min_decimated) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')} to ${formatSI((viewRef.current?.max ?? frame.meta.x_max_decimated) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')}`);
 		});
 		stream.current = subscription;
 		return () => {

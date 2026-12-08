@@ -23,6 +23,8 @@ declare module '@laborchestra/widget' {
 		min?: number;
 		max?: number;
 		help?: string;
+		/** `'Hz'`: the user may type a number with an SI suffix ("5 MHz"); the widget gets Hz. */
+		unit?: 'Hz';
 	};
 	/** What a widget module exports as `meta`, so that the picker knows it. */
 	export type WidgetMeta = { title: string; description?: string; size: 'main' | 'S' | 'M'; profile?: string; needsDevice?: boolean; props?: PropSpec[] };
@@ -35,7 +37,9 @@ declare module '@laborchestra/widget' {
 		action: (name: string, ...args: unknown[]) => Promise<unknown>;
 	};
 
+	/** A device by id. The component renders again only when this device changes. */
 	export function useDevice(id: string): Device | undefined;
+	/** All devices. The component renders again whenever any device changes: prefer `useDevice` unless you show many devices. */
 	export function useDevices(): Record<string, DeviceInfo>;
 	export function callAction(device: string, name: string, ...args: unknown[]): Promise<unknown>;
 	export function useRecording(): RecordingStatus;

@@ -53,6 +53,8 @@ export function createGlTraces(canvas: HTMLCanvasElement): GlTraces | null {
 				gl.viewport(0, 0, w, h);
 				gl.clearColor(0, 0, 0, 0);
 				gl.clear(gl.COLOR_BUFFER_BIT);
+				// a window so small that the plot has no room (its margins take everything): nothing to draw, and a negative viewport is an error
+				if (plot.width < 1 || plot.height < 1 || w < 1 || h < 1) return;
 				// only the plot area: the viewport is its rectangle (y counted from below), so lines are cut at its edge
 				gl.viewport(Math.round(plot.left * size.ratio), Math.round((size.height - plot.top - plot.height) * size.ratio), Math.round(plot.width * size.ratio), Math.round(plot.height * size.ratio));
 				gl.useProgram(program);
