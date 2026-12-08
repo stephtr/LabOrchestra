@@ -68,7 +68,7 @@ public sealed partial class ViewStore : IDisposable
 		try
 		{
 			var file = Path.Combine(_sizesFolder, id + ".json");
-			return File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file)) as JsonObject : null;
+			return File.Exists(file) ? JsonNode.Parse(ReadShared(file)) as JsonObject : null;
 		}
 		catch (Exception e) when (e is JsonException or IOException)
 		{
@@ -129,7 +129,7 @@ public sealed partial class ViewStore : IDisposable
 			try
 			{
 				if (!SnakeCase().IsMatch(id)) throw new InvalidOperationException("the file name must be a snake_case id");
-				var node = JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })
+				var node = JsonNode.Parse(ReadShared(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })
 					?? throw new InvalidOperationException("the file is empty");
 				Check(node);
 				views[id] = node;
@@ -166,6 +166,15 @@ public sealed partial class ViewStore : IDisposable
 			_views = new Dictionary<string, JsonNode>(_views) { [id] = view.DeepClone() };
 			Changed?.Invoke(All()); // under the lock: calls run in parallel, and the last announcement must be the newest state
 		}
+	}
+
+	/// <summary>Reads a file without keeping others from replacing it: <c>File.ReadAllText</c> does not allow a rename or delete of the file while it
+	/// reads, so on Windows a save that comes just as the file watcher reads the previous one failed with "access denied".</summary>
+	private static string ReadShared(string file)
+	{
+		using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+		using var reader = new StreamReader(stream);
+		return reader.ReadToEnd();
 	}
 
 	private static void WriteAtomically(string file, string text)
