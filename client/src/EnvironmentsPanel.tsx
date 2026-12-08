@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, EnvironmentInfo } from './api';
 import { Section, TABLE } from './Section';
-import { useStore } from './store';
+import { useStoreFields } from './store';
 import { Button } from './ui';
 
 const isNewEnough = (version: string) => {
@@ -17,7 +17,7 @@ export function EnvironmentsPanel() {
 	const [noPython, setNoPython] = useState(false);
 	const [downloading, setDownloading] = useState(false);
 
-	const { epoch } = useStore();
+	const { epoch } = useStoreFields('epoch');
 	const refresh = () => api.listEnvironments().then(setEnvironments, (e: Error) => setMessage(e.message));
 	const lookForPython = () => api.listPythons().then((pythons) => setNoPython(!pythons.some((p) => isNewEnough(p.version))), () => undefined);
 	useEffect(() => { setMessage(null); void refresh(); void lookForPython(); }, [epoch]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -1,7 +1,7 @@
 import { Tile } from './compact';
 import { usePresets, useProcedures } from './presets';
 import { usePresetStart } from './PresetStart';
-import { runIsActive, useStore } from './store';
+import { runIsActive, useStoreFields } from './store';
 import { api } from './api';
 import { IconButton, SplitButton } from './ui';
 import type { WidgetProps } from './widgets';
@@ -12,7 +12,7 @@ import type { WidgetProps } from './widgets';
 export function PresetWidget({ props }: WidgetProps) {
 	const listing = usePresets();
 	const procedures = useProcedures();
-	const { runs } = useStore();
+	const { runs } = useStoreFields('runs');
 	const { start, ask, dialog, error } = usePresetStart();
 	const all = listing?.presets ?? [];
 	const legacy = typeof props.preset === 'string' ? all.find((p) => p.id === props.preset) : undefined;

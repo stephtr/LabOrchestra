@@ -1,6 +1,6 @@
 import { HubConnection, HubConnectionBuilder, HubConnectionState } from '@microsoft/signalr';
 import { MessagePackHubProtocol } from '@microsoft/signalr-protocol-msgpack';
-import { useSyncExternalStore } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import { applyPatch, Patch } from './patch';
 
 /** The wire protocol this client speaks; the server refuses a version it does not understand. */
@@ -145,15 +145,42 @@ function whenConnected(timeoutMs = 15_000): Promise<HubConnection> {
 	});
 }
 
+const subscribe = (listener: () => void) => {
+	listeners.add(listener);
+	return () => void listeners.delete(listener);
+};
+
+/** The whole store: the component renders again at every change, also of every device's state. Prefer `useStoreFields` or `useStoreSelect`. */
 export function useStore(): Store {
-	return useSyncExternalStore(
-		(listener) => {
-			listeners.add(listener);
-			return () => listeners.delete(listener);
-		},
-		() => store,
+	return useSyncExternalStore(subscribe, () => store);
+}
+
+/** The store as it is now, for event handlers (no subscription). */
+export const getStore = (): Store => store;
+
+/** A part of the store: the component renders again only when that part changes (`equal`, by default the same value). Parts that did not
+ *  change keep their identity (`set` replaces only what changed, and a device patch only that device), so `s => s.devices[id]` is enough for
+ *  one device. */
+export function useStoreSelect<T>(select: (s: Store) => T, equal: (a: T, b: T) => boolean = Object.is): T {
+	const last = useRef<{ value: T } | null>(null);
+	return useSyncExternalStore(subscribe, () => {
+		const next = select(store);
+		if (last.current && equal(last.current.value, next)) return last.current.value;
+		last.current = { value: next };
+		return next;
+	});
+}
+
+/** Some fields of the store (`const { runs, epoch } = useStoreFields('runs', 'epoch')`): renders again only when one of them changes. */
+export function useStoreFields<K extends keyof Store>(...keys: K[]): Pick<Store, K> {
+	return useStoreSelect(
+		(s) => Object.fromEntries(keys.map((k) => [k, s[k]])) as Pick<Store, K>,
+		(a, b) => keys.every((k) => a[k] === b[k]),
 	);
 }
+
+/** One device (undefined while there is none): renders again only when that device changes. */
+export const useDeviceInfo = (id: string | undefined): DeviceInfo | undefined => useStoreSelect((s) => (id ? s.devices[id] : undefined));
 
 /** The token of a one-time login code (the tray app opens the dashboard with one, so that the passphrase is never on a command line). */
 async function redeem(code: string): Promise<string | null> {

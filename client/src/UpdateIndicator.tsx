@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useStore } from './store';
+import { useStoreFields } from './store';
 import { Button, Dialog, DialogBody, DialogFooter } from './ui';
 
 /** A newer version of LabOrchestra, as the tray app on the server's computer found it. Installing is done there, not from the browser. */
 export function UpdateIndicator() {
-	const { update } = useStore();
+	const { update } = useStoreFields('update');
 	const [open, setOpen] = useState(false);
 	if (!update) return null;
 	return (

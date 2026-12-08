@@ -4,6 +4,8 @@
 export type GlTraces = {
 	/** Draws the lines: `lines` are the points of each trace in the plot's own coordinates (-1 to 1 in both directions), x first. */
 	render(lines: { color: string; points: Float32Array }[], plot: { left: number; top: number; width: number; height: number }, size: { width: number; height: number; ratio: number }): void;
+	/** A buffer for the points of the row-th line, reused from frame to frame (no new memory per frame): valid until the next call for that row. */
+	points(row: number, length: number): Float32Array;
 	dispose(): void;
 };
 
@@ -36,7 +38,12 @@ export function createGlTraces(canvas: HTMLCanvasElement): GlTraces | null {
 		const position = gl.getAttribLocation(program, 'p');
 		const color = gl.getUniformLocation(program, 'c');
 		const buffer = gl.createBuffer();
+		const scratch: Float32Array[] = [];
 		return {
+			points(row, length) {
+				if (!scratch[row] || scratch[row]!.length < length) scratch[row] = new Float32Array(length);
+				return scratch[row]!.subarray(0, length);
+			},
 			render(lines, plot, size) {
 				const w = Math.round(size.width * size.ratio), h = Math.round(size.height * size.ratio);
 				if (canvas.width !== w || canvas.height !== h) {

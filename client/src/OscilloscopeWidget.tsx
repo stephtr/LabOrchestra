@@ -130,7 +130,7 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 	if (gl) {
 		// the graphics card draws the traces (on the canvas below this one); here its points are made: x and y from -1 to 1 within the plot
 		const lines = channels.map((channel, row) => {
-			const points = new Float32Array(length * 2);
+			const points = gl.points(row, length * 2);
 			for (let i = 0; i < length; i++) {
 				points[2 * i] = ((meta.x_min_decimated + i * dx - xMin) / (xMax - xMin)) * 2 - 1;
 				points[2 * i + 1] = 1 - ((yOf(data[row * length + i]!, row) - top) / plotH) * 2;

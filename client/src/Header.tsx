@@ -3,7 +3,7 @@ import { networkWarning, useNetwork } from './network';
 import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
 import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
 import { navigate, navigatePage, usePath } from './router';
-import { isService, logout, runIsActive, useStore } from './store';
+import { isService, logout, runIsActive, useStoreFields, useStoreSelect } from './store';
 import { Icon, IconButton } from './ui';
 import { UpdateIndicator } from './UpdateIndicator';
 
@@ -29,7 +29,7 @@ function NavLink({ to, children }: { to: string; children: string }) {
 
 /** Seconds since the start of the recording, while there is one. */
 export function useRecordingTime(): string | null {
-	const { recording } = useStore();
+	const { recording } = useStoreFields('recording');
 	const [now, setNow] = useState(Date.now());
 	useEffect(() => {
 		if (!recording.active) return;
@@ -46,8 +46,10 @@ export function useRecordingTime(): string | null {
 /** The one bar of every page: logo, pages, what the page puts there (the views), and what is always worth knowing (recording, connection). */
 /** `recording`: controls that replace the small recording indicator (the dashboard's recording bar). */
 export function Header({ children, actions, recording: recordingControls }: { children?: ReactNode; actions?: ReactNode; recording?: ReactNode }) {
-	const { connection, recording, runs, devices, info } = useStore();
-	const failing = Object.entries(devices).filter(([, d]) => isService(d) && (d.status === 'error' || d.status === 'degraded' || d.status === 'offline'));
+	const { connection, recording, runs, info } = useStoreFields('connection', 'recording', 'runs', 'info');
+	// only the services that fail, as text: the header does not render again at every state update of a device
+	const failingText = useStoreSelect((s) => Object.entries(s.devices).filter(([, d]) => isService(d) && (d.status === 'error' || d.status === 'degraded' || d.status === 'offline')).map(([id, d]) => `${id}: ${d.status}`).join('\n'));
+	const failing = failingText ? failingText.split('\n').map((line) => line.split(': ') as [string, string]) : [];
 	// a timed recording is what the recording bar shows (its time left on the stop button): no chip of its own, also not in the moments
 	// before its recording has started and after it has stopped, while the run starts and ends (that was a green flash)
 	const running = Object.values(runs).filter((r) => runIsActive(r) && !(recordingControls && r.procedure === 'timed_recording'));
@@ -76,7 +78,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 					href="/devices"
 					data-testid="service-warning"
 					className="inline-flex items-center gap-1.5 rounded-md bg-bad/10 px-2 py-1 text-sm text-bad hover:bg-bad/20"
-					title={failing.map(([id, d]) => `${id}: ${d.status}`).join('\n')}
+					title={failingText}
 					onClick={(e) => {
 						e.preventDefault();
 						navigate('/devices');

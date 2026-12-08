@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, RecordingFolder } from './api';
-import { useStore } from './store';
+import { useStoreFields } from './store';
 import { Section } from './Section';
 import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Input } from './ui';
 
@@ -100,7 +100,7 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 
 /** The recording folder on the Devices page, with the button that changes it. */
 export function RecordingsPanel() {
-	const { epoch } = useStore();
+	const { epoch } = useStoreFields('epoch');
 	const [info, setInfo] = useState<RecordingFolder | null>(null);
 	const [open, setOpen] = useState(false);
 	useEffect(() => {

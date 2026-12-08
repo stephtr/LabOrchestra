@@ -5,7 +5,7 @@ import { Dashboard } from './Dashboard';
 import { DevicesPage } from './DevicesPage';
 import { ProceduresPage } from './ProceduresPage';
 import { usePath } from './router';
-import { login, useStore } from './store';
+import { login, useStoreFields } from './store';
 import { Button, ErrorText, FormRow, Input } from './ui';
 
 function Login({ error }: { error: string | null }) {
@@ -32,7 +32,7 @@ function Login({ error }: { error: string | null }) {
 }
 
 export default function App() {
-	const { connection, loginError } = useStore();
+	const { connection, loginError } = useStoreFields('connection', 'loginError');
 	const path = usePath();
 	if (connection === 'login') return <Login error={loginError} />;
 	return <div className="flex h-screen flex-col">{path.startsWith('/devices') ? <DevicesPage /> : path.startsWith('/procedures') ? <ProceduresPage /> : <Dashboard />}</div>;

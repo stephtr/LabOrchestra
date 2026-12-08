@@ -37,7 +37,7 @@ import { WidgetSettingsDialog } from './WidgetSettingsDialog';
 import { DockContext } from './dock';
 import { navigate, navigateSliding, usePath } from './router';
 import { useProcedures } from './presets';
-import { DeviceInfo, deleteView, isService, saveView, useStore } from './store';
+import { DeviceInfo, deleteView, getStore, isService, saveView, useDeviceInfo, useStoreFields, useStoreSelect } from './store';
 import { DeviceCard } from './DeviceCard';
 import { RecordingControls } from './compact';
 import { OscilloscopeWidget } from './OscilloscopeWidget';
@@ -65,7 +65,6 @@ type Chosen = { type: string; device: string; /** Where it was dropped (without:
 type Place = (view: View, w: WidgetInstance) => View;
 type Ctx = {
 	editing: boolean;
-	devices: Record<string, DeviceInfo>;
 	/** The widget being dragged: one of the view, or a new one from the picker (without a device: it is asked for after the drop). */
 	dragging: WidgetInstance | null;
 	setDragging: (w: WidgetInstance | null) => void;
@@ -92,10 +91,9 @@ function SetupPlaceholder({ title }: { title: string }) {
 
 /** Shows a widget; a missing device or an unknown kind gives a placeholder instead of an error. */
 function WidgetView({ instance }: { instance: WidgetInstance }) {
-	const { devices } = useContext(DashboardContext);
 	useWidgetDefs(); // a widget of the workspace may be built or changed
 	const def = widgetDef(instance.type);
-	const info = instance.device ? devices[instance.device] : undefined;
+	const info = useDeviceInfo(instance.device); // only this device: a widget renders again when its own device changes
 	if (instance.id === SETUP_ID) return <SetupPlaceholder title={def?.title ?? instance.type} />;
 	if (def?.needsDevice === false) return <def.component id={instance.id} device="" info={NO_DEVICE} props={instance.props ?? {}} />;
 	let problem: string | null = null;
@@ -645,9 +643,9 @@ function AreaView({ node, onMeasure }: { node: Extract<Node, { kind: 'area' }>; 
 
 /** A widget as it would look, with the live values of its device. Not to be used, only to be looked at. */
 function Preview({ type, device, props }: { type: string; device: string; props?: Record<string, unknown> }) {
-	const { devices } = useContext(DashboardContext);
 	const def = widgetDef(type);
-	const info = device ? devices[device] : NO_DEVICE;
+	const live = useDeviceInfo(device || undefined);
+	const info = device ? live : NO_DEVICE;
 	if (!def || !info) return null;
 	if (def.size === 'main') return <Thumbnail type={type} large />;
 	const Component = def.component;
@@ -756,7 +754,7 @@ function PickerRow({ def, testId, make, onClick }: { def: WidgetDef; testId: str
 /** The panel next to the view with everything that can be placed. What the profiles of a device offer is shown live, by device; what fits any
  *  device is listed once and asks for the device. */
 function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A widget for any device that is being set up. */ chosen: Chosen | null; setChosen: (c: Chosen | null) => void; onPick: (instance: WidgetInstance) => void; onClose: () => void; onNewWidget: () => void }) {
-	const { devices } = useContext(DashboardContext);
+	const devices = useStoreSelect((s) => s.devices); // (open only while editing: it may follow every change)
 	const defs = useWidgetDefs();
 	const [search, setSearch] = useState('');
 	const ids = Object.keys(devices).sort().filter((id) => !isService(devices[id])); // instruments first: the services are in the selector of the "any device" widgets
@@ -915,7 +913,8 @@ function slug(title: string): string {
 }
 
 /** Before the first view exists: every device as a card, as the dashboard always was. */
-function AutoGrid({ devices }: { devices: Record<string, DeviceInfo> }) {
+function AutoGrid() {
+	const devices = useStoreSelect((s) => s.devices);
 	return (
 		<div className="mx-auto grid max-w-6xl items-start gap-3 p-3 md:grid-cols-2" data-testid="auto-grid">
 			{Object.keys(devices).sort().filter((id) => !isService(devices[id])).map((id) =>
@@ -927,7 +926,8 @@ function AutoGrid({ devices }: { devices: Record<string, DeviceInfo> }) {
 
 export function Dashboard() {
 	const [demoError, setDemoError] = useState<string | null>(null);
-	const { connection, devices, info, views } = useStore();
+	const { connection, info, views } = useStoreFields('connection', 'info', 'views');
+	const deviceCount = useStoreSelect((s) => Object.keys(s.devices).length); // not the devices themselves: their state changes all the time
 	const path = usePath();
 	const [editing, setEditing] = useState(false);
 	const [picking, setPicking] = useState(false);
@@ -1037,7 +1037,7 @@ export function Dashboard() {
 	}
 
 	function createFirstView() {
-		persist(AUTO_ID, defaultView(devices));
+		persist(AUTO_ID, defaultView(getStore().devices));
 		setEditing(true);
 	}
 
@@ -1067,7 +1067,10 @@ export function Dashboard() {
 	}
 	/** The widget as it enters another view: a copy, or one whose id that view has already (views made by "Duplicate" share ids), is a new instance. */
 	const entering = (w: WidgetInstance, target: View, copy: boolean): WidgetInstance => (copy || findWidget(target, w.id) ? { ...w, id: newId('w') } : w);
-	const anyDevice = () => Object.keys(devices).sort().find((d) => !isService(devices[d])) ?? Object.keys(devices).sort()[0] ?? '';
+	const anyDevice = () => {
+		const devices = getStore().devices;
+		return Object.keys(devices).sort().find((d) => !isService(devices[d])) ?? Object.keys(devices).sort()[0] ?? '';
+	};
 
 	function dropped(place: Place) {
 		const w = dragging;
@@ -1190,7 +1193,7 @@ export function Dashboard() {
 	const setUp = chosen && picking && !dragging ? (chosen.place ?? atTheEnd)(view, { id: SETUP_ID, type: chosen.type, device: chosen.device }) : null;
 	const shown = setUp ?? view;
 	const dockApi = useMemo(() => ({ render: renderDock, count: (id: string) => mains(shown.root).find((m) => m.widget.id === id)?.dock?.length ?? 0 }), [shown]);
-	const ctx: Ctx = { editing, devices, dragging, setDragging, drop, setDrop, apply, dropped, view: shown, configure: setConfiguring };
+	const ctx: Ctx = { editing, dragging, setDragging, drop, setDrop, apply, dropped, view: shown, configure: setConfiguring };
 	const empty = !shown.root;
 	return (
 		<DockContext.Provider value={dockApi}>
@@ -1351,8 +1354,8 @@ export function Dashboard() {
 									}
 								: {})}
 							className={`min-h-0 flex-1 ${editing && dragging && !shown.root && !noViews ? 'rounded-lg outline-2 -outline-offset-8 outline-dashed outline-accent' : ''} ${noViews ? 'overflow-auto' : 'overflow-hidden'}`}>
-					{noViews && connection === 'connected' && Object.keys(devices).length > 0 ? (
-						<AutoGrid devices={devices} />
+					{noViews && connection === 'connected' && deviceCount > 0 ? (
+						<AutoGrid />
 					) : shown.root ? (
 						<div ref={layoutRoot} className="relative h-full">
 							<NodeView node={shown.root} />
@@ -1362,7 +1365,7 @@ export function Dashboard() {
 					) : (
 						connection === 'connected' && (
 							<p className="mx-auto max-w-lg p-12 text-center text-muted" data-testid="no-devices">
-								{Object.keys(devices).length === 0 ? (
+								{deviceCount === 0 ? (
 									<>
 										No devices configured. The workspace is <code className="font-mono">{info?.workspace}</code>
 										{info?.devices_file ? ', and its devices.json lists no devices.' : ', and it has no devices.json yet.'} Add one on the{' '}

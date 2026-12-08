@@ -7,7 +7,7 @@ import { usePresets } from './presets';
 import { usePresetStart } from './PresetStart';
 import { RunDialog } from './RunDialog';
 import { Section, TABLE } from './Section';
-import { onProceduresChanged, RunInfo, runIsActive, useStore } from './store';
+import { onProceduresChanged, RunInfo, runIsActive, useStoreFields } from './store';
 import { Button, ErrorText, Icon, IconButton, StatusBadge } from './ui';
 
 const isProcedure = (p: ProcedureListing): p is Procedure => p.name !== undefined;
@@ -95,7 +95,7 @@ function RunPanel({ run, title }: { run: RunInfo; title: string }) {
 }
 
 export function ProceduresPage() {
-	const { runs, epoch } = useStore();
+	const { runs, epoch } = useStoreFields('runs', 'epoch');
 	const [listing, setListing] = useState<ProcedureListing[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [running, setRunning] = useState<Procedure | null>(null);

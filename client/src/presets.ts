@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { api, Preset, PresetListing } from './api';
 import type { Procedure } from './procedureForm';
-import { onProceduresChanged, useStore } from './store';
+import { onProceduresChanged, useStoreFields } from './store';
 
 // one list for everything that shows presets (many widgets, the picker, the Procedures page)
 let listing: PresetListing | null = null;
@@ -20,7 +20,7 @@ onProceduresChanged(() => { void (loading ?? Promise.resolve()).then(load); });
 
 /** The presets (null until they are there): fetched once per connection, and again when presets or procedures change. */
 export function usePresets(): PresetListing | null {
-	const { epoch, connection } = useStore();
+	const { epoch, connection } = useStoreFields('epoch', 'connection');
 	useEffect(() => {
 		if (connection === 'connected' && loadedFor !== epoch) {
 			loadedFor = epoch;
@@ -55,7 +55,7 @@ onProceduresChanged(() => { void (proceduresLoading ?? Promise.resolve()).then(l
 
 /** The procedures that loaded (null until they are there). */
 export function useProcedures(): Procedure[] | null {
-	const { epoch, connection } = useStore();
+	const { epoch, connection } = useStoreFields('epoch', 'connection');
 	useEffect(() => {
 		if (connection === 'connected' && proceduresFor !== epoch) {
 			proceduresFor = epoch;

@@ -13,11 +13,11 @@ import { SecretsPanel } from './SecretsPanel';
 import { Header } from './Header';
 import { Section, TABLE } from './Section';
 import { Button, ErrorText, IconButton, MenuButton, StatusBadge } from './ui';
-import { isService, useStore } from './store';
+import { isService, useStoreFields } from './store';
 
 /** Add, change, restart and remove the devices of the workspace (devices.json), and manage secrets. */
 export function DevicesPage() {
-	const { devices, epoch, info } = useStore();
+	const { devices, epoch, info } = useStoreFields('devices', 'epoch', 'info');
 	const [feedback, setFeedback] = useState(false);
 	const [entries, setEntries] = useState<Record<string, DeviceEntry>>({});
 	const [dialog, setDialog] = useState<{ id: string | null } | null>(null);

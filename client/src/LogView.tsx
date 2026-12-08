@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
-import { subscribeLogs, unsubscribeLogs, useStore } from './store';
+import { subscribeLogs, unsubscribeLogs, useStoreSelect } from './store';
 
 const LEVEL_STYLE: Record<string, string> = { DEBUG: 'text-faint', INFO: 'text-muted', WARNING: 'text-warn', ERROR: 'text-bad', CRITICAL: 'text-bad font-bold' };
 
 /** The log of a source ("server", "device:<id>", "run:<id>"), live, with the latest entries first loaded. */
 export function LogView({ source }: { source: string }) {
-	const entries = useStore().logs[source] ?? [];
+	const entries = useStoreSelect((s) => s.logs[source]) ?? [];
 	useEffect(() => {
 		void subscribeLogs(source);
 		return () => unsubscribeLogs(source);

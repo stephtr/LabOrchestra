@@ -3,7 +3,7 @@ import { api, McpInfo, McpToken } from './api';
 import { CopyBlock } from './CopyBlock';
 import { trustCommand, useNetwork } from './network';
 import { Section, TABLE } from './Section';
-import { useStore } from './store';
+import { useStoreFields } from './store';
 import { Button, IconButton, Input, Segmented } from './ui';
 
 const MODES = [
@@ -17,7 +17,7 @@ const isLoopback = (address: string) => /^https?:\/\/(localhost|127\.|\[::1\])/i
 /** What AI clients (Claude and others, over MCP) may do, and how to connect one: on this computer with one click when the browser runs on the
  *  server's computer, on another computer with a command. The server enforces the mode for every call; tokens are shown once and can be revoked. */
 export function AiAccessPanel() {
-	const { epoch } = useStore();
+	const { epoch } = useStoreFields('epoch');
 	const network = useNetwork();
 	const [info, setInfo] = useState<McpInfo | null>(null);
 	const [error, setError] = useState<string | null>(null);

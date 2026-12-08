@@ -37,7 +37,9 @@ declare module '@laborchestra/widget' {
 		action: (name: string, ...args: unknown[]) => Promise<unknown>;
 	};
 
+	/** A device by id. The component renders again only when this device changes. */
 	export function useDevice(id: string): Device | undefined;
+	/** All devices. The component renders again whenever any device changes: prefer `useDevice` unless you show many devices. */
 	export function useDevices(): Record<string, DeviceInfo>;
 	export function callAction(device: string, name: string, ...args: unknown[]): Promise<unknown>;
 	export function useRecording(): RecordingStatus;

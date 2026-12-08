@@ -6,7 +6,7 @@ import { formatSI } from './OscilloscopeWidget';
 import { RecordingFolderDialog } from './RecordingFolderDialog';
 import { timedPresets, usePresets } from './presets';
 import { api } from './api';
-import { callAction, invokeHub, useStore } from './store';
+import { callAction, invokeHub, useStoreFields } from './store';
 import { Button, Icon, IconButton, Input, SplitButton } from './ui';
 import { profileState, type WidgetProps } from './widgets';
 
@@ -169,7 +169,7 @@ function useDraftName(): [string, (v: string) => void] {
 /** Start and stop a recording, take a snapshot: the recording of the whole server, not of one device.
  * `inHeader`: the compact form of the dashboard's header (32 px, no folder button; its test ids start with `header-`). */
 export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) {
-	const { recording, runs } = useStore();
+	const { recording, runs } = useStoreFields('recording', 'runs');
 	const timed = timedPresets(usePresets()?.presets ?? []);
 	// a recording of the shipped timed recording: how long it still takes
 	const timedRun = recording.active ? Object.values(runs).find((r) => recording.started_by === `run:${r.id}` && r.procedure === 'timed_recording') : undefined;

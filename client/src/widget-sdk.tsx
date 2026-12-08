@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { Field as FieldImpl, Tile as TileImpl, useRun } from './compact';
 import { formatNumber as formatNumberImpl, parseFrequency as parseFrequencyImpl, unitFor as unitForImpl } from './format';
 import { formatSI as formatSIImpl } from './OscilloscopeWidget';
-import { callAction as callActionImpl, DeviceInfo, RecordingStatus, useStore } from './store';
+import { callAction as callActionImpl, DeviceInfo, RecordingStatus, useDeviceInfo, useStoreSelect } from './store';
 import { StreamFrame, subscribeStream } from './stream';
 
 import type { PropSpec } from './settings';
@@ -46,7 +46,7 @@ export type Device = {
 
 /** A device of the lab by id: its status, live state and actions. undefined while the device does not exist (yet). */
 export function useDevice(id: string): Device | undefined {
-	const info = useStore().devices[id];
+	const info = useDeviceInfo(id);
 	if (!info) return undefined;
 	return {
 		id,
@@ -60,7 +60,7 @@ export function useDevice(id: string): Device | undefined {
 
 /** All devices by id. */
 export function useDevices(): Record<string, DeviceInfo> {
-	return useStore().devices;
+	return useStoreSelect((s) => s.devices);
 }
 
 /** Calls an action of a device (like `useDevice(id).action`, for use outside of components). */
@@ -70,7 +70,7 @@ export function callAction(device: string, name: string, ...args: unknown[]): Pr
 
 /** The recording of the whole server. */
 export function useRecording(): RecordingStatus {
-	return useStore().recording;
+	return useStoreSelect((s) => s.recording);
 }
 
 /** The newest frame of a stream of a device (e.g. the oscilloscope's "display"), or null. Re-subscribes when the parameters change. */

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api, NetworkInfo } from './api';
-import { useStore } from './store';
+import { useStoreFields } from './store';
 
 /** How other computers reach the server. Asked again after a reconnect and now and then: the certificate gets old, or is renewed. */
 export function useNetwork(): NetworkInfo | null {
-	const { epoch } = useStore();
+	const { epoch } = useStoreFields('epoch');
 	const [info, setInfo] = useState<NetworkInfo | null>(null);
 	useEffect(() => {
 		const ask = () => void api.getNetwork().then(setInfo, () => undefined);
