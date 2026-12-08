@@ -18,6 +18,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	private readonly object _device = new();
 	private short _handle;
 	private bool _open;
+	private bool _streaming; // the unit is streaming into the buffers of a running Acquire; guarded by _device
 
 	protected override Task OpenHardwareAsync(CancellationToken cancel)
 	{
@@ -55,24 +56,41 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	protected override void ApplyChannel(int channel)
 	{
 		var (active, range, coupling) = Read(s => (s.Channels[channel].ChannelActive, s.Channels[channel].RangeInMillivolts, s.Channels[channel].Coupling));
-		var wasRunning = Read(s => s.Running);
+		bool wasStreaming;
 		lock (_device)
 		{
 			if (!_open) return;
-			// Changing a channel needs the stream to be stopped; the running acquisition notices (and restarts, see AcquireAsync).
+			// The SDK must not be reconfigured while it streams into our buffers: stop first. The acquisition sees that the stream is gone,
+			// ends, and the restart below starts it again with the channels as they are then.
+			wasStreaming = _streaming;
+			if (wasStreaming)
+			{
+				Api.Stop(_handle);
+				_streaming = false;
+			}
 			var status = Api.SetChannel(_handle, channel, active, coupling == "DC", range);
 			if (status != PicoOk) throw new InvalidOperationException(Describe($"set channel {channel}", status));
 		}
-		if (wasRunning) _ = RestartAsync();
+		if (wasStreaming || Read(s => s.Running)) _ = RestartAsync();
 	}
 
-	private int _restarting;
+	private int _restarting, _again;
 	private async Task RestartAsync()
 	{
+		// A change that arrives while a restart is under way must not be lost (and must not touch the stream that restart starts):
+		// it asks for one more round.
+		Volatile.Write(ref _again, 1);
 		if (Interlocked.Exchange(ref _restarting, 1) == 1) return;
-		try { await Stop(); await Start(); }
-		catch (Exception e) { Log.LogError(e, "The acquisition could not be restarted after a channel changed"); }
+		try
+		{
+			while (Interlocked.Exchange(ref _again, 0) == 1)
+			{
+				try { await Stop(); await Start(); }
+				catch (Exception e) { Log.LogError(e, "The acquisition could not be restarted after a channel changed"); }
+			}
+		}
 		finally { Interlocked.Exchange(ref _restarting, 0); }
+		if (Volatile.Read(ref _again) == 1) _ = RestartAsync(); // one came in between the last look and the release
 	}
 
 	// The generator's power is given as dBm of a sine into 50 ohm (what the frequency_generator profile says); the unit takes peak-to-peak volts.
@@ -105,56 +123,79 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 		var channels = Options.ChannelCount;
 		var buffers = Enumerable.Range(0, channels).Select(_ => GC.AllocateArray<short>((int)BufferLength, pinned: true)).ToArray();
 		var volts = new float[BufferLength];
-		var (fftFrequency, active, ranges) = Read(s => (s.FftFrequency, s.Channels.Select(c => c.ChannelActive).ToArray(), s.Channels.Select(c => c.RangeInMillivolts).ToArray()));
-		var interval = (uint)Math.Max(1, 1e9 / 2 / fftFrequency);
 		short maxValue;
-		lock (_device)
-		{
-			Check(Api.MaximumValue(_handle, out maxValue), "read the converter range");
-			for (var c = 0; c < channels; c++)
-				if (active[c]) Check(Api.SetDataBuffer(_handle, c, buffers[c]), $"set the buffer of channel {c}");
-			Check(Api.DisableTrigger(_handle), "disable the trigger");
-			Check(Api.RunStreaming(_handle, ref interval, BufferLength), "start streaming");
-		}
-		sink.Begin(interval * 1e-9);
-
-		void Ready(int count, uint start, bool autoStop)
-		{
-			if (count <= 0) return;
-			for (var c = 0; c < channels; c++)
-			{
-				if (!active[c]) continue;
-				var factor = ranges[c] / (maxValue * 1000f);
-				var source = buffers[c].AsSpan((int)start, count);
-				for (var i = 0; i < source.Length; i++) volts[i] = source[i] * factor;
-				sink.Write(c, volts.AsSpan(0, count));
-			}
-		}
-
-		var lastRestart = DateTime.MinValue;
-		while (!cancel.IsCancellationRequested)
+		bool[] active;
+		int[] ranges;
+		uint interval;
+		try
 		{
 			lock (_device)
 			{
-				for (var i = 0; i < 1000 && !cancel.IsCancellationRequested; i++)
+				if (!_open) throw new InvalidOperationException("The unit is closed");
+				// Read inside the lock: a channel change that was applied before is in the state, one that comes later waits for the lock
+				// and then stops this stream.
+				var (fftFrequency, a, r) = Read(s => (s.FftFrequency, s.Channels.Select(c => c.ChannelActive).ToArray(), s.Channels.Select(c => c.RangeInMillivolts).ToArray()));
+				active = a;
+				ranges = r;
+				interval = (uint)Math.Max(1, 1e9 / 2 / fftFrequency);
+				Check(Api.MaximumValue(_handle, out maxValue), "read the converter range");
+				for (var c = 0; c < channels; c++)
+					if (active[c]) Check(Api.SetDataBuffer(_handle, c, buffers[c]), $"set the buffer of channel {c}");
+				Check(Api.DisableTrigger(_handle), "disable the trigger");
+				Check(Api.RunStreaming(_handle, ref interval, BufferLength), "start streaming");
+				_streaming = true;
+			}
+			sink.Begin(interval * 1e-9);
+
+			void Ready(int count, uint start, bool autoStop)
+			{
+				if (count <= 0) return;
+				for (var c = 0; c < channels; c++)
 				{
-					var status = Api.GetLatestValues(_handle, Ready);
-					if (status is PicoOk or PicoBusy) { }
-					else if (status == PicoNotResponding)
-					{
-						Log.LogWarning("The unit does not respond; restarting the acquisition");
-						Api.Stop(_handle);
-						if (DateTime.UtcNow - lastRestart < TimeSpan.FromSeconds(10)) throw new InvalidOperationException("The unit stopped responding again within 10 s of restarting the acquisition");
-						lastRestart = DateTime.UtcNow;
-						Check(Api.RunStreaming(_handle, ref interval, BufferLength), "restart streaming");
-					}
-					else throw new InvalidOperationException(Describe("read the stream", status));
-					Thread.Sleep(0);
+					if (!active[c]) continue;
+					var factor = ranges[c] / (maxValue * 1000f);
+					var source = buffers[c].AsSpan((int)start, count);
+					for (var i = 0; i < source.Length; i++) volts[i] = source[i] * factor;
+					sink.Write(c, volts.AsSpan(0, count));
 				}
 			}
-			Thread.Yield(); // lets a SetChannel or Stop get the device lock between two bursts
+
+			var lastRestart = DateTime.MinValue;
+			var running = true;
+			while (running && !cancel.IsCancellationRequested)
+			{
+				lock (_device)
+				{
+					for (var i = 0; i < 1000 && !cancel.IsCancellationRequested; i++)
+					{
+						if (!_streaming) { running = false; break; } // stopped by a channel change; the restart follows
+						var status = Api.GetLatestValues(_handle, Ready);
+						if (status is PicoOk or PicoBusy) { }
+						else if (status == PicoNotResponding)
+						{
+							Log.LogWarning("The unit does not respond; restarting the acquisition");
+							Api.Stop(_handle);
+							if (DateTime.UtcNow - lastRestart < TimeSpan.FromSeconds(10)) throw new InvalidOperationException("The unit stopped responding again within 10 s of restarting the acquisition");
+							lastRestart = DateTime.UtcNow;
+							Check(Api.RunStreaming(_handle, ref interval, BufferLength), "restart streaming");
+						}
+						else throw new InvalidOperationException(Describe("read the stream", status));
+						Thread.Sleep(0);
+					}
+				}
+				Thread.Yield(); // lets a SetChannel or Stop get the device lock between two bursts
+			}
 		}
-		lock (_device) if (_open) Api.Stop(_handle);
+		finally
+		{
+			// Whatever ended this (stop, error): the unit must not keep writing into buffers that are about to be freed.
+			lock (_device)
+			{
+				if (_open && _streaming) Api.Stop(_handle);
+				_streaming = false;
+			}
+			GC.KeepAlive(buffers);
+		}
 	}
 
 	private void Check(uint status, string what) { if (status != PicoOk) throw new InvalidOperationException(Describe(what, status)); }
