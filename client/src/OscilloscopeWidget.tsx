@@ -451,11 +451,11 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 				</div>
 				<div className="relative min-h-0 min-w-0 flex-1 rounded-lg bg-plot">
 					{/* the traces (WebGL) lie below the axes, which are drawn on the 2D canvas above, so the page's colours (theme) stay with the 2D canvas */}
-					<canvas ref={glCanvas} data-testid="osc-gl" className="pointer-events-none absolute inset-0 h-full w-full rounded-lg" />
+					<canvas ref={glCanvas} data-testid="osc-gl" className={`pointer-events-none absolute inset-0 h-full w-full rounded-lg`} />
 					<canvas
 						ref={canvas}
 						data-testid="osc-canvas"
-						className="absolute inset-0 h-full w-full cursor-crosshair rounded-lg border-line text-muted"
+						className={`absolute inset-0 h-full w-full cursor-crosshair rounded-lg border-line text-muted`}
 						onWheel={zoom}
 						onMouseDown={startDrag}
 						onMouseMove={moveDrag}
@@ -464,7 +464,11 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 						onDoubleClick={(e) => { const axis = axisAt(e); if (axis) resetY(axis.key); else setView(null); }}
 					/>
 					{ready && (!state.running || active === 0) && (
-						<span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-faint">{!state.running ? 'Stopped' : 'No channel is on'}</span>
+						<span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+							<span data-testid="osc-state" className="rounded-full border border-line bg-panel/80 px-3 py-1 text-sm text-muted shadow-sm">
+								{active === 0 ? 'Switch on a channel to start' : 'Stopped · press Start'}
+							</span>
+						</span>
 					)}
 				</div>
 				{error && <p role="alert" className="flex-none text-sm text-bad">{error}</p>}
