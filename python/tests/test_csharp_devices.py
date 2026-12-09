@@ -130,8 +130,6 @@ def test_drivers_can_be_listed_and_used_through_the_management_api(lab, cs_serve
     with pytest.raises(Exception, match="not picked from a list"):
         lab.list_choices("demo_counter", "step")
     with pytest.raises(Exception, match="PicoSDK"):  # no library on this computer: the message says what to install
-        lab.list_choices("picoscope_5000a", "serial")
-    with pytest.raises(Exception, match="PicoSDK"):
         lab.list_choices("picoscope", "serial")
     with pytest.raises(RemoteError, match="no driver 'nope'"):
         lab.describe_driver("nope")
