@@ -308,7 +308,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			_run = new CancellationTokenSource();
 			_began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			foreach (var ring in _rings) ring.Clear();
-			ResetStore();
+			if (!Restarting) ResetStore(); // a restart for a channel change keeps the averages of the other channels (the new channel was reset by SetChannelActive)
 			var token = _run.Token;
 			var sink = new AcquisitionSink(Begin, WriteSamples);
 			_acquisition = Task.Run(() => AcquireAsync(sink, token), CancellationToken.None);
