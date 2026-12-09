@@ -14,7 +14,6 @@ from .errors import SchemaError
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 RESERVED = frozenset({"state", "persist", "id", "lab", "log", "running", "lock", "widget", "profiles", "units", "kind", "channel_names", "option_choices"})
 CHOICE_KINDS = frozenset({"serial_ports"})
-SERIAL_PORT_NAMES = frozenset({"port", "serial_port", "com_port"})
 MISSING = object()
 
 
@@ -69,7 +68,7 @@ def config_options(cls: type, base: type) -> list[dict]:
     # an option may be picked from a list the server makes when the device is added: option_choices = {"port": "serial_ports"}
     choices = dict(getattr(cls, "option_choices", None) or {})
     for name, kind in choices.items():
-        if kind is not None and kind not in CHOICE_KINDS:
+        if kind not in CHOICE_KINDS:
             raise SchemaError(f"option_choices['{name}'] is '{kind}'; the lists that exist are: {', '.join(sorted(CHOICE_KINDS))}")
     options = []
     for name in {**annotations, **defaults}:
@@ -83,11 +82,8 @@ def config_options(cls: type, base: type) -> list[dict]:
             "default": None if default is MISSING else _json_default(default),
             "required": default is MISSING,
         }
-        # a text option that is called like a serial port is picked from the ports found, also in files written before option_choices existed
-        # (they are never rewritten); option_choices = {"port": None} says that it is not a serial port
-        kind = choices[name] if name in choices else "serial_ports" if name in SERIAL_PORT_NAMES and option["type"] == "str" else None
-        if kind is not None:
-            option["choices"] = kind
+        if name in choices:
+            option["choices"] = choices[name]
         options.append(option)
     # a device with channels can name them (the framework puts the names into the state, see Device.channel_names): no driver has to say so
     state = getattr(cls, "state", None)
