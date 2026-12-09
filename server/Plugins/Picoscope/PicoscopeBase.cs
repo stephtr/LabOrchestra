@@ -20,6 +20,8 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	internal abstract IPicoApi Api { get; }
 	/// <summary>Whether the signal generator is offered (the driver classes that declare the profile and its actions).</summary>
 	protected virtual bool UseGenerator => Api.HasSignalGenerator;
+	/// <summary>The class declares the generator profile and actions although the unit may have none (the driver that finds the series by itself): the state then has a generator without channels.</summary>
+	protected virtual bool DeclaresGenerator => false;
 
 	private readonly object _device = new();
 	private short _handle;
@@ -49,6 +51,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 		}
 		for (var c = 0; c < Options.ChannelCount; c++) ApplyChannel(c);
 		if (UseGenerator) EnableGenerator(frequency: 100_000, power: Math.Round(ToDbm(0.8), 2), isOn: false); // off until asked: never output a signal unasked
+		else if (DeclaresGenerator) Update(s => s.Generator = new GeneratorState()); // no generator on this unit: none to offer, the profile still fits
 		return Task.CompletedTask;
 	}
 
@@ -307,7 +310,8 @@ public sealed class Picoscope2000a : PicoscopeBase
 internal sealed class PicoModelException(string message) : InvalidOperationException(message);
 
 [OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
-[Driver("picoscope", Title = "PicoScope (any series)", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 4000A and 5000A: the series is found by itself (needs the PicoSDK installed). No signal generator: choose the series' own driver for that.", Widget = "oscilloscope")]
+[Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
+[Driver("picoscope", Title = "PicoScope (any series)", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 4000A and 5000A: the series is found by itself (needs the PicoSDK installed). The signal generator is offered when the unit has one.", Widget = "oscilloscope")]
 public sealed class PicoscopeAuto : PicoscopeBase
 {
 	public static IEnumerable<Choice> FindUnits()
@@ -325,7 +329,16 @@ public sealed class PicoscopeAuto : PicoscopeBase
 
 	private IPicoApi _api = new Api5000a();
 	internal override IPicoApi Api => _api;
-	protected override bool UseGenerator => false;
+	protected override bool DeclaresGenerator => true;
+
+	[Action]
+	public void SetFrequency(int channel, double frequency) => SetGenerator(channel, frequency: frequency);
+
+	[Action]
+	public void SetPower(int channel, double power) => SetGenerator(channel, power: power);
+
+	[Action]
+	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
 
 	protected override async Task OpenHardwareAsync(CancellationToken cancel)
 	{

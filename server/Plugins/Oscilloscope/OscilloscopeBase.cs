@@ -148,6 +148,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	protected void SetGenerator(int channel, double? frequency = null, double? power = null, bool? isOn = null)
 	{
 		var count = Read(s => s.Generator?.Channels.Count) ?? throw new NotSupportedException("This oscilloscope has no signal generator");
+		if (count == 0) throw new NotSupportedException("This oscilloscope has no signal generator");
 		if (channel < 0 || channel >= count) throw new ArgumentException($"There is no generator channel {channel} (0 to {count - 1})");
 		if (frequency is <= 0 or double.NaN) throw new ArgumentException("The frequency must be positive");
 		ValidateGenerator(frequency, power);

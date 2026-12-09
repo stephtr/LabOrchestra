@@ -308,7 +308,8 @@ def test_only_picoscopes_with_a_signal_generator_offer_one(lab):
     for name in ("picoscope_3000a", "picoscope_2000a"):
         d = lab.describe_driver(name)
         assert names(d) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(d)
-    assert names(lab.describe_driver("picoscope")) == ["oscilloscope"]
+    d = lab.describe_driver("picoscope")  # the series is found when a unit is opened: the generator is declared, and empty for a unit without one
+    assert names(d) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(d)
     assert names(ps4) == ["oscilloscope"] and not {"set_frequency", "set_power", "set_on"} & actions(ps4)
     assert {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}.items() <= ps5["units"].items()
 
