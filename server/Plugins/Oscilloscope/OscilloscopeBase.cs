@@ -9,11 +9,6 @@ namespace LabOrchestra.Plugins.Oscilloscope;
 
 public class OscilloscopeOptions
 {
-	public int ChannelCount { get; set; } = 4;
-	/// <summary>Samples per channel the FFT may be behind by (power of two).</summary>
-	public int RingSamples { get; set; } = 1 << 22;
-	/// <summary>Samples per channel the recording may be behind by (power of two); the writer to disk must keep up.</summary>
-	public int RecordingRingSamples { get; set; } = 1 << 24;
 	public bool AutoStart { get; set; } = true;
 }
 
@@ -161,8 +156,16 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		ApplyGenerator();
 	}
 
-	/// <summary>The number of channels the unit really has: the option <see cref="OscilloscopeOptions.ChannelCount"/> until a driver that can ask
-	/// the hardware says otherwise (<see cref="ResizeChannels"/>).</summary>
+	/// <summary>Samples per channel the FFT may be behind by (power of two).</summary>
+	private const int RingSamples = 1 << 22;
+	/// <summary>Samples per channel the recording may be behind by (power of two); the writer to disk must keep up.</summary>
+	private const int RecordingRingSamples = 1 << 24;
+
+	/// <summary>The number of channels before the hardware is open: a driver that can ask the unit says the real number with
+	/// <see cref="ResizeChannels"/>, one without hardware (the simulation) has an option for it.</summary>
+	protected virtual int InitialChannelCount => 4;
+
+	/// <summary>The number of channels of the unit.</summary>
 	/// <summary>How many points a display frame has when the client does not ask for a number (<c>max_points</c> in the parameters of the stream).</summary>
 	private const int DefaultDisplayPoints = 2000;
 
@@ -174,8 +177,8 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	{
 		foreach (var ring in _rings.Concat(_recordingRings)) ring.Dispose();
 		ChannelCount = channels;
-		_rings = Enumerable.Range(0, channels).Select(_ => new NativeRing(Options.RingSamples)).ToArray();
-		_recordingRings = Enumerable.Range(0, channels).Select(_ => new NativeRing(Options.RecordingRingSamples)).ToArray();
+		_rings = Enumerable.Range(0, channels).Select(_ => new NativeRing(RingSamples)).ToArray();
+		_recordingRings = Enumerable.Range(0, channels).Select(_ => new NativeRing(RecordingRingSamples)).ToArray();
 		_trace = Enumerable.Range(0, channels).Select(_ => new float[TraceCapacity]).ToArray();
 		_traceWritten = new long[channels];
 		_peakNow = new float[channels];
@@ -195,7 +198,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	// --- lifecycle -----------------------------------------------------------------------------------------------
 	public override async Task ConnectAsync(CancellationToken cancel)
 	{
-		ResizeChannels(Options.ChannelCount);
+		ResizeChannels(InitialChannelCount);
 		await OpenHardwareAsync(cancel);
 		RebuildFft(Read(s => s.FftLength), Read(s => s.FftWindowFunction));
 		_preferDisplay = Read(s => s.FftAveragingMode) == "prefer-display";

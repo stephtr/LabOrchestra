@@ -44,8 +44,8 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 				_open = true;
 				var variant = Api.Variant(_handle);
 				if (variant is not null) Log.LogInformation("Opened the PicoScope {Model}", variant);
-				// the channels are a fact of the unit: from the model number, else from the option
-				var channels = PicoModels.Channels(variant) ?? Options.ChannelCount;
+				// the channels are a fact of the unit: from the model number (four when the model says nothing)
+				var channels = PicoModels.Channels(variant) ?? ChannelCount;
 				if (channels != ChannelCount) ResizeChannels(channels);
 				_buffers = Enumerable.Range(0, channels).Select(_ => GC.AllocateArray<short>((int)BufferLength, pinned: true)).ToArray();
 				var after = Api.AfterOpen(_handle);

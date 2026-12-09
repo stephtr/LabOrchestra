@@ -12,11 +12,15 @@ public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscillosco
 {
 	public sealed class Settings : OscilloscopeOptions
 	{
+		/// <summary>How many channels the simulated unit has (a real unit knows its own number).</summary>
+		public int ChannelCount { get; set; } = 4;
 		/// <summary>Noise as a fraction of the range of the channel.</summary>
 		public double Noise { get; set; } = 0.001;
 		/// <summary>How many channels (counted from the first) are on when the device starts.</summary>
 		public int ActiveChannels { get; set; } = 2;
 	}
+
+	protected override int InitialChannelCount => Options.ChannelCount;
 
 	[Action]
 	public void SetFrequency(int channel, double frequency) => SetGenerator(channel, frequency: frequency);
