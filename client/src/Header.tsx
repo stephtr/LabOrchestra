@@ -4,7 +4,8 @@ import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
 import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
 import { navigate, navigatePage, usePath } from './router';
 import { isService, logout, runIsActive, useStoreFields, useStoreSelect } from './store';
-import { Icon, SplitButton } from './ui';
+import { setTheme, useTheme } from './theme';
+import { Icon, Segmented, SplitButton } from './ui';
 import { UpdateIndicator } from './UpdateIndicator';
 
 function NavLink({ to, children }: { to: string; children: string }) {
@@ -56,6 +57,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 	const time = useRecordingTime();
 	const network = networkWarning(useNetwork());
 	const path = usePath();
+	const theme = useTheme();
 	return (
 		<header className="flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-3 py-1.5">
 			<a href="/" data-testid="nav-logo" title={info ? `LabOrchestra ${info.version}: the first dashboard` : 'The first dashboard'} className="flex-none rounded-md" onClick={(e) => { e.preventDefault(); navigatePage('/'); }}>
@@ -148,6 +150,27 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 				}
 				menu={[
 					{ key: 'status', label: `Server: ${connection}`, disabled: true, onSelect: () => undefined },
+					{
+						key: 'theme',
+						label: 'Theme',
+						separatorBefore: true,
+						onSelect: () => undefined,
+						custom: (
+							<div className="flex flex-col gap-1">
+								<span className="text-xs text-muted">Theme</span>
+								<Segmented
+									label="Theme"
+									value={theme}
+									onChange={setTheme}
+									options={[
+										{ value: 'system', label: 'System', title: 'Follow the system', testId: 'theme-system' },
+										{ value: 'light', label: 'Light', testId: 'theme-light' },
+										{ value: 'dark', label: 'Dark', testId: 'theme-dark' },
+									]}
+								/>
+							</div>
+						),
+					},
 					{ key: 'logout', label: 'Sign out', icon: 'logout', testId: 'sign-out', separatorBefore: true, onSelect: logout },
 				]}
 			/>

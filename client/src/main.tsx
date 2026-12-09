@@ -6,8 +6,10 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { installErrorReporting } from './errors';
 import { start } from './store';
 import './styles.css';
+import { applyTheme } from './theme';
 
 installErrorReporting();
+applyTheme();
 void start();
 // a login link pasted into an open tab only changes the hash
 window.addEventListener('hashchange', () => void start());

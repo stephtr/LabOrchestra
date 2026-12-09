@@ -1667,6 +1667,21 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	ok('settings page: tabs with their own addresses, the gear marks the page, the Devices page has only devices and services');
 	await page.getByTestId('nav-dashboard').click();
 
+	// the theme switch in the menu of the gear: forced dark or light, kept after a reload, back to the system's
+	const scheme = () => page.evaluate(() => document.documentElement.style.colorScheme);
+	for (const [id, expected] of [['dark', 'dark'], ['light', 'light'], ['system', 'light dark']]) {
+		await page.getByTestId('account-menu').click();
+		await page.getByTestId(`theme-${id}`).click();
+		assert.equal(await scheme(), expected);
+		await page.keyboard.press('Escape');
+		if (id !== 'system') {
+			await page.reload();
+			await page.getByTestId('nav-settings').waitFor();
+			assert.equal(await scheme(), expected, 'the choice is kept after a reload');
+		}
+	}
+	ok('theme: dark, light and the system setting from the menu of the gear, kept after a reload');
+
 	// things that appear and go move: they pass sizes in between (the edit controls of the toolbar, the panel), and the pages slide
 	const sampled = (open) => page.evaluate(async (click) => {
 		const sizes = [];

@@ -23,7 +23,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 	);
 });
 
-export type MenuItem = { key: string; label: ReactNode; icon?: IconName; hint?: string; onSelect: () => void; testId?: string; disabled?: boolean; separatorBefore?: boolean; danger?: boolean };
+export type MenuItem = { key: string; label: ReactNode; icon?: IconName; hint?: string; onSelect: () => void; testId?: string; disabled?: boolean; separatorBefore?: boolean; danger?: boolean;
+	/** A row of its own instead of a button (a setting in the menu); the menu stays open when it is used. */
+	custom?: ReactNode };
 
 /** The open/close state of a menu under a button: where it goes (below the button, or above when there is no room), and when it closes
  *  (a click elsewhere or Escape; it follows its button when the page moves). Arrow keys move through the items. */
@@ -85,7 +87,7 @@ function MenuList({ menu, state, testId }: { menu: MenuItem[]; state: ReturnType
 			{menu.map((item) => (
 				<div key={item.key}>
 					{item.separatorBefore && <div className="my-1 border-t border-line" />}
-					<button
+					{item.custom ? <div className="px-2.5 py-1.5">{item.custom}</div> : <button
 						type="button"
 						role="menuitem"
 						data-testid={item.testId}
@@ -96,7 +98,7 @@ function MenuList({ menu, state, testId }: { menu: MenuItem[]; state: ReturnType
 						{item.icon && <Icon name={item.icon} size={16} className={item.danger ? '' : 'text-muted'} />}
 						<span className="flex-1">{item.label}</span>
 						{item.hint && <span className="text-xs text-faint">{item.hint}</span>}
-					</button>
+					</button>}
 				</div>
 			))}
 		</div>,

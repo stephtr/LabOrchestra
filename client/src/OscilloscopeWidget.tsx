@@ -1,3 +1,4 @@
+import { THEME_EVENT } from './theme';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DockContext } from './dock';
@@ -269,9 +270,11 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 		observer.observe(el);
 		const media = [window.matchMedia('(prefers-color-scheme: dark)'), window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)];
 		media.forEach((m) => m.addEventListener('change', repaint));
+		window.addEventListener(THEME_EVENT, repaint);
 		return () => {
 			observer.disconnect();
 			media.forEach((m) => m.removeEventListener('change', repaint));
+			window.removeEventListener(THEME_EVENT, repaint);
 		};
 	}, []);
 
