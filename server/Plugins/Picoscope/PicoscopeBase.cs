@@ -4,7 +4,11 @@ using Microsoft.Extensions.Logging;
 
 namespace LabOrchestra.Plugins.Picoscope;
 
-public class PicoscopeOptions : OscilloscopeOptions { }
+public class PicoscopeOptions : OscilloscopeOptions
+{
+	/// <summary>The serial number of the unit to open (picked from the connected ones when the device is added); empty: the first one found.</summary>
+	public string? Serial { get; set; }
+}
 
 /// <summary>Streaming acquisition for the PicoScope 4000a and 5000a series: the unit streams 16 bit values into pinned buffers, a
 /// polling loop converts the new ones to volts and hands them to the pipeline of <see cref="OscilloscopeBase{TOptions}"/>.</summary>
@@ -33,7 +37,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 			lock (_device)
 			{
 				_buffers = Enumerable.Range(0, Options.ChannelCount).Select(_ => GC.AllocateArray<short>((int)BufferLength, pinned: true)).ToArray();
-				var status = Api.Open(out _handle);
+				var status = Api.Open(out _handle, string.IsNullOrWhiteSpace(Options.Serial) ? null : Options.Serial);
 				if (status is PowerSupplyNotConnected or Usb3OnNonUsb3Port) status = Api.ChangePowerSource(_handle, status);
 				if (status != PicoOk) throw new InvalidOperationException(Describe("open the unit", status));
 				_open = true;
@@ -233,10 +237,13 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	};
 }
 
+[OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Driver("picoscope_5000a", Title = "PicoScope 5000a series", Category = "oscilloscope", Description = "PicoScope 5000a series (needs the PicoSDK installed).", Widget = "oscilloscope")]
 [Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
 public sealed class Picoscope5000a : PicoscopeBase
 {
+	public static IEnumerable<Choice> FindUnits() => PicoUnits.Find("5000a", new Api5000a());
+
 	internal override IPicoApi Api { get; } = new Api5000a();
 
 	[Action]
@@ -249,16 +256,22 @@ public sealed class Picoscope5000a : PicoscopeBase
 	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
 }
 
+[OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Driver("picoscope_4000a", Title = "PicoScope 4000a series", Category = "oscilloscope", Description = "PicoScope 4000a series (needs the PicoSDK installed).", Widget = "oscilloscope")]
 public sealed class Picoscope4000a : PicoscopeBase
 {
+	public static IEnumerable<Choice> FindUnits() => PicoUnits.Find("4000a", new Api4000a());
+
 	internal override IPicoApi Api { get; } = new Api4000a();
 }
 
+[OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Driver("picoscope_3000a", Title = "PicoScope 3000 series (A, B, D)", Category = "oscilloscope", Description = "PicoScope 3000A/B/D series, 2 or 4 channels (needs the PicoSDK installed).", Widget = "oscilloscope")]
 [Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
 public sealed class Picoscope3000a : PicoscopeBase
 {
+	public static IEnumerable<Choice> FindUnits() => PicoUnits.Find("3000a", new Api3000a());
+
 	internal override IPicoApi Api { get; } = new Api3000a();
 
 	[Action]
@@ -271,10 +284,13 @@ public sealed class Picoscope3000a : PicoscopeBase
 	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
 }
 
+[OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Driver("picoscope_2000a", Title = "PicoScope 2000 series (A, B)", Category = "oscilloscope", Description = "PicoScope 2000A/B series, 2 or 4 channels (needs the PicoSDK installed).", Widget = "oscilloscope")]
 [Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
 public sealed class Picoscope2000a : PicoscopeBase
 {
+	public static IEnumerable<Choice> FindUnits() => PicoUnits.Find("2000a", new Api2000a());
+
 	internal override IPicoApi Api { get; } = new Api2000a();
 
 	[Action]
@@ -290,9 +306,23 @@ public sealed class Picoscope2000a : PicoscopeBase
 /// <summary>The unit was found but does not fit the options: not a reason to try another driver family.</summary>
 internal sealed class PicoModelException(string message) : InvalidOperationException(message);
 
+[OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Driver("picoscope", Title = "PicoScope (any series)", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 4000A and 5000A: the series is found by itself (needs the PicoSDK installed). No signal generator: choose the series' own driver for that.", Widget = "oscilloscope")]
 public sealed class PicoscopeAuto : PicoscopeBase
 {
+	public static IEnumerable<Choice> FindUnits()
+	{
+		var found = new List<Choice>();
+		var missing = new List<Exception>();
+		foreach (var (series, api) in new (string, IPicoApi)[] { ("5000a", new Api5000a()), ("4000a", new Api4000a()), ("3000a", new Api3000a()), ("2000a", new Api2000a()) })
+		{
+			try { found.AddRange(PicoUnits.Find(series, api)); }
+			catch (InvalidOperationException e) { missing.Add(e); } // the library of that series is not installed: others may be
+		}
+		if (found.Count == 0 && missing.Count == 4) throw missing[0];
+		return found;
+	}
+
 	private IPicoApi _api = new Api5000a();
 	internal override IPicoApi Api => _api;
 	protected override bool UseGenerator => false;

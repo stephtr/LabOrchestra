@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using LabOrchestra.Sdk;
 
 namespace LabOrchestra.Plugins.Picoscope;
 
@@ -8,8 +9,10 @@ internal interface IPicoApi
 {
 	string LibraryName { get; }
 	int ChannelCount { get; }
-	/// <summary>Opens the first unit found at 14 bit; returns the status and the handle.</summary>
-	uint Open(out short handle);
+	/// <summary>Opens the unit with that serial number, or the first one found (at 14 bit where the series has it); returns the status and the handle.</summary>
+	uint Open(out short handle, string? serial);
+	/// <summary>The serial numbers of the units that are connected and not open.</summary>
+	IEnumerable<string> Serials();
 	/// <summary>Settings after the unit is open and powered (the 4000a's resolution). A failure is logged, not fatal.</summary>
 	uint AfterOpen(short handle);
 	/// <summary>The model, such as "3406B" (null when the unit does not say).</summary>
@@ -28,6 +31,17 @@ internal interface IPicoApi
 	bool HasSignalGenerator { get; }
 	/// <summary>Signal of the given frequency and peak-to-peak voltage (microvolts; 0 switches the output off) on the generator output.</summary>
 	uint SetSignal(short handle, double frequency, uint peakToPeakMicrovolts);
+}
+
+internal static class PicoUnits
+{
+	/// <summary>The connected units of a series, as a list to pick from. A missing library is an error that says what to install.</summary>
+	public static List<Choice> Find(string series, IPicoApi api)
+	{
+		PicoLibrary.Install();
+		try { return api.Serials().Select(s => new Choice(s, $"{series} · {s}")).ToList(); }
+		catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { throw PicoLibrary.Missing(api.LibraryName, e); }
+	}
 }
 
 internal static class PicoModels

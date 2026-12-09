@@ -9,7 +9,7 @@ internal sealed class Api2000a : IPicoApi
 	public string LibraryName => "ps2000a";
 	public int ChannelCount => 4;
 
-	public uint Open(out short handle) => Imports.OpenUnit(out handle, null!);
+	public uint Open(out short handle, string? serial) => Imports.OpenUnit(out handle, serial is null ? null! : new StringBuilder(serial));
 
 	public uint AfterOpen(short handle) => 0; // 8 bit, fixed
 
@@ -18,6 +18,14 @@ internal sealed class Api2000a : IPicoApi
 		var text = new StringBuilder(64);
 		var status = Imports.GetUnitInfo(handle, text, (short)text.Capacity, out _, (int)PicoStatus.PicoInfo.PICO_VARIANT_INFO);
 		return status == 0 ? text.ToString() : null;
+	}
+
+	public IEnumerable<string> Serials()
+	{
+		var text = new StringBuilder(2048);
+		var length = (short)text.Capacity;
+		Imports.EnumerateUnits(out _, text, ref length);
+		return text.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 	}
 
 	public uint ChangePowerSource(short handle, uint status) => status; // bus powered: nothing to change

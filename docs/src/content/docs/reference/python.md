@@ -398,6 +398,14 @@ lab.describe_driver(driver: str) -> dict
 
 What a C# driver offers: its options, actions, state and profiles.
 
+### `lab.list_choices()`
+
+```python
+lab.list_choices(driver: str, option: str) -> list[dict]
+```
+
+The list an option of a C# driver is picked from, such as the connected units: `[{"value": ..., "label": ...}]`.
+
 ### `lab.add_device()`
 
 ```python

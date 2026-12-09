@@ -124,6 +124,15 @@ def test_drivers_can_be_listed_and_used_through_the_management_api(lab, cs_serve
     assert listed["demo_counter"]["class"] == "DemoCounter" and listed["demo_counter"]["doc"] == lab.demo.schema["doc"]
     assert listed["demo_counter"]["title"] == "Demo counter" and listed["demo_counter"]["category"] == "example"
     assert lab.describe_driver("demo_counter")["class"] == "DemoCounter"
+    options = {o["name"]: o for o in lab.describe_driver("demo_counter")["config"]}
+    assert options["unit"]["choices"] is True and not options["step"]["choices"]
+    assert lab.list_choices("demo_counter", "unit") == [{"value": "demo-1", "label": "Demo unit 1"}, {"value": "demo-2", "label": "Demo unit 2"}]
+    with pytest.raises(Exception, match="not picked from a list"):
+        lab.list_choices("demo_counter", "step")
+    with pytest.raises(Exception, match="PicoSDK"):  # no library on this computer: the message says what to install
+        lab.list_choices("picoscope_5000a", "serial")
+    with pytest.raises(Exception, match="PicoSDK"):
+        lab.list_choices("picoscope", "serial")
     with pytest.raises(RemoteError, match="no driver 'nope'"):
         lab.describe_driver("nope")
 

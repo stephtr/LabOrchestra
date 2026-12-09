@@ -29,6 +29,20 @@ public sealed class ProfileAttribute(string name, int version = 1) : Attribute
 	public string? At { get; set; }
 }
 
+/// <summary>One entry of a list the user picks from when setting up a device: the <see cref="Value"/> goes into the option, the <see cref="Label"/> is shown.</summary>
+public sealed record Choice(string Value, string Label);
+
+/// <summary>Says that an option of the driver is picked from a list found at that moment (the units that are connected), not typed:
+/// <paramref name="method"/> is a public static method of the driver class that returns <c>IEnumerable&lt;Choice&gt;</c>. The dialog for adding
+/// a device calls it (when the device is not running) and offers a drop-down with a refresh button. Throwing an exception shows its message.</summary>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
+public sealed class OptionChoicesAttribute(string option, string method) : Attribute
+{
+	/// <summary>The option (a property of the options class, as in C#: <c>nameof(Options.Serial)</c>).</summary>
+	public string Option { get; } = option;
+	public string Method { get; } = method;
+}
+
 /// <summary>The unit of a numeric state property, fixed by the profile (the driver converts): "Hz", "mV", "mbar".</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class UnitAttribute(string symbol) : Attribute

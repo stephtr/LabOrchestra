@@ -8,7 +8,7 @@ internal sealed class Api4000a : IPicoApi
 	public string LibraryName => "ps4000a";
 	public int ChannelCount => 4;
 
-	public uint Open(out short handle) => Imports.OpenUnit(out handle, null!);
+	public uint Open(out short handle, string? serial) => Imports.OpenUnit(out handle, serial is null ? null! : new StringBuilder(serial));
 
 	// After the power source is settled, as the first driver did, and its result was ignored there: units with a fixed resolution answer
 	// with an error, which must not make the unit unusable.
@@ -18,6 +18,14 @@ internal sealed class Api4000a : IPicoApi
 	{
 		var text = new StringBuilder(64);
 		return Imports.GetUnitInfo(handle, text, (short)text.Capacity, out _, (uint)PicoStatus.PicoInfo.PICO_VARIANT_INFO) == 0 ? text.ToString() : null;
+	}
+
+	public IEnumerable<string> Serials()
+	{
+		var text = new StringBuilder(2048);
+		var length = (short)text.Capacity;
+		Imports.EnumerateUnits(out _, text, ref length);
+		return text.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 	}
 
 	public uint ChangePowerSource(short handle, uint status) => Imports.ps4000aChangePowerSource(handle, status);

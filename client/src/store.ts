@@ -6,7 +6,7 @@ import { applyPatch, Patch } from './patch';
 /** The wire protocol this client speaks; the server refuses a version it does not understand. */
 export const PROTOCOL = 1;
 
-export type Param = { name: string; type: string; default: unknown; required: boolean };
+export type Param = { name: string; type: string; default: unknown; required: boolean; /** picked from a list the driver finds (connected units), see `list_choices` */ choices?: boolean };
 export type ActionSchema = { name: string; doc: string | null; params: Param[] };
 export type Schema = {
 	id: string;

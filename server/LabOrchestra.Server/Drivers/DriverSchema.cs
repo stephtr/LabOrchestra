@@ -56,6 +56,17 @@ public static class DriverSchema
 		return found;
 	}
 
+	/// <summary>The list an option is picked from (see <see cref="OptionChoicesAttribute"/>): value and label of each entry.</summary>
+	public static List<Dictionary<string, string>> Choices(Type driver, string option)
+	{
+		var attribute = driver.GetCustomAttributes<OptionChoicesAttribute>().FirstOrDefault(a => Wire.Name(a.Option) == option)
+			?? throw new ArgumentException($"The option \"{option}\" of this driver is not picked from a list");
+		var method = driver.GetMethod(attribute.Method, BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes)
+			?? throw new InvalidOperationException($"{driver.Name} has no public static method {attribute.Method}()");
+		try { return ((IEnumerable<Choice>)method.Invoke(null, null)!).Select(c => new Dictionary<string, string> { ["value"] = c.Value, ["label"] = c.Label }).ToList(); }
+		catch (TargetInvocationException e) when (e.InnerException is not null) { throw new InvalidOperationException(e.InnerException.Message, e.InnerException); }
+	}
+
 	public static Dictionary<string, object?> Build(string id, Type driver)
 	{
 		var (optionsType, _) = TypesOf(driver);
@@ -70,6 +81,7 @@ public static class DriverSchema
 				["type"] = TypeName(p.PropertyType),
 				["default"] = required ? null : Plain.FromJson(JsonSerializer.SerializeToElement(p.GetValue(defaults), json)),
 				["required"] = required,
+				["choices"] = driver.GetCustomAttributes<OptionChoicesAttribute>().Any(a => Wire.Name(a.Option) == Wire.Name(p.Name)),
 			};
 		}).ToList();
 		// a device with channels can name them (the host puts the names into the state): offered as an option, nothing to declare in a driver

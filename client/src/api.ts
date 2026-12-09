@@ -87,6 +87,7 @@ export const api = {
 	describeDeviceFile: (file: string) => invokeHub<Schema>('describe_device_file', file),
 	listDrivers: () => invokeHub<DriverInfo[]>('list_drivers'),
 	describeDriver: (driver: string) => invokeHub<Schema>('describe_driver', driver),
+	listChoices: (driver: string, option: string) => invokeHub<{ value: string; label: string }[]>('list_choices', driver, option),
 	listDeviceEntries: () => invokeHub<Record<string, DeviceEntry>>('list_device_entries'),
 	getDeviceConfig: (id: string) => invokeHub<DeviceEntry>('get_device_config', id),
 	addDevice: (id: string, entry: Partial<DeviceEntry>) => invokeHub('add_device', id, entry),

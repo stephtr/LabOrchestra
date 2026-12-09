@@ -345,6 +345,16 @@ public sealed class ControlHub(
 	public Dictionary<string, object?> DescribeDriver(string driver) =>
 		drivers.Find(driver) is { } type ? Drivers.DriverSchema.Build("describe", type) : throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
 
+	/// <summary>The list an option of a driver is picked from, such as the connected units (value and label of each).</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("list_choices")]
+	public async Task<List<Dictionary<string, string>>> ListChoices(string driver, string option)
+	{
+		var type = drivers.Find(driver) ?? throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
+		try { return await Task.Run(() => Drivers.DriverSchema.Choices(type, option)); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+	}
+
 	/// <summary>Looks inside a package (builds its environment the first time, which can take a while): the devices and widgets it offers, and the
 	/// options and actions of the chosen device.</summary>
 	[Authorize(Roles = Roles.Client)]

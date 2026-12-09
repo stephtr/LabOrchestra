@@ -340,6 +340,10 @@ class AsyncLab:
         """What a C# driver offers: its options, actions, state and profiles."""
         return await self._hub.invoke("describe_driver", driver)
 
+    async def list_choices(self, driver: str, option: str) -> list[dict]:
+        """The list an option of a C# driver is picked from, such as the connected units: ``[{"value": ..., "label": ...}]``."""
+        return await self._hub.invoke("list_choices", driver, option)
+
     async def add_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None, remote: bool = False) -> None:
         """Add a device to devices.json and start it: a Python ``file``, a C# ``driver``, or ``remote=True`` for a worker on another machine
         (then ``create_token`` gives that worker its token). ``config`` holds its options; a value ``{"secret": "name"}`` refers to a secret."""
@@ -628,6 +632,9 @@ class Lab:
 
     def describe_driver(self, driver: str) -> dict:
         return self._run(self._async.describe_driver(driver))
+
+    def list_choices(self, driver: str, option: str) -> list[dict]:
+        return self._run(self._async.list_choices(driver, option))
 
     def add_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None, remote: bool = False) -> None:
         self._run(self._async.add_device(device_id, file, config, python, description, driver, remote))

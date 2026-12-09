@@ -8,12 +8,12 @@ internal sealed class Api5000a : IPicoApi
 	public string LibraryName => "ps5000a";
 	public int ChannelCount => 4;
 
-	public uint Open(out short handle)
+	public uint Open(out short handle, string? serial)
 	{
 		var serials = new StringBuilder(2048);
 		short length = (short)serials.Capacity;
 		Imports.EnumerateUnits(out _, serials, ref length);
-		return Imports.OpenUnit(out handle, null!, Imports.DeviceResolution.PS5000A_DR_14BIT);
+		return Imports.OpenUnit(out handle, serial is null ? null! : new StringBuilder(serial), Imports.DeviceResolution.PS5000A_DR_14BIT);
 	}
 
 	public uint AfterOpen(short handle) => 0;
@@ -22,6 +22,14 @@ internal sealed class Api5000a : IPicoApi
 	{
 		var text = new StringBuilder(64);
 		return Imports.GetUnitInfo(handle, text, (short)text.Capacity, out _, (uint)PicoStatus.PicoInfo.PICO_VARIANT_INFO) == 0 ? text.ToString() : null;
+	}
+
+	public IEnumerable<string> Serials()
+	{
+		var text = new StringBuilder(2048);
+		var length = (short)text.Capacity;
+		Imports.EnumerateUnits(out _, text, ref length);
+		return text.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 	}
 
 	public uint ChangePowerSource(short handle, uint status) => Imports.ChangePowerSource(handle, status);

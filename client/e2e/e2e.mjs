@@ -417,6 +417,23 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await dialog.getByTestId('save-device').click();
 	await dialog.waitFor({ state: 'detached' });
 	assert.deepEqual(devicesFile().scope, { driver: 'simulated_oscilloscope' });
+	// an option that is picked from a list the driver finds (the connected units): a drop-down, refreshed on request, the choice goes into devices.json
+	await page.getByTestId('add-device').click();
+	await dialog.getByTestId('field-device').selectOption('driver:demo_counter');
+	await dialog.getByTestId('choice-unit').locator('option', { hasText: 'Demo unit 2' }).waitFor({ state: 'attached' });
+	assert.equal(await dialog.getByTestId('choice-unit').inputValue(), ''); // empty: the driver's default
+	await dialog.getByTestId('choice-refresh-unit').click();
+	await dialog.getByTestId('choice-unit').locator('option', { hasText: 'Demo unit 1' }).waitFor({ state: 'attached' });
+	await dialog.getByTestId('choice-unit').selectOption('demo-2');
+	await dialog.getByTestId('field-id').fill('picked_unit');
+	await dialog.getByTestId('save-device').click();
+	await dialog.waitFor({ state: 'detached' });
+	assert.deepEqual(devicesFile().picked_unit, { driver: 'demo_counter', config: { unit: 'demo-2' } });
+	await page.getByTestId('row-picked_unit').waitFor();
+	page.once('dialog', (d) => d.accept());
+	await rowMenu('picked_unit', 'remove-picked_unit');
+	await page.getByTestId('row-picked_unit').waitFor({ state: 'detached' });
+	ok('device dialog: an option picked from the units the driver finds');
 	await page.getByTestId('nav-dashboard').click();
 	const canvas = page.getByTestId('osc-canvas');
 	await canvas.waitFor();
