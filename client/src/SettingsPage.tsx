@@ -3,6 +3,8 @@ import { AiAccessPanel } from './AiAccessPanel';
 import { api, DeviceEntry } from './api';
 import { EnvironmentsPanel } from './EnvironmentsPanel';
 import { EventLogPanel } from './EventLogPanel';
+import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
+import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
 import { FeedbackDialog } from './FeedbackDialog';
 import { Header } from './Header';
 import { NetworkPanel } from './NetworkPanel';
@@ -86,7 +88,11 @@ export function SettingsPage() {
 							</>
 						)}
 						{tab === 'about' && (
-							<Section title="About" description="This installation.">
+							<Section title="About" description="The version, where it lives, and where to ask.">
+								<div className="flex items-center gap-4 px-4 pt-4">
+									<img src={logoLight} alt="LabOrchestra" className="h-14 dark:hidden" />
+									<img src={logoDark} alt="LabOrchestra" className="hidden h-14 dark:block" />
+								</div>
 								<dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-2 px-4 py-3 text-sm">
 									<dt className="text-muted">Version</dt>
 									<dd data-testid="version" className="tabular-nums">{info ? `LabOrchestra ${info.version}` : '…'}</dd>

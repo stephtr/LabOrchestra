@@ -117,8 +117,14 @@ export function MenuButton({ icon = 'more', label, menu, testId, menuTestId }: {
 
 /** A button with an arrow beside it that opens a menu (the main action is one click, the others are one choice away). The menu is a child of the
  *  page's body, so that no strip or pane clips it, and it closes on a click elsewhere, on Escape and when the page moves. */
-export function SplitButton({ children, icon, variant = 'default', onClick, disabled, title, testId, menu, menuLabel, menuTestId, className = '', size = 'sm', joinedLeft = false }: {
-	children: ReactNode;
+export function SplitButton({ children, icon, variant = 'default', onClick, disabled, title, testId, menu, menuLabel, menuTestId, className = '', size = 'sm', joinedLeft = false, iconOnly = false, badge, current }: {
+	children?: ReactNode;
+	/** Only the icon on the main button (a narrow one); its `title` is its name. */
+	iconOnly?: boolean;
+	/** Drawn over the corner of the arrow (a status dot). */
+	badge?: ReactNode;
+	/** The page this button leads to is the one shown. */
+	current?: boolean;
 	/** Height: 28 (sm), 32 (md, like the header's buttons) or 36 px (lg, a bar of its own). */
 	size?: 'sm' | 'md' | 'lg';
 	/** Square left corners: another button sits directly before it. */
@@ -138,7 +144,7 @@ export function SplitButton({ children, icon, variant = 'default', onClick, disa
 	const { open, setOpen, box } = menuState;
 	return (
 		<span ref={box} className={`inline-flex ${className}`}>
-			<Button variant={variant} icon={icon} data-testid={testId} disabled={disabled} title={title} className={`${{ sm: '!h-7', md: '!h-8', lg: '!h-9' }[size]} !px-3 !rounded-r-none ${joinedLeft ? '!rounded-l-none' : ''}`} onClick={onClick}>{children}</Button>
+			<Button variant={variant} icon={icon} data-testid={testId} disabled={disabled} title={title} aria-label={iconOnly ? title : undefined} aria-current={current ? 'page' : undefined} className={`${{ sm: '!h-7', md: '!h-8', lg: '!h-9' }[size]} ${iconOnly ? '!px-2' : '!px-3'} !rounded-r-none ${joinedLeft ? '!rounded-l-none' : ''} ${current ? '!bg-raised !text-ink' : ''}`} onClick={onClick}>{children}</Button>
 			<button
 				type="button"
 				data-split-arrow
@@ -147,10 +153,11 @@ export function SplitButton({ children, icon, variant = 'default', onClick, disa
 				title={menuLabel}
 				aria-haspopup="menu"
 				aria-expanded={open}
-				className={`${BASE} ${{ sm: 'h-7 w-6', md: 'h-8 w-7', lg: 'h-9 w-8' }[size]} !rounded-l-none border-l border-black/15 dark:border-white/15 ${VARIANT[variant]}`}
+				className={`${BASE} relative ${{ sm: 'h-7 w-6', md: 'h-8 w-7', lg: 'h-9 w-8' }[size]} !rounded-l-none ${variant === 'ghost' ? '' : 'border-l border-black/15 dark:border-white/15'} ${VARIANT[variant]} ${current ? '!bg-raised !text-ink' : ''}`}
 				onClick={() => setOpen(!open)}
 			>
 				<Icon name="chevron-down" size={14} />
+				{badge}
 			</button>
 			<MenuList menu={menu} state={menuState} testId={menuTestId ? `${menuTestId}-list` : undefined} />
 		</span>

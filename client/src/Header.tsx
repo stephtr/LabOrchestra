@@ -4,7 +4,7 @@ import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
 import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
 import { navigate, navigatePage, usePath } from './router';
 import { isService, logout, runIsActive, useStoreFields, useStoreSelect } from './store';
-import { Icon, IconButton, MenuButton } from './ui';
+import { Icon, SplitButton } from './ui';
 import { UpdateIndicator } from './UpdateIndicator';
 
 function NavLink({ to, children }: { to: string; children: string }) {
@@ -128,32 +128,29 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 				<NavLink to="/procedures">Procedures</NavLink>
 				<NavLink to="/devices">Devices</NavLink>
 			</nav>
-			<span className="inline-flex items-center">
-				<span className="relative inline-flex">
-					<IconButton
-						icon="settings"
-						label="Settings"
-						data-testid="nav-settings"
-						aria-current={path.startsWith('/settings') ? 'page' : undefined}
-						className={path.startsWith('/settings') ? '!bg-raised !text-ink' : ''}
-						onClick={() => navigatePage('/settings')}
-					/>
+			<SplitButton
+				variant="ghost"
+				size="md"
+				icon="settings"
+				iconOnly
+				title="Settings"
+				testId="nav-settings"
+				current={path.startsWith('/settings')}
+				onClick={() => navigatePage('/settings')}
+				menuLabel="Connection and sign out"
+				menuTestId="account-menu"
+				badge={
 					<span
 						data-testid="connection-dot"
 						title={`Server: ${connection}`}
-						className={`pointer-events-none absolute right-1 top-1 size-1.5 rounded-full ring-2 ring-ground ${connection === 'connected' ? 'bg-good' : 'animate-pulse motion-reduce:animate-none bg-warn'}`}
+						className={`pointer-events-none absolute right-0.5 top-1 size-1.5 rounded-full ring-2 ring-ground ${connection === 'connected' ? 'bg-good' : 'animate-pulse motion-reduce:animate-none bg-warn'}`}
 					/>
-				</span>
-				<MenuButton
-					icon="chevron-down"
-					label="Account and connection"
-					testId="account-menu"
-					menu={[
-						{ key: 'status', label: `Server: ${connection}`, disabled: true, onSelect: () => undefined },
-						{ key: 'logout', label: 'Sign out', icon: 'logout', testId: 'sign-out', separatorBefore: true, onSelect: logout },
-					]}
-				/>
-			</span>
+				}
+				menu={[
+					{ key: 'status', label: `Server: ${connection}`, disabled: true, onSelect: () => undefined },
+					{ key: 'logout', label: 'Sign out', icon: 'logout', testId: 'sign-out', separatorBefore: true, onSelect: logout },
+				]}
+			/>
 			{connection === 'connected' ? (
 				<span data-testid="connection" className="sr-only">connected</span>
 			) : (
