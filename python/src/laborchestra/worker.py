@@ -33,6 +33,7 @@ from ._schema import (
     coerce,
     coerce_arguments,
     config_options,
+    list_choices,
     state_size_problems,
     validate_state,
 )
@@ -663,6 +664,7 @@ def build_parser(prog: str = "laborchestra worker") -> argparse.ArgumentParser:
     parser.add_argument("--token", default=os.environ.get("LABORCHESTRA_TOKEN"))
     parser.add_argument("--config", default=os.environ.get("LABORCHESTRA_CONFIG", "{}"), help="options as JSON")
     parser.add_argument("--describe", action="store_true", help="print what the device offers (options, actions) and stop")
+    parser.add_argument("--list-choices", metavar="OPTION", help="print what the device's lookup offers for an option (option_choices), and stop")
     parser.add_argument("--list-entry-points", action="store_true", help="print the devices and widgets that installed packages offer, and stop")
     return parser
 
@@ -688,6 +690,13 @@ def main(argv: list[str] | None = None) -> None:
             print(f"{type(e).__name__}: {e}", file=sys.stderr)
             sys.exit(EXIT_CONFIG)
         print("LABORCHESTRA-SCHEMA " + json.dumps(schema))  # a marker: the device may print on its own while it loads
+        sys.exit(EXIT_OK)
+    if args.list_choices:
+        try:
+            result = {"choices": list_choices(load_class(args.target), args.list_choices)}
+        except Exception as e:  # the lookup is the driver's: whatever it says goes to the person who is adding the device
+            result = {"error": f"{type(e).__name__}: {e}"}
+        print("LABORCHESTRA-CHOICES " + json.dumps(result))
         sys.exit(EXIT_OK)
     if os.environ.get("LABORCHESTRA_DIE_WITH_PARENT") and sys.platform == "linux":
         _die_with_parent()

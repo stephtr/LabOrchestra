@@ -61,15 +61,18 @@ function buildConfig(schema: Schema, values: Record<string, OptionValue>, kept: 
 
 /** An option the driver offers a list for (the connected units): a drop-down with a button that looks again. A value that is set but not in
  *  the list (the unit is in use by the running device, or unplugged) stays selectable. Typing is not needed, but an empty choice means the default. */
-function ChoiceSelect({ driver, param, inputId, value, onChange }: { driver: string | null; param: Param; inputId: string; value: OptionValue; onChange: (v: OptionValue) => void }) {
+/** Where the lists of an option come from: a C# driver, or a Python file or package whose device finds them in its own environment. */
+type ChoiceSource = { driver: string } | { file: string } | { package: string; entry: string | null; python: string | null };
+
+function ChoiceSelect({ source, param, inputId, value, onChange }: { source: ChoiceSource | null; param: Param; inputId: string; value: OptionValue; onChange: (v: OptionValue) => void }) {
 	const [found, setFound] = useState<{ value: string; label: string }[] | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	const look = () => {
 		setFound(null);
 		setProblem(null);
-		(param.choices === 'serial_ports' ? api.listSerialPorts() : api.listChoices(driver!, param.name)).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
+		(param.choices === 'serial_ports' ? api.listSerialPorts() : source && 'driver' in source ? api.listChoices(source.driver, param.name) : api.listPythonChoices(source as Exclude<ChoiceSource, { driver: string }>, param.name)).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
 	};
-	useEffect(look, [driver, param.name]); // eslint-disable-line react-hooks/exhaustive-deps
+	useEffect(look, [JSON.stringify(source), param.name]); // eslint-disable-line react-hooks/exhaustive-deps
 	const listed = found ?? [];
 	const ports = param.choices === 'serial_ports';
 	if (ports && found !== null && listed.length === 0 && !problem)
@@ -96,7 +99,11 @@ function ChoiceSelect({ driver, param, inputId, value, onChange }: { driver: str
 	);
 }
 
-function OptionField({ param, driver, value, secrets, onChange }: { param: Param; driver: string | null; value: OptionValue; secrets: string[]; onChange: (v: OptionValue) => void }) {
+function OptionField({ param, source, value, secrets, onChange }: { param: Param; source: ChoiceSource | null; value: OptionValue; secrets: string[]; onChange: (v: OptionValue) => void }) {
+	// A text option that looks like a serial port, in a file written before option_choices existed: the file is not changed, but the list can be used here
+	const [portList, setPortList] = useState(false);
+	const looksLikePort = !param.choices && param.type === 'str' && /^(port|serial_port|com_port)$/.test(param.name) && source !== null && !('driver' in source);
+	if (portList) param = { ...param, choices: 'serial_ports' };
 	const placeholder = param.required ? 'required' : param.default === null || param.default === undefined ? 'default' : `default: ${JSON.stringify(param.default)}`;
 	const inputId = `opt-${param.name}`;
 	if (param.type === 'bool')
@@ -113,6 +120,11 @@ function OptionField({ param, driver, value, secrets, onChange }: { param: Param
 					{param.name}
 					{param.required && <span className="text-bad" title="required"> *</span>}
 				</label>
+				{looksLikePort && value.secret === null && (
+					<button type="button" data-testid={`choice-ports-${param.name}`} className="flex-none text-faint hover:text-ink" onClick={() => setPortList(!portList)}>
+						{portList ? 'type it' : 'pick a serial port'}
+					</button>
+				)}
 				{(secrets.length > 0 || value.secret !== null) && (
 					<button type="button" className="flex-none text-faint hover:text-ink" onClick={() => onChange({ ...value, secret: value.secret === null ? '' : null })}>
 						{value.secret === null ? 'use a secret' : 'use a value'}
@@ -124,8 +136,8 @@ function OptionField({ param, driver, value, secrets, onChange }: { param: Param
 					<option value="">choose a secret…</option>
 					{secrets.map((s) => <option key={s}>{s}</option>)}
 				</Select>
-			) : param.choices && (driver || param.choices === 'serial_ports') ? (
-				<ChoiceSelect driver={driver} param={param} inputId={inputId} value={value} onChange={onChange} />
+			) : param.choices && (source || param.choices === 'serial_ports') ? (
+				<ChoiceSelect source={source} param={param} inputId={inputId} value={value} onChange={onChange} />
 			) : (
 				<Input id={inputId} type={param.type === 'int' || param.type === 'float' ? 'number' : 'text'} step="any" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
 			)}
@@ -157,6 +169,8 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 	const [pkg, setPkg] = useState('');
 	const [pkgEntry, setPkgEntry] = useState('');
 	const [contents, setContents] = useState<PackageContents | null>(null);
+	const choiceSource: ChoiceSource | null =
+		kind === 'driver' ? (driver ? { driver } : null) : kind === 'package' ? (contents && pkg.trim() ? { package: pkg.trim(), entry: pkgEntry || contents?.entry || null, python: python.trim() || null } : null) : kind === 'file' && file ? { file } : null;
 
 	useEffect(() => {
 		void Promise.all([api.listDeviceFiles(), api.listSecrets(), api.listDrivers(), api.listShippedDrivers()]).then(([f, s, d, sh]) => {
@@ -351,7 +365,7 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 								{schema.config.length === 0 && <p className="text-sm text-faint">This device has no options.</p>}
 								<div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
 									{schema.config.map((p) => (
-										<OptionField key={p.name} param={p} driver={kind === 'driver' && driver ? driver : null} secrets={secrets} value={values[p.name] ?? { text: '', checked: false, touched: false, secret: null }} onChange={(v) => setValues({ ...values, [p.name]: v })} />
+										<OptionField key={p.name} param={p} source={choiceSource} secrets={secrets} value={values[p.name] ?? { text: '', checked: false, touched: false, secret: null }} onChange={(v) => setValues({ ...values, [p.name]: v })} />
 									))}
 								</div>
 								{Object.keys(kept).length > 0 && <p className="text-xs text-warn">Not offered by this file, kept as they are: {Object.keys(kept).join(', ')}</p>}

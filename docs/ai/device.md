@@ -60,7 +60,7 @@ class PowerMeter(Device):
 
 ## Serial port option
 
-For an option that names a serial port, add `option_choices = {"port": "serial_ports"}` to the class (a name of `RESERVED`, not an option). The dialog for adding the device then offers the serial ports of the server's computer in a drop-down with a Refresh button, and a text field when there are none (a simulated device needs no port). Keep `port: str = ""` as the option itself. The only list that exists is `serial_ports`.
+For an option that names a serial port, add `option_choices = {"port": "serial_ports"}` to the class (a name of `RESERVED`, not an option). The dialog for adding the device then offers the serial ports of the server's computer in a drop-down with a Refresh button, and a text field when there are none (a simulated device needs no port). Keep `port: str = ""` as the option itself. Besides `serial_ports`, a value can be the name of a `@staticmethod` or `@classmethod` of the class that returns the choices, for instruments that a vendor's library finds (Thorlabs serial numbers, VISA resources): `option_choices = {"serial": "find_units"}` with `def find_units(): return [("83812345", "KDC101 · 83812345")]` (strings, `(value, label)` pairs, or dicts with `value` and `label`). It runs in the device's own environment before the device exists, so it can import the vendor's library and must not need an instance; an error in it is shown to the person adding the device, and the option stays a text field. An older file without `option_choices` is not changed: the dialog offers "pick a serial port" beside a text option called `port`, `serial_port` or `com_port`.
 
 ## Names you must not use
 

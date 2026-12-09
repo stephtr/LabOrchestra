@@ -355,6 +355,16 @@ public sealed class ControlHub(
 		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
 	}
 
+	/// <summary>The list an option of a Python device is picked from, found by the device's own lookup in its environment (a file of the workspace, or a
+	/// package with its device).</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("list_python_choices")]
+	public async Task<List<Dictionary<string, string>>> ListPythonChoices(string? file, string? package, string? entry, string? python, string option)
+	{
+		try { return await catalog.ListChoicesAsync(file, package, entry, python, option, Context.ConnectionAborted); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+	}
+
 	/// <summary>The serial ports of the server's computer (value and label), for options that are picked from them.</summary>
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("list_serial_ports")]

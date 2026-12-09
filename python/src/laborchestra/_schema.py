@@ -68,8 +68,11 @@ def config_options(cls: type, base: type) -> list[dict]:
     # an option may be picked from a list the server makes when the device is added: option_choices = {"port": "serial_ports"}
     choices = dict(getattr(cls, "option_choices", None) or {})
     for name, kind in choices.items():
-        if kind not in CHOICE_KINDS:
-            raise SchemaError(f"option_choices['{name}'] is '{kind}'; the lists that exist are: {', '.join(sorted(CHOICE_KINDS))}")
+        if kind not in CHOICE_KINDS and not _is_lookup(cls, kind):
+            raise SchemaError(
+                f"option_choices['{name}'] is '{kind}': it is neither one of the lists that exist ({', '.join(sorted(CHOICE_KINDS))}) "
+                f"nor the name of a @staticmethod or @classmethod of the class that returns the choices"
+            )
     options = []
     for name in {**annotations, **defaults}:
         if name.startswith("_") or name in RESERVED:
@@ -83,13 +86,42 @@ def config_options(cls: type, base: type) -> list[dict]:
             "required": default is MISSING,
         }
         if name in choices:
-            option["choices"] = choices[name]
+            option["choices"] = choices[name] if choices[name] in CHOICE_KINDS else "lookup"  # "lookup": the driver finds them (list_choices)
         options.append(option)
     # a device with channels can name them (the framework puts the names into the state, see Device.channel_names): no driver has to say so
     state = getattr(cls, "state", None)
     if isinstance(state, dict) and "channels" in state and getattr(cls, "kind", "device") != "service" and not any(o["name"] == "channel_names" for o in options):
         options.append({"name": "channel_names", "type": "json", "default": _json_default(list(getattr(cls, "channel_names", []) or [])), "required": False})
     return options
+
+
+def _is_lookup(cls: type, name: Any) -> bool:
+    return isinstance(name, str) and isinstance(inspect.getattr_static(cls, name, None), (staticmethod, classmethod))
+
+
+def list_choices(cls: type, option: str) -> list[dict[str, str]]:
+    """What the driver offers for an option (``option_choices = {"serial": "find_units"}``): the lookup returns strings, ``(value, label)`` pairs
+    or dicts with ``value`` and ``label``. It runs in the device's own environment, so it can use the vendor's library."""
+    kind = (getattr(cls, "option_choices", None) or {}).get(option)
+    if kind is None or kind in CHOICE_KINDS:
+        raise SchemaError(f"The option '{option}' has no list of its own (option_choices = {{'{option}': 'name of a staticmethod'}} gives it one)")
+    if not _is_lookup(cls, kind):
+        raise SchemaError(f"option_choices['{option}'] is '{kind}', which is not a @staticmethod or @classmethod of the class")
+    found = getattr(cls, kind)()
+    if inspect.isawaitable(found):
+        import asyncio
+
+        found = asyncio.run(found)
+    choices = []
+    for item in found:
+        if isinstance(item, dict):
+            value, label = item["value"], item.get("label", item["value"])
+        elif isinstance(item, (tuple, list)) and len(item) == 2:
+            value, label = item
+        else:
+            value = label = item
+        choices.append({"value": str(value), "label": str(label)})
+    return choices
 
 
 def action_methods(cls: type) -> dict[str, Callable]:

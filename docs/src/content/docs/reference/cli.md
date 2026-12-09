@@ -91,24 +91,27 @@ options:
 
 ```text
 usage: laborchestra worker [-h] [--id ID] [--url URL] [--token TOKEN] [--config CONFIG]
-                           [--describe] [--list-entry-points]
+                           [--describe] [--list-choices OPTION] [--list-entry-points]
                            [target]
 
 Run one LabOrchestra device in this process, connected to a server (for a device on another
 computer: see the guide Remote workers).
 
 positional arguments:
-  target               path/to/device.py[:Class], module:Class, or entry:<name> (a device an
-                       installed package offers)
+  target                path/to/device.py[:Class], module:Class, or entry:<name> (a device an
+                        installed package offers)
 
 options:
-  -h, --help           show this help message and exit
-  --id ID              device id (snake_case)
+  -h, --help            show this help message and exit
+  --id ID               device id (snake_case)
   --url URL
   --token TOKEN
-  --config CONFIG      options as JSON
-  --describe           print what the device offers (options, actions) and stop
-  --list-entry-points  print the devices and widgets that installed packages offer, and stop
+  --config CONFIG       options as JSON
+  --describe            print what the device offers (options, actions) and stop
+  --list-choices OPTION
+                        print what the device's lookup offers for an option (option_choices), and
+                        stop
+  --list-entry-points   print the devices and widgets that installed packages offer, and stop
 ```
 
 ### `laborchestra dev`

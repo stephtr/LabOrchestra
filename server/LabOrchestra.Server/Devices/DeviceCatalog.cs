@@ -139,6 +139,37 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 		return line[marker.Length..];
 	}
 
+	/// <summary>What the lookup of a Python device offers for an option (<c>option_choices = {"serial": "find_units"}</c>), such as the connected units
+	/// of a vendor's library. It runs in the device's own environment, which has that library (the server's own Python has not).</summary>
+	public async Task<List<Dictionary<string, string>>> ListChoicesAsync(string? file, string? package, string? entry, string? python, string option, CancellationToken cancel)
+	{
+		string interpreter, target, what;
+		if (!string.IsNullOrWhiteSpace(package))
+		{
+			var chosen = string.IsNullOrWhiteSpace(entry) ? null : entry;
+			if (chosen is null)
+			{
+				var found = await EntryPointsAsync(package, python, cancel);
+				var names = found.GetProperty("devices").EnumerateArray().Select(d => d.GetProperty("name").GetString()!).ToList();
+				chosen = names.Count == 1 ? names[0] : throw new ArgumentException("Choose the device of the package first");
+			}
+			interpreter = await environments.GetPackagePythonAsync("_describe", package, python, cancel);
+			target = $"entry:{chosen}";
+			what = $"The device {chosen} of {package}";
+		}
+		else
+		{
+			var full = Resolve(file ?? throw new ArgumentException("Choose the device's file first"));
+			interpreter = await environments.GetPythonAsync("_describe", full, null, cancel);
+			target = full;
+			what = file!;
+		}
+		var answer = JsonSerializer.Deserialize<JsonElement>(await RunWorkerAsync(interpreter, [target, "--list-choices", option], "LABORCHESTRA-CHOICES ", what, cancel));
+		if (answer.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
+		return answer.GetProperty("choices").EnumerateArray()
+			.Select(c => new Dictionary<string, string> { ["value"] = c.GetProperty("value").GetString()!, ["label"] = c.GetProperty("label").GetString()! }).ToList();
+	}
+
 	/// <summary>The devices and widgets that a package offers (its entry points), found by building its environment and looking at what is
 	/// installed there. <paramref name="package"/> is a pip requirement, or the folder or wheel of a package.</summary>
 	public async Task<JsonElement> EntryPointsAsync(string package, string? python, CancellationToken cancel)
