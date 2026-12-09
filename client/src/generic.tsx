@@ -97,8 +97,13 @@ export function ButtonWidget({ device, info, props }: WidgetProps) {
 }
 
 /** What a user picks for a widget of this kind: a state field, an action, a channel for actions that take one. */
-export function CustomForm({ type, device, info, onCreate, onCancel, preview }: { type: 'value' | 'number' | 'button' | 'trace'; device: string; info: DeviceInfo; onCreate: (w: WidgetInstance) => void; onCancel: () => void; /** Shows what the widget would look like with these props. */ preview: (props: Record<string, unknown>) => ReactNode }) {
-	const paths = leafPaths(info.state).filter((l) => type === 'value' || typeof l.value === 'number');
+export function CustomForm({ type, device, info, onCreate, onCancel, lead, preview }: { type: 'value' | 'number' | 'button' | 'trace'; device: string; info: DeviceInfo; onCreate: (w: WidgetInstance) => void; onCancel: () => void; /** What comes above the fields in the scrolling part. */ lead?: ReactNode; /** Shows what the widget would look like with these props. */ preview: (props: Record<string, unknown>) => ReactNode }) {
+	// Fields with a unit (the profiles' pressure, frequency, ...) come first, so they are what is offered and preselected: they are the
+	// ones worth showing. The others keep their order after them.
+	const withUnit = (path: string) => (unitFor(info.schema?.units, path) ? 0 : 1);
+	const paths = leafPaths(info.state)
+		.filter((l) => type === 'value' || typeof l.value === 'number')
+		.sort((a, b) => withUnit(a.path) - withUnit(b.path));
 	const actions = info.schema?.actions ?? [];
 	const [path, setPath] = useState(paths[0]?.path ?? '');
 	/** The action that sets a field is usually called like it: channels.0.frequency -> set_frequency. */
@@ -126,13 +131,15 @@ export function CustomForm({ type, device, info, onCreate, onCancel, preview }: 
 	return (
 		<form
 			data-testid="custom-form"
-			className="flex flex-col gap-3"
+			className="flex min-h-0 flex-col"
 			onSubmit={(e) => {
 				e.preventDefault();
 				if (!ready || parsedArgs === null) return;
 				onCreate(widget(type, device, props));
 			}}
 		>
+			<div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
+			{lead}
 			{preview(props)}
 			{type !== 'button' && (
 				<FormRow label="State field" htmlFor="custom-path">
@@ -158,7 +165,8 @@ export function CustomForm({ type, device, info, onCreate, onCancel, preview }: 
 					<Input id="custom-args" data-testid="custom-args" className="font-mono" value={args} onChange={(e) => setArgs(e.target.value)} />
 				</FormRow>
 			)}
-			<div className="sticky bottom-0 -mx-4 -mb-4 flex justify-end gap-2 border-t border-line bg-panel px-4 py-3">
+			</div>
+			<div className="flex flex-none justify-end gap-2 border-t border-line px-4 py-3">
 				<Button type="button" variant="ghost" onClick={onCancel}>Back</Button>
 				<Button variant="primary" data-testid="custom-create" disabled={!ready || parsedArgs === null}>Add</Button>
 			</div>

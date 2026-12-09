@@ -33,6 +33,7 @@ from ._schema import (
     coerce,
     coerce_arguments,
     config_options,
+    state_size_problems,
     validate_state,
 )
 from ._channels import name_channels
@@ -235,6 +236,7 @@ class Worker:
         self._registered_gen = -1  # the connection generation we registered on; -1: never, so nothing is sent before
         self._run_thread: threading.Thread | None = None
         self._profile_problems: set[str] = set()
+        self._size_problems: set[str] = set()
         self._run_task: asyncio.Task | None = None
 
     # ---------------------------------------------------------------------------------------
@@ -520,6 +522,7 @@ class Worker:
         generation = self.hub.connects
         snapshot = self._snapshot()
         self._check_profiles(snapshot)
+        self._check_size(snapshot)
         await self.hub.invoke("register", self.schema, snapshot)
         reason = self.device.__dict__.get("_offline_reason")
         if reason is not None:
@@ -539,6 +542,16 @@ class Worker:
             log.error("The state does not fit the profile (%s)", problem)
         self._profile_problems = current
 
+    def _check_size(self, state: dict) -> None:
+        """Reports (an error, once per problem, until it is gone) a state that is too large to follow: every change goes to every dashboard
+        and into the event log. The update is still sent; the fix is the driver's (keep series behind an action)."""
+        current = set(state_size_problems(state))
+        if self._size_problems and not current:
+            log.info("The state is small enough again")  # ends the errors above for get_problems
+        for problem in sorted(current - self._size_problems):
+            log.error("The state is too large (%s): keep only current values in it, and give a history, a spectrum or a list of points out through an action", problem)
+        self._size_problems = current
+
     async def _flush_loop(self) -> None:
         while True:
             await self.dirty.wait()
@@ -556,6 +569,7 @@ class Worker:
             try:
                 validate_state(state)
                 self._check_profiles(state)
+                self._check_size(state)
                 patch = diff(self._sent, state)
                 by = self._take_callers()
                 if patch:

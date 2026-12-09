@@ -1,4 +1,3 @@
-import os
 import random
 
 from laborchestra import Device, action
@@ -14,7 +13,6 @@ class DemoPressure(Device):
 
     state = {
         "simulated": True,
-        "process_id": 0,
         "channels": [
             {"pressure": 3.7e-2, "status": "ok"},  # mbar
             {"pressure": 1.7e-8, "status": "ok"},
@@ -22,7 +20,6 @@ class DemoPressure(Device):
     }
 
     def connect(self):
-        self.state["process_id"] = os.getpid()
         self.log.info("Demo gauge ready (noise %.1f %%)", 100 * self.noise)
 
     @action

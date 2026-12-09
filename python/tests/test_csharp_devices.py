@@ -16,6 +16,8 @@ def cs_server(tmp_path_factory):
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
     devices = {
         "demo": {"driver": "demo_counter", "config": {"step": 5, "tick_seconds": 0.1}},
+        "long_list": {"driver": "demo_counter", "config": {"points": 600}},
+        "short_list": {"driver": "demo_counter", "config": {"points": 100}},
         "failing": {"driver": "demo_counter", "config": {"fail_on_start": True}},
         "bad_option": {"driver": "demo_counter", "config": {"nope": 1}},
         "no_such_driver": {"driver": "does_not_exist"},
@@ -142,3 +144,11 @@ def test_drivers_can_be_listed_and_used_through_the_management_api(lab, cs_serve
 def test_files_can_be_listed_while_devices_without_a_file_exist(lab):
     """Regression: list_device_files failed with a NullReferenceException as soon as a C# driver device (no file) was configured."""
     assert isinstance(lab.list_device_files(), list)
+
+
+def test_a_csharp_state_with_a_very_long_list_is_an_error_in_the_log_and_is_still_sent(lab):
+    lab.long_list.wait_ready(30)
+    lab.short_list.wait_ready(30)
+    assert len(lab.long_list.state["points"]) == 600  # the update is still sent
+    wait_for(lambda: any("The state is too large" in e["message"] and "points is a list of more than 500 elements" in e["message"] and e["level"] == "ERROR" for e in lab.long_list.logs()), message="the error")
+    assert not any("too large" in e["message"] for e in lab.short_list.logs())

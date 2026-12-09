@@ -32,6 +32,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private int _dirtyFlag;
 	private string? _savedSettings;
 	private HashSet<string> _profileProblems = [];
+	private HashSet<string> _sizeProblems = [];
 
 	public Device Device => _device;
 
@@ -50,6 +51,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		RestoreSettings();
 		_sent = Snapshot();
 		CheckProfiles(_sent);
+		CheckSize(_sent);
 		registry.Registered(id, _connection, schema, _sent);
 		registry.SetLocalCall(id, _connection, Invoke, _device.Streams, _device);
 		_device.StateChanged += OnChanged;
@@ -120,6 +122,17 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		_profileProblems = current;
 	}
 
+	/// <summary>Reports (as an error, once per problem, until it is gone) a state that is too large to follow. The update is still sent;
+	/// the fix is the driver's. As the Python worker does.</summary>
+	private void CheckSize(Dictionary<string, object?> state)
+	{
+		var current = StateSize.Problems(state).ToHashSet();
+		if (_sizeProblems.Count > 0 && current.Count == 0) logs.Add($"device:{id}", "INFO", "supervisor", "The state is small enough again"); // ends the errors above for get_problems
+		foreach (var problem in current.Except(_sizeProblems).Order())
+			logs.Add($"device:{id}", "ERROR", "supervisor", $"The state is too large ({problem}): keep only current values in it, and give a history, a spectrum or a list of points out through an action");
+		_sizeProblems = current;
+	}
+
 	/// <summary>The settings as JSON, or null if the device keeps none (or cannot say).</summary>
 	private string? CurrentSettings()
 	{
@@ -183,6 +196,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 			Interlocked.Exchange(ref _dirtyFlag, 0);
 			var now = Snapshot();
 			CheckProfiles(now);
+			CheckSize(now);
 			var patch = StateDiff.Diff(_sent, now);
 			string by;
 			lock (_callers) { by = _callers.Count == 0 ? "device" : string.Join(',', _callers.Order()); _callers.Clear(); }

@@ -85,6 +85,8 @@ class PowerMeter(Device):
 
 **`state`** is a dictionary. Whatever you change in it, also nested (`self.state["channels"][0]["power"] = 3`), is sent to every dashboard and script, recorded when it changes, and kept in the history for traces. You never send anything yourself. Keys are `snake_case`.
 
+Put into it what a person or a script wants to see or follow: readings, setpoints, on/off, a `status`, `simulated`. Leave out the driver's own bookkeeping (process ids, the time of the last poll, loop counters, raw protocol bytes) and secrets: everything in the state goes to every dashboard and into recordings and the history. A history, a spectrum or a list of more than a few hundred points does not belong in it either: keep it in the object and give it out through an action. Fields with a unit (the ones of a profile) are offered first when someone adds a value, number or trace widget.
+
 **`connect()`** opens the instrument. Raise an exception to say why the device cannot start: it is shown as the device's error, and LabOrchestra tries again after a pause. **`run()`** is the loop that reads the instrument. It runs until the device is stopped; use `self.running` as the condition and `self.sleep(seconds)` instead of `time.sleep`, so that stopping is quick. `async def run` works too. **`close()`** releases the instrument.
 
 **Actions** are the methods marked `@action`. Their type hints are checked, and they make the forms and the documentation of the device. When an action returns, its effects are already in `state`, so a script that sets a value and then reads it sees the new value.

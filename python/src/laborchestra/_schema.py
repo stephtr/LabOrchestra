@@ -129,6 +129,36 @@ def validate_state(value: Any, path: str = "state") -> None:
             validate_state(item, f"{path}[{i}]")
 
 
+MAX_STATE_LIST = 500
+MAX_STATE_VALUES = 20_000
+
+
+def state_size_problems(state: Any) -> list[str]:
+    """What makes a state too large to follow: a list of more than ``MAX_STATE_LIST`` elements (a history, a spectrum), or more than
+    ``MAX_STATE_VALUES`` values in all. The text carries no counts, so that a list that grows is one problem, not a new one at every change."""
+    problems: list[str] = []
+    total = 0
+
+    def walk(value: Any, path: str) -> None:
+        nonlocal total
+        total += 1
+        if isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, f"{path}.{key}" if path else str(key))
+        elif isinstance(value, (list, tuple)):
+            if len(value) > MAX_STATE_LIST:
+                problems.append(f"{path or 'the state'} is a list of more than {MAX_STATE_LIST} elements")
+                total += len(value)  # counted, not walked
+                return
+            for i, item in enumerate(value):
+                walk(item, f"{path}.{i}")
+
+    walk(state, "")
+    if total > MAX_STATE_VALUES:
+        problems.append(f"the state holds more than {MAX_STATE_VALUES} values")
+    return problems
+
+
 def coerce(value: Any, type_name: str, what: str, allow_none: bool = False) -> Any:
     if value is None:
         if allow_none or type_name == "json":

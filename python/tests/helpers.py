@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CSPROJ = ROOT / "server" / "LabOrchestra.Server" / "LabOrchestra.Server.csproj"
-DEMO = ROOT / "workspace" / "devices" / "demo_pressure.py"
+DEMO = ROOT / "python" / "tests" / "devices" / "demo_pressure.py"  # the shipped demo gauge plus process_id in its state
 DEVICES = Path(__file__).parent / "devices"
 PASSPHRASE = "test-passphrase"
 DOTNET = shutil.which("dotnet") or "dotnet"

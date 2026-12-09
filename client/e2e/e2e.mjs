@@ -21,7 +21,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lo-e2e-'));
 fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
 fs.writeFileSync(path.join(dir, 'data', 'recordings.json'), '{"recording_numbering": "false"}');
 fs.mkdirSync(path.join(dir, 'workspace/devices'), { recursive: true });
-fs.copyFileSync(path.join(root, 'workspace/devices/demo_pressure.py'), path.join(dir, 'workspace/devices/demo_pressure.py'));
+fs.copyFileSync(path.join(root, 'python/tests/devices/demo_pressure.py'), path.join(dir, 'workspace/devices/demo_pressure.py'));
 fs.writeFileSync(
 	path.join(dir, 'workspace/devices.json'),
 	JSON.stringify({ devices: { pressure: { file: 'devices/demo_pressure.py', config: { noise: 0 } } } }),

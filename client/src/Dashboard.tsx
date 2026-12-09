@@ -792,8 +792,8 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 			</div>
 		);
 		const info = devices[chosen.device];
-		body = (
-			<div className="flex flex-col gap-3 overflow-y-auto p-4">
+		const lead = (
+			<>
 				{def.description && <p className="text-sm text-muted">{def.description}.</p>}
 				<p className="text-sm text-accent">{chosen.place ? 'It will be placed where you dropped it.' : 'It will be added at the end of the view (the bottom strip for small widgets).'}</p>
 				<FormRow label="Device" htmlFor="pick-device">
@@ -801,17 +801,20 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 						{everything.map((id) => <option key={id} value={id}>{isService(devices[id]) ? `${id} (service)` : id}</option>)}
 					</Select>
 				</FormRow>
-				{info && def.configure ? (
-					<CustomForm key={chosen.device} type={def.type as 'value' | 'number' | 'button' | 'trace'} device={chosen.device} info={info} preview={preview} onCreate={done} onCancel={() => setChosen(null)} />
-				) : (
-					<>
-						{preview()}
-						<div className="sticky bottom-0 -mx-4 -mb-4 flex justify-end gap-2 border-t border-line bg-panel px-4 py-3">
-							<Button variant="ghost" onClick={() => setChosen(null)}>Back</Button>
-							<Button variant="primary" data-testid="pick-add" disabled={!info} onClick={() => done(widget(def.type, chosen.device))}>Add</Button>
-						</div>
-					</>
-				)}
+			</>
+		);
+		body = info && def.configure ? (
+			<CustomForm key={chosen.device} type={def.type as 'value' | 'number' | 'button' | 'trace'} device={chosen.device} info={info} lead={lead} preview={preview} onCreate={done} onCancel={() => setChosen(null)} />
+		) : (
+			<div className="flex min-h-0 flex-col">
+				<div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
+					{lead}
+					{preview()}
+				</div>
+				<div className="flex flex-none justify-end gap-2 border-t border-line px-4 py-3">
+					<Button variant="ghost" onClick={() => setChosen(null)}>Back</Button>
+					<Button variant="primary" data-testid="pick-add" disabled={!info} onClick={() => done(widget(def.type, chosen.device))}>Add</Button>
+				</div>
 			</div>
 		);
 	} else {

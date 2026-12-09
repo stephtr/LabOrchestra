@@ -112,6 +112,18 @@ public sealed class EventLog : IHostedService, IDisposable
 		});
 	}
 
+	private const int MaxPathsPerDevice = 500, MaxListIndex = 16;
+	private readonly Dictionary<string, int> _pathCount = [];
+
+	/// <summary>True for an element of a long list (<c>sensors.0.history.350.1</c>): curves, spectra and point lists are data, not
+	/// values to follow, and each element would be a series of its own.</summary>
+	private static bool InLongList(string path)
+	{
+		foreach (var part in path.Split('.'))
+			if (int.TryParse(part, out var index) && index >= MaxListIndex) return true;
+		return false;
+	}
+
 	private static bool IsNumber(object v) => v is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
 	/// <summary>{"a": {"b": [1, 2]}} -> {"a.b.0": 1, "a.b.1": 2}: the same paths as in state patches.</summary>

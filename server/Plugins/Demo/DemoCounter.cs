@@ -12,6 +12,8 @@ public sealed class DemoCounter : Device<DemoCounter.Settings, DemoCounter.Data>
 		public int Step { get; set; } = 1;
 		public double TickSeconds { get; set; } = 0.2;
 		public bool FailOnStart { get; set; }
+		/// <summary>A list of this many numbers in the state, to see what the server says to a state that is too large (a test).</summary>
+		public int Points { get; set; }
 	}
 
 	public sealed class Data
@@ -19,6 +21,7 @@ public sealed class DemoCounter : Device<DemoCounter.Settings, DemoCounter.Data>
 		public int Count { get; set; }
 		public int Ticks { get; set; }
 		public List<Channel> Channels { get; set; } = [new() { Value = 1.5 }, new()];
+		public List<double> Points { get; set; } = [];
 	}
 
 	public sealed class Channel
@@ -30,6 +33,7 @@ public sealed class DemoCounter : Device<DemoCounter.Settings, DemoCounter.Data>
 	public override Task ConnectAsync(CancellationToken cancel)
 	{
 		if (Options.FailOnStart) throw new InvalidOperationException("told to fail on start");
+		if (Options.Points > 0) Update(s => s.Points = Enumerable.Range(0, Options.Points).Select(i => (double)i).ToList());
 		Log.LogInformation("Demo counter ready (step {Step})", Options.Step);
 		return Task.CompletedTask;
 	}
