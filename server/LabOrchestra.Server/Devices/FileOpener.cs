@@ -25,9 +25,23 @@ public sealed class FileOpener(Workspace workspace, IConfiguration config, ILogg
 		var (program, arguments) = how == "folder" ? Reveal(full) : Edit(full);
 		try
 		{
-			Process.Start(new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true }.WithArguments(arguments))?.Dispose();
+			var info = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true }.WithArguments(arguments);
+			var process = Process.Start(info)!;
+			// The pipes stay open while the program runs: closing our end at once made `code.cmd` (a script that starts VS Code) fail silently on
+			// Windows when it wrote to its output. A failure within a moment is shown to the person who clicked, with what the program said.
+			var errors = process.StandardError.ReadToEndAsync();
+			var output = process.StandardOutput.ReadToEndAsync();
+			if (how == "editor" && process.WaitForExit(3000))
+			{
+				var code = process.ExitCode;
+				Task.WaitAll([errors, output], 500); // (a program that it started may still hold the pipes: do not wait for their end)
+				var said = string.Concat(errors.IsCompletedSuccessfully ? errors.Result : "", output.IsCompletedSuccessfully ? output.Result : "").Trim();
+				process.Dispose();
+				if (code != 0) throw new InvalidOperationException($"{program} stopped with exit code {code}{(said.Length > 0 ? $": {said}" : "")}. The file is {full}");
+			}
+			else _ = Task.Run(async () => { await process.WaitForExitAsync(); process.Dispose(); });
 		}
-		catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+		catch (System.ComponentModel.Win32Exception e)
 		{
 			throw new InvalidOperationException($"{program} could not be started ({e.Message}). The file is {full}");
 		}
@@ -38,7 +52,7 @@ public sealed class FileOpener(Workspace workspace, IConfiguration config, ILogg
 	private (string Program, string[] Arguments) Reveal(string full)
 	{
 		if (OperatingSystem.IsMacOS()) return ("open", ["-R", full]);
-		if (OperatingSystem.IsWindows()) return ("explorer.exe", [$"/select,{full}"]);
+		if (OperatingSystem.IsWindows()) return ("explorer.exe", [$"/select,{full}"]); // (explorer ends with exit code 1 although it worked: not looked at)
 		return ("xdg-open", [Directory.Exists(full) ? full : Path.GetDirectoryName(full)!]);
 	}
 
