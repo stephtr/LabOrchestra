@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { networkWarning, useNetwork } from './network';
 import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
 import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
@@ -44,6 +44,66 @@ export function useRecordingTime(): string | null {
 	return `${h > 0 ? `${h}:` : ''}${String(Math.floor(s / 60) % 60).padStart(h > 0 ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/** Tells that the values on the screen may be old. It overlays the top of the page (no jump of the layout), appears only after a moment without
+ *  a connection (a restart of the server or a reload is no news) and says for four seconds that the connection is back. */
+function ConnectionBanner({ connection }: { connection: string }) {
+	const lost = connection === 'reconnecting';
+	const [phase, setPhase] = useState<'hidden' | 'lost' | 'back'>('hidden');
+	useEffect(() => {
+		if (lost) {
+			const timer = setTimeout(() => setPhase('lost'), 1500);
+			return () => clearTimeout(timer);
+		}
+		setPhase((p) => (p === 'lost' ? 'back' : 'hidden'));
+	}, [lost]);
+	useEffect(() => {
+		if (phase !== 'back') return;
+		const timer = setTimeout(() => setPhase('hidden'), 4000);
+		return () => clearTimeout(timer);
+	}, [phase]);
+	// slides down from under the header and slides back: it stays mounted while it leaves, with the text it had
+	const want = phase !== 'hidden';
+	const [mounted, setMounted] = useState(false);
+	const [visible, setVisible] = useState(false);
+	const last = useRef<'lost' | 'back'>('lost');
+	if (phase !== 'hidden') last.current = phase;
+	useEffect(() => {
+		if (want) {
+			setMounted(true);
+			const frame = requestAnimationFrame(() => requestAnimationFrame(() => setVisible(true))); // after the first paint, so that there is something to animate from
+			return () => cancelAnimationFrame(frame);
+		}
+		setVisible(false);
+		const timer = setTimeout(() => setMounted(false), 500);
+		return () => clearTimeout(timer);
+	}, [want]);
+	// the pill is as wide as the message it shows, and the width moves from one to the other
+	const lostText = useRef<HTMLSpanElement>(null);
+	const backText = useRef<HTMLSpanElement>(null);
+	const [widths, setWidths] = useState<[number, number]>([0, 0]);
+	useLayoutEffect(() => {
+		if (mounted) setWidths([lostText.current?.offsetWidth ?? 0, backText.current?.offsetWidth ?? 0]);
+	}, [mounted]);
+	if (!mounted) return null;
+	const back = last.current === 'back';
+	// both messages lie in one cell and cross-fade; the colours, the dot and the width of the pill change smoothly, too
+	return (
+		<div className="pointer-events-none absolute inset-x-0 top-full z-30 flex justify-center overflow-hidden pb-2">
+			<div
+				role="status"
+				data-testid="connection-banner"
+				className={`inline-flex items-center gap-2 rounded-b-md border border-t-0 bg-panel px-3 py-1 text-xs shadow-sm transition-[transform,opacity,color,border-color] duration-500 ease-out motion-reduce:transition-none ${visible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0'} ${back ? 'border-good/40 text-good' : 'border-warn/40 text-warn'}`}
+			>
+				<span className={`size-1.5 flex-none rounded-full transition-colors duration-500 motion-reduce:transition-none ${back ? 'bg-good' : 'animate-pulse bg-warn motion-reduce:animate-none'}`} />
+				<span className="relative block h-4 overflow-hidden whitespace-nowrap transition-[width] duration-500 ease-out motion-reduce:transition-none" style={{ width: widths[back ? 1 : 0] || undefined }}>
+					<span ref={lostText} className={`absolute left-0 top-0 transition-opacity duration-500 motion-reduce:transition-none ${back ? 'opacity-0' : 'opacity-100'}`} aria-hidden={back}>Connection to the server lost · reconnecting…</span>
+					<span ref={backText} className={`absolute left-0 top-0 transition-opacity duration-500 motion-reduce:transition-none ${back ? 'opacity-100' : 'opacity-0'}`} aria-hidden={!back}>Connected again</span>
+				</span>
+			</div>
+		</div>
+	);
+}
+
 /** The one bar of every page: logo, pages, what the page puts there (the views), and what is always worth knowing (recording, connection). */
 /** `recording`: controls that replace the small recording indicator (the dashboard's recording bar). */
 export function Header({ children, actions, recording: recordingControls }: { children?: ReactNode; actions?: ReactNode; recording?: ReactNode }) {
@@ -59,7 +119,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 	const path = usePath();
 	const theme = useTheme();
 	return (
-		<header className="flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-3 py-1.5">
+		<header className="relative flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-3 py-1.5">
 			<a href="/" data-testid="nav-logo" title={info ? `LabOrchestra ${info.version}: the first dashboard` : 'The first dashboard'} className="flex-none rounded-md" onClick={(e) => { e.preventDefault(); navigatePage('/'); }}>
 				<img src={logoLight} alt="LabOrchestra" className="h-7 dark:hidden" />
 				<img src={logoDark} alt="LabOrchestra" className="hidden h-7 dark:block" />
@@ -149,7 +209,20 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 					/>
 				}
 				menu={[
-					{ key: 'status', label: `Server: ${connection}`, disabled: true, onSelect: () => undefined },
+					{
+							key: 'status',
+							label: `Server: ${connection}`,
+							onSelect: () => undefined,
+							custom: (
+								<span data-testid="connection-menu" className="inline-flex items-center gap-2 text-sm text-muted">
+									Server
+									<span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs ${connection === 'connected' ? 'bg-good/15 text-good' : 'bg-warn/15 text-warn'}`}>
+										<span className={`size-1.5 rounded-full ${connection === 'connected' ? 'bg-good' : 'animate-pulse motion-reduce:animate-none bg-warn'}`} />
+										{connection}
+									</span>
+								</span>
+							),
+						},
 					{
 						key: 'theme',
 						label: 'Theme',
@@ -174,13 +247,9 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 					{ key: 'logout', label: 'Sign out', icon: 'logout', testId: 'sign-out', separatorBefore: true, onSelect: logout },
 				]}
 			/>
-			{connection === 'connected' ? (
-				<span data-testid="connection" className="sr-only">connected</span>
-			) : (
-				<span className="inline-flex items-center gap-1.5 rounded-md bg-warn/15 px-2 py-1 text-xs text-warn" title={`Server: ${connection}`}>
-					<span data-testid="connection">{connection}</span>
-				</span>
-			)}
+			{/* the state is the dot on the arrow (amber and pulsing while not connected) and the line in its menu: no chip of its own */}
+			<span data-testid="connection" className="sr-only">{connection}</span>
+			<ConnectionBanner connection={connection} />
 		</header>
 	);
 }

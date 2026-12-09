@@ -4,6 +4,7 @@ import { formatNumber, unitFor } from './format';
 import { getPath } from './generic';
 import { formatSI } from './OscilloscopeWidget';
 import { ago, axisRange, logTicks, niceTicks, Point, RANGES, RangeName, drawSeries, summarize } from './trace';
+import { useStoreSelect } from './store';
 import type { WidgetProps } from './widgets';
 
 const REFRESH_MS = 15_000;
@@ -24,6 +25,11 @@ export function TraceWidget({ device, info, props }: WidgetProps) {
 	const [problem, setProblem] = useState<string | null>(null);
 	const [now, setNow] = useState(() => Date.now() / 1000);
 	const box = useRef<HTMLDivElement>(null);
+	// the history is asked for again when the connection is back; while it is down, a failed request is no problem of this widget (the header says so)
+	const epoch = useStoreSelect((st) => st.epoch);
+	const connected = useStoreSelect((st) => st.connection === 'connected');
+	const connectedNow = useRef(connected);
+	connectedNow.current = connected;
 	const [size, setSize] = useState({ width: 0, height: 0 });
 
 	useEffect(() => {
@@ -37,7 +43,7 @@ export function TraceWidget({ device, info, props }: WidgetProps) {
 				setNow(until);
 				setProblem(null);
 			} catch (e) {
-				if (current) setProblem(e instanceof Error ? e.message : String(e));
+				if (current && connectedNow.current) setProblem(e instanceof Error ? e.message : String(e));
 			}
 		};
 		void load();
@@ -46,7 +52,7 @@ export function TraceWidget({ device, info, props }: WidgetProps) {
 			current = false;
 			clearInterval(timer);
 		};
-	}, [device, path, range]);
+	}, [device, path, range, epoch]);
 
 	useEffect(() => {
 		const element = box.current;
