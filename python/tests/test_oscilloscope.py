@@ -396,3 +396,32 @@ def test_the_acquisition_is_not_started_without_a_channel(lab):
         for i in channels:
             lab.osc.set_channel_active(i, True)
         lab.osc.start()
+
+
+def test_the_picoscope_driver_takes_the_channels_from_the_model_and_streams(tmp_path_factory):
+    """The real PicoScope driver code on a fake unit: a model with two channels has two (the option says four), one with eight has eight."""
+    build_server()
+    workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
+    devices = {"four": {"driver": "picoscope_test_unit"}, "two": {"driver": "picoscope_test_unit", "config": {"serial": "MODEL-3204A"}},
+               "eight": {"driver": "picoscope_test_unit", "config": {"serial": "MODEL-6824E", "auto_start": False}}}
+    (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
+    url = f"http://127.0.0.1:{free_port()}"
+    process, log = launch(workspace, data, url)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            for name, channels in (("four", 4), ("two", 2), ("eight", 8)):
+                getattr(lab, name).wait_ready(30)
+                assert len(getattr(lab, name).state["channels"]) == channels, name
+            assert [c["value"] for c in lab.list_choices("picoscope_test_unit", "serial")] == ["MODEL-3406B", "MODEL-3204A", "MODEL-6824E"]
+            two = lab.two
+            two.set_channel_active(0, True)
+            two.set_channel_active(1, True)
+            two.start()
+            wait_for(lambda: two.state["running"] and two.state["ffts_per_second"] > 0, 30, "the fake unit streams")
+            two.set_channel_active(1, False)  # a change while running restarts the stream with the channels as they are
+            time.sleep(1)
+            wait_for(lambda: two.state["running"] and two.state["ffts_per_second"] > 0, 30, "the stream goes on after a channel change")
+            with pytest.raises(Exception):
+                two.set_channel_active(2, True)  # this unit has no third channel
+    finally:
+        print(stop_server(process, log, workspace, url))

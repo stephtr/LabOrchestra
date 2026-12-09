@@ -6,7 +6,6 @@ namespace LabOrchestra.Plugins.Picoscope;
 internal sealed class Api5000a : IPicoApi
 {
 	public string LibraryName => "ps5000a";
-	public int ChannelCount => 4;
 
 	public uint Open(out short handle, string? serial)
 	{

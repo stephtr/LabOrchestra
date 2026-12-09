@@ -7,7 +7,6 @@ namespace LabOrchestra.Plugins.Picoscope;
 internal sealed class Api3000a : IPicoApi
 {
 	public string LibraryName => "ps3000a";
-	public int ChannelCount => 4;
 
 	public uint Open(out short handle, string? serial) => Imports.OpenUnit(out handle, serial is null ? null! : new StringBuilder(serial));
 

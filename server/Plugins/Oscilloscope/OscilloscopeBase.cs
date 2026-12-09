@@ -162,10 +162,16 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		ApplyGenerator();
 	}
 
-	// --- lifecycle -----------------------------------------------------------------------------------------------
-	public override async Task ConnectAsync(CancellationToken cancel)
+	/// <summary>The number of channels the unit really has: the option <see cref="OscilloscopeOptions.ChannelCount"/> until a driver that can ask
+	/// the hardware says otherwise (<see cref="ResizeChannels"/>).</summary>
+	protected int ChannelCount { get; private set; }
+
+	/// <summary>Sets the number of channels: the state, the rings and the per-channel bookkeeping. A driver calls this from
+	/// <see cref="OpenHardwareAsync"/> as soon as it knows the model, before it configures any channel.</summary>
+	protected void ResizeChannels(int channels)
 	{
-		var channels = Options.ChannelCount;
+		foreach (var ring in _rings.Concat(_recordingRings)) ring.Dispose();
+		ChannelCount = channels;
 		_rings = Enumerable.Range(0, channels).Select(_ => new NativeRing(Options.RingSamples)).ToArray();
 		_recordingRings = Enumerable.Range(0, channels).Select(_ => new NativeRing(Options.RecordingRingSamples)).ToArray();
 		_trace = Enumerable.Range(0, channels).Select(_ => new float[TraceCapacity]).ToArray();
@@ -182,11 +188,17 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			s.Channels = Enumerable.Range(0, channels).Select(_ => new ChannelState()).ToList();
 			s.FftLength = Math.Clamp(s.FftLength, 64, 1 << 22);
 		});
+	}
+
+	// --- lifecycle -----------------------------------------------------------------------------------------------
+	public override async Task ConnectAsync(CancellationToken cancel)
+	{
+		ResizeChannels(Options.ChannelCount);
 		await OpenHardwareAsync(cancel);
 		RebuildFft(Read(s => s.FftLength), Read(s => s.FftWindowFunction));
 		_preferDisplay = Read(s => s.FftAveragingMode) == "prefer-display";
 		_averagingMs = Read(s => s.FftAveragingDurationMs);
-		for (var c = 0; c < channels; c++) (_active[c], _rangeVolts[c]) = Read(s => (s.Channels[c].ChannelActive, s.Channels[c].RangeInMillivolts / 1000f));
+		for (var c = 0; c < ChannelCount; c++) (_active[c], _rangeVolts[c]) = Read(s => (s.Channels[c].ChannelActive, s.Channels[c].RangeInMillivolts / 1000f));
 		Streams.Register("display", new DisplaySource(this));
 	}
 

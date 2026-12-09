@@ -8,7 +8,6 @@ namespace LabOrchestra.Plugins.Picoscope;
 internal interface IPicoApi
 {
 	string LibraryName { get; }
-	int ChannelCount { get; }
 	/// <summary>Opens the unit with that serial number, or the first one found (at 14 bit where the series has it); returns the status and the handle.</summary>
 	uint Open(out short handle, string? serial);
 	/// <summary>The serial numbers of the units that are connected and not open.</summary>

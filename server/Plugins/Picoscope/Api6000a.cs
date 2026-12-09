@@ -16,7 +16,6 @@ internal sealed unsafe class Api6000a : IPicoApi
 	private const uint WaitingForDataBuffers = 0x197, NoSamplesAvailable = 0x25;
 
 	public string LibraryName => "ps6000a";
-	public int ChannelCount => 4;
 
 	static Api6000a()
 	{

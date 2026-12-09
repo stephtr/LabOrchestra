@@ -38,18 +38,25 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 		{
 			lock (_device)
 			{
-				_buffers = Enumerable.Range(0, Options.ChannelCount).Select(_ => GC.AllocateArray<short>((int)BufferLength, pinned: true)).ToArray();
 				var status = Api.Open(out _handle, string.IsNullOrWhiteSpace(Options.Serial) ? null : Options.Serial);
 				if (status is PowerSupplyNotConnected or Usb3OnNonUsb3Port) status = Api.ChangePowerSource(_handle, status);
 				if (status != PicoOk) throw new InvalidOperationException(Describe("open the unit", status));
 				_open = true;
+				var variant = Api.Variant(_handle);
+				if (variant is not null) Log.LogInformation("Opened the PicoScope {Model}", variant);
+				// the channels are a fact of the unit: from the model number, else from the option
+				var channels = PicoModels.Channels(variant) ?? Options.ChannelCount;
+				if (channels != ChannelCount) ResizeChannels(channels);
+				_buffers = Enumerable.Range(0, channels).Select(_ => GC.AllocateArray<short>((int)BufferLength, pinned: true)).ToArray();
+				var after = Api.AfterOpen(_handle);
+				if (after != PicoOk) Log.LogWarning("The unit did not accept the resolution setting (PicoSDK status 0x{Status:X}); it keeps its default", after);
 			}
 		}
 		catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
 		{
 			throw PicoLibrary.Missing(Api.LibraryName, e);
 		}
-		for (var c = 0; c < Options.ChannelCount; c++) ApplyChannel(c);
+		for (var c = 0; c < ChannelCount; c++) ApplyChannel(c);
 		if (UseGenerator) EnableGenerator(frequency: 100_000, power: Math.Round(ToDbm(0.8), 2), isOn: false); // off until asked: never output a signal unasked
 		else if (DeclaresGenerator) Update(s => s.Generator = new GeneratorState()); // no generator on this unit: none to offer, the profile still fits
 		return Task.CompletedTask;
@@ -146,7 +153,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 
 	private void Acquire(AcquisitionSink sink, CancellationToken cancel)
 	{
-		var channels = Options.ChannelCount;
+		var channels = ChannelCount;
 		var volts = new float[BufferLength];
 		short maxValue;
 		short[][] buffersInUse = [];
@@ -306,9 +313,6 @@ public sealed class Picoscope2000a : PicoscopeBase
 	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
 }
 
-/// <summary>The unit was found but does not fit the options: not a reason to try another driver family.</summary>
-internal sealed class PicoModelException(string message) : InvalidOperationException(message);
-
 [OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Driver("picoscope_6000a", Title = "PicoScope 6000E and 3000E series", Category = "oscilloscope", Description = "PicoScope 6000E and 3000E series, 8 bit resolution (needs the PicoSDK installed). Written from Pico's examples, not yet tried on a unit.", Widget = "oscilloscope")]
 public sealed class Picoscope6000a : PicoscopeBase
@@ -361,7 +365,6 @@ public sealed class PicoscopeAuto : PicoscopeBase
 				Log.LogInformation("The PicoScope was found with the driver library {Library}", api.LibraryName);
 				return;
 			}
-			catch (PicoModelException) { throw; }
 			catch (Exception e) { errors.Add($"{api.LibraryName}: {e.Message}"); }
 		}
 		throw new InvalidOperationException("No PicoScope could be opened. Tried each series: " + string.Join(" | ", errors));
