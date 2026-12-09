@@ -1,3 +1,4 @@
+using System.Text;
 using PS4000AImports;
 
 namespace LabOrchestra.Plugins.Picoscope;
@@ -7,11 +8,16 @@ internal sealed class Api4000a : IPicoApi
 	public string LibraryName => "ps4000a";
 	public int ChannelCount => 4;
 
-	public uint Open(out short handle)
+	public uint Open(out short handle) => Imports.OpenUnit(out handle, null!);
+
+	// After the power source is settled, as the first driver did, and its result was ignored there: units with a fixed resolution answer
+	// with an error, which must not make the unit unusable.
+	public uint AfterOpen(short handle) => Imports.SetDeviceResolution(handle, Imports.DeviceResolution.PS4000A_DR_14BIT);
+
+	public string? Variant(short handle)
 	{
-		var status = Imports.OpenUnit(out handle, null!);
-		if (status == PicoStatus.StatusCodes.PICO_OK) status = Imports.SetDeviceResolution(handle, Imports.DeviceResolution.PS4000A_DR_14BIT);
-		return status;
+		var text = new StringBuilder(64);
+		return Imports.GetUnitInfo(handle, text, (short)text.Capacity, out _, (uint)PicoStatus.PicoInfo.PICO_VARIANT_INFO) == 0 ? text.ToString() : null;
 	}
 
 	public uint ChangePowerSource(short handle, uint status) => Imports.ps4000aChangePowerSource(handle, status);

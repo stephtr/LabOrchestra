@@ -14,6 +14,8 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	private const uint PicoOk = 0, PicoBusy = 0x27, PicoNotResponding = 7, PowerSupplyNotConnected = 0x11A, Usb3OnNonUsb3Port = 0x11E;
 
 	internal abstract IPicoApi Api { get; }
+	/// <summary>Whether the signal generator is offered (the driver classes that declare the profile and its actions).</summary>
+	protected virtual bool UseGenerator => Api.HasSignalGenerator;
 
 	private readonly object _device = new();
 	private short _handle;
@@ -42,7 +44,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 			throw PicoLibrary.Missing(Api.LibraryName, e);
 		}
 		for (var c = 0; c < Options.ChannelCount; c++) ApplyChannel(c);
-		if (Api.HasSignalGenerator) EnableGenerator(frequency: 100_000, power: Math.Round(ToDbm(0.8), 2), isOn: false); // off until asked: never output a signal unasked
+		if (UseGenerator) EnableGenerator(frequency: 100_000, power: Math.Round(ToDbm(0.8), 2), isOn: false); // off until asked: never output a signal unasked
 		return Task.CompletedTask;
 	}
 
@@ -251,4 +253,66 @@ public sealed class Picoscope5000a : PicoscopeBase
 public sealed class Picoscope4000a : PicoscopeBase
 {
 	internal override IPicoApi Api { get; } = new Api4000a();
+}
+
+[Driver("picoscope_3000a", Title = "PicoScope 3000 series (A, B, D)", Category = "oscilloscope", Description = "PicoScope 3000A/B/D series, 2 or 4 channels (needs the PicoSDK installed).", Widget = "oscilloscope")]
+[Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
+public sealed class Picoscope3000a : PicoscopeBase
+{
+	internal override IPicoApi Api { get; } = new Api3000a();
+
+	[Action]
+	public void SetFrequency(int channel, double frequency) => SetGenerator(channel, frequency: frequency);
+
+	[Action]
+	public void SetPower(int channel, double power) => SetGenerator(channel, power: power);
+
+	[Action]
+	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
+}
+
+[Driver("picoscope_2000a", Title = "PicoScope 2000 series (A, B)", Category = "oscilloscope", Description = "PicoScope 2000A/B series, 2 or 4 channels (needs the PicoSDK installed).", Widget = "oscilloscope")]
+[Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
+public sealed class Picoscope2000a : PicoscopeBase
+{
+	internal override IPicoApi Api { get; } = new Api2000a();
+
+	[Action]
+	public void SetFrequency(int channel, double frequency) => SetGenerator(channel, frequency: frequency);
+
+	[Action]
+	public void SetPower(int channel, double power) => SetGenerator(channel, power: power);
+
+	[Action]
+	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
+}
+
+/// <summary>The unit was found but does not fit the options: not a reason to try another driver family.</summary>
+internal sealed class PicoModelException(string message) : InvalidOperationException(message);
+
+[Driver("picoscope", Title = "PicoScope (any series)", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 4000A and 5000A: the series is found by itself (needs the PicoSDK installed). No signal generator: choose the series' own driver for that.", Widget = "oscilloscope")]
+public sealed class PicoscopeAuto : PicoscopeBase
+{
+	private IPicoApi _api = new Api5000a();
+	internal override IPicoApi Api => _api;
+	protected override bool UseGenerator => false;
+
+	protected override async Task OpenHardwareAsync(CancellationToken cancel)
+	{
+		var errors = new List<string>();
+		foreach (var make in new Func<IPicoApi>[] { () => new Api5000a(), () => new Api4000a(), () => new Api3000a(), () => new Api2000a() })
+		{
+			var api = make();
+			_api = api;
+			try
+			{
+				await base.OpenHardwareAsync(cancel);
+				Log.LogInformation("The PicoScope was found with the driver library {Library}", api.LibraryName);
+				return;
+			}
+			catch (PicoModelException) { throw; }
+			catch (Exception e) { errors.Add($"{api.LibraryName}: {e.Message}"); }
+		}
+		throw new InvalidOperationException("No PicoScope could be opened. Tried each series: " + string.Join(" | ", errors));
+	}
 }

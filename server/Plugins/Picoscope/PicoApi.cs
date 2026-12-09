@@ -10,6 +10,10 @@ internal interface IPicoApi
 	int ChannelCount { get; }
 	/// <summary>Opens the first unit found at 14 bit; returns the status and the handle.</summary>
 	uint Open(out short handle);
+	/// <summary>Settings after the unit is open and powered (the 4000a's resolution). A failure is logged, not fatal.</summary>
+	uint AfterOpen(short handle);
+	/// <summary>The model, such as "3406B" (null when the unit does not say).</summary>
+	string? Variant(short handle);
 	uint ChangePowerSource(short handle, uint status);
 	uint SetChannel(short handle, int channel, bool enabled, bool dc, int rangeInMillivolts);
 	uint MaximumValue(short handle, out short value);
@@ -24,6 +28,16 @@ internal interface IPicoApi
 	bool HasSignalGenerator { get; }
 	/// <summary>Signal of the given frequency and peak-to-peak voltage (microvolts; 0 switches the output off) on the generator output.</summary>
 	uint SetSignal(short handle, double frequency, uint peakToPeakMicrovolts);
+}
+
+internal static class PicoModels
+{
+	/// <summary>The number of analogue channels from the model number: the second digit (2205A, 3204A, 4224, 4824, 5442D, 6403E, 3406B).</summary>
+	public static int? Channels(string? variant)
+	{
+		var digits = new string((variant ?? "").Where(char.IsDigit).Take(4).ToArray());
+		return digits.Length == 4 ? digits[1] switch { '2' => 2, '4' => 4, '8' => 8, _ => null } : null;
+	}
 }
 
 internal delegate void StreamingReady(int sampleCount, uint startIndex, bool autoStop);

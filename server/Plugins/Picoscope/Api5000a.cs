@@ -16,6 +16,14 @@ internal sealed class Api5000a : IPicoApi
 		return Imports.OpenUnit(out handle, null!, Imports.DeviceResolution.PS5000A_DR_14BIT);
 	}
 
+	public uint AfterOpen(short handle) => 0;
+
+	public string? Variant(short handle)
+	{
+		var text = new StringBuilder(64);
+		return Imports.GetUnitInfo(handle, text, (short)text.Capacity, out _, (uint)PicoStatus.PicoInfo.PICO_VARIANT_INFO) == 0 ? text.ToString() : null;
+	}
+
 	public uint ChangePowerSource(short handle, uint status) => Imports.ChangePowerSource(handle, status);
 
 	public uint SetChannel(short handle, int channel, bool enabled, bool dc, int rangeInMillivolts) =>

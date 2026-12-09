@@ -147,7 +147,7 @@ Errors cross the wire as JSON text `{type, message, traceback}`. SignalR needs e
 
 ## Picoscope
 
-`picoscope_4000a` and `picoscope_5000a` (C# drivers in `server/Plugins/Picoscope`) need the PicoSDK or PicoScope 7 installed (https://www.picotech.com/downloads); LabOrchestra does not ship it. Add one in the Devices page (Device, then the driver) or `devices.json`: `{"driver": "picoscope_5000a", "config": {"auto_start": true}}`. Without the library or without a unit the device shows an error saying what is missing. The pipeline, widget and recording are the same as for `simulated_oscilloscope`.
+`picoscope` (tries the series 5000a, 4000a, 3000a and 2000a in turn; no signal generator) and `picoscope_2000a`, `picoscope_3000a`, `picoscope_4000a`, `picoscope_5000a` (C# drivers in `server/Plugins/Picoscope`) need the PicoSDK or PicoScope 7 installed (https://www.picotech.com/downloads); LabOrchestra does not ship it. Add one in the Devices page (Device, then the driver) or `devices.json`: `{"driver": "picoscope_5000a", "config": {"auto_start": true}}`. A 2- or 4-channel model is told by its model number: a unit with fewer channels than the option `channel_count` (default 4) says so and asks for the option. The ps6000a series (6000E, 3000E) is not supported yet: its streaming uses a different buffer model that was not tried without a unit. Without the library or without a unit the device shows an error saying what is missing. The pipeline, widget and recording are the same as for `simulated_oscilloscope`.
 
 ## Native FFT
 

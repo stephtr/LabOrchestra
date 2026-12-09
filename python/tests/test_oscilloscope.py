@@ -236,13 +236,13 @@ def test_a_picoscope_without_the_sdk_says_what_to_install(tmp_path_factory):
     """No hardware in CI: both drivers must load, and without the PicoSDK (or a unit) the device reports why instead of crashing."""
     build_server()
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
-    (workspace / "devices.json").write_text(json.dumps({"devices": {"ps5": {"driver": "picoscope_5000a"}, "ps4": {"driver": "picoscope_4000a"}}}))
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"ps5": {"driver": "picoscope_5000a"}, "ps4": {"driver": "picoscope_4000a"}, "ps3": {"driver": "picoscope_3000a"}, "ps2": {"driver": "picoscope_2000a"}, "any": {"driver": "picoscope"}}}))
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url)
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
-            assert {"picoscope_4000a", "picoscope_5000a"} <= {d["driver"] for d in lab.list_drivers()}
-            for device in (lab.ps5, lab.ps4):
+            assert {"picoscope", "picoscope_2000a", "picoscope_3000a", "picoscope_4000a", "picoscope_5000a"} <= {d["driver"] for d in lab.list_drivers()}
+            for device in (lab.ps5, lab.ps4, lab.ps3, lab.ps2, lab.any):
                 wait_for(lambda: device.status == "error" and device.error, 30, "error of a missing unit")
             assert "PicoSDK" in lab.ps5.error or "No Picoscope" in lab.ps5.error
     finally:
@@ -305,6 +305,10 @@ def test_only_picoscopes_with_a_signal_generator_offer_one(lab):
     actions = lambda d: {a["name"] for a in d["actions"]}
     ps5, ps4 = lab.describe_driver("picoscope_5000a"), lab.describe_driver("picoscope_4000a")
     assert names(ps5) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(ps5)
+    for name in ("picoscope_3000a", "picoscope_2000a"):
+        d = lab.describe_driver(name)
+        assert names(d) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(d)
+    assert names(lab.describe_driver("picoscope")) == ["oscilloscope"]
     assert names(ps4) == ["oscilloscope"] and not {"set_frequency", "set_power", "set_on"} & actions(ps4)
     assert {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}.items() <= ps5["units"].items()
 
