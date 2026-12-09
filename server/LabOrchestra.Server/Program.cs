@@ -80,6 +80,18 @@ catch (Exception e) when (e is InvalidOperationException or IOException or Unaut
 var clientDir = config["client_dir"] ?? install.ClientDir;
 var logStore = new LogStore(Path.Combine(dataDir, "logs"));
 builder.Logging.AddProvider(new LogStoreProvider(logStore));
+// A crash that nothing catches (an exception on a thread of our own, or in a callback from a native library) ends the process at once;
+// without this the log says nothing about why the server restarted.
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+{
+	try { logStore.Add("server", "CRITICAL", "LabOrchestra.Crash", $"The server stops because of an unhandled exception{(e.IsTerminating ? "" : " (not fatal)")}: {(e.ExceptionObject as Exception)?.Message ?? e.ExceptionObject}", e.ExceptionObject?.ToString()); }
+	catch { /* nothing more can be done while crashing */ }
+};
+TaskScheduler.UnobservedTaskException += (_, e) =>
+{
+	try { logStore.Add("server", "WARNING", "LabOrchestra.Tasks", $"A background task failed and nobody was waiting for it: {e.Exception.GetBaseException().Message}", e.Exception.ToString()); }
+	catch { }
+};
 builder.Services.AddSingleton(logStore);
 builder.Services.AddSingleton(new SettingsStore(Path.Combine(dataDir, "settings")));
 builder.Services.AddSingleton(new SecretStore(Path.Combine(dataDir, "secrets.json")));
@@ -172,6 +184,12 @@ app.Use(async (context, next) =>
 	}
 	await next();
 });
+{
+	var marker = new RunMarker(dataDir);
+	marker.Begin(Install.VersionText);
+	if (marker.PreviousRunProblem is { } problem) app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Startup").LogWarning("{Problem}", problem);
+	app.Lifetime.ApplicationStopped.Register(marker.End); // after the devices and everything else are stopped: a crash on the way leaves the marker
+}
 app.Services.GetRequiredService<RecordingService>().RepairInterrupted();
 {
 	var serverEvents = app.Services.GetRequiredService<LabOrchestra.Server.Events.ServerEvents>();

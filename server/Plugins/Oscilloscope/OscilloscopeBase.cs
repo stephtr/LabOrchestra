@@ -191,7 +191,11 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 
 	public override async Task RunAsync(CancellationToken cancel)
 	{
-		if (Options.AutoStart) await Start();
+		if (Options.AutoStart)
+		{
+			if (AnyChannelActive) await Start();
+			else Log.LogInformation("No channel is switched on: the acquisition is not started. Switch a channel on, then start it.");
+		}
 		var clock = Stopwatch.StartNew();
 		long lastFfts = 0;
 		try
@@ -279,6 +283,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	[Action]
 	public async Task Start()
 	{
+		if (!AnyChannelActive) throw new ArgumentException("No channel is switched on: switch on at least one channel to start the acquisition");
 		lock (_runLock)
 		{
 			if (_run is not null) return;
@@ -315,8 +320,15 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		}
 		foreach (var task in tasks)
 			try { if (task is not null) await task; } catch (OperationCanceledException) { } catch (Exception e) { Log.LogWarning("Stopping: {Message}", e.Message); }
-		Update(s => { s.Running = false; s.FftsPerSecond = 0; });
+		if (!Restarting) Update(s => { s.Running = false; s.FftsPerSecond = 0; });
 	}
+
+	/// <summary>Whether at least one channel is switched on (without one there is nothing to acquire).</summary>
+	protected bool AnyChannelActive => _active.Any(a => a);
+
+	/// <summary>A driver sets this while it stops and starts the acquisition by itself (a channel changed), so that the state does not say
+	/// "stopped" for a moment and the start/stop button does not flash.</summary>
+	protected volatile bool Restarting;
 
 	[Action]
 	public void SetRange(int channel, int rangeInMillivolts)

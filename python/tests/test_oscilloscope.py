@@ -375,3 +375,18 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         wait_for(lambda: any("were not restored" in entry["message"] and "range_in_millivolts" in entry["message"] for entry in lab.logs("device:osc")), 10, "the warning")
 
     server_run(check_partial)
+
+
+def test_the_acquisition_is_not_started_without_a_channel(lab):
+    lab.osc.stop()
+    channels = [i for i, c in enumerate(lab.osc.state["channels"]) if c["channel_active"]]
+    for i in channels:
+        lab.osc.set_channel_active(i, False)
+    try:
+        with pytest.raises(Exception, match="No channel is switched on"):
+            lab.osc.start()
+        assert lab.osc.state["running"] is False
+    finally:
+        for i in channels:
+            lab.osc.set_channel_active(i, True)
+        lab.osc.start()

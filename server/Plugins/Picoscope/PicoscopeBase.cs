@@ -19,6 +19,9 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	private short _handle;
 	private bool _open;
 	private bool _streaming; // the unit is streaming into the buffers of a running Acquire; guarded by _device
+	// The data buffers live as long as the unit is open (never one per start): the driver keeps the addresses it was given, and a write
+	// into an array that was collected in the meantime corrupts the heap, which ends in a crash far from the cause. Pinned, so they never move.
+	private short[][]? _buffers;
 
 	protected override Task OpenHardwareAsync(CancellationToken cancel)
 	{
@@ -27,6 +30,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 		{
 			lock (_device)
 			{
+				_buffers = Enumerable.Range(0, Options.ChannelCount).Select(_ => GC.AllocateArray<short>((int)BufferLength, pinned: true)).ToArray();
 				var status = Api.Open(out _handle);
 				if (status is PowerSupplyNotConnected or Usb3OnNonUsb3Port) status = Api.ChangePowerSource(_handle, status);
 				if (status != PicoOk) throw new InvalidOperationException(Describe("open the unit", status));
@@ -50,6 +54,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 			_open = false;
 			Api.Stop(_handle);
 			Api.Close(_handle);
+			_buffers = null; // only now: the driver has let go of them
 		}
 	}
 
@@ -77,17 +82,29 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	private int _restarting, _again;
 	private async Task RestartAsync()
 	{
-		// A change that arrives while a restart is under way must not be lost (and must not touch the stream that restart starts):
-		// it asks for one more round.
+		// A series of quick changes (a click on several channels) is one restart, not one for each: the unit is stopped at once by
+		// ApplyChannel, and the stream starts again when nothing has changed for a moment. A change during the restart asks for another round.
 		Volatile.Write(ref _again, 1);
 		if (Interlocked.Exchange(ref _restarting, 1) == 1) return;
 		try
 		{
-			while (Interlocked.Exchange(ref _again, 0) == 1)
+			do
 			{
-				try { await Stop(); await Start(); }
-				catch (Exception e) { Log.LogError(e, "The acquisition could not be restarted after a channel changed"); }
-			}
+				do { Volatile.Write(ref _again, 0); await Task.Delay(200); } while (Volatile.Read(ref _again) == 1);
+				try
+				{
+					Restarting = true; // the button keeps saying "running": this is a change of channels, not a stop
+					await Stop();
+					if (AnyChannelActive) await Start();
+					else Update(s => { s.Running = false; s.FftsPerSecond = 0; }); // the last channel was switched off: nothing to acquire
+				}
+				catch (Exception e)
+				{
+					Log.LogError(e, "The acquisition could not be restarted after a channel changed");
+					Update(s => { s.Running = false; s.FftsPerSecond = 0; });
+				}
+				finally { Restarting = false; }
+			} while (Volatile.Read(ref _again) == 1);
 		}
 		finally { Interlocked.Exchange(ref _restarting, 0); }
 		if (Volatile.Read(ref _again) == 1) _ = RestartAsync(); // one came in between the last look and the release
@@ -121,9 +138,9 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	private void Acquire(AcquisitionSink sink, CancellationToken cancel)
 	{
 		var channels = Options.ChannelCount;
-		var buffers = Enumerable.Range(0, channels).Select(_ => GC.AllocateArray<short>((int)BufferLength, pinned: true)).ToArray();
 		var volts = new float[BufferLength];
 		short maxValue;
+		short[][] buffersInUse = [];
 		bool[] active;
 		int[] ranges;
 		uint interval;
@@ -131,7 +148,8 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 		{
 			lock (_device)
 			{
-				if (!_open) throw new InvalidOperationException("The unit is closed");
+				if (!_open || _buffers is not { } buffers) throw new InvalidOperationException("The unit is closed");
+				buffersInUse = buffers;
 				// Read inside the lock: a channel change that was applied before is in the state, one that comes later waits for the lock
 				// and then stops this stream.
 				var (fftFrequency, a, r) = Read(s => (s.FftFrequency, s.Channels.Select(c => c.ChannelActive).ToArray(), s.Channels.Select(c => c.RangeInMillivolts).ToArray()));
@@ -139,8 +157,12 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 				ranges = r;
 				interval = (uint)Math.Max(1, 1e9 / 2 / fftFrequency);
 				Check(Api.MaximumValue(_handle, out maxValue), "read the converter range");
+				// every channel gets its buffer, also an inactive one (as the first driver did): the unit never has a stale address for a channel
 				for (var c = 0; c < channels; c++)
-					if (active[c]) Check(Api.SetDataBuffer(_handle, c, buffers[c]), $"set the buffer of channel {c}");
+				{
+					var status = Api.SetDataBuffer(_handle, c, buffers[c]);
+					if (active[c]) Check(status, $"set the buffer of channel {c}");
+				}
 				Check(Api.DisableTrigger(_handle), "disable the trigger");
 				Check(Api.RunStreaming(_handle, ref interval, BufferLength), "start streaming");
 				_streaming = true;
@@ -154,7 +176,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 				{
 					if (!active[c]) continue;
 					var factor = ranges[c] / (maxValue * 1000f);
-					var source = buffers[c].AsSpan((int)start, count);
+					var source = buffersInUse[c].AsSpan((int)start, count);
 					for (var i = 0; i < source.Length; i++) volts[i] = source[i] * factor;
 					sink.Write(c, volts.AsSpan(0, count));
 				}
@@ -194,7 +216,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 				if (_open && _streaming) Api.Stop(_handle);
 				_streaming = false;
 			}
-			GC.KeepAlive(buffers);
+			GC.KeepAlive(buffersInUse);
 		}
 	}
 
