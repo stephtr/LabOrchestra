@@ -236,15 +236,16 @@ def test_a_picoscope_without_the_sdk_says_what_to_install(tmp_path_factory):
     """No hardware in CI: both drivers must load, and without the PicoSDK (or a unit) the device reports why instead of crashing."""
     build_server()
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
-    (workspace / "devices.json").write_text(json.dumps({"devices": {"ps5": {"driver": "picoscope_5000a"}, "ps4": {"driver": "picoscope_4000a"}, "ps3": {"driver": "picoscope_3000a"}, "ps2": {"driver": "picoscope_2000a"}, "any": {"driver": "picoscope"}, "ps6": {"driver": "picoscope_6000a"}}}))
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"any": {"driver": "picoscope"}}}))
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url)
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
-            assert {"picoscope", "picoscope_2000a", "picoscope_3000a", "picoscope_4000a", "picoscope_5000a", "picoscope_6000a"} <= {d["driver"] for d in lab.list_drivers()}
-            for device in (lab.ps5, lab.ps4, lab.ps3, lab.ps2, lab.any, lab.ps6):
+            drivers = {d["driver"] for d in lab.list_drivers()}
+            assert "picoscope" in drivers and not {n for n in drivers if n.startswith("picoscope_") and n[10].isdigit()}  # one driver for every series
+            for device in (lab.any,):
                 wait_for(lambda: device.status == "error" and device.error, 30, "error of a missing unit")
-            assert "PicoSDK" in lab.ps5.error or "No Picoscope" in lab.ps5.error
+            assert "PicoSDK" in lab.any.error or "No PicoScope" in lab.any.error
     finally:
         print(stop_server(process, log, workspace, url))
 
@@ -300,19 +301,11 @@ def test_the_signal_generator_is_a_frequency_generator_next_to_the_oscilloscope(
         osc.set_frequency(0, 0)
 
 
-def test_only_picoscopes_with_a_signal_generator_offer_one(lab):
+def test_the_picoscope_driver_offers_a_generator_that_is_empty_for_a_unit_without_one(lab):
     names = lambda d: sorted(p["name"] for p in d["profiles"])
-    actions = lambda d: {a["name"] for a in d["actions"]}
-    ps5, ps4 = lab.describe_driver("picoscope_5000a"), lab.describe_driver("picoscope_4000a")
-    assert names(ps5) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(ps5)
-    for name in ("picoscope_3000a", "picoscope_2000a"):
-        d = lab.describe_driver(name)
-        assert names(d) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(d)
-    d = lab.describe_driver("picoscope")  # the series is found when a unit is opened: the generator is declared, and empty for a unit without one
-    assert names(d) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(d)
-    assert names(lab.describe_driver("picoscope_6000a")) == ["oscilloscope"]
-    assert names(ps4) == ["oscilloscope"] and not {"set_frequency", "set_power", "set_on"} & actions(ps4)
-    assert {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}.items() <= ps5["units"].items()
+    d = lab.describe_driver("picoscope")  # the series is found when a unit is opened: the generator is declared
+    assert names(d) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= {a["name"] for a in d["actions"]}
+    assert {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}.items() <= d["units"].items()
 
 
 def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_path):
@@ -423,5 +416,8 @@ def test_the_picoscope_driver_takes_the_channels_from_the_model_and_streams(tmp_
             wait_for(lambda: two.state["running"] and two.state["ffts_per_second"] > 0, 30, "the stream goes on after a channel change")
             with pytest.raises(Exception):
                 two.set_channel_active(2, True)  # this unit has no third channel
+            assert two.state["generator"]["channels"] == []  # the fake unit has no signal generator: the profile fits, there is nothing to offer
+            with pytest.raises(Exception, match="no signal generator"):
+                two.set_frequency(0, 1e6)
     finally:
         print(stop_server(process, log, workspace, url))

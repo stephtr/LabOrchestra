@@ -1,3 +1,4 @@
+using LabOrchestra.Plugins.Oscilloscope;
 using LabOrchestra.Sdk;
 
 namespace LabOrchestra.Plugins.Picoscope;
@@ -74,9 +75,20 @@ internal sealed class FakePicoApi : IPicoApi
 
 /// <summary>A PicoScope without the PicoSDK, for the tests of the drivers: pick a model with the serial number (MODEL-3204A has two channels).</summary>
 [OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
+[Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
 [Driver("picoscope_test_unit", Title = "PicoScope test unit", Category = "example", Description = "A simulated PicoScope that runs the real PicoScope driver code without the PicoSDK: the model comes from the serial number.", Widget = "oscilloscope")]
 public sealed class PicoscopeTestUnit : PicoscopeBase
 {
 	public static IEnumerable<Choice> FindUnits() => new FakePicoApi().Serials().Select(s => new Choice(s, $"Test unit · {s}"));
 	internal override IPicoApi Api { get; } = new FakePicoApi();
+	protected override bool DeclaresGenerator => true;
+
+	[Action]
+	public void SetFrequency(int channel, double frequency) => SetGenerator(channel, frequency: frequency);
+
+	[Action]
+	public void SetPower(int channel, double power) => SetGenerator(channel, power: power);
+
+	[Action]
+	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
 }
