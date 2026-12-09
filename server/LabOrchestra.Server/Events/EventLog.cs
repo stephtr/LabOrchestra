@@ -18,6 +18,8 @@ public sealed class EventLog : IHostedService, IDisposable
 	private readonly string _path;
 	private readonly EventBus _bus;
 	private readonly TimeSpan _historyInterval;
+	private readonly long _maxBytes; // 0: no limit
+	private DateTimeOffset _lastCapWarning = DateTimeOffset.MinValue;
 	private readonly ILogger<EventLog> _log;
 	private readonly BlockingCollection<Action<SqliteConnection>> _work = new(boundedCapacity: 100_000);
 	private readonly Dictionary<(string, string), DateTimeOffset> _lastSampled = new();
@@ -26,8 +28,9 @@ public sealed class EventLog : IHostedService, IDisposable
 	private readonly CancellationTokenSource _stopPrune = new();
 	private Action<DeviceEvent>? _listener;
 
-	public EventLog(string dataDir, EventBus bus, double historyIntervalSeconds, ILogger<EventLog> log)
+	public EventLog(string dataDir, EventBus bus, double historyIntervalSeconds, ILogger<EventLog> log, long maxBytes = 0)
 	{
+		_maxBytes = maxBytes;
 		Directory.CreateDirectory(dataDir);
 		(_path, _bus, _historyInterval, _log) = (Path.Combine(dataDir, "events.db"), bus, TimeSpan.FromSeconds(historyIntervalSeconds), log);
 		using var db = Open();
@@ -159,19 +162,74 @@ public sealed class EventLog : IHostedService, IDisposable
 	}
 
 	/// <summary>Removes old rows in the background, in small steps with a pause between them: a database that grew large (gigabytes)
-	/// must neither hold up the start of the server nor block the writer for minutes. The file keeps its size (SQLite reuses the space).</summary>
+	/// must neither hold up the start of the server nor block the writer for minutes. The file keeps its size (SQLite reuses the space),
+	/// so the size limit counts the pages in use, not the file. The age limits are checked every 6 hours, the size limit every 10 minutes.</summary>
 	private async Task PruneLoopAsync(CancellationToken cancel)
 	{
 		try
 		{
+			var lastAgePrune = DateTimeOffset.MinValue;
 			while (!cancel.IsCancellationRequested)
 			{
-				using (var db = Open()) await PruneAsync(db, cancel);
-				await Task.Delay(TimeSpan.FromHours(6), cancel);
+				using (var db = Open())
+				{
+					if (DateTimeOffset.UtcNow - lastAgePrune >= TimeSpan.FromHours(6))
+					{
+						await PruneAsync(db, cancel);
+						lastAgePrune = DateTimeOffset.UtcNow;
+					}
+					await EnforceSizeLimitAsync(db, cancel);
+				}
+				await Task.Delay(TimeSpan.FromMinutes(10), cancel);
 			}
 		}
 		catch (OperationCanceledException) { }
 		catch (Exception e) when (e is SqliteException or IOException) { _log.LogWarning("Could not clean up the event log: {Message}", e.Message); }
+	}
+
+	/// <summary>The bytes of the pages that hold data (the file may be larger: freed pages are reused, not given back).</summary>
+	private static long UsedBytes(SqliteConnection db)
+	{
+		long Pragma(string name)
+		{
+			using var command = db.CreateCommand();
+			command.CommandText = $"PRAGMA {name}";
+			return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+		}
+		return (Pragma("page_count") - Pragma("freelist_count")) * Pragma("page_size");
+	}
+
+	private static long Count(SqliteConnection db, string table)
+	{
+		using var command = db.CreateCommand();
+		command.CommandText = $"SELECT count(*) FROM {table}";
+		return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+	}
+
+	/// <summary>When the data is over the limit, the oldest rows go until it is at 90 % of it: from the table with more rows (a flood
+	/// is in one of them; deleting from the other would lose what is still useful). Rows are numbered in the order they were written,
+	/// so the lowest numbers are the oldest. Said once a day in the log, with what was deleted.</summary>
+	private async Task EnforceSizeLimitAsync(SqliteConnection db, CancellationToken cancel)
+	{
+		if (_maxBytes <= 0 || UsedBytes(db) <= _maxBytes) return;
+		var target = _maxBytes / 10 * 9;
+		long events = Count(db, "events"), history = Count(db, "history"), deletedEvents = 0, deletedHistory = 0;
+		while (UsedBytes(db) > target && events + history > 0)
+		{
+			var table = history >= events ? "history" : "events";
+			using var command = db.CreateCommand();
+			command.CommandText = $"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} ORDER BY rowid LIMIT 5000)";
+			var deleted = command.ExecuteNonQuery();
+			if (deleted == 0) break;
+			if (table == "history") (history, deletedHistory) = (history - deleted, deletedHistory + deleted);
+			else (events, deletedEvents) = (events - deleted, deletedEvents + deleted);
+			await Task.Delay(20, cancel);
+		}
+		if (DateTimeOffset.UtcNow - _lastCapWarning > TimeSpan.FromHours(24))
+		{
+			_lastCapWarning = DateTimeOffset.UtcNow;
+			_log.LogWarning("The event log is over its limit of {Max} MB (event_log_max_mb): the oldest rows were deleted ({History:N0} of the history, {Events:N0} events). Something writes far more than usual: see the state of devices with long lists, and actions called in a loop", _maxBytes / 1_000_000, deletedHistory, deletedEvents);
+		}
 	}
 
 	private static async Task PruneAsync(SqliteConnection db, CancellationToken cancel)

@@ -32,6 +32,7 @@
 		"Procedures and history": [
 			"abort_grace_s",
 			"history_interval_s",
+			"event_log_max_mb",
 			"recording_float_interval_s"
 		],
 		"Plugins and widgets": [
@@ -113,6 +114,10 @@
 	"history_interval_s": {
 		"default": "`10`",
 		"text": "The history of numeric state fields (traces, `lab.history`) keeps at most one value per field in this many seconds."
+	},
+	"event_log_max_mb": {
+		"default": "`2048`",
+		"text": "The most data the event log (`events.db` in the data folder: actions, status changes, the history of numeric state fields) may hold. Over it, the oldest rows are deleted until it is at 90 %, and the log says so once a day. The file itself does not shrink: freed space is reused. `0` has no limit."
 	},
 	"recording_float_interval_s": {
 		"default": "`1`",
