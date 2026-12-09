@@ -19,7 +19,7 @@ These are the drivers written so far. They come from the lab where LabOrchestra 
 | Rohde & Schwarz SMA100B | `source` | Python, `shipped:rs_sma100b` | network (HiSLIP) |
 | Any RF generator that speaks SCPI over TCP | `source` | Python, `shipped:scpi_frequency_generator` | network, port 5025 |
 | Thorlabs PAX polarimeter | `optics` | Python, `shipped:thorlabs_polarimeter` | VISA |
-| PicoScope 2000A/B, 3000A/B/D, 4000A and 5000A series | `oscilloscope`, and `frequency_generator` where the unit has a generator | C# plugin: `picoscope` (finds the series by itself; the generator is offered when the unit has one), or `picoscope_2000a`, `picoscope_3000a`, `picoscope_4000a`, `picoscope_5000a` | PicoSDK, installed by you; with several units, pick one by serial number in the dialog (**Serial**, a list of the connected ones) |
+| PicoScope 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E series | `oscilloscope`, and `frequency_generator` where the unit has a generator | C# plugin: `picoscope` (finds the series by itself; the generator is offered when the unit has one), or `picoscope_2000a`, `picoscope_3000a`, `picoscope_4000a`, `picoscope_5000a`, `picoscope_6000a` (6000E and 3000E, 8 bit; not yet tried on a unit) | PicoSDK, installed by you; with several units, pick one by serial number in the dialog (**Serial**, a list of the connected ones) |
 | Simulated oscilloscope | `oscilloscope` | C# plugin, `simulated_oscilloscope` | nothing |
 
 Every Python driver has the option `simulate`, so you can build a dashboard before the instrument is connected. Vendor SDKs are not shipped: you install them yourself. The oscilloscope acquires continuously; triggered acquisition is planned.

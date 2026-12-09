@@ -310,20 +310,28 @@ public sealed class Picoscope2000a : PicoscopeBase
 internal sealed class PicoModelException(string message) : InvalidOperationException(message);
 
 [OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
+[Driver("picoscope_6000a", Title = "PicoScope 6000E and 3000E series", Category = "oscilloscope", Description = "PicoScope 6000E and 3000E series, 8 bit resolution (needs the PicoSDK installed). Written from Pico's examples, not yet tried on a unit.", Widget = "oscilloscope")]
+public sealed class Picoscope6000a : PicoscopeBase
+{
+	public static IEnumerable<Choice> FindUnits() => PicoUnits.Find("6000a", new Api6000a());
+	internal override IPicoApi Api { get; } = new Api6000a();
+}
+
+[OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
-[Driver("picoscope", Title = "PicoScope (any series)", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 4000A and 5000A: the series is found by itself (needs the PicoSDK installed). The signal generator is offered when the unit has one.", Widget = "oscilloscope")]
+[Driver("picoscope", Title = "PicoScope (any series)", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E: the series is found by itself (needs the PicoSDK installed). The signal generator is offered when the unit has one.", Widget = "oscilloscope")]
 public sealed class PicoscopeAuto : PicoscopeBase
 {
 	public static IEnumerable<Choice> FindUnits()
 	{
 		var found = new List<Choice>();
 		var missing = new List<Exception>();
-		foreach (var (series, api) in new (string, IPicoApi)[] { ("5000a", new Api5000a()), ("4000a", new Api4000a()), ("3000a", new Api3000a()), ("2000a", new Api2000a()) })
+		foreach (var (series, api) in new (string, IPicoApi)[] { ("5000a", new Api5000a()), ("4000a", new Api4000a()), ("3000a", new Api3000a()), ("2000a", new Api2000a()), ("6000a", new Api6000a()) })
 		{
 			try { found.AddRange(PicoUnits.Find(series, api)); }
 			catch (InvalidOperationException e) { missing.Add(e); } // the library of that series is not installed: others may be
 		}
-		if (found.Count == 0 && missing.Count == 4) throw missing[0];
+		if (found.Count == 0 && missing.Count == 5) throw missing[0];
 		return found;
 	}
 
@@ -343,7 +351,7 @@ public sealed class PicoscopeAuto : PicoscopeBase
 	protected override async Task OpenHardwareAsync(CancellationToken cancel)
 	{
 		var errors = new List<string>();
-		foreach (var make in new Func<IPicoApi>[] { () => new Api5000a(), () => new Api4000a(), () => new Api3000a(), () => new Api2000a() })
+		foreach (var make in new Func<IPicoApi>[] { () => new Api5000a(), () => new Api4000a(), () => new Api3000a(), () => new Api2000a(), () => new Api6000a() })
 		{
 			var api = make();
 			_api = api;

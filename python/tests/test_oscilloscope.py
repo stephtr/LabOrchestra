@@ -236,13 +236,13 @@ def test_a_picoscope_without_the_sdk_says_what_to_install(tmp_path_factory):
     """No hardware in CI: both drivers must load, and without the PicoSDK (or a unit) the device reports why instead of crashing."""
     build_server()
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
-    (workspace / "devices.json").write_text(json.dumps({"devices": {"ps5": {"driver": "picoscope_5000a"}, "ps4": {"driver": "picoscope_4000a"}, "ps3": {"driver": "picoscope_3000a"}, "ps2": {"driver": "picoscope_2000a"}, "any": {"driver": "picoscope"}}}))
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"ps5": {"driver": "picoscope_5000a"}, "ps4": {"driver": "picoscope_4000a"}, "ps3": {"driver": "picoscope_3000a"}, "ps2": {"driver": "picoscope_2000a"}, "any": {"driver": "picoscope"}, "ps6": {"driver": "picoscope_6000a"}}}))
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url)
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
-            assert {"picoscope", "picoscope_2000a", "picoscope_3000a", "picoscope_4000a", "picoscope_5000a"} <= {d["driver"] for d in lab.list_drivers()}
-            for device in (lab.ps5, lab.ps4, lab.ps3, lab.ps2, lab.any):
+            assert {"picoscope", "picoscope_2000a", "picoscope_3000a", "picoscope_4000a", "picoscope_5000a", "picoscope_6000a"} <= {d["driver"] for d in lab.list_drivers()}
+            for device in (lab.ps5, lab.ps4, lab.ps3, lab.ps2, lab.any, lab.ps6):
                 wait_for(lambda: device.status == "error" and device.error, 30, "error of a missing unit")
             assert "PicoSDK" in lab.ps5.error or "No Picoscope" in lab.ps5.error
     finally:
@@ -310,6 +310,7 @@ def test_only_picoscopes_with_a_signal_generator_offer_one(lab):
         assert names(d) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(d)
     d = lab.describe_driver("picoscope")  # the series is found when a unit is opened: the generator is declared, and empty for a unit without one
     assert names(d) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= actions(d)
+    assert names(lab.describe_driver("picoscope_6000a")) == ["oscilloscope"]
     assert names(ps4) == ["oscilloscope"] and not {"set_frequency", "set_power", "set_on"} & actions(ps4)
     assert {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}.items() <= ps5["units"].items()
 
