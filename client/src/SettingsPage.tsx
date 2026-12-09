@@ -87,11 +87,22 @@ export function SettingsPage() {
 						)}
 						{tab === 'about' && (
 							<Section title="About" description="This installation.">
-								<div className="flex flex-col gap-3 px-4 py-3 text-sm">
-									<div data-testid="version">{info ? `LabOrchestra ${info.version}` : '…'}</div>
-									<div>
-										<Button data-testid="feedback" onClick={() => setFeedback(true)}>Send feedback…</Button>
-									</div>
+								<dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-2 px-4 py-3 text-sm">
+									<dt className="text-muted">Version</dt>
+									<dd data-testid="version" className="tabular-nums">{info ? `LabOrchestra ${info.version}` : '…'}</dd>
+									<dt className="text-muted">Workspace</dt>
+									<dd data-testid="about-workspace" className="break-all font-mono text-xs leading-5">{info?.workspace ?? '…'}</dd>
+									<dt className="text-muted">Links</dt>
+									<dd className="flex flex-wrap gap-x-4 gap-y-1">
+										<a className="text-accent hover:underline" href="https://laborchestra.com/docs" target="_blank" rel="noreferrer">Documentation</a>
+										<a className="text-accent hover:underline" href="https://github.com/stephtr/LabOrchestra" target="_blank" rel="noreferrer">Source code</a>
+										<a className="text-accent hover:underline" href="https://github.com/stephtr/LabOrchestra/releases" target="_blank" rel="noreferrer">Release notes</a>
+									</dd>
+									<dt className="text-muted">License</dt>
+									<dd>Server and dashboard GPL-3.0; SDKs and templates Apache-2.0.</dd>
+								</dl>
+								<div className="border-t border-line px-4 py-3">
+									<Button data-testid="feedback" onClick={() => setFeedback(true)}>Send feedback…</Button>
 								</div>
 							</Section>
 						)}
