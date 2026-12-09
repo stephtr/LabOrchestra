@@ -49,6 +49,8 @@ def test_events_history_and_notes_are_kept_and_survive_a_restart(tmp_path):
             assert [v for _, v in history][-4:] == [base + i for i in range(1, 5)]
             assert all(started - 1 < t < time.time() + 1 for t, _ in history)
             assert len(lab.history("counter", "count", since=started, max_points=2)) == 2  # longer series are averaged down
+            assert len(lab.history("counter", "count", since=started)) == len(history)  # no max_points: every stored value
+            assert len(lab.history("counter", "count", since=started, max_points=50_000)) == len(history)  # a large number is not cut at 20,000 any more
             assert lab.history("counter", "no.such.field") == []
 
             first = lab.add_note("Tweezer realigned after the pump was serviced", ["counter"])

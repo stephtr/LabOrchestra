@@ -174,11 +174,12 @@ or "status" (data: status, error); `by` says who caused it. `since`/`until` are 
 ### `lab.history()`
 
 ```python
-lab.history(device: str, path: str, since: float = 0, until: float = 0, max_points: int = 1000) -> list[list[float]]
+lab.history(device: str, path: str, since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]
 ```
 
 A numeric state field over time as [unix time, value] pairs, e.g. `history("pressure", "channels.1.pressure", since=time.time() - 86400)`.
-The server keeps one value per field per ten seconds (`history_interval_s`) for 30 days by default (`history_days`, set on the Devices page); longer series are averaged into `max_points`.
+The server keeps one value per field per ten seconds (`history_interval_s`) for 30 days by default (`history_days`, set on the Devices page); every stored value is returned unless you give `max_points`, which averages a longer series down to that many points.
+A month of one field is about 260,000 pairs: ask for a shorter `since` or a `max_points` when you only want to plot it.
 
 ### `lab.add_note()`
 

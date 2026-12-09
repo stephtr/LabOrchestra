@@ -399,10 +399,11 @@ class AsyncLab:
         or "status" (data: status, error); ``by`` says who caused it. ``since``/``until`` are unix times."""
         return await self._hub.invoke("get_events", device, kind, since, until, limit)
 
-    async def history(self, device: str, path: str, since: float = 0, until: float = 0, max_points: int = 1000) -> list[list[float]]:
+    async def history(self, device: str, path: str, since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]:
         """A numeric state field over time as [unix time, value] pairs, e.g. ``history("pressure", "channels.1.pressure", since=time.time() - 86400)``.
-        The server keeps one value per field per ten seconds (``history_interval_s``) for 30 days by default (``history_days``, set on the Devices page); longer series are averaged into ``max_points``."""
-        return await self._hub.invoke("get_history", device, path, since, until, max_points)
+        The server keeps one value per field per ten seconds (``history_interval_s``) for 30 days by default (``history_days``, set on the Devices page); every stored value is returned unless you give ``max_points``, which averages a longer series down to that many points.
+        A month of one field is about 260,000 pairs: ask for a shorter ``since`` or a ``max_points`` when you only want to plot it."""
+        return await self._hub.invoke("get_history", device, path, since, until, 0 if max_points is None else max_points)
 
     async def add_note(self, text: str, refs: list[str] | None = None) -> str:
         """A note, optionally pointing at devices, recordings or other ids (``refs``); returns its id."""
@@ -542,7 +543,7 @@ class Lab:
     def events(self, device: str | None = None, kind: str | None = None, since: float = 0, until: float = 0, limit: int = 500) -> list[dict]:
         return self._run(self._async.events(device, kind, since, until, limit))
 
-    def history(self, device: str, path: str, since: float = 0, until: float = 0, max_points: int = 1000) -> list[list[float]]:
+    def history(self, device: str, path: str, since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]:
         return self._run(self._async.history(device, path, since, until, max_points))
 
     def add_note(self, text: str, refs: list[str] | None = None) -> str:

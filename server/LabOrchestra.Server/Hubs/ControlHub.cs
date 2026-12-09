@@ -753,10 +753,10 @@ public sealed class ControlHub(
 	public List<Dictionary<string, object?>> GetEvents(string? device, string? kind, double since, double until, int limit) =>
 		eventLog.Events(device, kind, since, until, Math.Clamp(limit, 1, 5000));
 
-	/// <summary>The history of a numeric state field (one value per ten seconds is kept) as [time, value] pairs.</summary>
+	/// <summary>The history of a numeric state field (one value per ten seconds is kept) as [time, value] pairs; <c>maxPoints</c> 0 returns every value.</summary>
 	[HubMethodName("get_history")]
 	public List<double[]> GetHistory(string device, string path, double since, double until, int maxPoints) =>
-		eventLog.History(device, path, since, until, Math.Clamp(maxPoints, 0, 20000));
+		eventLog.History(device, path, since, until, Math.Max(0, maxPoints)); // 0: every value
 
 	[HubMethodName("add_note")]
 	public string AddNote(string text, string[]? refs)
