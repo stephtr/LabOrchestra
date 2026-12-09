@@ -1602,6 +1602,42 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	assert.equal(new URL(page.url()).pathname, '/');
 	await page.getByTestId('nav-devices').click();
 	ok('AI access: off by default, set up on this computer with one click, a command for another computer, revoke');
+
+	await page.getByTestId('event-log').waitFor();
+	await page.waitForFunction(() => /\d (MB|GB)/.test(document.querySelector('[data-testid="event-log-used"]')?.textContent ?? ''));
+	assert.match(await text('event-log-used'), /^\d+(\.\d)? (MB|GB)$/);
+	assert.match(await text('logs-size'), /^\d+(\.\d)? (MB|GB)$/);
+	assert.match(await text('event-log-retention'), /Actions and status changes are kept for 90 days/);
+	assert.equal(await page.getByTestId('event-log-limit').inputValue(), '1 GB');
+	assert.equal(await text('event-log-of'), '1 GB'); // the limit is shown the same way in the field and next to the size
+	assert.equal(await page.getByTestId('history-days').inputValue(), '30');
+	assert.match(await text('logs-retention'), /older than 30 days are deleted/);
+	assert.equal(await page.getByTestId('logs-block').getByRole('textbox').count() + await page.getByTestId('logs-block').locator('input').count(), 0); // the log files have no setting
+	assert.equal(await page.getByTestId('event-log-save').isDisabled(), true); // nothing changed yet
+	await page.getByTestId('event-log-limit').fill('50 MB');
+	assert.equal(await page.getByTestId('event-log-save').isDisabled(), true); // too small: below the least the server takes
+	await page.getByTestId('history-days').fill('0');
+	assert.equal(await page.getByTestId('event-log-save').isDisabled(), true); // 0 days: not a history
+	await page.getByTestId('history-days').fill('14');
+	await page.getByTestId('event-log-limit').fill('500 M');
+	await page.getByTestId('event-log-save').click();
+	await page.getByTestId('event-log-confirm').waitFor(); // fewer days of history delete at once: asked first
+	assert.match(await text('event-log-confirm'), /older than 14 days is deleted now/);
+	await page.getByTestId('event-log-confirm-cancel').click();
+	await page.getByTestId('event-log-confirm').waitFor({ state: 'detached' });
+	assert.equal(await page.getByTestId('event-log-save').isDisabled(), false); // nothing was saved
+	await page.getByTestId('event-log-save').click();
+	await page.getByTestId('event-log-confirm-save').click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="event-log-save"]')?.disabled === true);
+	assert.equal(await text('event-log-of'), '500 MB');
+	await page.reload();
+	await page.getByTestId('event-log-limit').waitFor();
+	await page.waitForFunction(() => document.querySelector('[data-testid="event-log-limit"]')?.value === '500 MB' && document.querySelector('[data-testid="history-days"]')?.value === '14');
+	await page.getByTestId('event-log-limit').fill('1GB');
+	await page.getByTestId('history-days').fill('30');
+	await page.getByTestId('event-log-save').click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="event-log-save"]')?.disabled === true);
+	ok('event log: sizes of the event log and of the log files, the limit changed and kept');
 	await page.getByTestId('nav-dashboard').click();
 
 	// things that appear and go move: they pass sizes in between (the edit controls of the toolbar, the panel), and the pages slide

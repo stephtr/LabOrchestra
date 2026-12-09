@@ -26,3 +26,19 @@ export function formatHz(value: number): string {
 	const exponent = Math.max(0, Math.min(3, Math.floor(Math.log10(Math.abs(value)) / 3)));
 	return `${Number((value / 10 ** (exponent * 3)).toPrecision(6))} ${['', 'k', 'M', 'G'][exponent]}Hz`;
 }
+
+const SIZE_FACTOR: Record<string, number> = { '': 1, k: 1 / 1024, m: 1, g: 1024, t: 1024 * 1024 };
+
+/** "1024", "1024 MB", "512 M", "3GB", "1.5 gb", "2 TB" -> megabytes (1 GB = 1024 MB; no suffix: MB); NaN if it is not a size. */
+export function parseSizeMb(text: string): number {
+	const match = /^\s*(\d+(?:[.,]\d+)?|[.,]\d+)\s*([kKmMgGtT]?)(?:i?[bB])?\s*$/.exec(text);
+	if (!match) return NaN;
+	return Number(match[1]!.replace(',', '.')) * SIZE_FACTOR[match[2]!.toLowerCase()]!;
+}
+
+/** 1024 -> "1 GB", 512 -> "512 MB", 1536 -> "1.5 GB": the form a person types it in (parseSizeMb reads it back). */
+export function formatSizeMb(mb: number): string {
+	if (mb >= 1024 * 1024 && mb % (1024 * 1024) === 0) return `${mb / 1024 / 1024} TB`;
+	if (mb >= 1024 && Number.isInteger((mb / 1024) * 10)) return `${Number((mb / 1024).toFixed(1))} GB`;
+	return `${Number(mb.toFixed(2))} MB`;
+}

@@ -10,7 +10,7 @@ public sealed class LogStore
 {
 	public static readonly string[] Levels = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"];
 	private const int PerSource = 2000;
-	private static readonly TimeSpan KeepFiles = TimeSpan.FromDays(30);
+	public static readonly TimeSpan KeepFiles = TimeSpan.FromDays(30);
 
 	private readonly object _lock = new();
 	private readonly Dictionary<string, Queue<Dictionary<string, object?>>> _bySource = new();
@@ -28,6 +28,18 @@ public sealed class LogStore
 		Directory.CreateDirectory(_dir);
 		foreach (var old in Directory.GetFiles(_dir, "*.jsonl").Where(f => DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > KeepFiles))
 			try { File.Delete(old); } catch (IOException) { }
+	}
+
+	/// <summary>What the daily log files take on disk, and how many there are.</summary>
+	public (long Bytes, int Files) DiskUsage()
+	{
+		if (_dir is null || !Directory.Exists(_dir)) return (0, 0);
+		try
+		{
+			var files = new DirectoryInfo(_dir).GetFiles("*.jsonl");
+			return (files.Sum(f => f.Length), files.Length);
+		}
+		catch (IOException) { return (0, 0); }
 	}
 
 	public static int Rank(string? level) => Math.Max(0, Array.IndexOf(Levels, (level ?? "").ToUpperInvariant()));

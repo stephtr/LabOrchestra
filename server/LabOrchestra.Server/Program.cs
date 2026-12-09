@@ -103,7 +103,6 @@ builder.Services.AddSingleton<ViewStore>(sp => new ViewStore(workspace.Path, dat
 builder.Services.AddSingleton(new ServerInfo(workerUrl));
 builder.Services.AddSingleton(sp => new EnvironmentManager(config, dataDir, sp.GetRequiredService<LogStore>(), sp.GetRequiredService<ILogger<EnvironmentManager>>()));
 builder.Services.AddSingleton<EventBus>();
-builder.Services.AddSingleton(sp => new EventLog(dataDir, sp.GetRequiredService<EventBus>(), double.Parse(config["history_interval_s"] ?? "10", System.Globalization.CultureInfo.InvariantCulture), sp.GetRequiredService<ILogger<EventLog>>(), (long)(double.Parse(config["event_log_max_mb"] ?? "1024", System.Globalization.CultureInfo.InvariantCulture) * 1_000_000)));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EventLog>());
 builder.Services.AddSingleton<StreamManager>();
 builder.Services.AddSingleton<LabOrchestra.Server.Events.ServerEvents>();
@@ -129,6 +128,16 @@ var recordingsPattern = config["recordings_dir"] ?? (configFile is null ? ReadSe
 var numberingFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["recording_numbering"] is not null
 	? "set with the option recording_numbering that the server was started with" : null;
 var numbering = !bool.TryParse(config["recording_numbering"] ?? (configFile is null ? ReadSetting(recordingsFile, "recording_numbering") : null), out var set) || set; // on, as before
+// the size limit of the event log: changed in the browser (saved like the recording folder), fixed when given on the command line or in the environment
+var eventLimitFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["event_log_max_mb"] is not null
+	? "set with the option event_log_max_mb (command line or LABORCHESTRA_EVENT_LOG_MAX_MB) that the server was started with" : null;
+var eventLimitMb = double.Parse(config["event_log_max_mb"] ?? (configFile is null ? ReadSetting(recordingsFile, "event_log_max_mb") : null) ?? "1024", System.Globalization.CultureInfo.InvariantCulture);
+var historyDaysFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["history_days"] is not null
+	? "set with the option history_days (command line or LABORCHESTRA_HISTORY_DAYS) that the server was started with" : null;
+var historyDays = double.Parse(config["history_days"] ?? (configFile is null ? ReadSetting(recordingsFile, "history_days") : null) ?? "30", System.Globalization.CultureInfo.InvariantCulture);
+builder.Services.AddSingleton(sp => new EventLog(dataDir, sp.GetRequiredService<EventBus>(), double.Parse(config["history_interval_s"] ?? "10", System.Globalization.CultureInfo.InvariantCulture), sp.GetRequiredService<ILogger<EventLog>>(),
+	(long)(eventLimitMb * EventLog.BytesPerMb), eventLimitFixed, (name, value) => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, string> { [name] = value }),
+	historyDays, historyDaysFixed));
 builder.Services.AddSingleton(sp => new RecordingDirectory(Path.GetFullPath(recordingsPattern), recordingsFixed, numbering, numberingFixed,
 	(name, value) => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, string> { [name] = value }),
 	dataDir, sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Recordings")));

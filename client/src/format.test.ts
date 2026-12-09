@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseFrequency, unitFor } from './format.ts';
+import { formatSizeMb, parseFrequency, parseSizeMb, unitFor } from './format.ts';
 
 const units = { 'channels.*.pressure': 'mbar', theta: 'rad' };
 
@@ -23,4 +23,27 @@ test('parseFrequency understands SI prefixes and plain numbers', () => {
 	assert.equal(parseFrequency(' 100 Hz '), 100);
 	assert.ok(Number.isNaN(parseFrequency('fast')));
 	assert.ok(Number.isNaN(parseFrequency('')));
+});
+
+test('a size is typed with or without a suffix and means megabytes (1 GB = 1024 MB)', () => {
+	assert.equal(parseSizeMb('1024'), 1024);
+	assert.equal(parseSizeMb('1024 MB'), 1024);
+	assert.equal(parseSizeMb('512 M'), 512);
+	assert.equal(parseSizeMb('3GB'), 3072);
+	assert.equal(parseSizeMb('1.5 gb'), 1536);
+	assert.equal(parseSizeMb('1,5 G'), 1536);
+	assert.equal(parseSizeMb('2 GiB'), 2048);
+	assert.equal(parseSizeMb('1 TB'), 1024 * 1024);
+	assert.equal(parseSizeMb('2048 K'), 2);
+	assert.equal(parseSizeMb('0'), 0);
+	for (const bad of ['', 'GB', 'abc', '5 PB', '-3', '1e3 MB', '1 2']) assert.ok(Number.isNaN(parseSizeMb(bad)), bad);
+});
+
+test('a size is shown in the form that parseSizeMb reads back', () => {
+	assert.equal(formatSizeMb(1024), '1 GB');
+	assert.equal(formatSizeMb(512), '512 MB');
+	assert.equal(formatSizeMb(1536), '1.5 GB');
+	assert.equal(formatSizeMb(100), '100 MB');
+	assert.equal(formatSizeMb(1024 * 1024), '1 TB');
+	for (const mb of [100, 250.5, 512, 1024, 1536, 3072, 1024 * 1024]) assert.equal(parseSizeMb(formatSizeMb(mb)), mb);
 });

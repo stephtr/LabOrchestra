@@ -56,3 +56,67 @@ def test_the_oldest_rows_are_deleted_when_the_data_is_over_the_limit_and_the_new
     db.close()
     logs = "".join(f.read_text() for f in (data / "logs").glob("*.jsonl"))
     assert "event_log_max_mb" in logs and "over its limit" in logs, output
+
+
+def test_the_limit_is_shown_with_the_sizes_changed_from_the_hub_saved_and_fixed_when_given_at_the_start(tmp_path):
+    import pytest
+
+    import laborchestra
+    from helpers import PASSPHRASE
+    from laborchestra import RemoteError
+
+    build_server()
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "devices.json").write_text(json.dumps({"version": 1, "devices": {}}))
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"version": 1, "history_interval_s": 5}))
+
+    def invoke(lab, method, *args):
+        return lab._run(lab._async._hub.invoke(method, *args))
+
+    def started(env):
+        url = f"http://127.0.0.1:{free_port()}"
+        process, log = launch(workspace, tmp_path / "data", url, env=env)
+        return url, process, log
+
+    url, process, log = started({"LABORCHESTRA_CONFIG_FILE": str(config)})
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            info = invoke(lab, "get_event_log")
+            assert info["max_mb"] == 1024 and info["default_mb"] == 1024 and info["fixed"] is None  # 1 GB unless set
+            assert info["used_bytes"] > 0 and info["file_bytes"] >= info["used_bytes"] and info["logs_bytes"] > 0 and info["logs_files"] >= 1
+            assert invoke(lab, "set_event_log_limit", 300)["max_mb"] == 300
+            assert invoke(lab, "set_event_log_limit", 0)["max_mb"] == 0  # no limit
+            for bad in (-1, 50):
+                with pytest.raises(RemoteError, match="at least"):
+                    invoke(lab, "set_event_log_limit", bad)
+            invoke(lab, "set_event_log_limit", 250.5)
+            assert info["history_days"] == 30 and info["history_days_fixed"] is None and info["events_days"] == 90 and info["logs_days"] == 30
+            assert invoke(lab, "set_history_days", 7)["history_days"] == 7
+            for bad in (0, 0.5, 5000):
+                with pytest.raises(RemoteError, match="from 1 to 3650"):
+                    invoke(lab, "set_history_days", bad)
+    finally:
+        stop_server(process, log, workspace, url)
+    saved = json.loads(config.read_text())
+    assert str(saved["event_log_max_mb"]) == "250.5" and str(saved["history_days"]) == "7"
+    assert saved["history_interval_s"] == 5  # the other settings stay
+    url, process, log = started({"LABORCHESTRA_CONFIG_FILE": str(config)})
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            assert invoke(lab, "get_event_log")["max_mb"] == 250.5 and invoke(lab, "get_event_log")["history_days"] == 7  # kept over a restart
+    finally:
+        stop_server(process, log, workspace, url)
+    url, process, log = started({"LABORCHESTRA_EVENT_LOG_MAX_MB": "400", "LABORCHESTRA_HISTORY_DAYS": "14"})
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            info = invoke(lab, "get_event_log")
+            assert info["max_mb"] == 400 and "event_log_max_mb" in info["fixed"]
+            with pytest.raises(RemoteError, match="cannot be changed here"):
+                invoke(lab, "set_event_log_limit", 500)
+            assert info["history_days"] == 14 and "history_days" in info["history_days_fixed"]
+            with pytest.raises(RemoteError, match="cannot be changed here"):
+                invoke(lab, "set_history_days", 20)
+    finally:
+        stop_server(process, log, workspace, url)

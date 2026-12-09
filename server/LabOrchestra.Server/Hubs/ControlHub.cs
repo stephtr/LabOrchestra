@@ -136,6 +136,38 @@ public sealed class ControlHub(
 		return recordingDirectory.Describe();
 	}
 
+	/// <summary>The size limit of the event log and how much it holds now.</summary>
+	[HubMethodName("get_event_log")]
+	public Dictionary<string, object?> GetEventLog() => Described();
+
+	private Dictionary<string, object?> Described()
+	{
+		var info = eventLog.Describe();
+		var (bytes, files) = logs.DiskUsage();
+		info["logs_bytes"] = bytes;
+		info["logs_files"] = files;
+		info["logs_days"] = (int)LogStore.KeepFiles.TotalDays;
+		return info;
+	}
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("set_event_log_limit")]
+	public Dictionary<string, object?> SetEventLogLimit(double megabytes)
+	{
+		try { eventLog.SetLimit(megabytes); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e); }
+		return Described();
+	}
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("set_history_days")]
+	public Dictionary<string, object?> SetHistoryDays(double days)
+	{
+		try { eventLog.SetHistoryDays(days); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e); }
+		return Described();
+	}
+
 	[HubMethodName("get_recording")]
 	public Dictionary<string, object?> GetRecording() => recordings.Status();
 

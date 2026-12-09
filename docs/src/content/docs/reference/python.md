@@ -178,7 +178,7 @@ lab.history(device: str, path: str, since: float = 0, until: float = 0, max_poin
 ```
 
 A numeric state field over time as [unix time, value] pairs, e.g. `history("pressure", "channels.1.pressure", since=time.time() - 86400)`.
-The server keeps one value per field per ten seconds for 30 days; longer series are averaged into `max_points`.
+The server keeps one value per field per ten seconds (`history_interval_s`) for 30 days by default (`history_days`, set on the Devices page); longer series are averaged into `max_points`.
 
 ### `lab.add_note()`
 

@@ -13,12 +13,24 @@ namespace LabOrchestra.Server.Events;
 /// </summary>
 public sealed class EventLog : IHostedService, IDisposable
 {
-	private static readonly TimeSpan KeepEvents = TimeSpan.FromDays(90), KeepHistory = TimeSpan.FromDays(30);
+	public static readonly TimeSpan KeepEvents = TimeSpan.FromDays(90);
+	public const double DefaultHistoryDays = 30, LeastHistoryDays = 1, MostHistoryDays = 3650;
+	private double _historyDays = DefaultHistoryDays; // how long the history of numeric fields is kept
+	/// <summary>Why the number of days cannot be changed here (it was set when the server was started), or null.</summary>
+	public string? HistoryDaysFixed { get; }
 
 	private readonly string _path;
 	private readonly EventBus _bus;
 	private readonly TimeSpan _historyInterval;
-	private readonly long _maxBytes; // 0: no limit
+	private long _maxBytes; // 0: no limit
+	private readonly Action<string, string>? _save; // (setting, value): the limit is kept in config.json
+	private readonly SemaphoreSlim _enforcing = new(1, 1);
+	/// <summary>The unit of the limit: 1 MB is 2^20 bytes, so that 1024 MB is a GB as the page shows it (1 GB = 1024 MB).</summary>
+	public const long BytesPerMb = 1024 * 1024;
+	public const double DefaultMaxMb = 1024, LeastMaxMb = 100;
+
+	/// <summary>Why the limit cannot be changed here (it was set when the server was started), or null.</summary>
+	public string? Fixed { get; }
 	private DateTimeOffset _lastCapWarning = DateTimeOffset.MinValue;
 	private readonly ILogger<EventLog> _log;
 	private readonly BlockingCollection<Action<SqliteConnection>> _work = new(boundedCapacity: 100_000);
@@ -28,9 +40,9 @@ public sealed class EventLog : IHostedService, IDisposable
 	private readonly CancellationTokenSource _stopPrune = new();
 	private Action<DeviceEvent>? _listener;
 
-	public EventLog(string dataDir, EventBus bus, double historyIntervalSeconds, ILogger<EventLog> log, long maxBytes = 0)
+	public EventLog(string dataDir, EventBus bus, double historyIntervalSeconds, ILogger<EventLog> log, long maxBytes = 0, string? fixedBecause = null, Action<string, string>? save = null, double historyDays = DefaultHistoryDays, string? historyDaysFixed = null)
 	{
-		_maxBytes = maxBytes;
+		(_maxBytes, Fixed, _save, _historyDays, HistoryDaysFixed) = (maxBytes, fixedBecause, save, historyDays, historyDaysFixed);
 		Directory.CreateDirectory(dataDir);
 		(_path, _bus, _historyInterval, _log) = (Path.Combine(dataDir, "events.db"), bus, TimeSpan.FromSeconds(historyIntervalSeconds), log);
 		using var db = Open();
@@ -199,6 +211,50 @@ public sealed class EventLog : IHostedService, IDisposable
 		return (Pragma("page_count") - Pragma("freelist_count")) * Pragma("page_size");
 	}
 
+	/// <summary>The limit and what the log holds now, for the Devices page.</summary>
+	public Dictionary<string, object?> Describe()
+	{
+		long used = 0, file = 0;
+		try
+		{
+			using var db = Open();
+			used = UsedBytes(db);
+			foreach (var path in new[] { _path, _path + "-wal" }) if (File.Exists(path)) file += new FileInfo(path).Length;
+		}
+		catch (Exception e) when (e is SqliteException or IOException) { _log.LogWarning("Could not measure the event log: {Message}", e.Message); }
+		return new() { ["max_mb"] = Interlocked.Read(ref _maxBytes) / (double)BytesPerMb, ["default_mb"] = DefaultMaxMb, ["least_mb"] = LeastMaxMb, ["used_bytes"] = used, ["file_bytes"] = file, ["events_days"] = (int)KeepEvents.TotalDays, ["history_days"] = Volatile.Read(ref _historyDays), ["default_history_days"] = DefaultHistoryDays, ["history_days_fixed"] = HistoryDaysFixed, ["fixed"] = Fixed };
+	}
+
+	/// <summary>Uses another limit from now on (0: none), saves it, and applies it at once.</summary>
+	public void SetLimit(double megabytes)
+	{
+		if (Fixed is not null) throw new InvalidOperationException($"The size of the event log cannot be changed here: it is {Fixed}");
+		if (double.IsNaN(megabytes) || megabytes < 0 || (megabytes > 0 && megabytes < LeastMaxMb)) throw new ArgumentException($"Give 0 (no limit) or at least {LeastMaxMb:0} MB.");
+		_save?.Invoke("event_log_max_mb", megabytes.ToString("0.###", CultureInfo.InvariantCulture));
+		Interlocked.Exchange(ref _maxBytes, (long)(megabytes * BytesPerMb));
+		_log.LogInformation("The event log is limited to {Limit} from now on", megabytes == 0 ? "no size" : $"{megabytes:0.###} MB");
+		_ = Task.Run(async () =>
+		{
+			try { using var db = Open(); await EnforceSizeLimitAsync(db, _stopPrune.Token); }
+			catch (Exception e) when (e is SqliteException or IOException or OperationCanceledException) { }
+		});
+	}
+
+	/// <summary>Keeps the history of numeric fields for another number of days from now on, saves it, and deletes what is older at once.</summary>
+	public void SetHistoryDays(double days)
+	{
+		if (HistoryDaysFixed is not null) throw new InvalidOperationException($"The time the history is kept cannot be changed here: it is {HistoryDaysFixed}");
+		if (double.IsNaN(days) || days < LeastHistoryDays || days > MostHistoryDays) throw new ArgumentException($"Give a number of days from {LeastHistoryDays:0} to {MostHistoryDays:0}.");
+		_save?.Invoke("history_days", days.ToString("0.###", CultureInfo.InvariantCulture));
+		Volatile.Write(ref _historyDays, days);
+		_log.LogInformation("The history of numeric fields is kept for {Days} days from now on", days);
+		_ = Task.Run(async () =>
+		{
+			try { using var db = Open(); await PruneAsync(db, _stopPrune.Token); }
+			catch (Exception e) when (e is SqliteException or IOException or OperationCanceledException) { }
+		});
+	}
+
 	private static long Count(SqliteConnection db, string table)
 	{
 		using var command = db.CreateCommand();
@@ -211,8 +267,16 @@ public sealed class EventLog : IHostedService, IDisposable
 	/// so the lowest numbers are the oldest. Said once a day in the log, with what was deleted.</summary>
 	private async Task EnforceSizeLimitAsync(SqliteConnection db, CancellationToken cancel)
 	{
-		if (_maxBytes <= 0 || UsedBytes(db) <= _maxBytes) return;
-		var target = _maxBytes / 10 * 9;
+		var limit = Interlocked.Read(ref _maxBytes);
+		if (limit <= 0 || UsedBytes(db) <= limit) return;
+		if (!await _enforcing.WaitAsync(0, cancel)) return; // another check is at it
+		try { await DeleteOldestAsync(db, limit, cancel); }
+		finally { _enforcing.Release(); }
+	}
+
+	private async Task DeleteOldestAsync(SqliteConnection db, long limit, CancellationToken cancel)
+	{
+		var target = limit / 10 * 9;
 		long events = Count(db, "events"), history = Count(db, "history"), deletedEvents = 0, deletedHistory = 0;
 		while (UsedBytes(db) > target && events + history > 0)
 		{
@@ -228,14 +292,14 @@ public sealed class EventLog : IHostedService, IDisposable
 		if (DateTimeOffset.UtcNow - _lastCapWarning > TimeSpan.FromHours(24))
 		{
 			_lastCapWarning = DateTimeOffset.UtcNow;
-			_log.LogWarning("The event log is over its limit of {Max} MB (event_log_max_mb): the oldest rows were deleted ({History:N0} of the history, {Events:N0} events). Something writes far more than usual: see the state of devices with long lists, and actions called in a loop", _maxBytes / 1_000_000, deletedHistory, deletedEvents);
+			_log.LogWarning("The event log is over its limit of {Max} MB (event_log_max_mb): the oldest rows were deleted ({History:N0} of the history, {Events:N0} events). Something writes far more than usual: see the state of devices with long lists, and actions called in a loop", limit / BytesPerMb, deletedHistory, deletedEvents);
 		}
 	}
 
-	private static async Task PruneAsync(SqliteConnection db, CancellationToken cancel)
+	private async Task PruneAsync(SqliteConnection db, CancellationToken cancel)
 	{
 		var now = DateTimeOffset.UtcNow;
-		foreach (var (table, keep) in new[] { ("events", KeepEvents), ("history", KeepHistory) })
+		foreach (var (table, keep) in new[] { ("events", KeepEvents), ("history", TimeSpan.FromDays(Volatile.Read(ref _historyDays))) })
 		{
 			var limit = (now - keep).ToUnixTimeSeconds();
 			while (true)

@@ -7,6 +7,7 @@ import { EnvironmentsPanel } from './EnvironmentsPanel';
 import { AiAccessPanel } from './AiAccessPanel';
 import { NetworkPanel } from './NetworkPanel';
 import { PluginsPanel } from './PluginsPanel';
+import { EventLogPanel } from './EventLogPanel';
 import { RecordingsPanel } from './RecordingFolderDialog';
 import { RemoteWorkersPanel } from './RemoteWorkersPanel';
 import { SecretsPanel } from './SecretsPanel';
@@ -124,6 +125,7 @@ export function DevicesPage() {
 					</Section>
 					<PluginsPanel onNewPython={() => setCreating('device')} />
 					<RecordingsPanel />
+					<EventLogPanel />
 					<NetworkPanel />
 					<AiAccessPanel />
 					<RemoteWorkersPanel entries={entries} />
