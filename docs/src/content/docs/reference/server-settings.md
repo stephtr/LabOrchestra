@@ -17,7 +17,7 @@ The server reads its settings from `config.json` in the app data folder (`%LOCAL
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `workspace` | `Documents/LabOrchestra` | The workspace folder: devices.json, views, devices, procedures, widgets, plugins and templates. Chosen at the first start. |
-| `recordings_dir` | `~/LabOrchestra-Recordings` | Where recordings and snapshots go. May contain placeholders (`{year}`, `{month}`, `{day}`, `{date}`, `{time}`, `{device.field}`); changed in the dashboard (Devices page, **Recordings**), unless it is given on the command line or in the environment, which fixes it. |
+| `recordings_dir` | `~/LabOrchestra-Recordings` | Where recordings and snapshots go. May contain placeholders (`{year}`, `{month}`, `{day}`, `{date}`, `{time}`, `{device.field}`); changed in the dashboard (Settings, tab **Data**, **Recordings**), unless it is given on the command line or in the environment, which fixes it. |
 | `recording_numbering` | `true` | Puts a running number in front of every recording's name (`41 alignment`). |
 | `data_dir` | the app data folder | Where the server keeps its own data: logs, Python environments, the event history, settings of devices, tokens and secrets. Not meant to be shared or synchronized. |
 
@@ -38,7 +38,7 @@ The server reads its settings from `config.json` in the app data folder (`%LOCAL
 | --- | --- | --- |
 | `python` | found by uv | The Python for devices and procedures that do not name one: a version (`3.12`) or the path of an interpreter. It is only the base of their environments and is never changed. |
 | `uv` | the bundled one | The `uv` program that makes the Python environments. |
-| `uv_python_downloads` | unset: only on request | Python is downloaded only when you ask for it in the dashboard (Devices page, Python environments), never by itself. `never` forbids that, too, for servers that must not download anything. Other values (`automatic`, `manual`) are handed to uv as they are. |
+| `uv_python_downloads` | unset: only on request | Python is downloaded only when you ask for it in the dashboard (Settings, tab **Python**, Python environments), never by itself. `never` forbids that, too, for servers that must not download anything. Other values (`automatic`, `manual`) are handed to uv as they are. |
 
 ## Updates
 
@@ -54,8 +54,8 @@ The server reads its settings from `config.json` in the app data folder (`%LOCAL
 | --- | --- | --- |
 | `abort_grace_s` | `30` | Seconds an aborted procedure has to clean up (its `finally` blocks) before it is killed. |
 | `history_interval_s` | `10` | The history of numeric state fields (traces, `lab.history`) keeps at most one value per field in this many seconds. |
-| `event_log_max_mb` | `1024` | The most data the event log (`events.db` in the data folder: actions, status changes, the history of numeric state fields) may hold. Independently of the size, actions and status changes are kept for 90 days and the history for `history_days`. Over the limit, the oldest rows are deleted until it is at 90 %, and the log says so once a day. The file itself does not shrink: freed space is reused. `0` has no limit. In megabytes of 1,048,576 bytes (1024 MB are 1 GB); on the Devices page (section **Event log and log files**, which also shows the sizes) it can be typed with a suffix, such as `512 MB` or `2 GB`; a value given on the command line or in the environment stays. |
-| `history_days` | `30` | How many days the history of numeric state fields (traces, `lab.history`) is kept, from 1 to 3650. Older values are deleted. It can be changed on the Devices page (section **Event log and log files**); a value given on the command line or in the environment stays. |
+| `event_log_max_mb` | `1024` | The most data the event log (`events.db` in the data folder: actions, status changes, the history of numeric state fields) may hold. Independently of the size, actions and status changes are kept for 90 days and the history for `history_days`. Over the limit, the oldest rows are deleted until it is at 90 %, and the log says so once a day. The file itself does not shrink: freed space is reused. `0` has no limit. In megabytes of 1,048,576 bytes (1024 MB are 1 GB); under Settings, tab **Data** (section **Event log and log files**, which also shows the sizes) it can be typed with a suffix, such as `512 MB` or `2 GB`; a value given on the command line or in the environment stays. |
+| `history_days` | `30` | How many days the history of numeric state fields (traces, `lab.history`) is kept, from 1 to 3650. Older values are deleted. It can be changed under Settings, tab **Data** (section **Event log and log files**); a value given on the command line or in the environment stays. |
 | `recording_float_interval_s` | `1` | A number that changes continuously (a position, a pressure) is written to a recording's `events.json` at most once in this many seconds per field: the first change at once, then the latest value when the time is over. Whole numbers, booleans and text are always written at once. `0` writes every change. |
 
 ## Plugins and widgets

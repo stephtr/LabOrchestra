@@ -211,7 +211,7 @@ public sealed class EventLog : IHostedService, IDisposable
 		return (Pragma("page_count") - Pragma("freelist_count")) * Pragma("page_size");
 	}
 
-	/// <summary>The limit and what the log holds now, for the Devices page.</summary>
+	/// <summary>The limit and what the log holds now, for the settings page (tab Data).</summary>
 	public Dictionary<string, object?> Describe()
 	{
 		long used = 0, file = 0;

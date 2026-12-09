@@ -37,7 +37,7 @@ public sealed class McpServer(
 			catch (JsonException) { return Results.Json(Error(null, -32700, "Parse error"), statusCode: 400); }
 			var mode = server.EffectiveMode(http.User.FindFirst("mcp_mode")?.Value ?? "read_only");
 			if (mode == "off")
-				return Results.Json(new { error = "MCP access is switched off in LabOrchestra (Devices page, AI access): switch it to read-only or control." }, statusCode: StatusCodes.Status403Forbidden);
+				return Results.Json(new { error = "MCP access is switched off in LabOrchestra (Settings, Access, AI access): switch it to read-only or control." }, statusCode: StatusCodes.Status403Forbidden);
 			var caller = "mcp:" + (http.User.FindFirst("mcp_label")?.Value ?? "client");
 			if (body is JsonArray batch)
 			{
@@ -141,7 +141,7 @@ public sealed class McpServer(
 		var name = call?["name"]?.GetValue<string>() ?? throw new McpException(-32602, "tools/call needs a tool name");
 		var tool = Tools.FirstOrDefault(t => t.Name == name) ?? throw new McpException(-32602, $"Unknown tool '{name}'");
 		if (tool.Control && mode != "control")
-			return Result($"'{name}' changes the experiment, and this connection is read-only. Ask the operator to switch LabOrchestra's AI access (Devices page) to control.", isError: true);
+			return Result($"'{name}' changes the experiment, and this connection is read-only. Ask the operator to switch LabOrchestra's AI access (Settings, Access) to control.", isError: true);
 		var arguments = call?["arguments"] as JsonObject ?? new JsonObject();
 		try
 		{

@@ -32,7 +32,7 @@ By default, only the lab PC itself can open the dashboard. To use it from your o
    laborchestra trust --url https://lab-pc:5443 --fingerprint AB:CD:…
    ```
 
-   It installs the certificate only if the fingerprint matches what the lab PC shows. Without Python, download the certificate from the **Network** section of the Devices page and open it on that computer.
+   It installs the certificate only if the fingerprint matches what the lab PC shows. Without Python, download the certificate from the **Network access** section under **Settings**, tab **Access**, and open it on that computer.
 
 5. Open `https://lab-pc:5443` in a browser there and sign in with the passphrase (menu, **Settings…**, **Network**, **Copy passphrase**).
 
@@ -48,7 +48,7 @@ Only switch this on in a network you trust, and never make the lab PC reachable 
 
 Claude and other AI assistants can read the state of your experiment, look at logs and history, and, if you allow it, call actions and run procedures. They connect over MCP (Model Context Protocol). This is **off** by default.
 
-On the Devices page, under **AI access**:
+Under **Settings**, tab **Access**, in **AI access**:
 
 <Shot name="ai-access" alt="The AI access section: a switch between Off, Read-only and Control, buttons to set up Claude Code and Claude Desktop on this computer, and a form to create a connection for another computer." />
 

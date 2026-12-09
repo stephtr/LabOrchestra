@@ -20,7 +20,7 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 	private const string MinimumPython = ">=3.11";
 	/// <summary>What "Download Python" installs when the computer has none that fits.</summary>
 	private const string DownloadedPython = "3.13";
-	private const string NoPythonHelp = "No Python 3.11 or newer was found on this computer. Install one, or let LabOrchestra download it: Devices page, Python environments, \"Download Python\".";
+	private const string NoPythonHelp = "No Python 3.11 or newer was found on this computer. Install one, or let LabOrchestra download it: Settings, Python, Python environments, \"Download Python\".";
 	private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new();
 	private readonly Lazy<string?> _uv = new(() => FindUv(config["uv"]));
 	private bool _warnedNoUv;

@@ -37,15 +37,17 @@ Measurement procedures are Python functions, such as a scan over several frequen
 
 Everything the server runs: your instruments under **Devices**, and **Background services**, such as an uploader or a Slack bot, that run without an instrument. For each one you see whether it works, its log, and buttons to start, stop and restart it.
 
-<Shot name="devices" alt="The Devices page: a table of devices with their status and source, a second table of background services, and a section of drivers, and sections for recordings, the event log, network access and AI access below." />
+<Shot name="devices" alt="The Devices page: a table of devices with their status and source, a second table of background services, and a section of drivers." />
 
-Further down the page are the settings that concern the whole server: the recordings folder, network access, AI access, remote workers, Python environments and secrets. At the very end, next to the version, **Send feedback** opens a GitHub issue or the form on laborchestra.com in a new tab, with the version and your browser filled in. Nothing is sent from the dashboard itself. Every page of this documentation has the same two links at the bottom.
+## Settings
+
+The gear at the right end of the header opens the settings that concern the whole server, in four tabs: **Data** (the recordings folder, the event log and the log files), **Access** (network access, AI access, remote workers), **Python** (Python environments and secrets) and **About**. There, **Send feedback** opens a GitHub issue or the form on laborchestra.com in a new tab, with the version and your browser filled in. Nothing is sent from the dashboard itself. Every page of this documentation has the same two links at the bottom.
 
 ## The header
 
 Besides the pages and the recording controls, the header shows what needs attention:
 
-- a dot for the connection to the server (it stays small while all is well),
+- the gear that opens **Settings**, and a dot for the connection to the server (it stays small while all is well),
 - a chip while a procedure runs, and while a background service has a problem,
 - a notice when a new version of LabOrchestra is available.
 

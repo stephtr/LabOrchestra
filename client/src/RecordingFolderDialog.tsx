@@ -98,7 +98,7 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 	);
 }
 
-/** The recording folder on the Devices page, with the button that changes it. */
+/** The recording folder on the settings page (tab Data), with the button that changes it. */
 export function RecordingsPanel() {
 	const { epoch } = useStoreFields('epoch');
 	const [info, setInfo] = useState<RecordingFolder | null>(null);

@@ -11,7 +11,7 @@ const num = (value: number) => String(Number(value.toFixed(3)));
 /** The size limit as it is typed: "1 GB", "512 MB", or 0 for none. */
 const limitText = (mb: number) => (mb === 0 ? '0' : formatSizeMb(mb));
 
-/** The event log (actions, status changes, the history of numeric fields) and the log files on the Devices page: how much they take, how long they are kept, and the two limits that can be set. */
+/** The event log (actions, status changes, the history of numeric fields) and the log files on the settings page (tab Data): how much they take, how long they are kept, and the two limits that can be set. */
 export function EventLogPanel() {
 	const { epoch } = useStoreFields('epoch');
 	const [info, setInfo] = useState<EventLogInfo | null>(null);

@@ -299,7 +299,7 @@ def mcp_page() -> str:
         raise SystemExit(f"MCP tools in McpServer.cs that the generator cannot read: {sorted(set(declared) - {t[0] for t in tools})}")
     b = io.StringIO()
     w = lambda s="": b.write(s + "\n")  # noqa: E731
-    w("What an AI assistant can do through LabOrchestra's MCP server (`/mcp` on the server, or `laborchestra mcp serve` as a local bridge). AI access is off until it is switched on, on the Devices page (**AI access**). In **read-only** mode only the tools that look are offered; **control** adds those that act. Every action an assistant takes is recorded with the name of its connection.\n")
+    w("What an AI assistant can do through LabOrchestra's MCP server (`/mcp` on the server, or `laborchestra mcp serve` as a local bridge). AI access is off until it is switched on, under Settings, tab Access (**AI access**). In **read-only** mode only the tools that look are offered; **control** adds those that act. Every action an assistant takes is recorded with the name of its connection.\n")
     for control, heading in [("false", "Looking (read-only and control)"), ("true", "Acting (control only)")]:
         w(f"## {heading}\n")
         w("| Tool | Parameters (`?`: optional) | What it does |\n| --- | --- | --- |")

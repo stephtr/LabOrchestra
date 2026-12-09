@@ -165,8 +165,10 @@ async function tour() {
 				await page.keyboard.press('Escape');
 			}
 
+			await page.getByTestId('nav-settings').click(); // what is set up once: the tabs of the settings page
 			if (['environments', 'secrets', 'remote-workers'].some(wanted)) {
-				for (const [id, name] of [['environments', 'environments'], ['secrets', 'secrets'], ['remote-workers', 'remote-workers']]) {
+				for (const [id, name, tab] of [['environments', 'environments', 'python'], ['secrets', 'secrets', 'python'], ['remote-workers', 'remote-workers', 'access']]) {
+					await page.getByTestId(`settings-tab-${tab}`).click();
 					const panel = page.getByTestId(id);
 					await panel.scrollIntoViewIfNeeded();
 					if (id === 'remote-workers') {
@@ -184,6 +186,7 @@ async function tour() {
 				}
 			}
 
+			await page.getByTestId('settings-tab-access').click();
 			const ai = page.getByTestId('ai-access');
 			await ai.scrollIntoViewIfNeeded();
 			await shoot(page, 'ai-access', scheme, { around: ai, pad: 12 });
@@ -194,6 +197,7 @@ async function tour() {
 				await page.getByTestId('ai-created').waitFor();
 				await shoot(page, 'ai-access-created', scheme, { around: ai, pad: 12 });
 			}
+			await page.getByTestId('settings-tab-data').click();
 			await page.getByTestId('change-recording-folder').scrollIntoViewIfNeeded();
 			await page.getByTestId('change-recording-folder').click();
 			const folder = page.getByTestId('recording-folder-dialog');

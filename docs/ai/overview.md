@@ -18,7 +18,7 @@ LabOrchestra is a server that runs the instruments of a lab, a dashboard in the 
 | saved parameters of procedures | `presets.json` |
 | dashboard layouts | `views/<id>.json` (written by the dashboard; do not edit by hand) |
 
-Never put passwords or keys into a file: secrets are stored in the app (Devices page, Secrets) and referred to as `{"secret": "name"}` in `devices.json`.
+Never put passwords or keys into a file: secrets are stored in the app (Settings, Python, Secrets) and referred to as `{"secret": "name"}` in `devices.json`.
 
 ## Rules for every name
 

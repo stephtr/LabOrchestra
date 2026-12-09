@@ -120,7 +120,7 @@ Next: the first stable release in December 2026 (signed and notarized installers
 
 ## Feedback and contributing
 
-Something broke, is unclear, or is missing? [Open an issue](https://github.com/stephtr/LabOrchestra/issues/new), or use the [form on laborchestra.com](https://laborchestra.com/#contact) if you have no GitHub account. The dashboard's Devices page and every documentation page have the same links.
+Something broke, is unclear, or is missing? [Open an issue](https://github.com/stephtr/LabOrchestra/issues/new), or use the [form on laborchestra.com](https://laborchestra.com/#contact) if you have no GitHub account. The dashboard's Settings page (tab About) and every documentation page have the same links.
 
 Contributions are welcome. Because things move fast, please get in touch first, ideally by opening an issue, before working on a larger feature.
 

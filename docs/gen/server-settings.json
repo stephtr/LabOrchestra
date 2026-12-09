@@ -50,7 +50,7 @@
 	},
 	"recordings_dir": {
 		"default": "`~/LabOrchestra-Recordings`",
-		"text": "Where recordings and snapshots go. May contain placeholders (`{year}`, `{month}`, `{day}`, `{date}`, `{time}`, `{device.field}`); changed in the dashboard (Devices page, **Recordings**), unless it is given on the command line or in the environment, which fixes it."
+		"text": "Where recordings and snapshots go. May contain placeholders (`{year}`, `{month}`, `{day}`, `{date}`, `{time}`, `{device.field}`); changed in the dashboard (Settings, tab **Data**, **Recordings**), unless it is given on the command line or in the environment, which fixes it."
 	},
 	"recording_numbering": {
 		"default": "`true`",
@@ -94,7 +94,7 @@
 	},
 	"uv_python_downloads": {
 		"default": "unset: only on request",
-		"text": "Python is downloaded only when you ask for it in the dashboard (Devices page, Python environments), never by itself. `never` forbids that, too, for servers that must not download anything. Other values (`automatic`, `manual`) are handed to uv as they are."
+		"text": "Python is downloaded only when you ask for it in the dashboard (Settings, tab **Python**, Python environments), never by itself. `never` forbids that, too, for servers that must not download anything. Other values (`automatic`, `manual`) are handed to uv as they are."
 	},
 	"update_check": {
 		"default": "`true`",
@@ -118,11 +118,11 @@
 	},
 	"history_days": {
 		"default": "`30`",
-		"text": "How many days the history of numeric state fields (traces, `lab.history`) is kept, from 1 to 3650. Older values are deleted. It can be changed on the Devices page (section **Event log and log files**); a value given on the command line or in the environment stays."
+		"text": "How many days the history of numeric state fields (traces, `lab.history`) is kept, from 1 to 3650. Older values are deleted. It can be changed under Settings, tab **Data** (section **Event log and log files**); a value given on the command line or in the environment stays."
 	},
 	"event_log_max_mb": {
 		"default": "`1024`",
-		"text": "The most data the event log (`events.db` in the data folder: actions, status changes, the history of numeric state fields) may hold. Independently of the size, actions and status changes are kept for 90 days and the history for `history_days`. Over the limit, the oldest rows are deleted until it is at 90 %, and the log says so once a day. The file itself does not shrink: freed space is reused. `0` has no limit. In megabytes of 1,048,576 bytes (1024 MB are 1 GB); on the Devices page (section **Event log and log files**, which also shows the sizes) it can be typed with a suffix, such as `512 MB` or `2 GB`; a value given on the command line or in the environment stays."
+		"text": "The most data the event log (`events.db` in the data folder: actions, status changes, the history of numeric state fields) may hold. Independently of the size, actions and status changes are kept for 90 days and the history for `history_days`. Over the limit, the oldest rows are deleted until it is at 90 %, and the log says so once a day. The file itself does not shrink: freed space is reused. `0` has no limit. In megabytes of 1,048,576 bytes (1024 MB are 1 GB); under Settings, tab **Data** (section **Event log and log files**, which also shows the sizes) it can be typed with a suffix, such as `512 MB` or `2 GB`; a value given on the command line or in the environment stays."
 	},
 	"recording_float_interval_s": {
 		"default": "`1`",

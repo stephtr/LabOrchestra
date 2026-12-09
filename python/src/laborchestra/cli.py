@@ -6,7 +6,7 @@
     laborchestra dev devices/gauge.py                              runs a device of the server in this process, to debug it
     laborchestra new plugin Camera                                 a project for a C# plugin in the workspace of the server on this computer
 
-The token is made on the Devices page of LabOrchestra (AI access) and can be given as ``--token`` or in ``LABORCHESTRA_MCP_TOKEN``.
+The token is made in the dashboard of LabOrchestra (Settings, Access, AI access) and can be given as ``--token`` or in ``LABORCHESTRA_MCP_TOKEN``.
 Everything the AI may do is decided by the server (its mode and the token's); this program only carries messages.
 """
 
@@ -69,7 +69,7 @@ def forward(url: str, token: str, line: str, context: ssl.SSLContext | None = No
             detail = json.loads(detail).get("error", detail)
         except (json.JSONDecodeError, AttributeError):
             pass
-        why = {401: "The token was not accepted: make a new one on the Devices page of LabOrchestra (AI access).", 403: str(detail)}.get(e.code, f"HTTP {e.code}: {detail}")
+        why = {401: "The token was not accepted: make a new one in the dashboard of LabOrchestra (Settings, Access, AI access).", 403: str(detail)}.get(e.code, f"HTTP {e.code}: {detail}")
         return [json.dumps(_error(message_id, -32000, why))] if message_id is not None else []
     except (urllib.error.URLError, OSError) as e:
         reason = getattr(e, "reason", e)
@@ -159,7 +159,7 @@ def install_project(url: str, directory: Path, name: str = NAME) -> Path:
 def install(args) -> int:
     token = args.token or os.environ.get(TOKEN_ENV)
     if not token and args.client != "project":
-        print(f"A token is needed: --token or {TOKEN_ENV} (make one on the Devices page of LabOrchestra, AI access).", file=sys.stderr)
+        print(f"A token is needed: --token or {TOKEN_ENV} (make one in the dashboard of LabOrchestra: Settings, Access, AI access).", file=sys.stderr)
         return 2
     clients = ["claude-code", "claude-desktop"] if args.client == "all" else [args.client]
     failed = 0

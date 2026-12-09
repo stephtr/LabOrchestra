@@ -1,25 +1,16 @@
 import { useEffect, useState } from 'react';
 import { api, DeviceEntry } from './api';
-import { FeedbackDialog } from './FeedbackDialog';
 import { DeviceDialog } from './DeviceDialog';
 import { NewDeviceDialog } from './NewDeviceDialog';
-import { EnvironmentsPanel } from './EnvironmentsPanel';
-import { AiAccessPanel } from './AiAccessPanel';
-import { NetworkPanel } from './NetworkPanel';
 import { PluginsPanel } from './PluginsPanel';
-import { EventLogPanel } from './EventLogPanel';
-import { RecordingsPanel } from './RecordingFolderDialog';
-import { RemoteWorkersPanel } from './RemoteWorkersPanel';
-import { SecretsPanel } from './SecretsPanel';
 import { Header } from './Header';
 import { Section, TABLE } from './Section';
 import { Button, ErrorText, IconButton, MenuButton, StatusBadge } from './ui';
 import { isService, useStoreFields } from './store';
 
-/** Add, change, restart and remove the devices of the workspace (devices.json), and manage secrets. */
+/** Add, change, restart and remove the devices, services and drivers of the workspace (devices.json). What is set up once (recordings, network, Python, secrets) is on the settings page. */
 export function DevicesPage() {
-	const { devices, epoch, info } = useStoreFields('devices', 'epoch', 'info');
-	const [feedback, setFeedback] = useState(false);
+	const { devices, epoch } = useStoreFields('devices', 'epoch');
 	const [entries, setEntries] = useState<Record<string, DeviceEntry>>({});
 	const [dialog, setDialog] = useState<{ id: string | null } | null>(null);
 	const [creating, setCreating] = useState<'device' | 'service' | null>(null);
@@ -124,17 +115,8 @@ export function DevicesPage() {
 						{renderTable(serviceIds, "No services yet. “New service…” makes one from a template.")}
 					</Section>
 					<PluginsPanel onNewPython={() => setCreating('device')} />
-					<RecordingsPanel />
-					<EventLogPanel />
-					<NetworkPanel />
-					<AiAccessPanel />
-					<RemoteWorkersPanel entries={entries} />
-					<EnvironmentsPanel />
-					<SecretsPanel />
-					{info && <p className="text-center text-xs text-faint"><span data-testid="version">LabOrchestra {info.version}</span> · <button type="button" data-testid="feedback" className="hover:text-accent hover:underline" onClick={() => setFeedback(true)}>Send feedback</button></p>}
 				</div>
 			</main>
-			{feedback && info && <FeedbackDialog version={info.version} onClose={() => setFeedback(false)} />}
 			{creating && <NewDeviceDialog key={creating} kind={creating} onClose={() => setCreating(null)} />}
 			{dialog && <DeviceDialog key={dialog.id ?? '+'} deviceId={dialog.id} onClose={() => setDialog(null)} onNewPython={() => { setDialog(null); setCreating('device'); }} />}
 		</>

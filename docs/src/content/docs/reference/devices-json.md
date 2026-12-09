@@ -37,7 +37,7 @@ Exactly one of these:
 | `file` | a Python file, relative to the workspace (`devices/vacuum_gauge.py`), or `shipped:<name>` for a Python driver that comes with LabOrchestra (`shipped:elliptec`; used where it is, updated with LabOrchestra; **Make my own copy to change it…** on the Devices page replaces it by a file in `devices/`). If the file is removed or renamed, the Devices page says **file missing** and the device keeps running on what it had loaded. A file with a header of dependencies (PEP 723, `# /// script`) gets an environment with them. |
 | `package` | a device of a Python package: a requirement (`laborchestra-elliptec==1.2`), a wheel, a folder (installed editable) or a git address. `entry` names the device when the package offers several (entry point group `laborchestra.devices`). |
 | `driver` | a C# driver, built into LabOrchestra (`simulated_oscilloscope`, `picoscope_4000a`, `picoscope_5000a`) or from a plugin in `plugins/`. |
-| `remote` | `true`: a Python device that runs on another computer and connects to the server with a token (Devices page, **Remote workers**). |
+| `remote` | `true`: a Python device that runs on another computer and connects to the server with a token (Settings, tab **Access**, **Remote workers**). |
 
 ## Other fields
 
@@ -57,7 +57,7 @@ Exactly one of these:
 
 ## Secrets
 
-Passwords and API keys never go into `devices.json`, which you may want to keep in git. Store them on the Devices page (**Secrets**) or with `lab.set_secret("slack", "xoxb-...")`, and refer to them by name:
+Passwords and API keys never go into `devices.json`, which you may want to keep in git. Store them under **Settings**, tab **Python** (**Secrets**) or with `lab.set_secret("slack", "xoxb-...")`, and refer to them by name:
 
 ```json
 "config": { "token": { "secret": "slack" } }

@@ -55,6 +55,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 	const running = Object.values(runs).filter((r) => runIsActive(r) && !(recordingControls && r.procedure === 'timed_recording'));
 	const time = useRecordingTime();
 	const network = networkWarning(useNetwork());
+	const path = usePath();
 	return (
 		<header className="flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-3 py-1.5">
 			<a href="/" data-testid="nav-logo" title={info ? `LabOrchestra ${info.version}: the first dashboard` : 'The first dashboard'} className="flex-none rounded-md" onClick={(e) => { e.preventDefault(); navigatePage('/'); }}>
@@ -90,12 +91,12 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 			)}
 			{network && (
 				<a
-					href="/devices"
+					href="/settings/access"
 					data-testid="network-warning"
 					className="inline-flex items-center gap-1.5 rounded-md bg-warn/10 px-2 py-1 text-sm text-warn hover:bg-warn/20"
 					onClick={(e) => {
 						e.preventDefault();
-						navigate('/devices');
+						navigate('/settings/access');
 					}}
 				>
 					<Icon name="warning" size={13} />
@@ -127,6 +128,14 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 				<NavLink to="/procedures">Procedures</NavLink>
 				<NavLink to="/devices">Devices</NavLink>
 			</nav>
+			<IconButton
+				icon="settings"
+				label="Settings"
+				data-testid="nav-settings"
+				aria-current={path.startsWith('/settings') ? 'page' : undefined}
+				className={path.startsWith('/settings') ? '!bg-raised !text-ink' : ''}
+				onClick={() => navigatePage('/settings')}
+			/>
 			<span className={`inline-flex items-center gap-1.5 text-xs ${connection === 'connected' ? 'text-faint' : 'rounded-md bg-warn/15 px-2 py-1 text-warn'}`} title={`Server: ${connection}`}>
 				<span className={`size-1.5 rounded-full ${connection === 'connected' ? 'bg-good' : 'animate-pulse motion-reduce:animate-none bg-warn'}`} />
 				<span data-testid="connection" className={connection === 'connected' ? 'sr-only' : ''}>{connection}</span>

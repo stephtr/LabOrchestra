@@ -23,10 +23,10 @@ export function usePath(): string {
 }
 
 /** The pages in the order of the navigation bar: going to a later one slides forward, to an earlier one back. All dashboards are one page. */
-const PAGES = ['/', '/procedures', '/devices'];
+const PAGES = ['/', '/procedures', '/devices', '/settings'];
 const pageIndex = (path: string) => Math.max(0, PAGES.findIndex((p) => p !== '/' && path.startsWith(p)));
 
-/** Goes to another page of the navigation bar (the dashboard, procedures, devices): the content slides in from the side where that page lies in the bar. */
+/** Goes to another page of the navigation bar (the dashboard, procedures, devices, settings): the content slides in from the side where that page lies in the bar. */
 export function navigatePage(path: string) {
 	const here = pageIndex(location.pathname);
 	const there = pageIndex(path);

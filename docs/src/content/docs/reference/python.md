@@ -178,7 +178,7 @@ lab.history(device: str, path: str, since: float = 0, until: float = 0, max_poin
 ```
 
 A numeric state field over time as [unix time, value] pairs, e.g. `history("pressure", "channels.1.pressure", since=time.time() - 86400)`.
-The server keeps one value per field per ten seconds (`history_interval_s`) for 30 days by default (`history_days`, set on the Devices page); every stored value is returned unless you give `max_points`, which averages a longer series down to that many points.
+The server keeps one value per field per ten seconds (`history_interval_s`) for 30 days by default (`history_days`, set in the dashboard under Settings, Data); every stored value is returned unless you give `max_points`, which averages a longer series down to that many points.
 A month of one field is about 260,000 pairs; more than 1,000,000 without `max_points` is an error that says so (give a shorter `since` or a `max_points`).
 
 ### `lab.add_note()`

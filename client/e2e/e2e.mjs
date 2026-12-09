@@ -302,6 +302,8 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await waitText('row-status-second_gauge', 'ready');
 	ok('device changed through the dialog');
 
+	await page.getByTestId('nav-settings').click();
+	await page.getByTestId('settings-tab-python').click();
 	await page.getByLabel('Secret name').fill('demo_key');
 	await page.getByLabel('Secret value').fill('hunter2');
 	await page.getByRole('button', { name: 'Save secret' }).click();
@@ -310,6 +312,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await page.getByTestId('secret-demo_key').getByRole('button', { name: 'Delete' }).click();
 	await page.getByTestId('secret-demo_key').waitFor({ state: 'detached' });
 	ok('secrets: set (value not shown) and deleted');
+	await page.getByTestId('nav-devices').click();
 
 	page.once('dialog', (d) => d.accept());
 	await rowMenu('second_gauge', 'remove-second_gauge');
@@ -379,6 +382,8 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await remoteDialog.waitFor({ state: 'detached' });
 	assert.equal(devicesFile().far_gauge.remote, true);
 	await waitText('row-status-far_gauge', 'waiting');
+	await page.getByTestId('nav-settings').click(); // the tokens are made in the settings (tab Access)
+	await page.getByTestId('settings-tab-access').click();
 	await page.getByTestId('token-label').fill('lab PC 2');
 	await page.getByTestId('token-create').click();
 	const command = await text('token-command');
@@ -392,12 +397,16 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await tokenRow.getByRole('button', { name: 'Revoke' }).click();
 	await tokenRow.waitFor({ state: 'detached' });
 	ok('remote worker: device without file, token shown once (hashed on disk), revoked');
+	await page.getByTestId('nav-devices').click();
 	page.once('dialog', (d) => d.accept());
 	await rowMenu('far_gauge', 'remove-far_gauge');
 	await page.getByTestId('row-far_gauge').waitFor({ state: 'detached' });
 
+	await page.getByTestId('nav-settings').click();
+	await page.getByTestId('settings-tab-python').click();
 	await page.getByTestId('environments').waitFor();
 	assert.ok(await page.getByTestId('env-cleanup').isVisible());
+	await page.getByTestId('nav-devices').click();
 	ok('environments are listed with their clean-up');
 
 	// the simulated oscilloscope: a C# driver, added through the dialog, shown with its own widget
@@ -567,7 +576,6 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await waitText('row-status-pressure', 'ready');
 	await page.waitForTimeout(500);
 	assert.equal(await page.getByRole('alert').count(), 0, 'the Devices page shows no error after the server came back');
-	assert.ok((await page.getByTestId('environments').textContent()).length > 0 && (await page.getByTestId('secrets').count()) === 1);
 	ok('devices page: survives a server restart without an error');
 	await page.getByTestId('nav-dashboard').click();
 
@@ -1515,7 +1523,8 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	ok('background services: own section, off the dashboards, a warning in the header when one fails');
 
 	// network access: the panel says what another computer needs, and the dashboard works over the encrypted address
-	await page.getByTestId('nav-devices').click();
+	await page.getByTestId('nav-settings').click();
+	await page.getByTestId('settings-tab-access').click();
 	assert.equal(await text('network-urls'), networkUrl);
 	const fingerprint = (await text('network-fingerprint')).trim();
 	assert.match(fingerprint, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
@@ -1535,9 +1544,10 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await elsewhere.context().close();
 	ok('network access: address, fingerprint and certificate for other computers; the dashboard works over https');
 
-	// the version is somewhere to be read: at the end of the Devices page and in the tooltip of the logo
+	// the version is somewhere to be read: on the About tab of the settings and in the tooltip of the logo
 	const wanted = (await import('node:fs')).readFileSync(new URL('../../server/Directory.Build.props', import.meta.url), 'utf8').match(/<Version>([^<]+)<\/Version>/)[1];
-	await page.getByTestId('nav-devices').click();
+	await page.getByTestId('nav-settings').click();
+	await page.getByTestId('settings-tab-about').click();
 	assert.equal(await text('version'), `LabOrchestra ${wanted}`);
 	assert.equal(await page.getByTestId('nav-logo').getAttribute('title'), `LabOrchestra ${wanted}: the first dashboard`);
 	// feedback: two links that open a page with the version filled in; nothing is sent from the dashboard
@@ -1568,7 +1578,8 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	ok('update notice: shown on every page with its notes as plain text, gone when taken back');
 
 	// AI access: off by default; one click sets up an AI client on this computer; a command for another computer; the server holds the line
-	await page.getByTestId('nav-devices').click();
+	await page.getByTestId('nav-settings').click();
+	await page.getByTestId('settings-tab-access').click();
 	const mcpCall = async (token, method = 'tools/list') => fetch(`${url}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method }) });
 	await page.getByTestId('ai-access').waitFor();
 	assert.equal(await page.getByTestId('ai-mode-off').getAttribute('aria-pressed'), 'true'); // nothing is open until it is switched on
@@ -1600,7 +1611,8 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('nav-logo').click(); // the logo leads to the first dashboard, from any page
 	await page.getByTestId('edit-toggle').waitFor();
 	assert.equal(new URL(page.url()).pathname, '/');
-	await page.getByTestId('nav-devices').click();
+	await page.getByTestId('nav-settings').click();
+	await page.getByTestId('settings-tab-data').click();
 	ok('AI access: off by default, set up on this computer with one click, a command for another computer, revoke');
 
 	await page.getByTestId('event-log').waitFor();
@@ -1638,6 +1650,21 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('event-log-save').click();
 	await page.waitForFunction(() => document.querySelector('[data-testid="event-log-save"]')?.disabled === true);
 	ok('event log: sizes of the event log and of the log files, the limit changed and kept');
+
+	// the settings page: tabs with an address of their own (a reload stays on the tab), the gear shows where we are, and the Devices page has only devices
+	await page.getByTestId('settings-tab-python').click();
+	assert.equal(new URL(page.url()).pathname, '/settings/python');
+	await page.reload();
+	await page.getByTestId('environments').waitFor();
+	assert.equal(await page.getByTestId('settings-tab-python').getAttribute('aria-selected'), 'true');
+	assert.equal(await page.getByTestId('nav-settings').getAttribute('aria-current'), 'page');
+	assert.equal(await page.getByTestId('nav-devices').getAttribute('aria-current'), null);
+	await page.goto(`${url}/settings/nothing`);
+	await page.getByTestId('recordings-folder').waitFor(); // an unknown tab is the first
+	await page.getByTestId('nav-devices').click();
+	await page.getByTestId('services').waitFor();
+	for (const id of ['recordings-folder', 'event-log', 'network-access', 'ai-access', 'secrets', 'environments']) assert.equal(await page.getByTestId(id).count(), 0, `${id} is a setting, not on the Devices page`);
+	ok('settings page: tabs with their own addresses, the gear marks the page, the Devices page has only devices and services');
 	await page.getByTestId('nav-dashboard').click();
 
 	// things that appear and go move: they pass sizes in between (the edit controls of the toolbar, the panel), and the pages slide
