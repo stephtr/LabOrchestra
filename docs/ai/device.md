@@ -60,7 +60,7 @@ class PowerMeter(Device):
 
 ## Serial port option
 
-For an option that names a serial port, add `option_choices = {"port": "serial_ports"}` to the class (a name of `RESERVED`, not an option). The dialog for adding the device then offers the serial ports of the server's computer in a drop-down with a Refresh button, and a text field when there are none (a simulated device needs no port). Keep `port: str = ""` as the option itself. The only list that exists is `serial_ports`.
+For an option that names a serial port, add `option_choices = {"port": "serial_ports"}` to the class (a name of `RESERVED`, not an option). The dialog for adding the device then offers the serial ports of the server's computer in a drop-down with a Refresh button, and a text field when there are none (a simulated device needs no port). Keep `port: str = ""` as the option itself. The only list that exists is `serial_ports`. A text option named `port`, `serial_port` or `com_port` gets that list by itself, so files written before `option_choices` existed need no change; `option_choices = {"port": None}` says that such an option is not a serial port (an `int` port is never one).
 
 ## Names you must not use
 
