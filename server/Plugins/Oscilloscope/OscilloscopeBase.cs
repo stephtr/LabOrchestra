@@ -14,7 +14,6 @@ public class OscilloscopeOptions
 	public int RingSamples { get; set; } = 1 << 22;
 	/// <summary>Samples per channel the recording may be behind by (power of two); the writer to disk must keep up.</summary>
 	public int RecordingRingSamples { get; set; } = 1 << 24;
-	public int MaxDisplayPoints { get; set; } = 2000;
 	public bool AutoStart { get; set; } = true;
 }
 
@@ -164,6 +163,9 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 
 	/// <summary>The number of channels the unit really has: the option <see cref="OscilloscopeOptions.ChannelCount"/> until a driver that can ask
 	/// the hardware says otherwise (<see cref="ResizeChannels"/>).</summary>
+	/// <summary>How many points a display frame has when the client does not ask for a number (<c>max_points</c> in the parameters of the stream).</summary>
+	private const int DefaultDisplayPoints = 2000;
+
 	protected int ChannelCount { get; private set; }
 
 	/// <summary>Sets the number of channels: the state, the rings and the per-channel bookkeeping. A driver calls this from
@@ -633,7 +635,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		var version = Interlocked.Read(ref _version);
 		if (version <= after || _dt == 0) return null;
 		var mode = parameters.TryGetValue("mode", out var m) && m is string given ? given : Read(s => s.DisplayMode);
-		var maxPoints = (int)Number(parameters, "max_points", Options.MaxDisplayPoints);
+		var maxPoints = (int)Number(parameters, "max_points", DefaultDisplayPoints);
 		var channels = Enumerable.Range(0, _active.Length).Where(c => _active[c]).ToList();
 		var columns = new List<float[]>();
 		double xMin, xMax, from = double.NegativeInfinity, to = double.PositiveInfinity;
