@@ -13,8 +13,6 @@ export default defineConfig({
 			description: 'Documentation of LabOrchestra: one control layer for the instruments of an experiment.',
 			logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg', replacesTitle: true },
 			favicon: '/favicon.svg',
-			// online, but not linked and not for search engines until the first public release: remove this line then
-			head: [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex' } }],
 			customCss: ['./src/styles/theme.css'],
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/stephtr/LabOrchestra' }],
 			editLink: { baseUrl: 'https://github.com/stephtr/LabOrchestra/edit/main/docs/' },
