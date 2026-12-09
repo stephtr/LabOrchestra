@@ -61,9 +61,10 @@ public sealed class FileOpener(Workspace workspace, IConfiguration config, ILogg
 		var editor = config["editor"];
 		// VS Code and its relatives open the whole workspace (so that the explorer, the git view and the debug configurations are there) with the file
 		// selected: `code <workspace> --goto <file>`. Any other editor gets the file.
-		if (!string.IsNullOrWhiteSpace(editor)) return (editor, IsVsCodeLike(editor) ? [Path.GetFullPath(workspace.Path), "--goto", full] : [full]);
-		var code = OperatingSystem.IsWindows() ? "code.cmd" : "code";
-		if (OnPath(code)) return (code, [Path.GetFullPath(workspace.Path), "--goto", full]);
+		if (!string.IsNullOrWhiteSpace(editor)) return (FindOnPath(editor) ?? editor, IsVsCodeLike(editor) ? [Path.GetFullPath(workspace.Path), "--goto", full] : [full]);
+		// the full path, not the name: a script such as code.cmd that is started by its bare name finds its own folder (%~dp0) in the working
+		// directory of the server (Windows: "...\versions\0.1.2\..\Code.exe could not be found", exit code 9009)
+		if (FindOnPath(OperatingSystem.IsWindows() ? "code.cmd" : "code") is { } code) return (code, [Path.GetFullPath(workspace.Path), "--goto", full]);
 		if (OperatingSystem.IsMacOS()) return ("open", [full]);
 		if (OperatingSystem.IsWindows()) return ("cmd", ["/c", "start", "", full]);
 		return ("xdg-open", [full]);
@@ -72,8 +73,16 @@ public sealed class FileOpener(Workspace workspace, IConfiguration config, ILogg
 	private static bool IsVsCodeLike(string editor) =>
 		Path.GetFileNameWithoutExtension(editor).ToLowerInvariant() is "code" or "code-insiders" or "codium" or "cursor" or "windsurf";
 
-	private static bool OnPath(string program) =>
-		(Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Any(d => d.Length > 0 && File.Exists(Path.Combine(d, program)));
+	/// <summary>The full path of a program on the PATH (on Windows also with the usual extensions), or null; a name with a folder is taken as it is.</summary>
+	private static string? FindOnPath(string program)
+	{
+		if (program.IndexOfAny(['/', '\\']) >= 0) return null;
+		var names = Path.HasExtension(program) || !OperatingSystem.IsWindows() ? [program] : new[] { program + ".exe", program + ".cmd", program + ".bat", program };
+		foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Where(d => d.Length > 0))
+			foreach (var name in names)
+				if (Path.Combine(directory.Trim('"'), name) is var candidate && File.Exists(candidate)) return candidate;
+		return null;
+	}
 }
 
 internal static class ProcessStartInfoExtensions
