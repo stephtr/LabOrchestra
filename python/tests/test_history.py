@@ -91,3 +91,35 @@ def test_recordings_have_a_unique_id(tmp_path):
             assert len(set(ids)) == 2 and all(len(i) == 32 for i in ids)
     finally:
         stop(server, log)
+
+
+def test_more_than_a_million_values_without_max_points_is_an_error_that_names_the_way_out(tmp_path):
+    import sqlite3
+
+    from helpers import stop_server
+    from laborchestra import RemoteError
+    from test_event_log_limit import SCHEMA
+
+    build_server()
+    workspace, data = tmp_path / "ws", tmp_path / "data"
+    workspace.mkdir()
+    data.mkdir()
+    (workspace / "devices.json").write_text(json.dumps({"version": 1, "devices": {}}))
+    now = time.time()
+    db = sqlite3.connect(data / "events.db")
+    db.executescript(SCHEMA)
+    db.executemany("INSERT INTO history (time, device, path, value) VALUES (?, 'big', 'x', 1.0)", ((now - 2_000_000 + i * 2, ) for i in range(1_000_001)))
+    db.executemany("INSERT INTO history (time, device, path, value) VALUES (?, 'ok', 'x', 1.0)", ((now - 100 + i, ) for i in range(50)))
+    db.commit()
+    db.close()
+    url = f"http://127.0.0.1:{free_port()}"
+    process, log = launch(workspace, data, url, env={"LABORCHESTRA_EVENT_LOG_MAX_MB": "0"})  # no size limit: the test data must stay
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            with pytest.raises(RemoteError, match="more than 1,000,000 points.*max_points"):
+                lab.history("big", "x")
+            assert len(lab.history("big", "x", max_points=100)) == 100  # asked for: averaged, not refused
+            assert len(lab.history("big", "x", since=now - 100)) == 51  # a shorter range is fine
+            assert len(lab.history("ok", "x")) == 50
+    finally:
+        stop_server(process, log, workspace, url)

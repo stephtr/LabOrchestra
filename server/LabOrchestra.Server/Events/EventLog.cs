@@ -337,7 +337,9 @@ public sealed class EventLog : IHostedService, IDisposable
 		return rows;
 	}
 
-	/// <summary>The history of one field as [time, value] pairs, at most <paramref name="maxPoints"/>: buckets of equal length, each giving its mean.</summary>
+	public const int MostUnthinnedPoints = 1_000_000;
+
+	/// <summary>The history of one field as [time, value] pairs, at most <paramref name="maxPoints"/> (0: every value, up to <see cref="MostUnthinnedPoints"/>; more is an <see cref="ArgumentException"/>): buckets of equal length, each giving its mean.</summary>
 	public List<double[]> History(string device, string path, double since, double until, int maxPoints)
 	{
 		Flush();
@@ -347,7 +349,13 @@ public sealed class EventLog : IHostedService, IDisposable
 		Bind(command, ("$d", device), ("$p", path), ("$s", since), ("$u", until <= 0 ? double.MaxValue : until));
 		var points = new List<double[]>();
 		using (var reader = command.ExecuteReader())
-			while (reader.Read()) points.Add([reader.GetDouble(0), reader.GetDouble(1)]);
+			while (reader.Read())
+			{
+				points.Add([reader.GetDouble(0), reader.GetDouble(1)]);
+				// no max_points: every value, but not without end. Said as an error, not by thinning quietly (a script expects the real values).
+				if (maxPoints <= 0 && points.Count > MostUnthinnedPoints)
+					throw new ArgumentException($"That is more than {MostUnthinnedPoints.ToString("N0", CultureInfo.InvariantCulture)} points: give a shorter range (since / until) or max_points, which averages the series down to that many points.");
+			}
 		if (maxPoints <= 0 || points.Count <= maxPoints) return points;
 		var size = (double)points.Count / maxPoints;
 		return Enumerable.Range(0, maxPoints).Select(i =>
