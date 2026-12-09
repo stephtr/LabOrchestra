@@ -103,7 +103,7 @@ builder.Services.AddSingleton<ViewStore>(sp => new ViewStore(workspace.Path, dat
 builder.Services.AddSingleton(new ServerInfo(workerUrl));
 builder.Services.AddSingleton(sp => new EnvironmentManager(config, dataDir, sp.GetRequiredService<LogStore>(), sp.GetRequiredService<ILogger<EnvironmentManager>>()));
 builder.Services.AddSingleton<EventBus>();
-builder.Services.AddSingleton(sp => new EventLog(dataDir, sp.GetRequiredService<EventBus>(), double.Parse(config["history_interval_s"] ?? "10", System.Globalization.CultureInfo.InvariantCulture), sp.GetRequiredService<ILogger<EventLog>>(), (long)(double.Parse(config["event_log_max_mb"] ?? "2048", System.Globalization.CultureInfo.InvariantCulture) * 1_000_000)));
+builder.Services.AddSingleton(sp => new EventLog(dataDir, sp.GetRequiredService<EventBus>(), double.Parse(config["history_interval_s"] ?? "10", System.Globalization.CultureInfo.InvariantCulture), sp.GetRequiredService<ILogger<EventLog>>(), (long)(double.Parse(config["event_log_max_mb"] ?? "1024", System.Globalization.CultureInfo.InvariantCulture) * 1_000_000)));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EventLog>());
 builder.Services.AddSingleton<StreamManager>();
 builder.Services.AddSingleton<LabOrchestra.Server.Events.ServerEvents>();
