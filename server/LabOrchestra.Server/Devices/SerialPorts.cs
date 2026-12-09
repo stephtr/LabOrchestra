@@ -1,4 +1,5 @@
 using LabOrchestra.Sdk;
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace LabOrchestra.Server.Devices;
@@ -22,6 +23,7 @@ public static class SerialPorts
 		return found;
 	}
 
+	[SupportedOSPlatform("windows")]
 	private static IEnumerable<Choice> OnWindows()
 	{
 		using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DEVICEMAP\SERIALCOMM");
