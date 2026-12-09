@@ -61,27 +61,37 @@ function buildConfig(schema: Schema, values: Record<string, OptionValue>, kept: 
 
 /** An option the driver offers a list for (the connected units): a drop-down with a button that looks again. A value that is set but not in
  *  the list (the unit is in use by the running device, or unplugged) stays selectable. Typing is not needed, but an empty choice means the default. */
-function ChoiceSelect({ driver, param, inputId, value, onChange }: { driver: string; param: Param; inputId: string; value: OptionValue; onChange: (v: OptionValue) => void }) {
+function ChoiceSelect({ driver, param, inputId, value, onChange }: { driver: string | null; param: Param; inputId: string; value: OptionValue; onChange: (v: OptionValue) => void }) {
 	const [found, setFound] = useState<{ value: string; label: string }[] | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	const look = () => {
 		setFound(null);
 		setProblem(null);
-		api.listChoices(driver, param.name).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
+		(param.choices === 'serial_ports' ? api.listSerialPorts() : api.listChoices(driver!, param.name)).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
 	};
 	useEffect(look, [driver, param.name]); // eslint-disable-line react-hooks/exhaustive-deps
 	const listed = found ?? [];
+	const ports = param.choices === 'serial_ports';
+	if (ports && found !== null && listed.length === 0 && !problem)
+		return ( // no port to choose from (none plugged in, or a simulated device): the name can be typed
+			<div className="flex flex-col gap-1">
+				<div className="flex gap-1.5">
+					<Input id={inputId} data-testid={`choice-${param.name}`} className="min-w-0 flex-1" placeholder='no serial port found; type one, e.g. "COM3"' value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
+					<Button type="button" data-testid={`choice-refresh-${param.name}`} onClick={look} title="Look again">Refresh</Button>
+				</div>
+			</div>
+		);
 	return (
 		<div className="flex flex-col gap-1">
 			<div className="flex gap-1.5">
 				<Select id={inputId} data-testid={`choice-${param.name}`} className="min-w-0 flex-1" value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })}>
-					<option value="">{found === null ? 'looking…' : param.required ? 'choose…' : 'the first one found'}</option>
+					<option value="">{found === null ? 'looking…' : param.required || ports ? 'choose…' : 'the first one found'}</option>
 					{value.text && !listed.some((c) => c.value === value.text) && <option value={value.text}>{value.text} (not found now)</option>}
 					{listed.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
 				</Select>
 				<Button type="button" data-testid={`choice-refresh-${param.name}`} onClick={look} title="Look again">Refresh</Button>
 			</div>
-			{problem ? <p className="text-xs text-warn">{problem}</p> : found !== null && listed.length === 0 && <p className="text-xs text-faint">Nothing found. A unit that another program or a running device has open is not listed.</p>}
+			{problem ? <p className="text-xs text-warn">{problem}</p> : !ports && found !== null && listed.length === 0 && <p className="text-xs text-faint">Nothing found. A unit that another program or a running device has open is not listed.</p>}
 		</div>
 	);
 }
@@ -114,7 +124,7 @@ function OptionField({ param, driver, value, secrets, onChange }: { param: Param
 					<option value="">choose a secret…</option>
 					{secrets.map((s) => <option key={s}>{s}</option>)}
 				</Select>
-			) : param.choices && driver ? (
+			) : param.choices && (driver || param.choices === 'serial_ports') ? (
 				<ChoiceSelect driver={driver} param={param} inputId={inputId} value={value} onChange={onChange} />
 			) : (
 				<Input id={inputId} type={param.type === 'int' || param.type === 'float' ? 'number' : 'text'} step="any" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />

@@ -58,6 +58,10 @@ class PowerMeter(Device):
 - **Dependencies** go into a PEP 723 header at the top of the file (`# /// script` ... `dependencies = ["pyserial"]` ... `# ///`).
 - **Profiles** (skill `laborchestra-profiles` has the state and actions of each): if the instrument is a pressure gauge, stage, generator, pump or polarimeter, set `profiles = [PressureSensor]` (from `laborchestra.profiles`). The state then has the profile's shape and the dashboard offers the matching widgets. The shape is a typed dict in the installed package: `python -c "import laborchestra.profiles.standard as s; print(s.__file__)"`, or the profiles reference of the documentation. For a pressure gauge: `state = {"channels": [{"pressure": 1e-7, "status": "ok"}]}` (mbar; `None` plus a `status` such as `"error"` when there is no reading). A state that does not fit is logged as an error (it shows in `get_problems`), the device keeps running. Extra fields and actions are fine. A multi-channel device has a `channels` list of dicts; channel names are added by the server, never by the driver (they show as `Channel 0`, `Channel 1` until the person names them with `"channel_names": ["Chamber", "Fore vacuum"]` under `config` in `devices.json`; suggest it, do not put names into the driver).
 
+## Serial port option
+
+For an option that names a serial port, add `option_choices = {"port": "serial_ports"}` to the class (a name of `RESERVED`, not an option). The dialog for adding the device then offers the serial ports of the server's computer in a drop-down with a Refresh button, and a text field when there are none (a simulated device needs no port). Keep `port: str = ""` as the option itself. The only list that exists is `serial_ports`.
+
 ## Names you must not use
 
 `id`, `lock` and the names the framework keeps with an underscore (`_stop`, `_lab`) belong to LabOrchestra: assigning one raises an error that names it (and do not replace `self.log`). Give your own attributes a word of your driver (`_serial_port`, `_stop_flags`, `_move_done`).

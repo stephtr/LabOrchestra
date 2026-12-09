@@ -434,6 +434,15 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await rowMenu('picked_unit', 'remove-picked_unit');
 	await page.getByTestId('row-picked_unit').waitFor({ state: 'detached' });
 	ok('device dialog: an option picked from the units the driver finds');
+	// the serial port of a serial driver: a list of the ports of this computer, or a text field to type one when there is none
+	await page.getByTestId('add-device').click();
+	await dialog.getByTestId('field-device').selectOption('file:shipped:elliptec');
+	await dialog.getByTestId('choice-port').waitFor();
+	assert.ok(['select', 'input'].includes(await dialog.getByTestId('choice-port').evaluate((el) => el.tagName.toLowerCase())));
+	await dialog.getByTestId('choice-refresh-port').waitFor();
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await dialog.waitFor({ state: 'detached' });
+	ok('device dialog: the serial port is picked from the ports of the computer');
 	await page.getByTestId('nav-dashboard').click();
 	const canvas = page.getByTestId('osc-canvas');
 	await canvas.waitFor();

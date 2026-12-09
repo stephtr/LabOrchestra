@@ -26,6 +26,7 @@ class PfeifferPressure(Device):
     profiles = [PressureSensor]
 
     port: str = ""  # e.g. "COM4"; not needed when simulating
+    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
     simulate = False  # no hardware: pressures that drift and wiggle
     channel_count = 2  # with `simulate`: how many gauges; with hardware the controller says
     silence_s = 5.0  # no line for this long: the controller is started again

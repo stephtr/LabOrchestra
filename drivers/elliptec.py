@@ -73,6 +73,7 @@ class Elliptec(Device):
     profiles = [Positioner]
 
     port: str = ""  # e.g. "COM3"; not needed when simulating
+    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
     channels = [{"type": "rotation", "address": "0"}]  # one entry per stage, in the order of the channels below
     simulate = False  # no hardware: the stages move instantly
     poll_seconds = 20.0  # how often the actual positions are read; the bus times out when it is asked too often

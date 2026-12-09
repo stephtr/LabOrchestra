@@ -355,6 +355,12 @@ public sealed class ControlHub(
 		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
 	}
 
+	/// <summary>The serial ports of the server's computer (value and label), for options that are picked from them.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("list_serial_ports")]
+	public Task<List<Dictionary<string, string>>> ListSerialPorts() =>
+		Task.Run(() => Devices.SerialPorts.Find().Select(c => new Dictionary<string, string> { ["value"] = c.Value, ["label"] = c.Label }).ToList());
+
 	/// <summary>Looks inside a package (builds its environment the first time, which can take a while): the devices and widgets it offers, and the
 	/// options and actions of the chosen device.</summary>
 	[Authorize(Roles = Roles.Client)]

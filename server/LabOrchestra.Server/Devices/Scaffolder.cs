@@ -14,7 +14,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 	private static readonly Dictionary<string, string> ConnectionOptions = new()
 	{
 		["none"] = "",
-		["serial"] = "    port: str = \"\"  # serial port, e.g. \"COM3\" or \"/dev/ttyUSB0\"\n    baudrate: int = 9600\n",
+		["serial"] = "    port: str = \"\"  # serial port, e.g. \"COM3\" or \"/dev/ttyUSB0\"\n    option_choices = {\"port\": \"serial_ports\"}  # the dialog for adding the device offers the serial ports\n    baudrate: int = 9600\n",
 		["tcp"] = "    host: str = \"\"  # address of the instrument\n    tcp_port: int = 5025\n",
 		["visa"] = "    resource: str = \"\"  # VISA resource name, e.g. \"TCPIP0::192.168.0.10::INSTR\"\n",
 	};

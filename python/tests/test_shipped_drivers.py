@@ -22,6 +22,10 @@ def test_shipped_python_drivers_are_listed_used_in_place_and_copied_on_request(t
             assert plugins and all(p["builtin"] for p in plugins)  # the server's own plugins/ folder: shown as "come with LabOrchestra", not as the lab's plugins
             schema = call("describe_device_file", "shipped:elliptec")
             assert schema.get("class") == "Elliptec" or schema.get("name") == "Elliptec" or "Elliptec" in str(schema)
+            options = {o["name"]: o for o in schema["config"]}
+            assert options["port"]["choices"] == "serial_ports" and "choices" not in options["poll_seconds"]  # the dialog offers the serial ports for "port"
+            ports = call("list_serial_ports")
+            assert isinstance(ports, list) and all(set(p) == {"value", "label"} for p in ports)
             call("add_device", "stages", {"file": "shipped:elliptec", "config": {"simulate": True}})
             assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"]["file"] == "shipped:elliptec"
             assert not (workspace / "devices").exists()  # nothing was copied

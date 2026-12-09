@@ -12,7 +12,8 @@ from typing import Any, Callable
 from .errors import SchemaError
 
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
-RESERVED = frozenset({"state", "persist", "id", "lab", "log", "running", "lock", "widget", "profiles", "units", "kind", "channel_names"})
+RESERVED = frozenset({"state", "persist", "id", "lab", "log", "running", "lock", "widget", "profiles", "units", "kind", "channel_names", "option_choices"})
+CHOICE_KINDS = frozenset({"serial_ports"})
 MISSING = object()
 
 
@@ -64,20 +65,26 @@ def config_options(cls: type, base: type) -> list[dict]:
             if callable(value) or isinstance(value, (property, classmethod, staticmethod)):
                 continue
             defaults[name] = value
+    # an option may be picked from a list the server makes when the device is added: option_choices = {"port": "serial_ports"}
+    choices = dict(getattr(cls, "option_choices", None) or {})
+    for name, kind in choices.items():
+        if kind not in CHOICE_KINDS:
+            raise SchemaError(f"option_choices['{name}'] is '{kind}'; the lists that exist are: {', '.join(sorted(CHOICE_KINDS))}")
     options = []
     for name in {**annotations, **defaults}:
         if name.startswith("_") or name in RESERVED:
             continue
         default = defaults.get(name, MISSING)
         check_name(name, "Option")
-        options.append(
-            {
-                "name": name,
-                "type": base_type(annotations.get(name, MISSING), default),
-                "default": None if default is MISSING else _json_default(default),
-                "required": default is MISSING,
-            }
-        )
+        option = {
+            "name": name,
+            "type": base_type(annotations.get(name, MISSING), default),
+            "default": None if default is MISSING else _json_default(default),
+            "required": default is MISSING,
+        }
+        if name in choices:
+            option["choices"] = choices[name]
+        options.append(option)
     # a device with channels can name them (the framework puts the names into the state, see Device.channel_names): no driver has to say so
     state = getattr(cls, "state", None)
     if isinstance(state, dict) and "channels" in state and getattr(cls, "kind", "device") != "service" and not any(o["name"] == "channel_names" for o in options):
