@@ -15,6 +15,10 @@ public static class ProfileCheck
 		return File.Exists(file) ? JsonDocument.Parse(File.ReadAllText(file)).RootElement.GetProperty("profiles").Clone() : default;
 	});
 
+	/// <summary>The state description of a profile (field -> {type, nullable, items, fields}), for the generated types; null when unknown.</summary>
+	public static JsonElement? StateOf(string profile) =>
+		Profiles.Value.ValueKind == JsonValueKind.Object && Profiles.Value.TryGetProperty(profile, out var p) && p.TryGetProperty("state", out var state) ? state : null;
+
 	/// <summary>Problems of a device's state (already in wire form, snake_case) and actions against its profiles; empty when it conforms.</summary>
 	public static List<string> Check(IEnumerable<ProfileAttribute> claimed, IDictionary<string, object?> state, IEnumerable<string> actionNames, Func<string, IReadOnlyList<string>> parameterNames)
 	{

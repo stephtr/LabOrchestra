@@ -218,7 +218,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await page.getByTestId('device-pressure').getByText('Log', { exact: true }).click();
 	const logs = page.getByTestId('logs-device:pressure');
 	await logs.getByText('Demo gauge ready').waitFor();
-	await logs.getByText(/Action set_pressure failed: ValueError/).waitFor();
+	await logs.getByText(/Action set_pressure refused: There is no channel 9/).waitFor();
 	ok('log of the device is shown, live');
 
 	assert.equal(script("print(lab.pressure.state['channels'][0]['pressure'])"), '0.0123');

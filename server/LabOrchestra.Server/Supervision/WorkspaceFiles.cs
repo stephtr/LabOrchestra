@@ -48,16 +48,19 @@ public sealed class WorkspaceFiles(Workspace workspace, VsCodeSetup vsCode, AiDo
 		try
 		{
 			await Task.Delay(TimeSpan.FromSeconds(5), stop);
+			var sample = false;
 			while (!stop.IsCancellationRequested)
 			{
 				if (Directory.Exists(workspace.Path))
 				{
-					try { if (improvements.Write()) log.LogInformation("The list of improvements for the lab's device files was updated: {File}", Improvements.RelativePath); }
-					catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning("The list of improvements was not written: {Reason}", e.Message); }
+					if (!sample)
+						try { if (improvements.Write()) log.LogInformation("The list of improvements for the lab's device files was updated: {File}", Improvements.RelativePath); }
+						catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning("The list of improvements was not written: {Reason}", e.Message); }
 					TryStubs();
 				}
-				await _started.WaitAsync(stop);
-				await Task.Delay(TimeSpan.FromSeconds(2), stop); // devices start in a burst
+				// a minute without a device starting: look at the states again, so the types learn what values a field takes (None now and then)
+				sample = !await _started.WaitAsync(TimeSpan.FromMinutes(1), stop);
+				if (!sample) await Task.Delay(TimeSpan.FromSeconds(2), stop); // devices start in a burst
 			}
 		}
 		catch (OperationCanceledException) { }

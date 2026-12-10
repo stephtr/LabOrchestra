@@ -120,11 +120,11 @@ def test_logs_of_devices_and_server(lab):
 
     with pytest.raises(RemoteError):
         lab.pressure.set_pressure(7, 1.0)
-    failed = wait_for(
-        lambda: [e for e in lab.pressure.logs(level="WARNING") if "no channel 7" in (e["traceback"] or "")],
-        message="warning with the traceback in the log",
+    refused = wait_for(  # a value the action refuses itself: one line, no traceback (a bug deeper down keeps its warning with traceback)
+        lambda: [e for e in lab.pressure.logs() if "Action set_pressure refused" in e["message"] and "no channel 7" in e["message"]],
+        message="the refusal in the log",
     )
-    assert "Action set_pressure failed: ValueError" in failed[-1]["message"]
+    assert refused[-1]["level"] == "INFO" and not refused[-1]["traceback"]
 
     last = lab.pressure.logs()[-1]["seq"]
     assert lab.pressure.logs(since=last) == []  # following the log

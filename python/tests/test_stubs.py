@@ -29,6 +29,23 @@ async def typed(lab: "ProcedureLab", pressure: float = 1e-3, channel: int = 0):
 '''
 
 
+CRYO = '''from laborchestra import Device, action
+
+
+class Cryo(Device):
+    persist = ["setpoint"]
+    state = {"setpoint": 4.5, "inputs": [{"temperature": 4.2, "status": "ok"}], "heater_power": 0.5, "faults": 0}
+
+    @action
+    def set_setpoint(self, kelvin: float):
+        self.state["setpoint"] = kelvin
+
+    @action
+    def lose_heater(self):
+        self.state["heater_power"] = None
+'''
+
+
 def load_stub(path) -> types.ModuleType:
     """The stub is plain Python as well (inner types first): run it, so that its classes can be looked at."""
     module = types.ModuleType("laborchestra_lab")
@@ -43,9 +60,11 @@ def test_the_types_of_the_devices_are_written_for_editors(tmp_path):
         (workspace / folder).mkdir(parents=True)
     shutil.copy(DEVICES / "demo_pressure.py", workspace / "devices" / "demo_pressure.py")
     (workspace / "procedures" / "typed.py").write_text(PROCEDURE)
+    (workspace / "devices" / "cryo.py").write_text(CRYO)
     (workspace / "devices.json").write_text(json.dumps({"devices": {
         "gauge": {"file": "devices/demo_pressure.py"},
         "counter": {"driver": "demo_counter", "config": {"tick_seconds": 0.1}},
+        "cryo": {"file": "devices/cryo.py"},
         "logs": {"file": "devices/demo_pressure.py"},  # a name of the lab itself: only lab.device("logs") reaches it
     }}))
     url = f"http://127.0.0.1:{free_port()}"
@@ -76,8 +95,27 @@ def test_the_types_of_the_devices_are_written_for_editors(tmp_path):
             state = typing.get_type_hints(module.GaugeState)
             assert set(state) == {"simulated", "process_id", "channels"} and state["simulated"] is bool
             channel = typing.get_args(state["channels"])[0]
-            assert typing.get_type_hints(channel) == {"pressure": float, "status": str, "name": str}  # the channel's name is part of what leaves the worker
+            # the profile says what a field may be: an invalid pressure is None, even if every reading so far was valid
+            assert typing.get_type_hints(channel) == {"pressure": float | None, "status": str, "name": str}  # the channel's name is part of what leaves the worker
             assert "set_channel" in vars(module.CounterDevice) and "increment" in vars(module.CounterProcedureDevice)
+
+            # without a profile: a number beside a status may be None (the device contract's rule for an invalid reading); the rest is as seen
+            lab.cryo.wait_ready(60)
+            wait_for(lambda: "class CryoDevice" in stub.read_text(), 30, "the cryo's types")
+            cryo = typing.get_type_hints(load_stub(stub).CryoState)
+            assert typing.get_type_hints(typing.get_args(cryo["inputs"])[0])["temperature"] == float | None
+            assert cryo["heater_power"] is float and cryo["faults"] is int and cryo["setpoint"] is float
+            # a value seen later is remembered: heater_power was None once, so it is typed as such
+            lab.cryo.lose_heater()
+            lab.restart_device("gauge")  # a device that starts makes the types be written again (and every minute)
+            wait_for(lambda: typing.get_type_hints(load_stub(stub).CryoState)["heater_power"] == float | None, 30, "None was seen")
+            # a remembered float stays a float after a restart (the settings file wrote 20.0 as 20, which came back as an int)
+            lab.cryo.set_setpoint(20)
+            wait_for(lambda: (data / "settings" / "cryo.json").exists() and "20.0" in (data / "settings" / "cryo.json").read_text(), 10, "saved")
+            lab.restart_device("cryo")
+            wait_for(lambda: lab.cryo.status == "ready" and lab.cryo.state.get("heater_power") == 0.5, 30, "cryo again")
+            assert lab.cryo.state["setpoint"] == 20 and isinstance(lab.cryo.state["setpoint"], float)
+            lab.gauge.wait_ready(60)
 
             # a procedure that names the lab's type from the stub still has its form, and runs
             [described] = [p for p in lab.list_procedures() if p["name"] == "typed"]
@@ -101,7 +139,7 @@ def test_the_types_of_the_devices_are_written_for_editors(tmp_path):
                     (workspace / "widgets" / "check.ts").write_text("import { useDevice } from '@laborchestra/widget';\n" + code)
                     return subprocess.run([str(TSC), "-p", str(workspace / "widgets" / "tsconfig.json")], capture_output=True, text=True)
 
-                good = tsc("const d = useDevice('gauge');\nconst p: number | undefined = d?.state.channels[0].pressure;\n"
+                good = tsc("const d = useDevice('gauge');\nconst p: number | null | undefined = d?.state.channels[0].pressure;\n"
                            "d?.action('set_pressure', 0, 1e-3);\nconst other = useDevice('not_typed');\nconst x: unknown = other?.state.anything;\n")
                 assert good.returncode == 0, good.stdout + good.stderr
                 for wrong in ("useDevice('gauge')?.state.chanels;", "useDevice('gauge')?.action('set_presure', 0, 1);",
