@@ -2,7 +2,8 @@ using System.Globalization;
 
 namespace LabOrchestra.Plugins.GenTL.GenApi;
 
-/// <summary>The formulas of GenICam's SwissKnife and Converter nodes: C-like expressions on numbers (<c>(A + B) * 2 ** 3</c>, <c>X &gt; 0 ? X : -X</c>, <c>SQRT(X)</c>),
+/// <summary>The formulas of GenICam's SwissKnife and Converter nodes: C-like expressions on numbers (<c>(A + B) * 2 ** 3</c>, <c>X &gt; 0 ? X : -X</c>, <c>SQRT(X)</c>;
+/// equality is <c>=</c> as in the standard, <c>==</c> is taken too),
 /// with variables that are resolved by name. Integers and floats are one type here (double), which holds every 53 bit integer exactly; bit operations work on 64 bit integers.</summary>
 internal sealed class Formula
 {
@@ -62,7 +63,7 @@ internal sealed class Formula
 		var v = Relational();
 		while (true)
 		{
-			if (Take("==")) v = v == Relational() ? 1 : 0;
+			if (Take("==") || TakeSingle('=')) v = v == Relational() ? 1 : 0; // GenICam writes equality as '=' (SEQMODE=1), C as '=='
 			else if (Take("!=") || Take("<>")) v = v != Relational() ? 1 : 0;
 			else return v;
 		}

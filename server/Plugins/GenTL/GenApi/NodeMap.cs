@@ -71,6 +71,19 @@ public sealed class NodeMap
 		}
 	}
 
+	/// <summary>The formulas of the description that cannot be read (a syntax this engine does not know), as "node: problem"; each is evaluated once with every
+	/// variable 1, nothing is read from the camera. A node with such a formula fails only when it is used, so this lists them all at once.</summary>
+	public List<string> FormulaProblems()
+	{
+		var problems = new List<string>();
+		foreach (var (name, node) in _nodes)
+			foreach (var formula in node.Elements().Where(c => c.Name.LocalName is "Formula" or "FormulaTo" or "FormulaFrom"))
+				try { Formula.Evaluate(formula.Value.Trim(), _ => 1); }
+				catch (FormatException e) { problems.Add($"{name}: {e.Message}"); }
+				catch (Exception) { } // a value problem (an unknown function argument count, ...) is not a syntax problem
+		return problems;
+	}
+
 	public bool Has(string name) => _nodes.TryGetValue(name, out var e) && ValueKinds.Contains(e.Name.LocalName);
 
 	// --- reading --------------------------------------------------------------------------------------------------------

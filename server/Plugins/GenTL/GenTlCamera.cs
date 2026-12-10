@@ -43,6 +43,8 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 		_map = new NodeMap(_source.Xml, _source.Port);
 		var map = _map;
 		Log.LogInformation("Opened the camera {Camera}: {Model}", _source.Description, map.Has("DeviceModelName") ? map.Get("DeviceModelName") : "?");
+		if (map.FormulaProblems() is { Count: > 0 } problems)
+			Log.LogWarning("{Count} formulas of the camera's description cannot be read (their features fail when used):\n{Problems}", problems.Count, string.Join("\n", problems.Take(50)));
 		if (map.Has("ExposureAuto")) TrySet("ExposureAuto", "Off");
 		ChoosePixelFormat();
 		// the whole sensor
