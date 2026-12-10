@@ -9,6 +9,10 @@ public sealed class DeviceEntry
 	public required string Id { get; init; }
 	public string Status { get; set; } = "starting";
 	public string? Error { get; set; }
+	/// <summary>The latest error or offline reason, kept while the device starts again (its status is "starting" then, without an error), so that it can still be
+	/// read and copied; gone when the device is ready or stopped.</summary>
+	public string? LastError { get; set; }
+	public DateTimeOffset? LastErrorAt { get; set; }
 	public object? Schema { get; set; }
 	public Dictionary<string, object?>? State { get; set; }
 	/// <summary>Counts every change of the state, so that clients notice a patch they missed.</summary>
@@ -74,6 +78,8 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		Mutate(id, false, e =>
 		{
 			e.Status = status; e.Error = error; e.ActionFailures = 0; e.DegradedBy = null;
+			if (status is "error" or "offline" && error is not null) (e.LastError, e.LastErrorAt) = (error, DateTimeOffset.UtcNow);
+			else if (status == "stopped") (e.LastError, e.LastErrorAt) = (null, null);
 			if (!IsUp(status)) (e.ConnectionId, e.LocalCall, e.Streams, e.LocalDevice, e.LocalFlush) = (null, null, null, null, null); // a device of a plugin must not be kept in memory by this
 			return true;
 		});
@@ -106,6 +112,7 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		{
 			if (e.ConnectionId != connectionId || !(IsUp(e.Status) || e.Status == "offline")) return false;
 			e.Status = "offline"; e.Error = reason; e.DegradedBy = null; e.ActionFailures = 0;
+			(e.LastError, e.LastErrorAt) = (reason, DateTimeOffset.UtcNow);
 			return true;
 		});
 
@@ -114,7 +121,7 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		Mutate(id, false, e =>
 		{
 			if (e.ConnectionId != connectionId || e.Status != "offline") return false;
-			(e.Status, e.Error) = ("ready", null);
+			(e.Status, e.Error, e.LastError, e.LastErrorAt) = ("ready", null, null, null);
 			return true;
 		});
 
@@ -138,6 +145,7 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		Mutate(id, false, e =>
 		{
 			e.Status = "ready"; e.Error = null; e.DegradedBy = null; e.ActionFailures = 0; e.ConnectionId = connectionId; e.Schema = schema; e.State = state;
+			(e.LastError, e.LastErrorAt) = (null, null);
 			e.Revision++; e.Registrations++;
 			return true;
 		}, replaced: true);
@@ -250,6 +258,8 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 	{
 		["status"] = e.Status,
 		["error"] = e.Error,
+		["last_error"] = e.LastError,
+		["last_error_at"] = e.LastErrorAt?.ToString("o"),
 		["schema"] = e.Schema,
 		["state"] = e.State,
 		["revision"] = e.Revision,

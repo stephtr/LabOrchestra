@@ -98,7 +98,8 @@ internal sealed unsafe class GenTlProducer
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, byte*, IntPtr*, int> _devOpenDataStream;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, long, byte*, nuint*, int> _gcReadPort, _gcWritePort;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, byte*, nuint*, int> _gcGetPortUrl;
-	private readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, IntPtr*, int> _dsAnnounceBuffer;
+	// DSAnnounceBuffer(hDataStream, pBuffer, iSize, pPrivate, phBuffer): five arguments (the fourth was missing, so the handle went nowhere and stayed 0)
+	private readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, nuint, IntPtr, IntPtr*, int> _dsAnnounceBuffer;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int> _dsQueueBuffer;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, int, ulong, int> _dsStartAcquisition;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, int, int> _dsStopAcquisition, _dsFlushQueue;
@@ -137,7 +138,7 @@ internal sealed unsafe class GenTlProducer
 		_gcReadPort = (delegate* unmanaged[Cdecl]<IntPtr, long, byte*, nuint*, int>)Export("GCReadPort");
 		_gcWritePort = (delegate* unmanaged[Cdecl]<IntPtr, long, byte*, nuint*, int>)Export("GCWritePort");
 		_gcGetPortUrl = (delegate* unmanaged[Cdecl]<IntPtr, byte*, nuint*, int>)Export("GCGetPortURL");
-		_dsAnnounceBuffer = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, IntPtr*, int>)Export("DSAnnounceBuffer");
+		_dsAnnounceBuffer = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, nuint, IntPtr, IntPtr*, int>)Export("DSAnnounceBuffer");
 		_dsQueueBuffer = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int>)Export("DSQueueBuffer");
 		_dsStartAcquisition = (delegate* unmanaged[Cdecl]<IntPtr, int, ulong, int>)Export("DSStartAcquisition");
 		_dsStopAcquisition = (delegate* unmanaged[Cdecl]<IntPtr, int, int>)Export("DSStopAcquisition");
@@ -330,21 +331,31 @@ internal sealed unsafe class GenTlProducer
 		public Stream(GenTlProducer producer, IntPtr stream, long payload, int count)
 		{
 			(_p, _stream) = (producer, stream);
-			IntPtr hEvent;
-			producer.Check(producer._gcRegisterEvent(stream, 1 /* new buffer */, &hEvent));
-			_event = hEvent;
-			for (var i = 0; i < count; i++)
+			try
 			{
-				var memory = (IntPtr)NativeMemory.AlignedAlloc((nuint)payload, 4096);
-				IntPtr handle;
-				producer.Check(producer._dsAnnounceBuffer(stream, memory, (IntPtr)payload, &handle));
-				_buffers.Add((handle, memory));
-				producer.Check(producer._dsQueueBuffer(stream, handle));
+				IntPtr hEvent;
+				producer.Check(producer._gcRegisterEvent(stream, 1 /* EVENT_NEW_BUFFER */, &hEvent));
+				_event = hEvent;
+				for (var i = 0; i < count; i++)
+				{
+					var memory = (IntPtr)NativeMemory.AlignedAlloc((nuint)payload, 4096);
+					IntPtr handle;
+					var code = producer._dsAnnounceBuffer(stream, memory, (nuint)payload, IntPtr.Zero, &handle);
+					if (code != Success) { NativeMemory.AlignedFree((void*)memory); producer.Check(code); }
+					_buffers.Add((handle, memory));
+					producer.Check(producer._dsQueueBuffer(stream, handle));
+				}
+			}
+			catch
+			{
+				// a stream left open refuses the next attempt ("resource in use")
+				Dispose();
+				throw;
 			}
 		}
 
 		public void Start() => _p.Check(_p._dsStartAcquisition(_stream, 0, ulong.MaxValue));
-		public void Stop() { _p._dsStopAcquisition(_stream, 0); _p._dsFlushQueue(_stream, 3 /* all to input, discard */); }
+		public void Stop() { _p._dsStopAcquisition(_stream, 0 /* ACQ_STOP_FLAGS_DEFAULT */); _p._dsFlushQueue(_stream, 4 /* ACQ_QUEUE_ALL_DISCARD */); }
 
 		public GenTlBuffer? Wait(int milliseconds)
 		{
@@ -365,10 +376,17 @@ internal sealed unsafe class GenTlProducer
 
 		public void Requeue(GenTlBuffer buffer) => _p._dsQueueBuffer(_stream, buffer.Handle);
 
+		private bool _disposed;
+
 		public void Dispose()
 		{
-			try { _p._eventKill(_event); } catch { }
-			try { _p._gcUnregisterEvent(_stream, 1); } catch { }
+			if (_disposed) return;
+			_disposed = true;
+			if (_event != IntPtr.Zero)
+			{
+				try { _p._eventKill(_event); } catch { }
+				try { _p._gcUnregisterEvent(_stream, 1); } catch { }
+			}
 			foreach (var (handle, memory) in _buffers)
 			{
 				IntPtr a, b;

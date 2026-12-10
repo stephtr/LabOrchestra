@@ -36,7 +36,7 @@ You decide when something runs on hardware: use the mode **Read-only** while an 
 
 ## When something fails
 
-Every error in the dashboard has a small **Copy for AI** button: a device or service in error on the Devices page or in its card, a procedure run that failed, a widget that could not be built or failed while it ran. It copies one text with what failed (the device, its file or driver, the procedure and its parameters), the error and traceback, the last 40 lines of its log, the version of LabOrchestra and the workspace folder, and the command that checks the file. Paste it into Claude Code in the workspace folder, or into any other assistant. Nothing is sent anywhere by the button itself.
+Every error in the dashboard has a small **Copy for AI** button: a device or service in error on the Devices page or in its card, a procedure run that failed, a widget that could not be built or failed while it ran. It copies one text with what failed (the device, its file or driver, the procedure and its parameters), the error and traceback, the last 40 lines of its log, the version of LabOrchestra and the workspace folder, and the command that checks the file. Paste it into Claude Code in the workspace folder, or into any other assistant. Nothing is sent anywhere by the button itself. A device that fails while it starts is started again at once; until it is ready, the Devices page keeps its last error under **Last attempt**, with the button, so it can be copied between two attempts.
 
 ## When to use Claude Desktop
 

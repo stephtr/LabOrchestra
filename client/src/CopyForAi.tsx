@@ -57,13 +57,16 @@ export function CopyForAi({ report, testId, className = '' }: { report: () => Ai
 }
 
 /** The report of a device in error or offline. `entry` (devices.json) adds where it comes from. */
-export function deviceReport(id: string, info: { status: string; error: string | null; kind?: string | null; schema?: { kind?: string; class?: string } | null }, entry?: { file?: string | null; driver?: string | null; package?: string | null } | null): AiReport {
+export function deviceReport(id: string, info: { status: string; error: string | null; last_error?: string | null; last_error_at?: string | null; kind?: string | null; schema?: { kind?: string; class?: string } | null }, entry?: { file?: string | null; driver?: string | null; package?: string | null } | null): AiReport {
 	const what = (info.schema?.kind ?? info.kind) === 'service' ? 'service' : 'device';
 	const file = entry?.file ?? null;
+	// between two attempts the status is "starting" and only the last error says what went wrong
+	const retrying = !info.error && !!info.last_error;
+	const at = retrying && info.last_error_at ? ` (the last attempt failed at ${new Date(info.last_error_at).toLocaleTimeString()})` : '';
 	return {
-		title: `The ${what} ${id} is ${info.status}`,
-		context: [[what, id], ['class', info.schema?.class], ['file', file], ['driver', entry?.driver], ['package', entry?.package], ['status', info.status]],
-		error: info.error ?? '(no error text)',
+		title: retrying ? `The ${what} ${id} failed and is starting again` : `The ${what} ${id} is ${info.status}`,
+		context: [[what, id], ['class', info.schema?.class], ['file', file], ['driver', entry?.driver], ['package', entry?.package], ['status', retrying ? `${info.status}${at}` : info.status]],
+		error: info.error ?? info.last_error ?? '(no error text)',
 		logSource: `device:${id}`,
 		file: file && !file.startsWith('shipped:') ? file : null,
 	};

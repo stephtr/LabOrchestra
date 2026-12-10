@@ -69,7 +69,13 @@ export function DevicesPage() {
 												)}
 												{info.in_editor && <div data-testid={`row-in-editor-${id}`} className="text-xs text-accent">running in an editor</div>}
 												{info.error && <div className="max-w-64 truncate text-xs text-bad" title={info.error}>{info.error.split('\n').filter(Boolean).at(-1)}</div>}
-												{info.error && <CopyForAi testId={`copy-ai-${id}`} className="-ml-1" report={() => deviceReport(id, info, entries[id])} />}
+												{/* between two attempts the status is "starting": the last error stays readable and copyable until the device is ready */}
+												{!info.error && info.last_error && (
+													<div data-testid={`row-last-error-${id}`} className="max-w-64 truncate text-xs text-bad/80" title={info.last_error}>
+														Last attempt: {info.last_error.split('\n').filter(Boolean).at(-1)}
+													</div>
+												)}
+												{(info.error || info.last_error) && <CopyForAi testId={`copy-ai-${id}`} className="-ml-1" report={() => deviceReport(id, info, entries[id])} />}
 											</td>
 											<td className="break-all font-mono text-xs text-muted">{sourceOf(id)}</td>
 											<td>

@@ -30,6 +30,9 @@ export type Schema = {
 export type DeviceInfo = {
 	status: string;
 	error: string | null;
+	/** The latest error or offline reason, kept while the device starts again (then `error` is empty), until it is ready or stopped: so that it can be read and copied. */
+	last_error?: string | null;
+	last_error_at?: string | null;
 	schema: Schema | null;
 	/** "service" for a background service; known even when it never registered (it failed to start). */
 	kind?: string | null;
