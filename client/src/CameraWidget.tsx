@@ -27,9 +27,9 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 	const saveProps = useContext(OwnPropsContext);
 	// pinning needs a place to keep the list: the widget's own settings in a view
 	const pinning = saveProps && instanceId ? (next: string[]) => saveProps(instanceId, { ...props, pinned: next }) : null;
-	// the column and the levels bar can be folded away (a camera that is only watched), kept in the view
+	// the column and the levels bar fold away together (a camera that is only watched: the picture takes the whole widget), kept in the view
 	const [columnShut, setColumnShut] = useOwnProp(instanceId, props, 'column_collapsed', false);
-	const [levelsShut, setLevelsShut] = useOwnProp(instanceId, props, 'levels_collapsed', false);
+	const levelsShut = columnShut;
 	const state = (info.state ?? {}) as Record<string, any>;
 	const processing = (state.processing ?? {}) as { mode?: string; frames?: number; normalize_power?: boolean; skipped?: number };
 	const ready = info.status === 'ready' || info.status === 'degraded';
@@ -278,7 +278,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 				<div className="flex min-h-10 flex-none flex-wrap items-center gap-x-3 gap-y-1 pr-8">{/* (room for the widget's settings button in the corner) */}
 					{/* on the picture's side of the column, never on the outer edge, where the dashboard's gutter is */}
 					<button type="button" data-testid="camera-column-toggle" aria-expanded={!columnShut} aria-label={columnShut ? 'Show the camera settings' : 'Hide the camera settings'}
-						title={columnShut ? 'Show the camera settings' : 'Hide the camera settings (exposure, frame rate, sensor)'}
+						title={columnShut ? 'Show the camera settings and the histogram' : 'Fold the settings and the histogram away: the picture takes the widget (Start/Stop and the switch for recordings stay)'}
 						className={`-mr-1.5 flex size-10 flex-none items-center justify-center rounded-lg transition-colors hover:bg-hover hover:text-ink ${columnShut ? 'bg-raised text-ink' : 'text-muted'}`}
 						onClick={() => setColumnShut(!columnShut)}>
 						<Icon name="sidebar" size={18} />
@@ -316,17 +316,6 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 						{(processing.skipped ?? 0) > 0 && processedSegment && <span className="text-warn" title="The processing could not keep up with the frames">processing skips {processing.skipped} %</span>}
 						{state.recording === true && (
 							<span className="inline-flex items-center gap-1 text-bad"><Icon name="record" size={10} />{state.recording_frames} frames · {state.recording_rate} MB/s{state.recording_dropped > 0 ? ` · ${state.recording_dropped} lost!` : ''}</span>
-						)}
-						{/* the levels, folded: one chip here instead of the bar below the picture */}
-						{levelsShut && (
-							<button type="button" data-testid="camera-levels-expand" aria-expanded={false} title="Show the histogram and the levels"
-								className="flex h-7 flex-none items-center gap-1.5 rounded-md bg-raised pl-1.5 pr-2.5 text-xs tabular-nums text-muted transition-colors hover:bg-hover hover:text-ink"
-								onClick={() => setLevelsShut(false)}>
-								<Icon name="chevron-down" size={14} />
-								Levels
-								<span ref={levelText} data-testid="camera-levels" className="text-ink" />
-								<span className={auto ? 'text-accent' : 'text-faint'}>{auto ? 'auto' : 'set by hand'}</span>
-							</button>
 						)}
 						{region && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole picture (or double click it)" onClick={() => setRegion(null)}>{zoom}× · Reset zoom</Button>}
 					</span>
@@ -371,6 +360,15 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 							</>
 						);
 					})()}
+					{levelsShut && (
+						// folded: the levels on the picture, where they take no room (a click brings back the settings and the histogram)
+						<button type="button" data-testid="camera-levels-expand" title="The levels (black – white). Click to show the settings and the histogram"
+							className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white/80 transition-colors hover:bg-black/80 hover:text-white"
+							onClick={() => setColumnShut(false)}>
+							<span ref={levelText} data-testid="camera-levels" className="text-white" />
+							{!auto && <span className="text-white/60">set by hand</span>}
+						</button>
+					)}
 					<span ref={readout} data-testid="camera-readout" hidden className="pointer-events-none absolute left-2 top-2 whitespace-pre rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white" />
 					{view === 'reference' && (
 						<span className="absolute left-2 bottom-2 flex items-center gap-2 rounded-full bg-black/60 py-0.5 pl-3 pr-1 text-xs text-white">
@@ -405,13 +403,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 						onDoubleClick={() => setAuto(true)}
 					/>
 					<span className="flex w-28 flex-none flex-col items-end gap-0.5 whitespace-nowrap text-xs tabular-nums">
-						<span className="flex items-center gap-1">
-							<span ref={levelText} data-testid="camera-levels" className="text-ink" title="Black and white" />
-							<button type="button" data-testid="camera-levels-collapse" aria-label="Fold the levels away" title="Fold the histogram away (one line with the levels stays)"
-								className="-mr-1 rounded p-0.5 text-faint transition-colors hover:bg-hover hover:text-ink" onClick={() => setLevelsShut(true)}>
-								<Icon name="chevron-down" size={14} />
-							</button>
-						</span>
+						<span ref={levelText} data-testid="camera-levels" className="text-ink" title="Black and white" />
 						{view === 'raw' && (
 							<label className="flex items-center gap-1 text-faint" title="Pixels at the largest value the camera can give are shown in red">
 								<input type="checkbox" checked={marked} onChange={(e) => setMarked(e.target.checked)} />
