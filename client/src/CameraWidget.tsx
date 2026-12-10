@@ -244,6 +244,11 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 			{columnShut ? (
 				<div data-testid="camera-column-collapsed" className="flex w-10 flex-none flex-col gap-2">
 					<StartStop narrow state={state} ready={ready} call={call} testId="camera-start" recordTestId="camera-record-data" />
+					<button type="button" data-testid="camera-column-toggle" aria-expanded={false} aria-label="Show the camera settings, the views and the histogram" title="Show the camera settings, the views and the histogram"
+						className="flex h-10 w-full flex-none items-center justify-center rounded-lg bg-raised text-muted transition-colors hover:bg-hover hover:text-ink"
+						onClick={() => setColumnShut(false)}>
+						<Icon name="sidebar" size={18} />
+					</button>
 				</div>
 			) : (
 			<div data-testid="camera-column" className="flex w-40 flex-none flex-col gap-2 overflow-y-auto">
@@ -274,13 +279,14 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 			)}
 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
-				{/* what the picture shows (as the oscilloscope's Time trace | FFT), and the status at the right end */}
+				{/* what the picture shows (as the oscilloscope's Time trace | FFT), and the status at the right end; folded away with the column */}
+				{!columnShut && (
 				<div className="flex min-h-10 flex-none flex-wrap items-center gap-x-3 gap-y-1 pr-8">{/* (room for the widget's settings button in the corner) */}
 					{/* on the picture's side of the column, never on the outer edge, where the dashboard's gutter is */}
-					<button type="button" data-testid="camera-column-toggle" aria-expanded={!columnShut} aria-label={columnShut ? 'Show the camera settings' : 'Hide the camera settings'}
-						title={columnShut ? 'Show the camera settings and the histogram' : 'Fold the settings and the histogram away: the picture takes the widget (Start/Stop and the switch for recordings stay)'}
-						className={`-mr-1.5 flex size-10 flex-none items-center justify-center rounded-lg transition-colors hover:bg-hover hover:text-ink ${columnShut ? 'bg-raised text-ink' : 'text-muted'}`}
-						onClick={() => setColumnShut(!columnShut)}>
+					<button type="button" data-testid="camera-column-toggle" aria-expanded={true} aria-label="Fold the camera settings away"
+						title="Fold the settings, the views and the histogram away: the picture takes the widget (Start/Stop and the switch for recordings stay)"
+						className="-mr-1.5 flex size-10 flex-none items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink"
+						onClick={() => setColumnShut(true)}>
 						<Icon name="sidebar" size={18} />
 					</button>
 					<span className="relative inline-flex items-center">
@@ -320,6 +326,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 						{region && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole picture (or double click it)" onClick={() => setRegion(null)}>{zoom}× · Reset zoom</Button>}
 					</span>
 				</div>
+				)}
 
 				<div ref={box} className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-black">
 					<canvas
@@ -362,7 +369,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 					})()}
 					{levelsShut && (
 						// folded: the levels on the picture, where they take no room (a click brings back the settings and the histogram)
-						<button type="button" data-testid="camera-levels-expand" title="The levels (black – white). Click to show the settings and the histogram"
+						<button type="button" data-testid="camera-levels-expand" title="The levels (black – white). Click to show the settings, the views and the histogram"
 							className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white/80 transition-colors hover:bg-black/80 hover:text-white"
 							onClick={() => setColumnShut(false)}>
 							<span ref={levelText} data-testid="camera-levels" className="text-white" />

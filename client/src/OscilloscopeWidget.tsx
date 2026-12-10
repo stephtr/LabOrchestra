@@ -437,6 +437,11 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 							</button>
 						);
 					})}
+					<button type="button" data-testid="osc-column-toggle" aria-expanded={false} aria-label="Show the channels and their settings" title="Show the channels and their settings"
+						className="flex h-10 w-full flex-none items-center justify-center rounded-lg bg-raised text-muted transition-colors hover:bg-hover hover:text-ink"
+						onClick={() => setColumnShut(false)}>
+						<Icon name="sidebar" size={18} />
+					</button>
 				</div>
 			) : (
 			<div data-testid="osc-column" className={`flex flex-none flex-col gap-2 overflow-y-auto ${instanceId && dock?.count(instanceId) ? 'w-40' : 'w-32'}`}>
@@ -480,12 +485,14 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
 				<div className="flex min-h-10 flex-none flex-wrap items-center gap-1.5 pr-8">{/* (room for the widget's settings button in the corner) */}
 					{/* on the plot's side of the column, never on the outer edge, where the dashboard's gutter is */}
-					<button type="button" data-testid="osc-column-toggle" aria-expanded={!columnShut} aria-label={columnShut ? 'Show the channels' : 'Fold the channels to a strip'}
-						title={columnShut ? 'Show the channels and their settings' : 'Fold the channels to a strip (switching them on and off, and the level meters, stay)'}
-						className={`flex size-10 flex-none items-center justify-center rounded-lg transition-colors hover:bg-hover hover:text-ink ${columnShut ? 'bg-raised text-ink' : 'text-muted'}`}
-						onClick={() => setColumnShut(!columnShut)}>
-						<Icon name="sidebar" size={18} />
-					</button>
+					{!columnShut && (
+						<button type="button" data-testid="osc-column-toggle" aria-expanded={true} aria-label="Fold the channels to a strip"
+							title="Fold the channels to a strip (switching them on and off, and the level meters, stay)"
+							className="flex size-10 flex-none items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink"
+							onClick={() => setColumnShut(true)}>
+							<Icon name="sidebar" size={18} />
+						</button>
+					)}
 					<span className="relative inline-flex items-center gap-1">
 						<Segmented tall label="Display" disabled={!ready} value={state.display_mode}
 							// FFT once more starts the averaging anew (as in the old version)
