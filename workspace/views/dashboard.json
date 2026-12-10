@@ -13,14 +13,30 @@
 				"dir": "column",
 				"children": [
 					{
-						"id": "nmx5zmmyr3z70",
-						"kind": "main",
-						"widget": {
-							"id": "wmwwp076q1uao",
-							"type": "oscilloscope",
-							"device": "acq",
-							"props": {}
-						}
+						"id": "nmxhs96fx7yvbv",
+						"kind": "split",
+						"dir": "row",
+						"children": [
+							{
+								"id": "nmx5zmmyr3z70",
+								"kind": "main",
+								"widget": {
+									"id": "wmwwp076q1uao",
+									"type": "oscilloscope",
+									"device": "acq",
+									"props": {}
+								}
+							},
+							{
+								"id": "nmxhs96fx7xfl9",
+								"kind": "main",
+								"widget": {
+									"id": "wmxhs948j509vi",
+									"type": "camera",
+									"device": "camera"
+								}
+							}
+						]
 					},
 					{
 						"id": "nmwwp076q4fiu",

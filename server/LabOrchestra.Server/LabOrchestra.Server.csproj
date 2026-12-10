@@ -14,6 +14,7 @@
 		<ProjectReference Include="../Plugins/Demo/LabOrchestra.Plugins.Demo.csproj" ReferenceOutputAssembly="false" />
 		<ProjectReference Include="../Plugins/Oscilloscope/LabOrchestra.Plugins.Oscilloscope.csproj" ReferenceOutputAssembly="false" />
 		<ProjectReference Include="../Plugins/Camera/LabOrchestra.Plugins.Camera.csproj" ReferenceOutputAssembly="false" />
+		<ProjectReference Include="../Plugins/GenTL/LabOrchestra.Plugins.GenTL.csproj" ReferenceOutputAssembly="false" />
 		<ProjectReference Include="../Plugins/Picoscope/LabOrchestra.Plugins.Picoscope.csproj" ReferenceOutputAssembly="false" />
 	</ItemGroup>
 

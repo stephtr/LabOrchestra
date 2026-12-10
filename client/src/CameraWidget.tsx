@@ -18,6 +18,8 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 	const box = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const readout = useRef<HTMLSpanElement>(null);
+	const histogram = useRef<HTMLCanvasElement>(null);
+	const axis = useRef<{ from: number; to: number } | null>(null);
 	const shown = useRef<HTMLSpanElement>(null);
 	const stream = useRef<StreamSubscription | null>(null);
 	const last = useRef<StreamFrame | null>(null);
@@ -61,6 +63,7 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		stream.current = subscribeStream(id, 'image', paramsRef.current(), (frame) => {
 			last.current = frame;
 			draw(canvas.current, box.current, frame);
+			axis.current = drawHistogram(histogram.current, frame);
 			count.current.n++;
 			const now = performance.now();
 			if (now - count.current.at > 1000) {
@@ -97,6 +100,28 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		const x = Math.round(Math.min(sensor.w - w, Math.max(0, p.x - p.fx * w))), y = Math.round(Math.min(sensor.h - h, Math.max(0, p.y - p.fy * h)));
 		setRegion(w >= sensor.w && h >= sensor.h ? null : { x, y, w, h });
 	}
+
+	// choosing the levels on the histogram: the nearer of the two lines follows the pointer; a double click goes back to automatic levels
+	const histDrag = useRef<0 | 1 | null>(null);
+	const lineValue = (event: { clientX: number }) => {
+		const el = histogram.current, a = axis.current;
+		if (!el || !a) return null;
+		const rect = el.getBoundingClientRect();
+		return a.from + ((event.clientX - rect.left) / rect.width) * (a.to - a.from);
+	};
+	const current = (): [number, number] => (auto && last.current ? [Number(last.current.meta.low ?? levels[0]), Number(last.current.meta.high ?? levels[1])] : levels);
+	const nearest = (event: { clientX: number }): 0 | 1 => {
+		const v = lineValue(event) ?? 0, [low, high] = current();
+		return Math.abs(v - low) <= Math.abs(v - high) ? 0 : 1;
+	};
+	const setLevel = (which: 0 | 1, event: { clientX: number }) => {
+		const v = lineValue(event);
+		if (v === null) return;
+		const [low, high] = current();
+		const next: [number, number] = which === 0 ? [Math.min(v, high - 1e-9), high] : [low, Math.max(v, low + 1e-9)];
+		setAuto(false);
+		setLevels([Number(next[0].toPrecision(6)), Number(next[1].toPrecision(6))]);
+	};
 
 	const drag = useRef<{ x: number; y: number; region: Region } | null>(null);
 	function move(event: React.PointerEvent) {
@@ -145,6 +170,18 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 				{region && <Button onClick={() => setRegion(null)}>Reset zoom</Button>}
 				<Button data-testid="camera-features" onClick={() => setFeatures(true)}>All features</Button>
 			</div>
+			<canvas
+				ref={histogram}
+				data-testid="camera-histogram"
+				height={56}
+				width={1024}
+				className="h-14 w-full flex-none cursor-ew-resize rounded-md bg-plot"
+				title="The values in the picture. Drag the black and the white line to set the levels"
+				onPointerDown={(e) => { histDrag.current = nearest(e); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
+				onPointerMove={(e) => { if (histDrag.current) setLevel(histDrag.current, e); }}
+				onPointerUp={() => { histDrag.current = null; }}
+				onDoubleClick={() => setAuto(true)}
+			/>
 			<div ref={box} className="relative min-h-0 flex-1 overflow-hidden rounded-md bg-plot">
 				<canvas
 					ref={canvas}
@@ -175,6 +212,37 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 			{features && <FeaturesDialog id={id} onClose={() => setFeatures(false)} />}
 		</div>
 	);
+}
+
+/** The distribution of the values of the picture (log height, so that a few bright pixels do not flatten it) with the two level lines; returns the values the axis spans. */
+function drawHistogram(el: HTMLCanvasElement | null, frame: StreamFrame): { from: number; to: number } | null {
+	const bins = frame.meta.histogram as number[] | undefined;
+	if (!el || !bins) return null;
+	const context = el.getContext('2d');
+	if (!context) return null;
+	const low = Number(frame.meta.low ?? frame.meta.histogram_min), high = Number(frame.meta.high ?? frame.meta.histogram_max);
+	const hmin = Number(frame.meta.histogram_min), hmax = Number(frame.meta.histogram_max);
+	const from = Math.min(hmin, low), to = Math.max(hmax, high), span = to - from || 1;
+	const style = getComputedStyle(el);
+	const { width, height } = el;
+	context.clearRect(0, 0, width, height);
+	const peak = Math.log1p(Math.max(...bins, 1));
+	context.fillStyle = style.color || '#888';
+	context.globalAlpha = 0.55;
+	const x0 = ((hmin - from) / span) * width, bar = Math.max(1, (((hmax - hmin) / span) * width) / bins.length);
+	bins.forEach((count, i) => {
+		const h = (Math.log1p(count) / peak) * (height - 4);
+		context.fillRect(x0 + i * bar, height - h, Math.ceil(bar), h);
+	});
+	context.globalAlpha = 1;
+	for (const [value, colour] of [[low, '#9ca3af'], [high, '#f3f4f6']] as const) {
+		const x = ((value - from) / span) * width;
+		context.fillStyle = colour;
+		context.fillRect(Math.round(x) - 1, 0, 3, height);
+		context.strokeStyle = '#0006';
+		context.strokeRect(Math.round(x) - 1.5, 0.5, 4, height - 1);
+	}
+	return { from, to };
 }
 
 /** Draws an 8-bit grey image (255 of a raw image with marked saturation in red) as it came from the server. */

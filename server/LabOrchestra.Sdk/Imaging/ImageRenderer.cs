@@ -81,7 +81,7 @@ public static unsafe class ImageRenderer
 		var derived = offset != 0 || scale != 1;
 		var (x0, y0, w, h) = Clip(request.Region, width, height);
 		var saturation = derived ? int.MaxValue : (1 << bitDepth) - 1;
-		var stats = Measure(pixels, width, x0, y0, w, h, saturation);
+		var stats = Measure(pixels, width, x0, y0, w, h, saturation, out var fine);
 		double Unit(double stored) => (stored - offset) / scale;
 		var meta = new Dictionary<string, object?>
 		{
@@ -89,6 +89,9 @@ public static unsafe class ImageRenderer
 			["mean"] = Unit(stats.Mean), ["saturated"] = stats.Saturated, ["sensor_width"] = width, ["sensor_height"] = height,
 		};
 		if (derived) { meta["offset"] = offset; meta["scale"] = scale; }
+		// the distribution of the values, for choosing the levels on it: 256 bins from the smallest to the largest value (in units), counted in the same pass as the minimum and maximum
+		var (histogram, from, to) = Collapse(fine, stats.Min, stats.Max, derived ? 4 : Math.Max(0, bitDepth - 12));
+		meta["histogram"] = histogram; meta["histogram_min"] = Unit(from); meta["histogram_max"] = Unit(to);
 		if (request.Depth == 16)
 		{
 			if ((long)w * h > MaxExactPixels) h = (int)(MaxExactPixels / w);
@@ -142,7 +145,7 @@ public static unsafe class ImageRenderer
 	public static (double Min, double Max) Range(ushort* pixels, int width, int height, ImageRequest request, double offset = 0, double scale = 1)
 	{
 		var (x0, y0, w, h) = Clip(request.Region, width, height);
-		var stats = Measure(pixels, width, x0, y0, w, h, int.MaxValue);
+		var stats = Measure(pixels, width, x0, y0, w, h, int.MaxValue, out _);
 		return ((stats.Min - offset) / scale, (stats.Max - offset) / scale);
 	}
 
@@ -166,10 +169,28 @@ public static unsafe class ImageRenderer
 		return table;
 	}
 
+	/// <summary>Fine bins (a value shifted right by <paramref name="shift"/>) to 256 bins between the smallest and the largest value.</summary>
+	private static (List<object?> Counts, double From, double To) Collapse(int[] fine, ushort min, ushort max, int shift)
+	{
+		var counts = new long[256];
+		var span = Math.Max(1.0, max - min);
+		for (var i = min >> shift; i <= max >> shift; i++)
+		{
+			if (fine[i] == 0) continue;
+			var centre = Math.Clamp(((double)(i << shift) + (1 << shift) / 2.0), min, max);
+			counts[Math.Min(255, (int)((centre - min) / span * 256))] += fine[i];
+		}
+		return (counts.Select(c => (object?)(int)Math.Min(c, int.MaxValue)).ToList(), min, max);
+	}
+
+	private static int BitDepthOf(int saturation) => 32 - System.Numerics.BitOperations.LeadingZeroCount((uint)saturation);
+
 	private readonly record struct Stats(ushort Min, ushort Max, double Mean, long Saturated);
 
-	private static Stats Measure(ushort* pixels, int stride, int x0, int y0, int w, int h, int saturation)
+	private static Stats Measure(ushort* pixels, int stride, int x0, int y0, int w, int h, int saturation, out int[] fine)
 	{
+		fine = new int[4097];
+		var shift = saturation == int.MaxValue ? 4 : Math.Max(0, BitDepthOf(saturation) - 12);
 		ushort min = ushort.MaxValue, max = 0;
 		ulong sum = 0;
 		long saturated = 0;
@@ -182,6 +203,7 @@ public static unsafe class ImageRenderer
 				if (v < min) min = v;
 				if (v > max) max = v;
 				sum += v;
+				fine[v >> shift]++;
 				if (v >= saturation) saturated++;
 			}
 		}

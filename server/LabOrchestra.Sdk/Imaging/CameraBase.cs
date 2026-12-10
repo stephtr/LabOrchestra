@@ -526,26 +526,41 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 
 	// --- the image stream -----------------------------------------------------------------------------------------------------
 
-	private StreamFrame? RenderProcessed(FrameProcessor processor, ImageRequest request, long after, ref double span, ref long spanAt)
+	/// <summary>Automatic levels follow the picture with an exponential roll-off (about half a second), so that the picture does not flicker with every frame; the
+	/// state is kept per view and region, because clients look at different parts. A difference is symmetric around zero.</summary>
+	private readonly Dictionary<string, (double Low, double High, long At)> _levelState = new();
+	private const double LevelSeconds = 0.5;
+
+	private (double Low, double High) AutoLevels(string key, double min, double max, bool symmetric, double minimumSpan)
+	{
+		var now = Stopwatch.GetTimestamp();
+		var (targetLow, targetHigh) = symmetric ? (-Math.Max(Math.Max(Math.Abs(min), Math.Abs(max)), minimumSpan), Math.Max(Math.Max(Math.Abs(min), Math.Abs(max)), minimumSpan)) : (min, Math.Max(max, min + minimumSpan));
+		lock (_levelState)
+		{
+			foreach (var old in _levelState.Where(e => Stopwatch.GetElapsedTime(e.Value.At, now).TotalSeconds > 10).Select(e => e.Key).ToList()) _levelState.Remove(old);
+			if (!_levelState.TryGetValue(key, out var s)) s = (targetLow, targetHigh, now);
+			var weight = 1 - Math.Exp(-Stopwatch.GetElapsedTime(s.At, now).TotalSeconds / LevelSeconds);
+			s = (s.Low + (targetLow - s.Low) * weight, s.High + (targetHigh - s.High) * weight, now);
+			_levelState[key] = s;
+			return (s.Low, s.High);
+		}
+	}
+
+	private static string LevelKey(ImageRequest r) => $"{r.View}|{r.Region}";
+
+	private StreamFrame? RenderProcessed(FrameProcessor processor, ImageRequest request, long after)
 	{
 		var (offset, scale) = processor.Units;
-		// automatic levels of a difference: symmetric around zero, following the largest value over about half a second so that the picture does not flicker
-		double s = span;
-		long at = spanAt;
-		var result = processor.WithOutput(after, (pointer, sequence) =>
+		return processor.WithOutput(after, (pointer, sequence) =>
 		{
 			var req = request;
 			unsafe
 			{
-				if (request.Levels is null && request.Depth != 16 && scale != 1)
+				if (request.Levels is null && request.Depth != 16)
 				{
 					var (min, max) = ImageRenderer.Range((ushort*)pointer, processor.Width, processor.Height, request, offset, scale);
-					var now = Stopwatch.GetTimestamp();
-					var target = Math.Max(Math.Max(Math.Abs(min), Math.Abs(max)), 1.0 / scale);
-					var dt = at == 0 ? 1 : Stopwatch.GetElapsedTime(at, now).TotalSeconds;
-					s = s <= 0 ? target : s + (target - s) * Math.Min(1, dt / 0.5);
-					at = now;
-					req = request.WithLevels(-s, s);
+					var (low, high) = AutoLevels(LevelKey(request), min, max, scale != 1, 1.0 / scale);
+					req = request.WithLevels(low, high);
 				}
 				var image = ImageRenderer.Render((ushort*)pointer, processor.Width, processor.Height, 16, req, offset, scale);
 				image.Meta["sequence"] = sequence;
@@ -555,9 +570,6 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 				return new StreamFrame(sequence, image.Meta, image.Data);
 			}
 		});
-		span = s;
-		spanAt = at;
-		return result;
 	}
 
 	private StreamFrame? RenderReference(ImageRequest request, long after)
@@ -583,15 +595,12 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 	{
 		public long LatestSequence => camera.LatestSequence;
 
-		private double _span;
-		private long _spanAt;
-
 		public StreamFrame? Render(IReadOnlyDictionary<string, object?> parameters, long afterSequence)
 		{
 			var wanted = ImageRequest.From(parameters);
 			if (wanted.View == "reference") return camera.RenderReference(wanted, afterSequence);
 			if (wanted.View is "average" or "differential" or "referenced" && camera._processor is { } processor && processor.Mode == wanted.View)
-				return camera.RenderProcessed(processor, wanted, afterSequence, ref _span, ref _spanAt);
+				return camera.RenderProcessed(processor, wanted, afterSequence);
 			var frame = camera.LatestFrame();
 			if (frame is null) return null;
 			try
@@ -599,7 +608,16 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 				if (frame.Sequence <= afterSequence) return null;
 				var request = wanted.View == "raw" ? wanted : wanted.WithView("raw");
 				RenderedImage image;
-				unsafe { image = ImageRenderer.Render(frame.Pointer, frame.Width, frame.Height, frame.BitDepth, request); }
+				unsafe
+				{
+					if (request.Levels is null && request.Depth != 16)
+					{
+						var (min, max) = ImageRenderer.Range(frame.Pointer, frame.Width, frame.Height, request);
+						var (low, high) = camera.AutoLevels(LevelKey(request), min, max, false, 1);
+						request = request.WithLevels(low, high);
+					}
+					image = ImageRenderer.Render(frame.Pointer, frame.Width, frame.Height, frame.BitDepth, request);
+				}
 				image.Meta["sequence"] = frame.Sequence;
 				image.Meta["timestamp"] = frame.Timestamp;
 				image.Meta["fps"] = camera.FrameRateNow;
