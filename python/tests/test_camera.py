@@ -72,6 +72,12 @@ def test_the_image_stream_scales_to_eight_bits_and_marks_saturation(lab):
     data = np.frombuffer(frame.data, dtype=np.uint8)
     assert data.max() == 255 and (data == 255).sum() == frame.meta["saturated"]
     assert (data[data != 255] <= 254).all()
+    # shown smaller than the image (binned): a bin that holds a saturated pixel stays marked, though the mean of the bin is not saturated
+    with lab.stream("cam", "image", {"max_width": 80, "max_height": 60, "levels": [0, 4095], "mark_saturated": True}) as frames:
+        frame = next_frame(frames)
+    data = np.frombuffer(frame.data, dtype=np.uint8)
+    assert frame.meta["binning"] == 4 and frame.meta["saturated"] > 0
+    assert 0 < (data == 255).sum() <= frame.meta["saturated"]
 
 
 def test_the_region_and_the_binning_and_the_exact_depth(lab):

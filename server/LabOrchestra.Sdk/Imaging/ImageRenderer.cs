@@ -121,19 +121,23 @@ public static unsafe class ImageRenderer
 		}
 		else
 		{
+			// a bin is the mean of its pixels; with marking, a bin that holds a saturated pixel is marked (the mean of a small bright spot is not saturated, and it
+			// would vanish as soon as the picture is shown smaller than the image)
 			var area = bin * bin;
+			var mark = request.MarkSaturated && !derived;
 			for (var y = 0; y < oh; y++)
 			{
 				var output = data.AsSpan(y * ow, ow);
 				for (var x = 0; x < ow; x++)
 				{
 					uint sum = 0;
+					var top = 0;
 					for (var j = 0; j < bin; j++)
 					{
 						var row = pixels + (long)(y0 + y * bin + j) * width + x0 + x * bin;
-						for (var i = 0; i < bin; i++) sum += row[i];
+						for (var i = 0; i < bin; i++) { sum += row[i]; if (row[i] > top) top = row[i]; }
 					}
-					output[x] = lut[(int)(sum / (uint)area)];
+					output[x] = mark && top >= saturation ? (byte)255 : lut[(int)(sum / (uint)area)];
 				}
 			}
 		}
