@@ -178,7 +178,7 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 				className="h-14 w-full flex-none cursor-ew-resize rounded-md bg-plot"
 				title="The values in the picture. Drag the black and the white line to set the levels"
 				onPointerDown={(e) => { histDrag.current = nearest(e); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
-				onPointerMove={(e) => { if (histDrag.current) setLevel(histDrag.current, e); }}
+				onPointerMove={(e) => { if (histDrag.current !== null) setLevel(histDrag.current, e); }}
 				onPointerUp={() => { histDrag.current = null; }}
 				onDoubleClick={() => setAuto(true)}
 			/>
