@@ -41,7 +41,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 	/// <summary>The Python drivers that ship with LabOrchestra: name and the first line of the docstring.</summary>
 	public List<Dictionary<string, object?>> ListShipped() =>
 		Directory.Exists(ShippedFolder)
-			? Directory.EnumerateFiles(ShippedFolder, "*.py").Select(f => Path.GetFileNameWithoutExtension(f)).Where(n => !n.StartsWith('_')).Order()
+			? Directory.EnumerateFiles(ShippedFolder, "*.py").Where(Workspace.IsVisible).Select(f => Path.GetFileNameWithoutExtension(f)).Where(n => !n.StartsWith('_')).Order()
 				.Select(n => new Dictionary<string, object?> { ["name"] = n, ["doc"] = FirstDocLine(Path.Combine(ShippedFolder, n + ".py")),
 					["title"] = HeaderComment(Path.Combine(ShippedFolder, n + ".py"), "title"), ["category"] = HeaderComment(Path.Combine(ShippedFolder, n + ".py"), "category") }).ToList()
 			: [];

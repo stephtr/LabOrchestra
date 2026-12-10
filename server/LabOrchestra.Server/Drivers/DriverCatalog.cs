@@ -63,7 +63,7 @@ public sealed class DriverCatalog
 		(_folders, _reload, _shadowRoot, _log) = ([.. folders], reload && shadowRoot is not null, shadowRoot, log);
 		if (_shadowRoot is not null) { try { if (Directory.Exists(_shadowRoot)) Directory.Delete(_shadowRoot, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } } // copies of an earlier run
 		foreach (var folder in _folders.Where(f => Directory.Exists(f.Path)))
-			foreach (var file in Directory.GetFiles(folder.Path, "*.dll").Order(StringComparer.Ordinal))
+			foreach (var file in Directory.GetFiles(folder.Path, "*.dll").Where(Workspace.IsVisible).Order(StringComparer.Ordinal))
 				Apply(new PluginChange(file, true, false, []), folder);
 		log.LogInformation("{Count} driver(s): {Names}", _drivers.Count, string.Join(", ", Names));
 	}
@@ -121,7 +121,7 @@ public sealed class DriverCatalog
 		lock (_lock)
 		{
 			foreach (var folder in _folders.Where(f => f.Dynamic && Directory.Exists(f.Path)))
-				foreach (var file in Directory.GetFiles(folder.Path, "*.dll"))
+				foreach (var file in Directory.GetFiles(folder.Path, "*.dll").Where(Workspace.IsVisible))
 				{
 					seen.Add(file);
 					string stamp;

@@ -202,9 +202,9 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 	{
 		var found = new Dictionary<string, string>();
 		if (!Directory.Exists(Folder)) return found;
-		foreach (var file in Directory.EnumerateFiles(Folder).Order())
+		foreach (var file in Directory.EnumerateFiles(Folder).Where(Workspace.IsVisible).Order())
 			if (Extensions.Contains(Path.GetExtension(file)) && !file.EndsWith(".d.ts") && SnakeCase().IsMatch(Path.GetFileNameWithoutExtension(file))) found[Path.GetFileNameWithoutExtension(file)] = file;
-		foreach (var dir in Directory.EnumerateDirectories(Folder).Order())
+		foreach (var dir in Directory.EnumerateDirectories(Folder).Where(Workspace.IsVisible).Order())
 		{
 			var name = Path.GetFileName(dir);
 			var index = Extensions.Select(e => Path.Combine(dir, "index" + e)).FirstOrDefault(File.Exists);

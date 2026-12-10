@@ -123,7 +123,7 @@ public sealed partial class ViewStore : IDisposable
 	{
 		var views = new Dictionary<string, JsonNode>();
 		if (!Directory.Exists(folder)) return views;
-		foreach (var file in Directory.EnumerateFiles(folder, "*.json").Order())
+		foreach (var file in Directory.EnumerateFiles(folder, "*.json").Where(Workspace.IsVisible).Order())
 		{
 			var id = Path.GetFileNameWithoutExtension(file);
 			try

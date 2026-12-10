@@ -40,6 +40,10 @@ public sealed partial class Workspace : IDisposable
 	/// <summary>The prefix of a "file" that is a Python driver shipped with LabOrchestra (<c>shipped:elliptec</c>): no file in the workspace, so a LabOrchestra update fixes it.</summary>
 	public const string ShippedPrefix = "shipped:";
 
+	/// <summary>False for a file or folder whose name starts with a dot: <c>._name</c> files that macOS writes next to a file on a foreign disk or into a zip (its
+	/// extended attributes), <c>.DS_Store</c>, editors' files. They are never plugins, drivers, views, procedures or widgets.</summary>
+	public static bool IsVisible(string path) => !System.IO.Path.GetFileName(path.TrimEnd('/', '\\')).StartsWith('.');
+
 	/// <summary>The full path of a device's Python file: relative to the workspace, or a shipped driver in <c>python-drivers/</c> next to the server.</summary>
 	public static string ResolveFile(string workspaceFolder, string file) =>
 		file.StartsWith(ShippedPrefix, StringComparison.Ordinal)

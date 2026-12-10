@@ -110,7 +110,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		foreach (var (folder, source) in new[] { (Path.Combine(AppContext.BaseDirectory, "templates", kind), "built-in"), (Path.Combine(workspace.Path, "templates", kind), "workspace") })
 		{
 			if (!Directory.Exists(folder)) continue;
-			foreach (var file in Directory.EnumerateFiles(folder, "*" + extension).Order())
+			foreach (var file in Directory.EnumerateFiles(folder, "*" + extension).Where(Workspace.IsVisible).Order())
 			{
 				var id = Path.GetFileName(file)[..^extension.Length];
 				if (!SnakeCase().IsMatch(id)) continue;

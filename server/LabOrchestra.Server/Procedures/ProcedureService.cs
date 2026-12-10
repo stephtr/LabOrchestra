@@ -194,7 +194,7 @@ public sealed class ProcedureService(
 	public async Task<List<Dictionary<string, object?>>> ListAsync(CancellationToken cancel)
 	{
 		var result = new List<Dictionary<string, object?>>();
-		static IEnumerable<string> Files(string folder) => Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.py").Where(f => !Path.GetFileName(f).StartsWith('_')).Order() : [];
+		static IEnumerable<string> Files(string folder) => Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.py").Where(f => Workspace.IsVisible(f) && !Path.GetFileName(f).StartsWith('_')).Order() : [];
 		// the workspace's first: its procedure of a name replaces a shipped one
 		var names = new HashSet<string>();
 		foreach (var (file, builtIn) in Files(Folder).Select(f => (f, false)).Concat(Files(BuiltInFolder).Select(f => (f, true))))

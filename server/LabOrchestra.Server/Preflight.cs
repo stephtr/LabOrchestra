@@ -107,7 +107,7 @@ public static class Preflight
 		}
 		var procedures = Path.Combine(folder, "procedures");
 		if (!Directory.Exists(procedures)) return;
-		foreach (var file in Directory.EnumerateFiles(procedures, "*.py").Where(f => !Path.GetFileName(f).StartsWith('_')).Order(StringComparer.Ordinal))
+		foreach (var file in Directory.EnumerateFiles(procedures, "*.py").Where(f => Workspace.IsVisible(f) && !Path.GetFileName(f).StartsWith('_')).Order(StringComparer.Ordinal))
 		{
 			var name = Path.GetFileName(file);
 			Console.WriteLine($"Checking the procedure file {name}");

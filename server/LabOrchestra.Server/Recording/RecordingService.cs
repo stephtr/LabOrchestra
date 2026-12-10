@@ -224,7 +224,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 	public List<Dictionary<string, object?>> List(int limit)
 	{
 		var result = new List<Dictionary<string, object?>>();
-		foreach (var file in folders.KnownFolders().SelectMany(f => new DirectoryInfo(f).GetFiles("*.yaml")).OrderByDescending(f => f.LastWriteTimeUtc).Take(limit))
+		foreach (var file in folders.KnownFolders().SelectMany(f => new DirectoryInfo(f).GetFiles("*.yaml").Where(i => Workspace.IsVisible(i.Name))).OrderByDescending(f => f.LastWriteTimeUtc).Take(limit))
 		{
 			var text = File.ReadAllText(file.FullName);
 			string? Field(string key) => Regex.Match(text, $@"^{key}: *(.*)$", RegexOptions.Multiline) is { Success: true } m ? m.Groups[1].Value.Trim().Trim('\'', '"') : null;
@@ -270,7 +270,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 	/// <summary>Recordings that were open when the server died: close their events file and mark them as interrupted.</summary>
 	public void RepairInterrupted()
 	{
-		foreach (var file in folders.KnownFolders().SelectMany(f => Directory.GetFiles(f, "*.yaml")))
+		foreach (var file in folders.KnownFolders().SelectMany(f => Directory.GetFiles(f, "*.yaml").Where(Workspace.IsVisible)))
 		{
 			var text = File.ReadAllText(file);
 			if (!text.Contains("\nkind: recording") || text.Contains("\nend_time:") || text.Contains("\ninterrupted:")) continue;
