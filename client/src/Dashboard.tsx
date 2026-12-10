@@ -390,6 +390,26 @@ function SplitView({ node }: { node: Extract<Node, { kind: 'split' }> }) {
 	const expected = useRef<Record<string, number> | null>(null);
 	const [extent, setExtent] = useState<Record<string, Extent>>({});
 	const [height, setHeight] = useState(0);
+	/** Whether a person is moving a gutter (pointer or keys). The group also reports layouts it settles on by itself (limits that changed while
+	 *  a widget was dragged over an area); those must not be stored as sizes, or the next fitting starts from them and the panes jump. */
+	const byUser = useRef(false);
+	useEffect(() => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const release = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => (byUser.current = false), 400);
+		};
+		window.addEventListener('pointerup', release, true);
+		window.addEventListener('keyup', release, true);
+		return () => {
+			clearTimeout(timer);
+			window.removeEventListener('pointerup', release, true);
+			window.removeEventListener('keyup', release, true);
+		};
+	}, []);
+	const gutterTouched = (e: React.SyntheticEvent) => {
+		if ((e.target as HTMLElement).closest?.('[role="separator"]')) byUser.current = true;
+	};
 	// areas of a column fit their content (until the user drags their size): their share is what their content needs
 	const fitIds = node.dir === 'column' ? node.children.filter((c) => c.kind === 'area' && !c.fixed).map((c) => c.id) : [];
 	const fitKey = fitIds.map((id) => `${id}:${extent[id]?.height ?? '?'}`).join();
@@ -414,11 +434,16 @@ function SplitView({ node }: { node: Extract<Node, { kind: 'split' }> }) {
 		const weight = others.reduce((sum, c) => sum + (node.sizes[node.children.indexOf(c)] ?? 1), 0) || 1;
 		for (const c of others) share[c.id] = (left * (node.sizes[node.children.indexOf(c)] ?? 1)) / weight;
 		expected.current = share;
-		try {
-			group.current?.setLayout(share);
-		} catch {
-			/* not mounted yet */
-		}
+		// one frame later: the panels get their new limits (an area that grew may now be larger) in the render that follows this one, and a layout
+		// set before that is cut to the old limits (the area stayed one row high with its new widget in a second, hidden row)
+		const frame = requestAnimationFrame(() => {
+			try {
+				group.current?.setLayout(share);
+			} catch {
+				/* not mounted yet */
+			}
+		});
+		return () => cancelAnimationFrame(frame);
 	}, [fitKey, height, node.children.map((c) => c.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
 	// a resize by another client (or a file edit) reaches this one without remounting the widgets
 	const wanted = JSON.stringify(node.sizes.map((s) => Math.round(s * 10)));
@@ -431,7 +456,7 @@ function SplitView({ node }: { node: Extract<Node, { kind: 'split' }> }) {
 		}
 	}, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
 	return (
-		<div ref={wrapper} className="h-full">
+		<div ref={wrapper} className="h-full" onPointerDownCapture={gutterTouched} onKeyDownCapture={gutterTouched}>
 			<Group
 				key={node.children.map((c) => c.id).join()}
 				id={node.id}
@@ -439,6 +464,7 @@ function SplitView({ node }: { node: Extract<Node, { kind: 'split' }> }) {
 				orientation={node.dir === 'row' ? 'horizontal' : 'vertical'}
 				defaultLayout={layoutOf(node)}
 				onLayoutChanged={(layout) => {
+					if (!byUser.current) return;
 					const sizes = node.children.map((c) => layout[c.id] ?? 0);
 					const target = expected.current;
 					if (target && node.children.every((c) => Math.abs((layout[c.id] ?? 0) - (target[c.id] ?? 0)) < 0.6)) return; // our own fitting, not the user
