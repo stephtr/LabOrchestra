@@ -151,3 +151,14 @@ body {
 .lo-meter { background: color-mix(in srgb, var(--color-muted) 55%, transparent); }
 .lo-meter[data-tone='warn'] { background: var(--color-warn); }
 .lo-meter[data-tone='bad'] { background: var(--color-bad); }
+
+/* the record switch beside Start/Stop (StartStop.tsx): hovering shows what a click does. In recordings: the line draws across the dot and the
+   dot empties; not recorded: the line goes and the dot fills. Not while a recording runs (no change then). */
+.lo-rec-icon circle { fill: currentColor; fill-opacity: 1; transition: fill-opacity 180ms ease; }
+.lo-rec-icon path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 220ms cubic-bezier(0.2, 0, 0, 1); }
+[aria-checked='false'] > .lo-rec-icon circle { fill-opacity: 0; }
+[aria-checked='false'] > .lo-rec-icon path { stroke-dashoffset: 0; }
+[aria-checked='true']:not([aria-disabled='true']):not([data-just-set]):enabled:hover > .lo-rec-icon circle { fill-opacity: 0; }
+[aria-checked='true']:not([aria-disabled='true']):not([data-just-set]):enabled:hover > .lo-rec-icon path { stroke-dashoffset: 0; }
+[aria-checked='false']:not([aria-disabled='true']):not([data-just-set]):enabled:hover > .lo-rec-icon circle { fill-opacity: 1; }
+[aria-checked='false']:not([aria-disabled='true']):not([data-just-set]):enabled:hover > .lo-rec-icon path { stroke-dashoffset: 1; }

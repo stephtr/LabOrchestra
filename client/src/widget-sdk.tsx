@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Field as FieldImpl, Tile as TileImpl, useRun } from './compact';
 import { formatNumber as formatNumberImpl, parseFrequency as parseFrequencyImpl, unitFor as unitForImpl } from './format';
 import { formatSI as formatSIImpl } from './OscilloscopeWidget';
+import { StartStop as StartStopImpl } from './StartStop';
 import { callAction as callActionImpl, DeviceInfo, RecordingStatus, useDeviceInfo, useStoreSelect } from './store';
 import { StreamFrame, subscribeStream } from './stream';
 
@@ -87,6 +88,14 @@ export function useStream(device: string, stream: string, params: Record<string,
 /** Runs actions of a device and remembers the last failure: `const { run, error } = useAction("rf")`. */
 export function useAction(device: string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null } {
 	return useRun(device);
+}
+
+/** Start/Stop of a device with the actions `start` and `stop` and the state field `running`, as on the oscilloscope and the camera. A device
+ * that has `record_data` in its state (they do) gets the switch beside it that leaves its data out of recordings. Fills its width. */
+export function StartStop({ device, testId }: { device: string; testId?: string }) {
+	const info = useDeviceInfo(device);
+	return <StartStopImpl state={(info?.state ?? {}) as Record<string, unknown>} ready={info?.status === 'ready' || info?.status === 'degraded'}
+		call={(name, ...args) => callActionImpl(device, name, args)} testId={testId ?? `${device}-start`} recordTestId={`${testId ?? `${device}-start`}-record`} />;
 }
 
 /** A small card with a label: the look of the compact widgets. */

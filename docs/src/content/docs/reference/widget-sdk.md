@@ -84,6 +84,9 @@ export function useRecording(): RecordingStatus;
 export function useStream(device: string, stream: string, params?: Record<string, unknown>): StreamFrame | null;
 export function useAction(device: string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null };
 
+/** Start/Stop of a device with the actions `start`/`stop` and the state field `running` (oscilloscopes, cameras); a device with `record_data`
+ * in its state gets the switch beside it that leaves its data out of recordings. Fills its width. */
+export function StartStop(props: { device: string; testId?: string }): ReactNode;
 export const Tile: (props: { label: string; testId: string; children: ReactNode; problem?: string | null }) => ReactNode;
 export const NumberField: (props: {
     value: number | null | undefined;
