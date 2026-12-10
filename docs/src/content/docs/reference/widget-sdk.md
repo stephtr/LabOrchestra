@@ -39,7 +39,7 @@ export type DeviceInfo = {
     schema: { id: string; class: string; units?: Record<string, string>; actions: { name: string; doc: string | null; params: { name: string; type: string; default: unknown; required: boolean }[] }[] } | null;
     state: Record<string, unknown> | null;
 };
-export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number };
+export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number; /** who started it: ui, script, run:<id>, ... */ started_by?: string; tags?: Record<string, unknown>; /** units of tags typed with one: "833 kHz" is tags.x = 833, tag_units.x = "kHz" */ tag_units?: Record<string, string> };
 export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array };
 
 /** What a widget gets as props. */
@@ -59,17 +59,24 @@ export type PropSpec = {
 };
 /** What a widget module exports as `meta`, so that the picker knows it. */
 export type WidgetMeta = { title: string; description?: string; size: 'main' | 'S' | 'M'; profile?: string; needsDevice?: boolean; props?: PropSpec[] };
-export type Device = {
-    id: string;
+/** The devices of your workspace with their state and actions, filled in by LabOrchestra in `laborchestra-devices.d.ts` next to your widgets
+ * (written again when a device changes), so that the editor knows the names: `useDevice('rf')?.state.channels[0].frequency`. */
+export interface Devices {}
+type KnownState<K> = K extends keyof Devices ? Devices[K] extends { state: infer S } ? S : Record<string, any> : Record<string, any>;
+type KnownActions<K> = K extends keyof Devices ? Devices[K] extends { actions: infer A } ? A : Record<string, (...args: any[]) => unknown> : Record<string, (...args: any[]) => unknown>;
+type Arguments<F> = F extends (...args: infer P) => unknown ? P : unknown[];
+export type Device<K extends string = string> = {
+    id: K;
     status: string;
     error: string | null;
-    state: Record<string, any>;
+    state: KnownState<K>;
     units: Record<string, string>;
-    action: (name: string, ...args: unknown[]) => Promise<unknown>;
+    action: <A extends keyof KnownActions<K> & string>(name: A, ...args: Arguments<KnownActions<K>[A]>) => Promise<unknown>;
 };
 
-/** A device by id. The component renders again only when this device changes. */
-export function useDevice(id: string): Device | undefined;
+/** A device by id. The component renders again only when this device changes. With an id the editor knows (a device of the workspace, written
+ * as text), state and actions are typed; with any other string they are not. */
+export function useDevice<K extends string>(id: K): Device<K> | undefined;
 /** All devices. The component renders again whenever any device changes: prefer `useDevice` unless you show many devices. */
 export function useDevices(): Record<string, DeviceInfo>;
 export function callAction(device: string, name: string, ...args: unknown[]): Promise<unknown>;

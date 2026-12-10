@@ -1,0 +1,48 @@
+"""The chain for an analysis after a measurement: a tagged recording of an oscilloscope starts only the analysis that asked for that tag, which
+reads the tags (the expected peak), averages the spectrum of the whole recording (Recording.spectrum) and reports the result."""
+
+import json
+import time
+
+import laborchestra
+from helpers import PASSPHRASE, build_server, free_port, launch, stop_server, wait_for
+
+ANALYSIS = '''from laborchestra import load_recording, procedure
+
+
+@procedure(on="recording.finished", when={"tags": {"measurement": "ground_state"}})
+async def ground_state_analysis(lab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 1, window_khz: float = 2):
+    rec = load_recording((event or {}).get("path") or path)
+    peak = rec.tags["expected_peak_khz"] * 1e3
+    frequencies, psd = rec.spectrum(device, channel, fmin=peak - window_khz * 1e3, fmax=peak + window_khz * 1e3)
+    power = float(psd.sum() * (frequencies[1] - frequencies[0]))   # V^2 in the window around the peak
+    lab.report(f"peak power {power:.4f} V^2 around {peak / 1e3:g} kHz")
+    return {"power": power, "rate": rec.sample_rate(device)}
+'''
+
+
+def test_a_tagged_measurement_is_analysed_from_its_spectrum(tmp_path):
+    build_server()
+    workspace, data = tmp_path / "ws", tmp_path / "data"
+    (workspace / "procedures").mkdir(parents=True)
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"scope": {"driver": "simulated_oscilloscope", "config": {"active_channels": 1}}}}))
+    (workspace / "procedures" / "ground_state_analysis.py").write_text(ANALYSIS)
+    url = f"http://127.0.0.1:{free_port()}"
+    process, log = launch(workspace, data, url)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            lab.scope.wait_for(lambda s: s["running"], 60)
+            for name, tags in (("background", {"measurement": "background", "expected_peak_khz": 100}), ("gs 100 kHz", {"measurement": "ground_state", "expected_peak_khz": 100})):
+                with lab.recording(name, tags):
+                    time.sleep(1.0)
+            runs = wait_for(lambda: [r for r in lab.list_runs() if r["procedure"] == "ground_state_analysis" and r["status"] not in ("preparing", "starting", "running")] or None, 120, "the analysis")
+            time.sleep(1)
+            runs = [r for r in lab.list_runs() if r["procedure"] == "ground_state_analysis"]
+            assert len(runs) == 1, "the background recording starts nothing"
+            run = runs[0]
+            assert run["status"] == "finished", run.get("error")
+            assert run["result"]["rate"] == 2e6
+            assert abs(run["result"]["power"] - 0.05) < 0.005, run["result"]  # a 0 dBm tone into 50 ohm: (0.316 V)^2 / 2
+            assert run["reports"][0]["text"].startswith("peak power 0.05")
+    finally:
+        stop_server(process, log, workspace, url)

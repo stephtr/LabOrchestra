@@ -59,6 +59,9 @@ It appears on the **Procedures** page as soon as you save the file.
 - **`devices=[...]` lists every device the procedure uses.** The procedure may call no others, and while it runs, these devices are reserved against other *procedures*. People and scripts can still use them: manual input stays possible at all times.
 - **A recording block ends the recording**, however the block ends. If a procedure dies with a recording open, the server stops it and notes in its header that it was interrupted.
 - **What the function returns** is shown as the result of the run.
+- **Report what it found:** `lab.report("T₁ = 3.2 ms")` sends a message, `lab.report(fig, title="Overview")` a matplotlib figure (or the bytes of a PNG, JPEG or SVG picture). Each report is kept with the run under **Report** on the Procedures page, and pops up at the lower right of the dashboard for everyone who has it open, until it is closed; **Open** shows the run. For an analysis that starts by itself after a recording this is how you hear about it. A run reports at most 50 times, a picture is at most 5 MB.
+- **Check it without running it:** `laborchestra check procedures/detuning_scan.py` reports a device that is used but not in `devices=[...]`, a parameter type the form cannot show, and `asyncio.sleep` (use `lab.sleep`, which a pause stops).
+- **Types in your editor:** LabOrchestra writes the devices of your lab into `typings/laborchestra_lab.pyi`. Add `if TYPE_CHECKING: from laborchestra_lab import ProcedureLab` and write `lab: "ProcedureLab"`; the editor then knows `lab.rf.set_frequency`, its parameters and the keys of `lab.rf.state`.
 
 <Aside type="tip" title="Always restore what you changed">
 To wait for a device, `await lab.cryostat.wait_for(lambda s: s["temperature"] < 10, timeout=120)` works in a procedure like in a script, and a pause stops its clock. The log keeps a `lab.status` text only when it changes.
@@ -120,7 +123,51 @@ async def analyse(lab, event: dict | None = None):
 | `snapshot.saved` | a snapshot was saved |
 | `device.error` | a device went into an error |
 
-A parameter named `event` receives what the server knows about it: `name`, `path`, `header`, `tags`, `started_by`, `end_reason`, `time`, and for `device.error` the `device` and the `error`. The procedure is its own process and starts after the files are closed, so it never delays or fails a recording. It starts with the name `event:<name>` as its caller.
+A parameter named `event` receives what the server knows about it: `name`, `path`, `header`, `tags`, `tag_units` (the units of tags typed with one, such as `kHz` of `42.5 kHz`), `started_by`, `run` (the procedure and preset that made the recording), `end_reason`, `time`, and for `device.error` the `device` and the `error`. The procedure is its own process and starts after the files are closed, so it never delays or fails a recording. It starts with the name `event:<name>` as its caller.
+
+### Only for some recordings: `when`
+
+Not every recording is the measurement an analysis is for. `when=` says which ones; the server checks it before anything starts, so other recordings start no run and nothing pops up. All conditions that are given must hold, and a list means any of its values:
+
+| `when=` | Starts for recordings … |
+| --- | --- |
+| `{"tags": {"measurement": "ground_state"}}` | with that tag and value (set with the **#** of the record bar, or by a script or procedure) |
+| `{"name": "gs*"}` | whose name fits (`*` and `?` as wildcards, case ignored) |
+| `{"procedure": "detuning_scan"}` | made by a run of that procedure |
+| `{"preset": "record_5min"}` | made by a run of that preset |
+| `{"device": "pressure"}` | (for `device.error`) of that device |
+
+An analysis of ground-state measurements, which are made as timed recordings tagged with `#measurement=ground_state` and `#expected_peak=42.5 kHz`:
+
+```python title="procedures/ground_state_analysis.py"
+# /// script
+# dependencies = ["numpy", "matplotlib"]
+# ///
+import matplotlib
+matplotlib.use("Agg")                      # no window: the plot goes into the report
+import matplotlib.pyplot as plt
+from laborchestra import load_recording, procedure
+
+
+@procedure(on="recording.finished", when={"tags": {"measurement": "ground_state"}}, title="Ground-state analysis")
+async def ground_state_analysis(lab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 1, window_khz: float = 20):
+    """Sideband analysis of a ground-state measurement (started by hand, it takes the recording in `path`)."""
+    rec = load_recording((event or {}).get("path") or path)
+    peak = rec.tag("expected_peak", "Hz")     # typed as "42.5 kHz": 42500.0
+    f, psd = rec.spectrum(device, channel, fmin=peak - window_khz * 1e3, fmax=peak + window_khz * 1e3)
+
+    result = evaluate(f, psd, peak)            # your evaluation: the sideband asymmetry, a fit, ...
+
+    fig, ax = plt.subplots(figsize=(6, 3))
+    ax.semilogy(f / 1e3, psd)
+    ax.axvline(peak / 1e3, color="grey", linestyle=":")
+    ax.set(xlabel="frequency (kHz)", ylabel="PSD (V²/Hz)", title=rec.name)
+    lab.report(", ".join(f"{k} = {v:.3g}" for k, v in result.items()))
+    lab.report(fig, title=rec.name)
+    return result
+```
+
+`evaluate` is your own function in the same file. The spectrum is averaged over the whole recording; its area around a peak is the peak's power. For a detuning scan, tag its recordings in the procedure (`lab.recording(name, tags={"measurement": "ground_state", ...})`) and the same analysis runs after each step.
 
 A procedure that starts a recording from its own trigger would trigger itself again. Avoid that. If a triggered procedure declares a device that another run has reserved, it is not started, and the log says so (there is no queue). An analysis usually needs no `devices`: the recording has all states.
 

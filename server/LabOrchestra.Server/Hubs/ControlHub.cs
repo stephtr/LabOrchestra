@@ -181,6 +181,11 @@ public sealed class ControlHub(
 		catch (Exception e) when (e is InvalidOperationException or ArgumentException or IOException) { throw Fail(e); }
 	}
 
+	/// <summary>Tags that recordings had (keys by use, and the values of text tags), for the suggestions of the record bar.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("get_tag_suggestions")]
+	public List<Dictionary<string, object?>> GetTagSuggestions() => recordings.TagUsage.Suggestions();
+
 	[HubMethodName("stop_recording")]
 	public Dictionary<string, object?> StopRecording()
 	{
@@ -451,6 +456,15 @@ public sealed class ControlHub(
 	public Dictionary<string, object?> GetRun(string id)
 	{
 		try { return procedures.Get(id); }
+		catch (ArgumentException e) { throw new HubException(Errors.Json("LookupError", e.Message)); }
+	}
+
+	/// <summary>The picture of a report entry of a run (<c>lab.report(fig)</c>): <c>{mime, data}</c>.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("get_report_image")]
+	public Dictionary<string, object?> GetReportImage(string runId, int n)
+	{
+		try { var (mime, data) = procedures.ReportImage(runId, n); return new() { ["mime"] = mime, ["data"] = data }; }
 		catch (ArgumentException e) { throw new HubException(Errors.Json("LookupError", e.Message)); }
 	}
 

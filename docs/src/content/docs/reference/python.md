@@ -211,7 +211,7 @@ lab.stream(device: str, stream: str, parameters: dict | None = None, window: int
 lab.get_recording() -> dict
 ```
 
-{"active": False} or name, start_time, elapsed_s, events, tags of the running recording.
+{"active": False} or name, start_time, elapsed_s, events, tags, tag_units of the running recording.
 
 ### `lab.start_recording()`
 
@@ -588,6 +588,11 @@ Marks an `async def` as a procedure. The first parameter receives the `lab` (see
 of the run: type hints make the form, defaults make them optional. `devices` lists every device the procedure uses. `on` starts the procedure by itself
 when such an event happens (`"recording.finished"`, ...): a parameter named `event` (`event: dict | None = None`) receives what the server says about it.
 
+`when` narrows `on` down, checked by the server before anything starts (all that are given must hold, a list means any of its values):
+`{"tags": {"measurement": "ground_state"}}` (the recording's tags), `{"name": "gs*"}` (its name, `*` and `?` as wildcards, case
+ignored), `{"procedure": "ground_state"}` / `{"preset": "ground_state_1min"}` (the procedure or preset whose run made the recording),
+`{"device": "pressure"}` (for `device.error`). Other events start no run at all.
+
 ### The `lab` of a procedure
 
 The `lab` of a procedure: the devices (`lab.cavity_detuning.set_frequency(0, 1e6)`), and what a run adds.
@@ -632,6 +637,21 @@ lab.status(text: str) -> None
 ```
 
 A line that says what the run is doing now, shown next to the progress (and in the run's log).
+
+### `lab.report()`
+
+```python
+lab.report(content: Any, title: str | None = None) -> None
+```
+
+Reports something back to LabOrchestra: a message (plain text) or a picture (a matplotlib figure, or the bytes of a PNG, JPEG
+or SVG). It is kept with the run (Procedures page, `get_run`, MCP: the pictures as images) and pops up on the dashboard of everyone
+who has it open, so it is the way for an analysis that runs by itself to say what it found::
+
+    lab.report(f"T1 = {t1 * 1e3:.2f} ms")
+    lab.report(fig, title="Overview")
+
+At most 50 reports per run, a picture at most 5 MB, a message at most 20,000 characters.
 
 ### `lab.recording()`
 
@@ -688,6 +708,46 @@ rec.channel(device: str, index: int, mmap: bool = True)
 ```
 
 A data stream the device wrote (`<device>_C<index>.npy`), by default as a memory map.
+
+### `rec.tag()`
+
+```python
+rec.tag(key: str, unit: str | None = None)
+```
+
+The value of a tag; with `unit`, a number converted into it from the unit it was typed with.
+
+`rec.tag("expected_peak", "Hz")` is 833000.0 for a tag typed as `833 kHz`. Only SI prefixes are converted
+(`kHz` to `Hz`, `mV` to `V`, `us`/`µs` to `s`); a tag without a unit, or with one that does not
+convert, raises `ValueError` naming both. A missing tag raises `KeyError`.
+
+### `rec.sample_rate()`
+
+```python
+rec.sample_rate(device: str) -> float
+```
+
+Samples per second of the streams a device wrote (its state field `sample_rate` at the start: an oscilloscope has it).
+
+### `rec.spectrum()`
+
+```python
+rec.spectrum(device: str, channel: int, fft_length: int = 8192, window: str = 'blackman', start_s: float = 0, stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None)
+```
+
+The power spectrum of a stream averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
+samples with half of them overlapping, each windowed (`"blackman"`, `"hann"`, `"rectangular"`), as a one-sided power spectral
+density in V²/Hz (the area under a peak is its power, in V²). Returns `(frequencies, psd)` as numpy arrays, cut to `fmin`..`fmax`.
+The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header).
+
+### `rec.saved_spectrum()`
+
+```python
+rec.saved_spectrum(device: str, channel: int)
+```
+
+The spectrum an oscilloscope showed when the recording ended (its live average, in dB), as `(frequencies, db)`: what was on the
+screen, not an average over the whole recording (that is `spectrum`).
 
 ## Errors
 

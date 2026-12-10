@@ -54,6 +54,8 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 		FileSystemEventHandler changed = (_, e) =>
 		{
 			if (e.FullPath.Contains($"{Path.DirectorySeparatorChar}node_modules{Path.DirectorySeparatorChar}")) return;
+			// type files (the SDK's, and the devices' that the server rewrites when a device starts: Stubs) and their temporary files build nothing
+			if (e.FullPath.EndsWith(".d.ts", StringComparison.OrdinalIgnoreCase) || e.FullPath.EndsWith(".d.ts.tmp", StringComparison.OrdinalIgnoreCase)) return;
 			lock (_gate) { _debounce?.Dispose(); _debounce = new Timer(_ => _ = RebuildAsync(announce: true), null, 150, Timeout.Infinite); }
 		};
 		_watcher.Changed += changed;

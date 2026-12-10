@@ -1480,6 +1480,54 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('procedure-pressure_scan').waitFor();
 	ok('new procedure: a parameter scan for a chosen action, listed at once');
 
+	// lab.report: what a run reports pops up (on every page) and is kept with the run
+	fs.writeFileSync(path.join(dir, 'workspace/procedures/occupation.py'), `from laborchestra import procedure
+import base64
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAAJklEQVR4nO3OMQEAAAgDoNm/9Cr4CBQgLWlTcrqysrKysrKysrJyYwAkxwH/7cJ8UQAAAABJRU5ErkJggg==")
+@procedure()
+async def occupation(lab):
+    lab.report("Ground-state occupation: 0.82")
+    lab.report(PNG, title="Overview")
+`);
+	await page.getByTestId('procedure-occupation').waitFor();
+	const reportingRun = script("print(lab.start_procedure('occupation')['id'])");
+	const popup = page.getByTestId(`report-popup-${reportingRun}`);
+	await popup.getByTestId('report-popup-entry-1-image').waitFor();
+	assert.match(await popup.textContent(), /Ground-state occupation: 0\.82.*Overview/s);
+	await popup.getByTestId('report-popup-open').click();
+	await page.getByTestId('run-reports').waitFor();
+	await page.getByTestId('run-report-1-image').waitFor();
+	assert.equal(await popup.count(), 0);
+	ok('reports: a run reports a message and a picture; they pop up, and Open shows the run with them');
+
+	// tags: the # of the record bar (the header's, or the recording widget's if the view has one) tags the next recordings and suggests what was used
+	await page.getByTestId('nav-dashboard').click();
+	const tagsButton = page.locator('[data-testid="recording-tags"], [data-testid="header-recording-tags"]').first();
+	await tagsButton.waitFor();
+	const bar = (await tagsButton.getAttribute('data-testid')).startsWith('header-') ? 'header-' : '';
+	script("lab.start_recording('tagged before', {'measurement': 'background'}); lab.stop_recording()");
+	await tagsButton.click();
+	await page.getByTestId('tag-key-input').fill('measurement');
+	await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="tags-panel"] datalist option')].some((o) => o.value === 'background'));
+	await page.getByTestId('tag-value-input').fill('ground_state');
+	await page.getByTestId('tag-add').click();
+	await page.getByTestId('tag-key-input').fill('expected_peak_khz');
+	await page.getByTestId('tag-value-input').fill('42.5');
+	await page.getByTestId('tag-value-input').press('Enter');
+	await page.keyboard.press('Escape');
+	assert.equal(await tagsButton.getAttribute('aria-pressed'), 'true');
+	await page.getByTestId(`${bar}recording-name`).fill('tagged now');
+	await page.getByTestId(`${bar}record-start`).click();
+	await page.getByTestId(`${bar}record-stop`).waitFor();
+	assert.deepEqual(JSON.parse(script("import json; print(json.dumps(lab.get_recording().get('tags')))")), { measurement: 'ground_state', expected_peak_khz: 42.5 });
+	await page.getByTestId(`${bar}record-stop`).click();
+	await page.getByTestId(`${bar}record-start`).waitFor();
+	await tagsButton.click();
+	await page.getByTestId('tags-clear').click(); // later steps record without tags
+	await page.keyboard.press('Escape');
+	assert.equal(await tagsButton.getAttribute('aria-pressed'), 'false');
+	ok('tags: set with the #, suggested from earlier recordings, sent with the recording');
+
 	// presets: saved from the run form, started with one click from the page and from a widget on a dashboard; timed recordings ship with some
 	await page.getByTestId('procedure-timed_recording').getByTestId('preset-record_5_min').waitFor();
 	await page.getByTestId('run-measure').click();

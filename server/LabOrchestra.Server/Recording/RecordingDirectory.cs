@@ -28,6 +28,9 @@ public sealed partial class RecordingDirectory
 	/// <summary>Why numbering cannot be changed here, or null.</summary>
 	public string? NumberingFixed { get; }
 
+	/// <summary>The server's data folder (where the lists of folders and tags are kept).</summary>
+	public string DataDir { get; }
+
 	/// <summary>Why it cannot be changed here (it was set when the server was started), or null.</summary>
 	public string? Fixed { get; }
 
@@ -35,6 +38,7 @@ public sealed partial class RecordingDirectory
 	{
 		(_pattern, Fixed, _numbering, NumberingFixed, _save, _registry, _log) = (pattern, fixedBecause, numbering, numberingFixed, save, registry, log);
 		_rememberedFile = Path.Combine(dataDir, "recording_folders.json");
+		DataDir = dataDir;
 		try { if (File.Exists(_rememberedFile)) _remembered = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(_rememberedFile)) ?? []; }
 		catch (Exception e) when (e is JsonException or IOException) { log.LogWarning("Could not read {File}: {Message}", _rememberedFile, e.Message); }
 	}

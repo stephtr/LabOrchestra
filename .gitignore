@@ -28,6 +28,9 @@ docs/.astro/
 # the example workspace is also a live one: the server writes these into it by itself (WorkspaceFiles)
 /workspace/.claude/
 /workspace/.vscode/
+/workspace/.laborchestra/
+/workspace/typings/
+/workspace/widgets/laborchestra-devices.d.ts
 /workspace/AGENTS.md
 /workspace/CLAUDE.md
 

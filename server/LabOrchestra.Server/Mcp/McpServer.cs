@@ -147,6 +147,13 @@ public sealed class McpServer(
 		{
 			var value = await tool.Run(new Args(arguments), caller, cancel);
 			log.LogInformation("MCP {Caller}: {Tool}", caller, name);
+			if (value is WithImages pictures)
+			{
+				var result = Result(Serialize(pictures.Value), isError: false, structured: pictures.Value);
+				foreach (var (mime, data) in pictures.Images)
+					((JsonArray)result["content"]!).Add(new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(data), ["mimeType"] = mime });
+				return result;
+			}
 			return Result(Serialize(value), isError: false, structured: value);
 		}
 		catch (Exception e) when (e is HubException or ArgumentException or InvalidOperationException or KeyNotFoundException or Procedures.ReservationException)
@@ -155,6 +162,28 @@ public sealed class McpServer(
 			log.LogInformation("MCP {Caller}: {Tool} failed: {Type}: {Message}", caller, name, type, message);
 			return Result($"{type}: {message}", isError: true);
 		}
+	}
+
+	/// <summary>A tool result with pictures besides its JSON (MCP image content).</summary>
+	private sealed record WithImages(object? Value, List<(string Mime, byte[] Data)> Images);
+
+	/// <summary>A run with the pictures of its reports: the latest few PNG/JPEG ones that are not too large (an SVG is not an image to most clients;
+	/// its entry says <c>image: image/svg+xml</c>).</summary>
+	private object WithPictures(Dictionary<string, object?> run)
+	{
+		if (run.GetValueOrDefault("reports") is not List<object?> reports || run.GetValueOrDefault("id") is not string id) return run;
+		var images = new List<(string, byte[])>();
+		foreach (var entry in reports.OfType<Dictionary<string, object?>>().Where(r => r.GetValueOrDefault("image") is "image/png" or "image/jpeg").Reverse())
+		{
+			if (images.Count >= 4) break;
+			try
+			{
+				var (mime, data) = procedures.ReportImage(id, Convert.ToInt32(entry["n"]));
+				if (data.Length <= 1024 * 1024) images.Insert(0, (mime, data));
+			}
+			catch (ArgumentException) { }
+		}
+		return images.Count == 0 ? run : new WithImages(run, images);
 	}
 
 	private static string Serialize(object? value)
@@ -291,14 +320,14 @@ public sealed class McpServer(
 				new Dictionary<string, object?> { ["procedures"] = await procedures.ListAsync(cancel), ["presets"] = (await procedures.ListPresetsAsync(cancel))["presets"] }),
 			new("list_runs", "The latest procedure runs with status, progress and outcome.", Schema("\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["runs"] = procedures.List(Math.Clamp(a.Int("limit", 20), 1, 200)) })),
-			new("get_run", "One procedure run: status, progress, message, result or error.", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"}"), false, (a, _, _) => Task.FromResult<object?>(procedures.Get(a.Id()))),
-			new("wait_for_run", "Waits until a procedure run has ended (finished, failed, aborted or crashed) or the time is up (at most 120 s), and returns it.", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"},\"timeout_s\":{\"type\":\"number\"}"), false, async (a, _, _) =>
+			new("get_run", "One procedure run: status, progress, message, result or error, and what it reported (`reports`: messages, and its latest pictures as images).", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"}"), false, (a, _, _) => Task.FromResult<object?>(WithPictures(procedures.Get(a.Id())))),
+			new("wait_for_run", "Waits until a procedure run has ended (finished, failed, aborted or crashed) or the time is up (at most 120 s), and returns it (with its reports, like get_run).", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"},\"timeout_s\":{\"type\":\"number\"}"), false, async (a, _, _) =>
 			{
 				var end = DateTime.UtcNow.AddSeconds(Math.Clamp(a.Num("timeout_s", 60), 0, 120));
 				while (true)
 				{
 					var run = procedures.Get(a.Id());
-					if (run["status"] is "finished" or "failed" or "aborted" or "crashed" || DateTime.UtcNow >= end) return run;
+					if (run["status"] is "finished" or "failed" or "aborted" or "crashed" || DateTime.UtcNow >= end) return WithPictures(run);
 					await Task.Delay(200, CancellationToken.None);
 				}
 			}),

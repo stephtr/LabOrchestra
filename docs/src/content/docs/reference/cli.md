@@ -1,10 +1,11 @@
 ---
 title: "Command line"
-description: "The laborchestra command: trust a server, connect AI clients, run a worker, debug devices, start a plugin."
+description: "The laborchestra command: trust a server, connect AI clients, run a worker, debug devices, make and check files, start a plugin."
 sidebar:
   order: 3
 sources:
   - python/src/laborchestra/cli.py
+  - python/src/laborchestra/check.py
   - python/src/laborchestra/dev.py
   - python/src/laborchestra/trust.py
 ---
@@ -63,14 +64,20 @@ options:
 ### `laborchestra new`
 
 ```text
-usage: laborchestra new [-h] {plugin} ...
+usage: laborchestra new [-h] {plugin,device,service,procedure,widget} ...
 
 positional arguments:
-  {plugin}
-    plugin    a project for a C# plugin (devices that run inside the server)
+  {plugin,device,service,procedure,widget}
+    plugin              a project for a C# plugin (devices that run inside the server)
+    device              a Python device from a template (devices/<id>.py); it is added and starts
+                        simulated
+    service             a background service from a template (services/<id>.py); it is added and
+                        starts
+    procedure           a procedure from a template (procedures/<name>.py)
+    widget              a widget from a template (widgets/<name>.tsx)
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help            show this help message and exit
 ```
 
 #### `laborchestra new plugin`
@@ -85,6 +92,120 @@ options:
   -h, --help     show this help message and exit
   --url URL      the server (default: the one on this computer)
   --token TOKEN  its passphrase (default: read from the server's data folder)
+```
+
+#### `laborchestra new device`
+
+```text
+usage: laborchestra new device [-h] [--template TEMPLATE] [--connection {none,serial,tcp,visa}]
+                               [--python PYTHON] [--url URL] [--token TOKEN]
+                               id
+
+positional arguments:
+  id                    its id, snake_case: vacuum_gauge
+
+options:
+  -h, --help            show this help message and exit
+  --template TEMPLATE   blank, pressure_sensor, frequency_generator, positioner, or one of the
+                        workspace's templates/device/
+  --connection {none,serial,tcp,visa}
+                        how it talks to the instrument
+  --python PYTHON       the Python version or interpreter of its environment
+  --url URL             the server (default: the one on this computer)
+  --token TOKEN         its passphrase (default: read from the server's data folder)
+```
+
+#### `laborchestra new service`
+
+```text
+usage: laborchestra new service [-h] [--template TEMPLATE] [--python PYTHON] [--url URL]
+                                [--token TOKEN]
+                                id
+
+positional arguments:
+  id                   its id, snake_case: pressure_upload
+
+options:
+  -h, --help           show this help message and exit
+  --template TEMPLATE  blank, uploader, slack_notifier, slack_pumps, particle_name, or the
+                       workspace's own
+  --python PYTHON      the Python version or interpreter of its environment
+  --url URL            the server (default: the one on this computer)
+  --token TOKEN        its passphrase (default: read from the server's data folder)
+```
+
+#### `laborchestra new procedure`
+
+```text
+usage: laborchestra new procedure [-h] [--template TEMPLATE] [--device DEVICE] [--action ACTION]
+                                  [--url URL] [--token TOKEN]
+                                  name
+
+positional arguments:
+  name                 its name, snake_case: detuning_scan
+
+options:
+  -h, --help           show this help message and exit
+  --template TEMPLATE  blank, parameter_scan (needs --device and --action), analysis, or the
+                       workspace's own
+  --device DEVICE      parameter_scan: the device whose action it steps
+  --action ACTION      parameter_scan: the action, with a number parameter (set_frequency)
+  --url URL            the server (default: the one on this computer)
+  --token TOKEN        its passphrase (default: read from the server's data folder)
+```
+
+#### `laborchestra new widget`
+
+```text
+usage: laborchestra new widget [-h] [--template TEMPLATE] [--url URL] [--token TOKEN] name
+
+positional arguments:
+  name                 its name, snake_case: big_pressure
+
+options:
+  -h, --help           show this help message and exit
+  --template TEMPLATE  blank, device_control, or the workspace's own
+  --url URL            the server (default: the one on this computer)
+  --token TOKEN        its passphrase (default: read from the server's data folder)
+```
+
+### `laborchestra check`
+
+```text
+usage: laborchestra check [-h] [--workspace WORKSPACE] [--json] [--uv UV] [--hook] [files ...]
+
+``laborchestra check``: finds the mistakes in a device, service, procedure or widget file without hardware and without a running server.
+
+    laborchestra check devices/gauge.py procedures/scan.py      these files
+    laborchestra check                                         every file of the workspace (devices/, services/, procedures/, widgets/)
+    laborchestra check --hook                                  for a Claude Code hook: reads the edited file from the hook's input
+
+What it does with a Python file: it loads it as the server would (its top level runs, so a file must not open hardware when it is imported:
+that belongs in ``connect``), then builds what the worker builds at registration: the schema of the device (names, options, actions, the
+profiles it names and their actions, the keys it persists) or the form of each procedure (parameter types, events). It adds a few checks of
+its own: a procedure calling a device it does not declare, ``asyncio.sleep``/``time.sleep`` in a procedure (a pause would not stop the
+clock), an initial state that is too large or does not fit a profile. A widget is built with esbuild as the server builds it.
+
+A file with its own dependencies (a ``# /// script`` header) is checked with them: uv installs those that this Python lacks into a folder of
+their own (kept for the next check), so that a library missing from the developer's own Python is not reported as a mistake of the file.
+
+Exit code 0: nothing wrong (notes may be printed); 1: a mistake was found; 2 with ``--hook``: a mistake, printed for the AI assistant to read.
+
+positional arguments:
+  files                 files to check (default: every device, service, procedure and widget of
+                        the workspace)
+
+options:
+  -h, --help            show this help message and exit
+  --workspace WORKSPACE
+                        the workspace (default: the folder with devices.json at or above the file,
+                        or here)
+  --json                the result as JSON
+  --uv UV               the uv that makes the environment of a file with its own dependencies (or
+                        LABORCHESTRA_UV; default: on the PATH)
+  --hook                for a Claude Code hook (PostToolUse): the file comes from the hook's input
+                        on stdin; files that are not of a workspace are left alone; mistakes go to
+                        stderr with exit code 2
 ```
 
 ### `laborchestra worker`

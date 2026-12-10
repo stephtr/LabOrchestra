@@ -41,17 +41,48 @@ from .lab import AsyncDevice, AsyncLab
 EVENTS = ("recording.finished", "recording.discarded", "snapshot.saved", "device.error")
 
 
-def procedure(fn: Callable | None = None, *, devices: Iterable[str] = (), title: str | None = None, on: str | Iterable[str] = ()):
+#: What ``when=`` may ask of an event (all that are given must hold; a list means any of its values).
+WHEN = ("tags", "name", "procedure", "preset", "device")
+
+
+def _check_when(name: str, when: dict | None, triggers: list[str]) -> dict | None:
+    if when is None:
+        return None
+    if not triggers:
+        raise SchemaError(f"The procedure {name}: when= needs on= (the events it filters)")
+    if not isinstance(when, dict) or not when:
+        raise SchemaError(f"The procedure {name}: when= is a dict such as {{'tags': {{'measurement': 'ground_state'}}}}")
+    for key, value in when.items():
+        if key not in WHEN:
+            raise SchemaError(f"The procedure {name}: when= has '{key}', which is not one of {', '.join(WHEN)}")
+        scalars = (str, int, float, bool)
+        if key == "tags":
+            if not isinstance(value, dict) or not value or not all(isinstance(k, str) for k in value):
+                raise SchemaError(f"The procedure {name}: when={{'tags': ...}} is a dict of tag names and the values they must have")
+            for tag, wanted in value.items():
+                if not (isinstance(wanted, scalars) or isinstance(wanted, list) and wanted and all(isinstance(v, scalars) for v in wanted)):
+                    raise SchemaError(f"The procedure {name}: the tag '{tag}' in when= must be a value or a list of values")
+        elif not (isinstance(value, str) or isinstance(value, list) and value and all(isinstance(v, str) for v in value)):
+            raise SchemaError(f"The procedure {name}: '{key}' in when= must be a text or a list of texts")
+    return when
+
+
+def procedure(fn: Callable | None = None, *, devices: Iterable[str] = (), title: str | None = None, on: str | Iterable[str] = (), when: dict | None = None):
     """Marks an ``async def`` as a procedure. The first parameter receives the ``lab`` (see :class:`Run`), the others are the parameters
     of the run: type hints make the form, defaults make them optional. ``devices`` lists every device the procedure uses. ``on`` starts the procedure by itself
-    when such an event happens (``"recording.finished"``, ...): a parameter named ``event`` (``event: dict | None = None``) receives what the server says about it."""
+    when such an event happens (``"recording.finished"``, ...): a parameter named ``event`` (``event: dict | None = None``) receives what the server says about it.
+
+    ``when`` narrows ``on`` down, checked by the server before anything starts (all that are given must hold, a list means any of its values):
+    ``{"tags": {"measurement": "ground_state"}}`` (the recording's tags), ``{"name": "gs*"}`` (its name, ``*`` and ``?`` as wildcards, case
+    ignored), ``{"procedure": "ground_state"}`` / ``{"preset": "ground_state_1min"}`` (the procedure or preset whose run made the recording),
+    ``{"device": "pressure"}`` (for ``device.error``). Other events start no run at all."""
 
     def mark(f: Callable) -> Callable:
         if not inspect.iscoroutinefunction(f):
             raise SchemaError(f"The procedure {f.__name__} must be 'async def': an abort cancels it between two awaits, so that its finally blocks run")
         if not f.__name__.islower() or not f.__name__.replace("_", "").isalnum() or f.__name__[0].isdigit() or f.__name__.startswith("_"):
             raise SchemaError(f"The name of the procedure {f.__name__} must be snake_case")
-        params = list(inspect.signature(f).parameters.values())
+        params = list(_signature(f).parameters.values())
         if not params:
             raise SchemaError(f"The procedure {f.__name__} needs the lab as its first parameter: async def {f.__name__}(lab, ...)")
         for p in params[1:]:
@@ -65,24 +96,39 @@ def procedure(fn: Callable | None = None, *, devices: Iterable[str] = (), title:
         for t in triggers:
             if t not in EVENTS:
                 raise SchemaError(f"The procedure {f.__name__}: '{t}' is not an event (events: {', '.join(EVENTS)})")
-        f.__lab_procedure__ = {"devices": used, "title": title, "on": triggers}
+        f.__lab_procedure__ = {"devices": used, "title": title, "on": triggers, "when": _check_when(f.__name__, when, triggers)}
         return f
 
     return mark(fn) if fn is not None else mark
 
 
-def _parameters(fn: Callable) -> list[inspect.Parameter]:
-    hints = typing.get_type_hints(fn) if _hints_ok(fn) else {}
-    params = list(inspect.signature(fn).parameters.values())[1:]
-    return [p.replace(annotation=hints.get(p.name, p.annotation)) for p in params]
-
-
-def _hints_ok(fn: Callable) -> bool:
+def _signature(fn: Callable) -> inspect.Signature:
+    """The signature without evaluating annotations that cannot be (Python 3.14 evaluates them lazily, and would raise a NameError here)."""
     try:
-        typing.get_type_hints(fn)
-        return True
+        import annotationlib
+        return inspect.signature(fn, annotation_format=annotationlib.Format.FORWARDREF)
+    except ImportError:
+        return inspect.signature(fn)
+
+
+def _parameters(fn: Callable) -> list[inspect.Parameter]:
+    """The parameters after the lab, with their annotations evaluated one by one: a name that exists only for a type checker (the lab's type from
+    the generated stubs, imported under `if TYPE_CHECKING:`) leaves that annotation as text instead of losing the types of all others."""
+    params = list(_signature(fn).parameters.values())[1:]
+    try:
+        hints = typing.get_type_hints(fn)
     except Exception:
-        return False
+        hints = {}
+        for p in params:
+            annotation = p.annotation
+            if type(annotation).__name__ == "ForwardRef":
+                annotation = getattr(annotation, "__forward_arg__", annotation)
+            if isinstance(annotation, str):
+                try:
+                    hints[p.name] = eval(annotation, getattr(fn, "__globals__", {}))  # noqa: S307 (the procedure's own annotation, in its own module)
+                except Exception:
+                    pass
+    return [p.replace(annotation=hints.get(p.name, p.annotation)) for p in params]
 
 
 def _kind(annotation: Any, default: Any) -> tuple[str, str | None]:
@@ -149,7 +195,7 @@ def describe(fn: Callable) -> dict:
                 "doc": param_docs.get(p.name),
             }
         )
-    return {"name": fn.__name__, "title": meta["title"] or fn.__name__.replace("_", " ").capitalize(), "doc": doc, "devices": meta["devices"], "on": meta.get("on", []), "params": params}
+    return {"name": fn.__name__, "title": meta["title"] or fn.__name__.replace("_", " ").capitalize(), "doc": doc, "devices": meta["devices"], "on": meta.get("on", []), "when": meta.get("when"), "params": params}
 
 
 def coerce_params(fn: Callable, given: dict) -> dict:
@@ -262,6 +308,32 @@ class _Recording:
         return await self._inner.__aexit__(*exc)
 
 
+MAX_REPORTS = 50
+MAX_REPORT_IMAGE = 5 * 1024 * 1024
+MAX_REPORT_TEXT = 20_000
+
+
+def _picture(content: Any) -> tuple[str, bytes]:
+    """(MIME type, bytes) of what ``lab.report`` was given that is not text."""
+    if hasattr(content, "savefig"):  # a matplotlib figure (or anything that saves itself like one)
+        import io
+
+        buffer = io.BytesIO()
+        content.savefig(buffer, format="png", dpi=100, bbox_inches="tight")
+        return "image/png", buffer.getvalue()
+    if isinstance(content, (bytes, bytearray, memoryview)):
+        data = bytes(content)
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return "image/png", data
+        if data.startswith(b"\xff\xd8\xff"):
+            return "image/jpeg", data
+        head = data[:512].lstrip().lower()
+        if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head):
+            return "image/svg+xml", data
+        raise ValueError("lab.report takes the bytes of a PNG, JPEG or SVG picture; these are none of them")
+    raise TypeError(f"lab.report takes text, a matplotlib figure or the bytes of a picture, not {type(content).__name__}")
+
+
 class Run:
     """The ``lab`` of a procedure: the devices (``lab.cavity_detuning.set_frequency(0, 1e6)``), and what a run adds."""
 
@@ -329,6 +401,29 @@ class Run:
             logging.getLogger("procedure").info("%s", text)
             self._last_status = text
         self._send({"message": str(text)})
+
+    def report(self, content: Any, title: str | None = None) -> None:
+        """Reports something back to LabOrchestra: a message (plain text) or a picture (a matplotlib figure, or the bytes of a PNG, JPEG
+        or SVG). It is kept with the run (Procedures page, ``get_run``, MCP: the pictures as images) and pops up on the dashboard of everyone
+        who has it open, so it is the way for an analysis that runs by itself to say what it found::
+
+            lab.report(f"T1 = {t1 * 1e3:.2f} ms")
+            lab.report(fig, title="Overview")
+
+        At most 50 reports per run, a picture at most 5 MB, a message at most 20,000 characters."""
+        entry: dict[str, Any] = {"title": None if title is None else str(title)}
+        if isinstance(content, str):
+            if len(content) > MAX_REPORT_TEXT:
+                raise ValueError(f"A report is at most {MAX_REPORT_TEXT} characters (this one has {len(content)}): put more into a file")
+            entry["text"] = content
+        else:
+            entry["mime"], entry["data"] = _picture(content)
+            if len(entry["data"]) > MAX_REPORT_IMAGE:
+                raise ValueError(f"A report picture is at most {MAX_REPORT_IMAGE // 2**20} MB (this one has {len(entry['data']) / 2**20:.1f} MB): lower the dpi or the size")
+        self._reports = getattr(self, "_reports", 0) + 1
+        if self._reports > MAX_REPORTS:
+            raise ValueError(f"A run reports at most {MAX_REPORTS} times: report a summary instead of every step")
+        self._send({"report": entry})
 
     def recording(self, name: str, tags: dict | None = None) -> _Recording:
         """``async with lab.recording("scan 1", tags={...}):`` a recording that is stopped when the block ends, however it ends. The server

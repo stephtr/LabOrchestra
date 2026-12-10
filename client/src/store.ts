@@ -57,7 +57,7 @@ export type LogEntry = {
 	traceback: string | null;
 };
 /** The recording in progress (active: false when none). */
-export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number; /** names get a running number in front */ numbering?: boolean; /** who started it: ui, script, run:<id>, ... */ started_by?: string };
+export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number; /** names get a running number in front */ numbering?: boolean; /** who started it: ui, script, run:<id>, ... */ started_by?: string; tags?: Record<string, unknown>; /** units of tags typed with one: "833 kHz" is tag 833, unit kHz */ tag_units?: Record<string, string> };
 /** A run of a procedure. */
 export type RunInfo = {
 	preset?: string | null;
@@ -76,7 +76,12 @@ export type RunInfo = {
 	error: { type: string; message: string; traceback?: string } | null;
 	result: unknown;
 	reason: string | null;
+	/** What the procedure reported with lab.report(...): a message, a picture (image: its MIME type; the bytes come from get_report_image), or both. */
+	reports?: ReportEntry[];
 };
+export type ReportEntry = { n: number; time: number; title: string | null; text: string | null; image: string | null };
+/** A report as the server announces it: the run, its procedure, who started it, the entry. */
+export type ReportEvent = { run: string; procedure: string; caller: string; entry: ReportEntry };
 /** A run that has not reached an outcome yet (its process may still be shutting down for a moment after that). */
 export const runIsActive = (run: RunInfo) => ['preparing', 'starting', 'running', 'paused', 'aborting'].includes(run.status);
 export type ServerInfo = { workspace: string; devices_file: boolean; version: string };
@@ -107,6 +112,13 @@ const proceduresListeners = new Set<() => void>();
 export function onProceduresChanged(listener: () => void): () => void {
 	proceduresListeners.add(listener);
 	return () => void proceduresListeners.delete(listener);
+}
+
+/** Called when a run reports something (lab.report): the popups. */
+const reportListeners = new Set<(report: ReportEvent) => void>();
+export function onReport(listener: (report: ReportEvent) => void): () => void {
+	reportListeners.add(listener);
+	return () => void reportListeners.delete(listener);
 }
 
 const TOKEN_KEY = 'laborchestra.token';
@@ -273,6 +285,7 @@ async function connect(token: string) {
 	connection.on('widgets', (listing: unknown) => widgetsHandler?.(listing));
 	connection.on('run', (run: RunInfo) => set({ runs: { ...store.runs, [run.id]: run } }));
 	connection.on('procedures', () => proceduresListeners.forEach((l) => l()));
+	connection.on('report', (report: ReportEvent) => reportListeners.forEach((l) => l(report)));
 	connection.on('recording', (recording: RecordingStatus) => set({ recording }));
 	connection.on('views', (views: Record<string, string>) => set({ views }));
 	connection.on('update', (update: UpdateNotice | null) => set({ update }));

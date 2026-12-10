@@ -4,7 +4,10 @@
     laborchestra mcp serve   --url https://lab-pc:5443            a local MCP server (stdio) that forwards to the server's /mcp
     laborchestra mcp install --url https://lab-pc:5443 --token .. sets up Claude Code / Claude Desktop / a project file on this computer
     laborchestra dev devices/gauge.py                              runs a device of the server in this process, to debug it
-    laborchestra new plugin Camera                                 a project for a C# plugin in the workspace of the server on this computer
+    laborchestra new procedure scan --template parameter_scan --device rf --action set_frequency
+                                                                   a file from a template in the workspace of the server on this computer
+                                                                   (also: new device, new service, new widget, new plugin)
+    laborchestra check [files]                                     finds mistakes in device, procedure and widget files, without a server
 
 The token is made in the dashboard of LabOrchestra (Settings, Access, AI access) and can be given as ``--token`` or in ``LABORCHESTRA_MCP_TOKEN``.
 Everything the AI may do is decided by the server (its mode and the token's); this program only carries messages.
@@ -201,8 +204,27 @@ def build_parser() -> argparse.ArgumentParser:
     new = top.add_parser("new", help="make something new in the workspace of the server on this computer").add_subparsers(dest="what", required=True)
     plugin = new.add_parser("plugin", help="a project for a C# plugin (devices that run inside the server)")
     plugin.add_argument("name", help="its name, like a C# class: Camera")
-    plugin.add_argument("--url", help="the server (default: the one on this computer)")
-    plugin.add_argument("--token", help="its passphrase (default: read from the server's data folder)")
+    device = new.add_parser("device", help="a Python device from a template (devices/<id>.py); it is added and starts simulated")
+    device.add_argument("id", help="its id, snake_case: vacuum_gauge")
+    device.add_argument("--template", default="blank", help="blank, pressure_sensor, frequency_generator, positioner, or one of the workspace's templates/device/")
+    device.add_argument("--connection", default="none", choices=["none", "serial", "tcp", "visa"], help="how it talks to the instrument")
+    device.add_argument("--python", help="the Python version or interpreter of its environment")
+    service = new.add_parser("service", help="a background service from a template (services/<id>.py); it is added and starts")
+    service.add_argument("id", help="its id, snake_case: pressure_upload")
+    service.add_argument("--template", default="blank", help="blank, uploader, slack_notifier, slack_pumps, particle_name, or the workspace's own")
+    service.add_argument("--python", help="the Python version or interpreter of its environment")
+    procedure = new.add_parser("procedure", help="a procedure from a template (procedures/<name>.py)")
+    procedure.add_argument("name", help="its name, snake_case: detuning_scan")
+    procedure.add_argument("--template", default="blank", help="blank, parameter_scan (needs --device and --action), analysis, or the workspace's own")
+    procedure.add_argument("--device", help="parameter_scan: the device whose action it steps")
+    procedure.add_argument("--action", help="parameter_scan: the action, with a number parameter (set_frequency)")
+    widget = new.add_parser("widget", help="a widget from a template (widgets/<name>.tsx)")
+    widget.add_argument("name", help="its name, snake_case: big_pressure")
+    widget.add_argument("--template", default="blank", help="blank, device_control, or the workspace's own")
+    for sub in (plugin, device, service, procedure, widget):
+        sub.add_argument("--url", help="the server (default: the one on this computer)")
+        sub.add_argument("--token", help="its passphrase (default: read from the server's data folder)")
+    top.add_parser("check", help="find mistakes in device, service, procedure and widget files, without hardware or a server (see laborchestra check --help)", add_help=False)
     top.add_parser("worker", help="run a device in this process, connected to a server (a worker on another computer; see laborchestra worker --help)", add_help=False)
     top.add_parser("dev", help="run a device of the server in this process, for debugging (see laborchestra dev --help)", add_help=False)
     trusting = top.add_parser("trust", help="trust the certificate of a LabOrchestra server on this computer")
@@ -225,22 +247,42 @@ def main(argv: list[str] | None = None) -> int:
         from . import dev
 
         return dev.main(given[1:])
+    if given[:1] == ["check"]:  # has options of its own
+        from . import check
+
+        return check.main(given[1:])
     args = parser.parse_args(argv)
     if args.command == "new":
         from ._local import find_server
         from .lab import Lab
 
+        call = {
+            "plugin": lambda: ("scaffold_plugin", args.name),
+            "device": lambda: ("scaffold_device", args.template, args.id, args.connection, args.python),
+            "service": lambda: ("scaffold_service", args.template, args.id, args.python),
+            "procedure": lambda: ("scaffold_procedure", args.template, args.name, args.device, args.action),
+            "widget": lambda: ("scaffold_widget", args.template, args.name),
+        }[args.what]()
         try:
             url, token = find_server(args.url, args.token)
             with Lab(url, token, name="cli") as lab:
-                made = lab._run(lab._async._hub.invoke("scaffold_plugin", args.name))
+                made = lab._run(lab._async._hub.invoke(*call))
         except LabOrchestraError as e:
             print(getattr(e, "message", None) or e, file=sys.stderr)
             return 1
-        print(f"Created {made['project']}\n\n"
-              f"  cd \"{made['path']}\" && dotnet build     (needs the .NET SDK)\n"
-              f"  The plugin lands in {made['output']}, which the server watches: the driver '{made['driver']}' is there at once.\n"
-              f"  README.md in that folder says how to add the device, replace the plugin while the server runs, and debug it.")
+        if args.what == "plugin":
+            print(f"Created {made['project']}\n\n"
+                  f"  cd \"{made['path']}\" && dotnet build     (needs the .NET SDK)\n"
+                  f"  The plugin lands in {made['output']}, which the server watches: the driver '{made['driver']}' is there at once.\n"
+                  f"  README.md in that folder says how to add the device, replace the plugin while the server runs, and debug it.")
+        else:
+            after = {
+                "device": f"The device '{args.id if args.what == 'device' else ''}' is added and runs simulated; edit the file, then restart it on the Devices page.",
+                "service": "The service is added and running; it restarts by itself when the file changes.",
+                "procedure": "It is on the Procedures page; every run uses the file as it is saved.",
+                "widget": "The server builds it at every save; it is offered under \"Add widget\".",
+            }[args.what]
+            print(f"Created {made['path']}\n  {after}\n  laborchestra check \"{made['path']}\" finds mistakes without starting it.")
         return 0
     if args.command == "trust":
         try:

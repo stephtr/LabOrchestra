@@ -17,6 +17,9 @@ LabOrchestra is a server that runs the instruments of a lab, a dashboard in the 
 | the devices and their options | `devices.json` (`{"devices": {"<id>": {"file": "devices/x.py", "config": {...}}}}`; a C# driver has `"driver": "<name>"` instead of `file`) |
 | saved parameters of procedures | `presets.json` |
 | dashboard layouts | `views/<id>.json` (written by the dashboard; do not edit by hand) |
+| types of this lab's devices, for editors | `typings/laborchestra_lab.pyi` and `widgets/laborchestra-devices.d.ts` (written by the server whenever a device starts; do not edit) |
+
+New files from a template: `laborchestra new device <id>`, `laborchestra new service <id>`, `laborchestra new procedure <name>` (`--template parameter_scan --device <id> --action <action>` for a scan), `laborchestra new widget <name>`; each prints where the file is. They talk to the running server (passphrase, role `client`), never overwrite a file, and a new device is registered and started at once.
 
 Never put passwords or keys into a file: secrets are stored in the app (Settings, Python, Secrets) and referred to as `{"secret": "name"}` in `devices.json`.
 
@@ -31,7 +34,11 @@ Never put passwords or keys into a file: secrets are stored in the app (Settings
 
 ## How to check your work
 
-With the MCP tools of LabOrchestra (if connected): `get_problems` lists what is failing; `get_logs` (source `device:<id>`) shows the log; `describe_device` shows the schema that your code produced (options, actions, state); `get_state` and `wait_for` read the live state. Call them after every change instead of guessing. A saved device file shows **file changed** on the Devices page and needs a restart of the device (a service restarts by itself); a widget is rebuilt when you save it; a procedure is read again at the next run.
+**Before anything runs:** `laborchestra check <file>` (or `laborchestra check` for the whole workspace) loads a device, service or procedure file as the server would and builds what the worker builds (names, options, actions, profiles, the procedure's form), and builds a widget with esbuild. It needs no hardware and no server, prints `file:line: error: ...`, and exits 1 on a mistake. In Claude Code it runs by itself after every edit of such a file (a hook that the server puts into `.claude/settings.local.json`): what it finds comes back to you at once; fix it before going on.
+
+**Types:** the server writes the devices of this lab as types (see the table above). In Python, `if TYPE_CHECKING: from laborchestra_lab import Lab, ProcedureLab`, then `lab = cast("Lab", laborchestra.connect())` in a script or `async def scan(lab: "ProcedureLab", ...)` in a procedure: the editor then knows every device's actions, their parameters and the keys of its state. In a widget, `useDevice('<id>')` with the id written out is typed the same way. The types of the state are guessed from its values when the device last started.
+
+**While it runs:** With the MCP tools of LabOrchestra (if connected): `get_problems` lists what is failing; `get_logs` (source `device:<id>`) shows the log; `describe_device` shows the schema that your code produced (options, actions, state); `get_state` and `wait_for` read the live state. Call them after every change instead of guessing. A saved device file shows **file changed** on the Devices page and needs a restart of the device (a service restarts by itself); a widget is rebuilt when you save it; a procedure is read again at the next run.
 
 Without MCP: `laborchestra dev devices/<file>.py` runs a device in your own process (for a debugger or a terminal that you read), attached to the running server.
 

@@ -8,6 +8,7 @@ sources:
   - client/src/widget-sdk.tsx
   - client/src/WidgetSettingsDialog.tsx
   - server/LabOrchestra.Server/Widgets/
+  - server/LabOrchestra.Server/Supervision/Stubs.cs
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
@@ -57,9 +58,13 @@ export default function BigPressure({ device }: { device: string }) {
 
 A widget can also be a folder, `widgets/big_pressure/index.tsx`, with more files in it.
 
+## Types of your devices
+
+Next to the SDK's types the server writes `widgets/laborchestra-devices.d.ts`: the state and the actions of every device of the lab, as they were when the device last started. With the id written out, `useDevice('pressure')` is typed: the editor completes `d.state.channels[0].pressure` and underlines `d.action('set_presure', ...)` or an argument of the wrong type. A widget that gets its device from its settings (`useDevice(device)`) is not typed this way. The file is rewritten by the server; do not edit it.
+
 ## Mistakes
 
-A mistake in the file is shown in place of the widget, where you will see it: a build error with the line, or the error that the widget threw while it ran. Other widgets are not affected. The build error is just esbuild's message (file, line, column, the line itself). The same errors go to the server's log, with the source `client`; an AI assistant sees build errors with the MCP tools `get_problems` and `list_widgets`.
+A mistake in the file is shown in place of the widget, where you will see it: a build error with the line, or the error that the widget threw while it ran. Other widgets are not affected. The build error is just esbuild's message (file, line, column, the line itself). The same errors go to the server's log, with the source `client`; an AI assistant sees build errors with the MCP tools `get_problems` and `list_widgets`, or before saving with `laborchestra check widgets/big_pressure.tsx` (the same build, without a server).
 
 <Aside type="caution">
 A widget runs in the browser with the same rights as the dashboard itself, including the token. That is the same trust you give a device by installing it, so there is no sandbox: only use widgets from sources you trust.

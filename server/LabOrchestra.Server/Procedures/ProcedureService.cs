@@ -44,6 +44,11 @@ public sealed class Run
 	internal CancellationTokenSource Cancel { get; } = new();
 	internal Queue<string> Tail { get; } = new();
 
+	/// <summary>What the procedure reported with <c>lab.report(...)</c>: <c>{n, time, title, text, image}</c> (image: its MIME type; the bytes are in runs.db).</summary>
+	public List<Dictionary<string, object?>> Reports { get; } = [];
+
+	private List<object?> ReportsCopy() { lock (Reports) return Reports.Select(r => (object?)new Dictionary<string, object?>(r)).ToList(); }
+
 	public bool IsActive => Ended is null;
 	/// <summary>The id of the preset that started it, if one did.</summary>
 	public string? Preset { get; init; }
@@ -53,6 +58,7 @@ public sealed class Run
 		["id"] = Id, ["procedure"] = Procedure, ["file"] = File, ["source_hash"] = SourceHash, ["params"] = Params, ["devices"] = Devices.Cast<object?>().ToList(),
 		["preset"] = Preset, ["caller"] = Caller, ["started"] = Started.ToUnixTimeMilliseconds() / 1000.0, ["ended"] = Ended?.ToUnixTimeMilliseconds() / 1000.0,
 		["status"] = Status, ["progress"] = Progress, ["message"] = Message, ["error"] = Error, ["result"] = Result, ["reason"] = Reason,
+		["reports"] = ReportsCopy(),
 	};
 }
 
@@ -104,6 +110,8 @@ public sealed class ProcedureService(
 				Exec(db, "UPDATE runs SET record = $r WHERE id = $i", ("$r", node.ToJsonString()), ("$i", id));
 			}
 			Exec(db, "DELETE FROM runs WHERE started < $t", ("$t", DateTimeOffset.UtcNow.AddDays(-180).ToUnixTimeSeconds()));
+			Exec(db, "CREATE TABLE IF NOT EXISTS report_images (run TEXT NOT NULL, n INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (run, n))");
+			Exec(db, "DELETE FROM report_images WHERE run NOT IN (SELECT id FROM runs)");
 		}
 		recordings.RunInfo = by => by.StartsWith("run:") ? RunInfo(by[4..]) : null;
 		Directory.CreateDirectory(Folder);
@@ -227,6 +235,11 @@ public sealed class ProcedureService(
 		{
 			if (!procedure.TryGetValue("on", out var on) || on is not List<object?> list || !list.Contains(name)) continue;
 			var procedureName = (string)procedure["name"]!;
+			if (procedure.GetValueOrDefault("when") is Dictionary<string, object?> when && !Triggers.Matches(when, data))
+			{
+				log.LogDebug("The procedure {Procedure} is not started by {Event}: its when= does not match", procedureName, name);
+				continue;
+			}
 			var takesEvent = procedure["params"] is List<object?> parameters && parameters.OfType<Dictionary<string, object?>>().Any(p => (string?)p["name"] == "event");
 			try { await StartAsync(procedureName, takesEvent ? new() { ["event"] = data } : new(), $"event:{name}", CancellationToken.None); }
 			catch (Exception e) when (e is ArgumentException or ReservationException)
@@ -379,10 +392,12 @@ public sealed class ProcedureService(
 		Run run;
 		lock (_gate) run = _runs.TryGetValue(runId, out var r) ? r : throw new ArgumentException($"There is no run '{runId}'");
 		var throttle = false;
+		Dictionary<string, object?>? added = null;
 		Set(run, r =>
 		{
 			if (report.TryGetValue("progress", out var p) && p is Dictionary<string, object?> progress) { r.Progress = progress; throttle = DateTime.UtcNow - _lastProgress < TimeSpan.FromMilliseconds(200) && report.Count == 1; if (!throttle) _lastProgress = DateTime.UtcNow; }
 			if (report.TryGetValue("message", out var m)) r.Message = m as string;
+			if (report.TryGetValue("report", out var e) && e is Dictionary<string, object?> entry) added = AddReport(r, entry);
 			if (report.TryGetValue("state", out var s) && s is string state && !r.FinalReceived && r.Status is "starting" or "running" or "paused") r.Status = r.AbortRequested ? "aborting" : state;
 			if (report.TryGetValue("final", out var f) && f is Dictionary<string, object?> final)
 			{
@@ -393,6 +408,56 @@ public sealed class ProcedureService(
 				r.Outcome = (string?)final.GetValueOrDefault("outcome") ?? "failed";
 			}
 		}, announce: !throttle);
+		if (added is not null)
+		{
+			Save(run); // a report is kept at once: the run may still die
+			_ = hub.Clients.All.SendAsync("report", new Dictionary<string, object?> { ["run"] = run.Id, ["procedure"] = run.Procedure, ["caller"] = run.Caller, ["entry"] = added });
+		}
+	}
+
+	public const int MaxReports = 50;
+	public const int MaxReportImage = 5 * 1024 * 1024;
+	public const int MaxReportText = 20_000;
+	private static readonly HashSet<string> ReportImageTypes = ["image/png", "image/jpeg", "image/svg+xml"];
+
+	/// <summary>One entry of <c>lab.report(...)</c> (under the lock): text and title, and a picture whose bytes go to runs.db. The worker checks the
+	/// same limits and raises in the procedure; here an entry beyond them is left out with a warning.</summary>
+	private Dictionary<string, object?>? AddReport(Run run, Dictionary<string, object?> entry)
+	{
+		if (run.Reports.Count >= MaxReports) { log.LogWarning("Run {Run}: more than {Max} reports, the rest is left out", run.Id, MaxReports); return null; }
+		var text = entry.GetValueOrDefault("text") as string;
+		if (text is { Length: > MaxReportText }) text = text[..MaxReportText] + "… [cut]";
+		string? mime = null;
+		if (entry.GetValueOrDefault("data") is byte[] data)
+		{
+			mime = entry.GetValueOrDefault("mime") as string;
+			if (data.Length > MaxReportImage || mime is null || !ReportImageTypes.Contains(mime)) { log.LogWarning("Run {Run}: a report picture was left out ({Mime}, {Bytes} bytes)", run.Id, mime, data.Length); return null; }
+			try
+			{
+				using var db = Open();
+				Exec(db, "INSERT OR REPLACE INTO report_images (run, n, mime, data) VALUES ($r, $n, $m, $d)", ("$r", run.Id), ("$n", run.Reports.Count), ("$m", mime), ("$d", data));
+			}
+			catch (SqliteException e) { log.LogError("Run {Run}: a report picture could not be saved: {Message}", run.Id, e.Message); return null; }
+		}
+		if (text is null && mime is null) return null;
+		var added = new Dictionary<string, object?>
+		{
+			["n"] = run.Reports.Count, ["time"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0, ["title"] = entry.GetValueOrDefault("title") as string, ["text"] = text, ["image"] = mime,
+		};
+		lock (run.Reports) run.Reports.Add(added);
+		return added;
+	}
+
+	/// <summary>The picture of a report entry.</summary>
+	public (string Mime, byte[] Data) ReportImage(string runId, int n)
+	{
+		using var db = Open();
+		using var command = db.CreateCommand();
+		command.CommandText = "SELECT mime, data FROM report_images WHERE run = $r AND n = $n";
+		command.Parameters.AddWithValue("$r", runId);
+		command.Parameters.AddWithValue("$n", n);
+		using var reader = command.ExecuteReader();
+		return reader.Read() ? (reader.GetString(0), (byte[])reader["data"]) : throw new ArgumentException($"The run '{runId}' has no picture {n}");
 	}
 
 	public async Task AbortAsync(string id, bool force)
@@ -458,7 +523,7 @@ public sealed class ProcedureService(
 		lock (_gate) _runs.TryGetValue(runId, out run);
 		if (run is null) return null;
 		var devices = run.Devices.Where(workspace.Devices.ContainsKey).ToDictionary(d => d, d => (object?)workspace.Devices[d]);
-		return new() { ["id"] = run.Id, ["procedure"] = run.Procedure, ["file"] = run.File, ["source_hash"] = run.SourceHash, ["params"] = run.Params, ["started_by"] = run.Caller, ["device_configs"] = devices };
+		return new() { ["id"] = run.Id, ["procedure"] = run.Procedure, ["preset"] = run.Preset, ["file"] = run.File, ["source_hash"] = run.SourceHash, ["params"] = run.Params, ["started_by"] = run.Caller, ["device_configs"] = devices };
 	}
 
 	// --- bookkeeping -----------------------------------------------------------------------------------------------------

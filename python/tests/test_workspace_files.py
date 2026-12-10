@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import subprocess
 
 import laborchestra
 from helpers import DEVICES, PASSPHRASE, build_server, free_port, launch, stop_server, wait_for
@@ -14,6 +15,9 @@ def test_the_workspace_gets_its_debug_configurations_and_ai_guides_and_keeps_the
     shutil.copy(DEVICES / "knob.py", workspace / "devices" / "knob.py")
     (workspace / "devices.json").write_text(json.dumps({"devices": {"knob": {"file": "devices/knob.py"}}}))
     (workspace / "AGENTS.md").write_text("# our lab\n")
+    own = {"permissions": {"allow": ["Bash(ls)"]}, "hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}]}}
+    (workspace / ".claude").mkdir()
+    (workspace / ".claude" / "settings.local.json").write_text(json.dumps(own))
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url, env={"LABORCHESTRA_WORKSPACE_FILES": "true"})
     try:
@@ -41,6 +45,16 @@ def test_the_workspace_gets_its_debug_configurations_and_ai_guides_and_keeps_the
             lab.add_device("knob3", file="devices/knob3.py")
             wait_for(lambda: "LabOrchestra: debug knob3" in launch_json.read_text(), 90, "the next change")
             assert json.loads(settings.read_text()) == {"python.defaultInterpreterPath": "/the/users/own/python", "editor.tabSize": 2}  # the user's choice stays
+            # Claude Code checks every file it writes: a hook in the file of this computer, next to what the user had there
+            local = workspace / ".claude" / "settings.local.json"
+            wait_for(lambda: "check --hook" in local.read_text(), 60, "the hook for Claude Code")
+            hooks = json.loads(local.read_text())
+            assert hooks["permissions"] == own["permissions"] and hooks["hooks"]["PostToolUse"][0] == own["hooks"]["PostToolUse"][0]
+            ours = hooks["hooks"]["PostToolUse"][1]
+            assert ours["matcher"] == "Write|Edit|MultiEdit" and len(hooks["hooks"]["PostToolUse"]) == 2
+            (workspace / "devices" / "knob2.py").write_text((workspace / "devices" / "knob2.py").read_text() + "\n\nclass Another(Device):\n    pass\n")
+            hook = subprocess.run(ours["hooks"][0]["command"], shell=True, input=json.dumps({"tool_input": {"file_path": str(workspace / "devices" / "knob2.py")}}), capture_output=True, text=True)
+            assert hook.returncode == 2 and "2 Device classes" in hook.stderr, hook  # what the assistant is told
             before = launch_json.stat().st_mtime_ns
             lab.knob2.wait_ready(60)
             assert launch_json.stat().st_mtime_ns == before  # nothing changed: the file is not rewritten

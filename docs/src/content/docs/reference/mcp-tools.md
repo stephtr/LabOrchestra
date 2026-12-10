@@ -27,8 +27,8 @@ What an AI assistant can do through LabOrchestra's MCP server (`/mcp` on the ser
 | `get_history` | `device`, `path`, `last_minutes`?, `max_points`? | The recorded history of a numeric state field as [unix time, value] pairs (also outside recordings), thinned to max_points. |
 | `list_procedures` | none | The measurement procedures (Python functions, of the workspace and shipped ones such as timed_recording) with their parameters, devices they use and the events that start them, and the presets: saved parameter sets (run one with run_procedure and its params). |
 | `list_runs` | `limit`? | The latest procedure runs with status, progress and outcome. |
-| `get_run` | `id`?, `run_id`? | One procedure run: status, progress, message, result or error. |
-| `wait_for_run` | `id`?, `run_id`?, `timeout_s`? | Waits until a procedure run has ended (finished, failed, aborted or crashed) or the time is up (at most 120 s), and returns it. |
+| `get_run` | `id`?, `run_id`? | One procedure run: status, progress, message, result or error, and what it reported (`reports`: messages, and its latest pictures as images). |
+| `wait_for_run` | `id`?, `run_id`?, `timeout_s`? | Waits until a procedure run has ended (finished, failed, aborted or crashed) or the time is up (at most 120 s), and returns it (with its reports, like get_run). |
 | `get_recording` | none | Whether a recording is going on (name, elapsed time, tags). |
 | `list_recordings` | `limit`? | The latest recordings and snapshots with their tags. |
 | `get_notes` | `reference`?, `limit`? | Notes of the lab notebook (newest last), optionally those that refer to a device or recording. |

@@ -1,7 +1,7 @@
 """Read recordings and snapshots written by the server.
 
     rec = laborchestra.load_recording("D:/data/scan 1")
-    rec.tags, rec.duration
+    rec.tags, rec.tag_units, rec.duration
     t, p = rec.series("pressure.channels.1.pressure")   # every value the field had, with its time
     rec.state_at(12.5)["pressure"]                       # the state of every device at t = 12.5 s
     rec.channel("het", 1)                                # data stream (numpy memory map)
@@ -27,6 +27,9 @@ def _yaml_load(text: str) -> dict:
     except ImportError as e:
         raise ImportError("Reading recordings needs pyyaml: pip install laborchestra[analysis]") from e
     return yaml.safe_load(text)
+
+
+_SI_PREFIXES = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "μ": 1e-6, "m": 1e-3, "c": 1e-2, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12}
 
 
 def _as_time(value: Any) -> datetime | None:
@@ -64,6 +67,8 @@ class Recording:
         self.name: str = header.get("name", base.name)
         self.kind: str = header.get("kind", "recording")
         self.tags: dict = header.get("tags") or {}
+        # a tag typed with a unit ("833 kHz") is the number in tags (833) and its unit here ("kHz"), as typed
+        self.tag_units: dict[str, str] = header.get("tag_units") or {}
         self.start_time: datetime | None = _as_time(header.get("start_time") or header.get("time"))
         self.end_time: datetime | None = _as_time(header.get("end_time"))
         self.interrupted: bool = bool(header.get("interrupted", False))
@@ -129,6 +134,81 @@ class Recording:
         import numpy as np
 
         return np.load(self.base / f"{device}_C{index}.npy", mmap_mode="r" if mmap else None)
+
+    def tag(self, key: str, unit: str | None = None):
+        """The value of a tag; with ``unit``, a number converted into it from the unit it was typed with.
+
+        ``rec.tag("expected_peak", "Hz")`` is 833000.0 for a tag typed as ``833 kHz``. Only SI prefixes are converted
+        (``kHz`` to ``Hz``, ``mV`` to ``V``, ``us``/``µs`` to ``s``); a tag without a unit, or with one that does not
+        convert, raises ``ValueError`` naming both. A missing tag raises ``KeyError``.
+        """
+        value = self.tags[key]
+        if unit is None:
+            return value
+        typed = self.tag_units.get(key)
+        if typed is None or not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise ValueError(f"The tag {key!r} is {value!r} without a unit, so it cannot be given in {unit}")
+        if typed == unit:
+            return float(value)
+        prefix = typed[: -len(unit)] if typed.endswith(unit) else None
+        if prefix not in _SI_PREFIXES:
+            raise ValueError(f"The tag {key!r} is in {typed}, which does not convert to {unit}")
+        return value * _SI_PREFIXES[prefix]
+
+    def sample_rate(self, device: str) -> float:
+        """Samples per second of the streams a device wrote (its state field ``sample_rate`` at the start: an oscilloscope has it)."""
+        state = self._initial().get(device)
+        if state is None:
+            raise KeyError(f"No device '{device}' in this recording (devices: {', '.join(self.devices)})")
+        rate = state.get("sample_rate")
+        if not isinstance(rate, (int, float)) or rate <= 0:
+            raise KeyError(f"The device '{device}' has no sample_rate in its state: it did not write a stream with a known rate")
+        return float(rate)
+
+    def spectrum(self, device: str, channel: int, fft_length: int = 8192, window: str = "blackman", start_s: float = 0,
+                 stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None):
+        """The power spectrum of a stream averaged over the whole recording (or ``start_s`` to ``stop_s``): segments of ``fft_length``
+        samples with half of them overlapping, each windowed (``"blackman"``, ``"hann"``, ``"rectangular"``), as a one-sided power spectral
+        density in V²/Hz (the area under a peak is its power, in V²). Returns ``(frequencies, psd)`` as numpy arrays, cut to ``fmin``..``fmax``.
+        The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header)."""
+        import numpy as np
+
+        rate = self.sample_rate(device)
+        data = self.channel(device, channel)
+        first = max(0, int(start_s * rate))
+        last = len(data) if stop_s is None else min(len(data), int(stop_s * rate))
+        if last - first < fft_length:
+            raise ValueError(f"{device} channel {channel} has {last - first} samples in that time, fewer than fft_length = {fft_length}")
+        windows = {"blackman": np.blackman, "hann": np.hanning, "hanning": np.hanning, "rectangular": np.ones, "none": np.ones}
+        if window not in windows:
+            raise ValueError(f"Unknown window '{window}' (windows: blackman, hann, rectangular)")
+        w = windows[window](fft_length).astype(np.float64)
+        hop = fft_length // 2
+        starts = range(first, last - fft_length + 1, hop)
+        total = np.zeros(fft_length // 2 + 1)
+        batch = max(1, (1 << 24) // fft_length)  # about 16 M samples (128 MB as float64) at a time
+        starts = list(starts)
+        for i in range(0, len(starts), batch):
+            chunk = starts[i:i + batch]
+            block = np.asarray(data[chunk[0]:chunk[-1] + fft_length], dtype=np.float64)
+            segments = np.lib.stride_tricks.sliding_window_view(block, fft_length)[::hop][: len(chunk)]
+            total += (np.abs(np.fft.rfft(segments * w, axis=1)) ** 2).sum(axis=0)
+        psd = total / len(starts) / (rate * (w ** 2).sum())
+        psd[1:-1] *= 2  # one-sided: the negative frequencies' power
+        frequencies = np.fft.rfftfreq(fft_length, 1 / rate)
+        keep = np.ones(len(frequencies), bool)
+        if fmin is not None:
+            keep &= frequencies >= fmin
+        if fmax is not None:
+            keep &= frequencies <= fmax
+        return frequencies[keep], psd[keep]
+
+    def saved_spectrum(self, device: str, channel: int):
+        """The spectrum an oscilloscope showed when the recording ended (its live average, in dB), as ``(frequencies, db)``: what was on the
+        screen, not an average over the whole recording (that is :meth:`spectrum`)."""
+        import numpy as np
+
+        return np.load(self.base / f"{device}_f.npy"), np.load(self.base / f"{device}_F{channel}.npy")
 
     def __repr__(self) -> str:
         what = f"{len(self.events)} events, {self.duration} s" if self.kind == "recording" else "snapshot"

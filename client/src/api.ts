@@ -37,6 +37,9 @@ export type EnvironmentInfo = {
 };
 export type PythonInfo = { version: string; path: string; implementation: string | null };
 
+/** A tag key that recordings had: how often, whether its values were mostly numbers, its text values (most used first). */
+/** `unit`: the unit typed last with this key ("833 kHz" is stored as 833 with the unit kHz). */
+export type TagSuggestion = { key: string; count: number; numeric: boolean; unit?: string | null; values: string[] };
 export type TemplateInfo = { id: string; title: string; description: string; profile: string | null; source: string; /** "action": the template is filled in for one action of a device (the parameter scan). */ needs?: string | null };
 export type Scaffolded = { device: string; file: string; path: string; template: string };
 
@@ -65,6 +68,8 @@ export const api = {
 	listProcedures: () => invokeHub<ProcedureListing[]>('list_procedures'),
 	startProcedure: (name: string, params: Record<string, unknown>) => invokeHub<RunInfo>('start_procedure', name, params),
 	abortRun: (id: string, force = false) => invokeHub('abort_run', id, force),
+	getTagSuggestions: () => invokeHub<TagSuggestion[]>('get_tag_suggestions'),
+	getReportImage: (run: string, n: number) => invokeHub<{ mime: string; data: Uint8Array }>('get_report_image', run, n),
 	pauseRun: (id: string, pause: boolean) => invokeHub('pause_run', id, pause),
 	/** A numeric state field over time as [unix time, value] pairs (the server keeps one value per ten seconds for 30 days). */
 	history: (device: string, path: string, since: number, until: number, maxPoints: number) => invokeHub<[number, number][]>('get_history', device, path, since, until, maxPoints),

@@ -151,6 +151,7 @@ builder.Services.AddSingleton<DeviceCatalog>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.Scaffolder>();
 builder.Services.AddSingleton<LabOrchestra.Server.Mcp.AiDocs>();
 builder.Services.AddSingleton<Improvements>();
+builder.Services.AddSingleton<Stubs>();
 builder.Services.AddHostedService<WorkspaceFiles>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.FileOpener>();
 builder.Services.AddSingleton(sp => new LabOrchestra.Server.Procedures.ProcedureService(

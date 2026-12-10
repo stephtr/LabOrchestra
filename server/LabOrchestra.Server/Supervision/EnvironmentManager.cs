@@ -23,6 +23,8 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 	private const string NoPythonHelp = "No Python 3.11 or newer was found on this computer. Install one, or let LabOrchestra download it: Settings, Python, Python environments, \"Download Python\".";
 	private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new();
 	private readonly Lazy<string?> _uv = new(() => FindUv(config["uv"]));
+	/// <summary>The uv the server uses (bundled with a release, configured, or on the PATH), or null.</summary>
+	public string? UvPath => _uv.Value;
 	private bool _warnedNoUv;
 	private readonly ConcurrentDictionary<string, string> _inUse = new(); // device -> the environment it runs in
 	/// <summary>Environments that were built again and still do not start (the Python under them is broken): not tried again for a while, so a device

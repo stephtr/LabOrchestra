@@ -6,7 +6,7 @@ from laborchestra import procedure
 
 
 @procedure(title="Timed recording", devices=[])
-async def timed_recording(lab, duration_s: float, name: str = ""):
+async def timed_recording(lab, duration_s: float, name: str = "", tags: dict | None = None):
     """Records for a set time, then stops.
 
     Stopping the recording by hand ends it early. Pausing the run stops the clock, while the recording goes on.
@@ -14,12 +14,13 @@ async def timed_recording(lab, duration_s: float, name: str = ""):
     Args:
         duration_s: how long to record, in seconds
         name: the file name; may stay empty while recordings are numbered
+        tags: tags of the recording, such as {"measurement": "ground_state"} (the record bar's # gives its tags)
     """
     if duration_s <= 0:
         raise ValueError("duration_s must be longer than 0")
     if not name.strip() and not (await lab.raw.get_recording()).get("numbering"):
         name = time.strftime("recording_%Y-%m-%d_%H-%M-%S")  # without numbers a recording needs a name of its own
-    async with lab.recording(name):
+    async with lab.recording(name, tags or None):
         started = (await lab.raw.get_recording()).get("start_time")
         seconds = max(1, round(duration_s))
         step = duration_s / seconds

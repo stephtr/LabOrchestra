@@ -4,6 +4,7 @@ import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
 import { Dashboard } from './Dashboard';
 import { DevicesPage } from './DevicesPage';
 import { ProceduresPage } from './ProceduresPage';
+import { ReportPopups } from './ReportPopups';
 import { SettingsPage } from './SettingsPage';
 import { usePath } from './router';
 import { login, useStoreFields } from './store';
@@ -36,5 +37,10 @@ export default function App() {
 	const { connection, loginError } = useStoreFields('connection', 'loginError');
 	const path = usePath();
 	if (connection === 'login') return <Login error={loginError} />;
-	return <div className="flex h-screen flex-col">{path.startsWith('/devices') ? <DevicesPage /> : path.startsWith('/settings') ? <SettingsPage /> : path.startsWith('/procedures') ? <ProceduresPage /> : <Dashboard />}</div>;
+	return (
+		<div className="flex h-screen flex-col">
+			{path.startsWith('/devices') ? <DevicesPage /> : path.startsWith('/settings') ? <SettingsPage /> : path.startsWith('/procedures') ? <ProceduresPage /> : <Dashboard />}
+			<ReportPopups />
+		</div>
+	);
 }

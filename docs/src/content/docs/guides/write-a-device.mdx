@@ -5,6 +5,7 @@ sources:
   - python/src/laborchestra/device.py
   - python/src/laborchestra/worker.py
   - python/src/laborchestra/dev.py
+  - python/src/laborchestra/check.py
   - python/src/laborchestra/profiles/
   - templates/device/
   - drivers/
@@ -171,6 +172,8 @@ If your device is a pressure gauge, a stage, a generator, a pump or a polarimete
 ## Try it and debug it
 
 <Steps>
+
+1. Check it before it runs: `laborchestra check devices/power_meter.py` loads the file as the server would and reports mistakes with their line: a name that is not `snake_case`, a missing action of a profile, a key in `persist` that is not in the state, a library the file needs but does not name in its `# /// script` header. It needs neither the instrument nor the server; `laborchestra check` alone checks every file of the workspace.
 
 1. Save the file. The Devices page shows **file changed**; **Restart** runs the new code.
 

@@ -29,7 +29,7 @@ public static class Plain
 	{
 		IDictionary<object, object?> map => map.ToDictionary(kv => kv.Key.ToString()!, kv => From(kv.Value)),
 		IDictionary<string, object?> map => map.ToDictionary(kv => kv.Key, kv => From(kv.Value)),
-		string => value,
+		string or byte[] => value, // bytes stay bytes (a picture of a report), not a list of numbers
 		System.Collections.IEnumerable items => items.Cast<object?>().Select(From).ToList(),
 		_ => value,
 	};

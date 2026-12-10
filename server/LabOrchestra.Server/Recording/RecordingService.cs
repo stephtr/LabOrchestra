@@ -39,6 +39,8 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		public required DateTimeOffset Start { get; init; }
 		public required string By { get; init; }
 		public required Dictionary<string, object?> Tags { get; init; }
+		/// <summary>The units of tags typed with one ("833 kHz": tag 833, unit kHz), see <see cref="TagValues"/>.</summary>
+		public Dictionary<string, object?> TagUnits { get; init; } = new();
 		public Dictionary<string, Dictionary<string, object?>> Initial { get; set; } = new();
 		public Channel<DeviceEvent> Queue { get; } = Channel.CreateUnbounded<DeviceEvent>(new UnboundedChannelOptions { SingleReader = true });
 		public Action<DeviceEvent> Listener { get; set; } = _ => { };
@@ -72,11 +74,16 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		lock (_gate)
 			return _active is null
 				? new() { ["active"] = false, ["numbering"] = folders.Numbering }
-				: new() { ["active"] = true, ["numbering"] = folders.Numbering, ["started_by"] = _active.By, ["name"] = _active.Name, ["start_time"] = Iso(_active.Start), ["elapsed_s"] = Math.Round((DateTimeOffset.UtcNow - _active.Start).TotalSeconds, 1), ["events"] = Interlocked.Read(ref _active.Count), ["tags"] = _active.Tags };
+				: new() { ["active"] = true, ["numbering"] = folders.Numbering, ["started_by"] = _active.By, ["name"] = _active.Name, ["start_time"] = Iso(_active.Start), ["elapsed_s"] = Math.Round((DateTimeOffset.UtcNow - _active.Start).TotalSeconds, 1), ["events"] = Interlocked.Read(ref _active.Count), ["tags"] = _active.Tags, ["tag_units"] = _active.TagUnits };
 	}
+
+	private TagUsage? _tagUsage;
+	/// <summary>Which tags recordings and snapshots had, for the suggestions of the record bar.</summary>
+	public TagUsage TagUsage => _tagUsage ??= new TagUsage(Path.Combine(folders.DataDir, "recording_tags.json"), log);
 
 	public Dictionary<string, object?> Start(string name, Dictionary<string, object?>? tags, string by)
 	{
+		var (tagValues, tagUnits) = TagValues.Split(tags);
 		lock (_gate)
 		{
 			if (_active is not null) throw new InvalidOperationException($"Already recording '{_active.Name}'");
@@ -87,7 +94,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 			if (File.Exists(basePath + ".yaml") || Directory.Exists(basePath)) throw new InvalidOperationException($"'{name}' already exists");
 			Directory.CreateDirectory(basePath);
 			folders.Remember(directory);
-			var active = new Active { Name = name, Base = basePath, Start = DateTimeOffset.UtcNow, By = by, Tags = tags ?? new() };
+			var active = new Active { Name = name, Base = basePath, Start = DateTimeOffset.UtcNow, By = by, Tags = tagValues, TagUnits = tagUnits };
 			active.Events = new StreamWriter(new FileStream(Path.Combine(basePath, "events.json"), FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { NewLine = "\n" };
 			active.Events.Write("[\n");
 			active.Events.Flush();
@@ -108,6 +115,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 			_active = active;
 			log.LogInformation("Recording '{Name}' started", name);
 		}
+		TagUsage.Add(tagValues, tagUnits);
 		Notify();
 		return Status();
 	}
@@ -170,15 +178,17 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		Notify();
 		Events?.Publish(discard ? "recording.discarded" : "recording.finished", new()
 		{
-			["name"] = active.Name, ["path"] = active.Base, ["header"] = active.Base + ".yaml", ["tags"] = active.Tags, ["started_by"] = active.By,
+			["name"] = active.Name, ["path"] = active.Base, ["header"] = active.Base + ".yaml", ["tags"] = active.Tags, ["tag_units"] = active.TagUnits, ["started_by"] = active.By,
 			["events"] = active.Count, ["end_reason"] = endReason,
+			["run"] = RunInfo?.Invoke(active.By), // the run that made it (procedure, preset): what when= of a triggered procedure may ask for
 		});
 		return new() { ["name"] = active.Name, ["events"] = active.Count, ["discarded"] = discard };
 	}
 
 	/// <summary>A snapshot: the state of all devices now, in one file.</summary>
-	public Dictionary<string, object?> Snapshot(string name, Dictionary<string, object?>? tags, string by)
+	public Dictionary<string, object?> Snapshot(string name, Dictionary<string, object?>? rawTags, string by)
 	{
+		var (tags, tagUnits) = TagValues.Split(rawTags);
 		string saved;
 		lock (_gate)
 		{
@@ -196,15 +206,17 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 				["name"] = name,
 				["time"] = Iso(now),
 				["taken_by"] = by,
-				["tags"] = tags ?? new(),
+				["tags"] = tags,
 				["software"] = new Dictionary<string, object?> { ["server"] = ServerVersion },
 				["devices"] = Describe(registry.All()),
 			};
+			if (tagUnits.Count > 0) header["tag_units"] = tagUnits;
 			WriteYaml(file, header);
 			saved = file;
 		}
 		log.LogInformation("Snapshot '{Name}' saved to {File}", name, saved);
-		Events?.Publish("snapshot.saved", new() { ["name"] = name, ["header"] = saved, ["tags"] = tags ?? new(), ["taken_by"] = by });
+		TagUsage.Add(tags, tagUnits);
+		Events?.Publish("snapshot.saved", new() { ["name"] = name, ["header"] = saved, ["tags"] = tags, ["tag_units"] = tagUnits, ["taken_by"] = by });
 		return new() { ["name"] = name };
 	}
 
@@ -346,6 +358,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 			["devices"] = Describe(active.Initial),
 			["events"] = new Dictionary<string, object?> { ["file"] = $"{active.Name}/events.json" },
 		};
+		if (active.TagUnits.Count > 0) header["tag_units"] = active.TagUnits;
 		if (RunInfo?.Invoke(active.By) is { } run) header["run"] = run;
 		if (end is { } e)
 		{

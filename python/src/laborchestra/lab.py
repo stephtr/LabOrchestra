@@ -231,7 +231,7 @@ class AsyncLab:
         return await self._hub.invoke("action", device_id, action, list(args), timeout=None)
 
     async def get_recording(self) -> dict:
-        """{"active": False} or name, start_time, elapsed_s, events, tags of the running recording."""
+        """{"active": False} or name, start_time, elapsed_s, events, tags, tag_units of the running recording."""
         return await self._hub.invoke("get_recording")
 
     async def start_recording(self, name: str, tags: dict | None = None) -> dict:

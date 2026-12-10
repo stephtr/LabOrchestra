@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { TagsButton, tagsToSend, useDraftTags, withUnits } from './RecordingTags';
 import { formatNumber, parseFrequency } from './format';
 import { useRecordingTime } from './Header';
 import { formatSI } from './OscilloscopeWidget';
@@ -177,6 +178,7 @@ export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) 
 	const left = total !== null && timedRun?.progress?.total ? Math.max(0, Math.ceil(total * (1 - timedRun.progress.done / timedRun.progress.total))) : null;
 	const numbered = recording.numbering === true;
 	const [name, setName] = useDraftName();
+	const [tags] = useDraftTags();
 	const [error, setError] = useState<string | null>(null);
 	const [choosingFolder, setChoosingFolder] = useState(false);
 	const time = useRecordingTime();
@@ -198,13 +200,14 @@ export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) 
 	};
 	const recordFor = async (preset: string) => {
 		try {
-			await api.runPreset(preset, name.trim() ? { name: name.trim() } : {});
+			const tagged = tagsToSend(tags);
+			await api.runPreset(preset, { ...(name.trim() ? { name: name.trim() } : {}), ...(tagged ? { tags: tagged } : {}) });
 			setError(null);
 		} catch (e) {
 			setError((e as Error).message);
 		}
 	};
-	const start = () => void call('start_recording', name.trim(), null);
+	const start = () => void call('start_recording', name.trim(), tagsToSend(tags));
 	const canStart = numbered || !!name.trim();
 	return (
 		<div
@@ -212,20 +215,28 @@ export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) 
 			title={error ?? undefined}
 			className={inHeader ? `flex items-center gap-1.5 rounded-lg ${error ? 'outline outline-1 outline-warn' : ''}` : `flex h-full items-center gap-1.5 rounded-lg border bg-panel px-1.5 ${error ? 'border-warn' : 'border-line'}`}
 		>
-			<Input
-				data-testid={id('recording-name')}
-				aria-label="Filename"
-				placeholder={numbered ? 'Filename (numbered)' : 'Filename'}
-				className={inHeader ? `${h} w-44 !rounded-lg ${recording.active ? '@max-[399px]:hidden' : '@max-[299px]:hidden'}` : `${h} min-w-24 flex-1 !rounded-lg !px-3`}
-				value={recording.active ? (recording.name ?? '') : name}
-				disabled={recording.active}
-				title={recording.active ? `Recording “${recording.name}”` : undefined}
-				onChange={(e) => setName(e.target.value)}
-				onKeyDown={(e) => { if (e.key === 'Enter' && !recording.active && canStart) start(); }}
-			/>
+			{/* the name and its tags are one control: the # is the right end of the name field */}
+			<span className={inHeader ? `inline-flex ${recording.active ? '@max-[399px]:hidden' : '@max-[299px]:hidden'}` : 'inline-flex min-w-24 flex-1'}>
+				<Input
+					data-testid={id('recording-name')}
+					aria-label="Filename"
+					placeholder={numbered ? 'Filename (numbered)' : 'Filename'}
+					className={inHeader ? `${h} w-44 !rounded-l-lg !rounded-r-none` : `${h} min-w-0 flex-1 !rounded-l-lg !rounded-r-none !px-3`}
+					value={recording.active ? (recording.name ?? '') : name}
+					disabled={recording.active}
+					title={recording.active ? `Recording “${recording.name}”` : undefined}
+					onChange={(e) => setName(e.target.value)}
+					onKeyDown={(e) => { if (e.key === 'Enter' && !recording.active && canStart) start(); }}
+				/>
+				<TagsButton
+					testId={id('recording-tags')}
+					running={recording.active ? withUnits(recording.tags, recording.tag_units) : null}
+					className={`${h} ${inHeader ? '!w-8' : '!w-9'} !rounded-l-none !rounded-r-lg border border-l-0 border-line bg-field`}
+				/>
+			</span>
 			<span className="inline-flex shrink-0 gap-px">
 				{/* while recording no snapshot: the recording has it all */}
-				{!recording.active && <Button className={`${h} !rounded-r-none !px-3`} icon="camera" data-testid={id('snapshot')} title="Snapshot" disabled={!canStart} onClick={() => call('snapshot', name.trim() || (numbered ? '' : recording.name), null)}>{label('Snapshot')}</Button>}
+				{!recording.active && <Button className={`${h} !rounded-r-none !px-3`} icon="camera" data-testid={id('snapshot')} title="Snapshot" disabled={!canStart} onClick={() => call('snapshot', name.trim() || (numbered ? '' : recording.name), tagsToSend(tags))}>{label('Snapshot')}</Button>}
 				{recording.active ? (
 					<>
 						<Button className={`${h} !min-w-[6.5rem] !rounded-r-none !px-3 tabular-nums`} icon="stop" data-testid={id('record-stop')} title={left === null ? 'Stop the recording' : `Stops by itself in ${left} s; stop it now`} onClick={() => call('stop_recording')}>

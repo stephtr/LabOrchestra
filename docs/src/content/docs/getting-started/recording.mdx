@@ -3,6 +3,8 @@ title: Record data
 description: Recordings and snapshots, where they go, and what they contain.
 sources:
   - client/src/compact.tsx
+  - client/src/RecordingTags.tsx
+  - python/src/laborchestra/recording.py
   - client/src/RecordingFolderDialog.tsx
   - server/LabOrchestra.Server/Recording/
   - server/LabOrchestra.Server/Builtin/presets.json
@@ -24,13 +26,19 @@ The oscilloscopes acquire **continuously**: a stream with live FFT, recorded as 
 
 The recording controls are in the middle of the header (or in the **Recording** widget, if your view has one).
 
-<Shot name="recording-bar" alt="The recording controls in the header: a name field, a Snapshot button and a Record button with an arrow." />
+<Shot name="recording-bar" alt="The recording controls in the header: a name field ending in a # button for tags, a Snapshot button and a Record button with an arrow." />
 
 1. Type a name, or leave it empty.
 2. Click **Record** (or press Enter in the name field). The button turns into a stop button with the time recorded so far.
 3. Click it to stop. The bin next to it stops the recording and deletes it instead.
 
 The arrow next to **Record** starts a recording of a fixed length: 30 seconds, 1, 2.5, 5, 10, 20 or 30 minutes. It ends by itself, also when nobody watches the screen.
+
+### Tags
+
+The **#** button at the end of the name field gives the next recordings **tags**: a name and a value each, such as `measurement` = `ground_state` and `expected_peak` = `42.5 kHz`. A value that reads as a number is stored as a number, `true` and `false` as yes or no, anything else as text. A number with a unit, such as `833 kHz` or `3e-7 mbar`, is stored as the number (`833`) with its unit kept beside it as typed (`kHz`, no conversion); the next time you add that tag, a plain number gets the same unit. The button is lit while tags are set, and they **stay** for the following recordings (also those of fixed length, and snapshots) until you remove them, so a series of measurements is tagged once and only the changing value is typed again. While a recording runs, the button shows its tags.
+
+The panel suggests the tags that recordings had before, and for a tag with text values the values used most. Tags are in the recording's `.yaml` file (units in `tag_units` beside `tags`), a script reads them as `rec.tags` and `rec.tag_units`, and an [analysis that starts after a recording](/docs/guides/procedures/#start-a-procedure-when-something-happens) can run only for recordings with a certain tag.
 
 Names are **numbered**: the next recording in a folder gets the next number (`41 alignment`, then `42 alignment`). A recording that you delete gives its number back.
 
@@ -76,7 +84,13 @@ rec = laborchestra.load_recording("D:/Recordings/2026-12-04/42 alignment")
 t, p = rec.series("vacuum_gauge.channels.1.pressure")   # a value over time
 rec.state_at(12.5)["vacuum_gauge"]                     # the state of a device 12.5 s after the start
 samples = rec.channel("acq", 1)                        # acq_C1.npy, memory-mapped
+f, psd = rec.spectrum("acq", 1, fmin=40e3, fmax=45e3)  # power spectrum averaged over the whole recording
+rec.tags                                               # {"measurement": "ground_state", "expected_peak": 42.5}
+rec.tag_units                                          # {"expected_peak": "kHz"}
+rec.tag("expected_peak", "Hz")                         # 42500.0: SI prefixes are converted
 ```
+
+`rec.spectrum(device, channel)` averages the spectrum over the **whole** recording (segments of `fft_length` samples, half overlapping, windowed; `start_s` and `stop_s` for a part of it). It is a power spectral density in V²/Hz, so the area under a peak is its power in V². The spectrum the oscilloscope showed when the recording ended is `rec.saved_spectrum(device, channel)` (in dB): that is the live average of the last moments, not of the whole recording.
 
 `load_recording` needs `pip install "laborchestra[analysis]"`, which adds NumPy and PyYAML.
 

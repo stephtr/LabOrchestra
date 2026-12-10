@@ -6,6 +6,8 @@ import { NewProcedureDialog } from './NewProcedureDialog';
 import { duration, Procedure, ProcedureListing } from './procedureForm';
 import { usePresets } from './presets';
 import { usePresetStart } from './PresetStart';
+import { ReportView } from './reports';
+import { usePath } from './router';
 import { RunDialog } from './RunDialog';
 import { Section, TABLE } from './Section';
 import { onProceduresChanged, RunInfo, runIsActive, useStoreFields } from './store';
@@ -86,6 +88,12 @@ function RunPanel({ run, title }: { run: RunInfo; title: string }) {
 					{run.error.traceback && <details className="mt-1 text-xs"><summary className="cursor-pointer">Traceback</summary><pre className="mt-1 overflow-x-auto">{run.error.traceback}</pre></details>}
 				</div>
 			)}
+			{(run.reports?.length ?? 0) > 0 && (
+				<div data-testid="run-reports" className="flex flex-col gap-3 rounded-md bg-ground p-3">
+					<span className="text-xs text-faint">Report</span>
+					{run.reports!.map((entry) => <ReportView key={entry.n} run={run.id} entry={entry} testId={`run-report-${entry.n}`} />)}
+				</div>
+			)}
 			{run.result != null && <pre data-testid="run-result" className="overflow-x-auto rounded-md bg-ground p-2.5 font-mono text-xs"><span className="text-faint">result </span>{JSON.stringify(run.result, null, 1)}</pre>}
 			<details open={active} className="text-sm">
 				<summary className="cursor-pointer text-muted">Log</summary>
@@ -111,6 +119,9 @@ export function ProceduresPage() {
 
 	const all = useMemo(() => Object.values(runs).sort((a, b) => b.started - a.started), [runs]);
 	const active = all.filter(ACTIVE);
+	const path = usePath();
+	const fromPath = decodeURIComponent(path.split('/')[2] ?? ''); // /procedures/<run>: a report popup's "Open"
+	useEffect(() => { if (fromPath) setSelected(fromPath); }, [fromPath]);
 	const current = (selected ? runs[selected] : undefined) ?? active[0] ?? all[0];
 	const reserved = useMemo(() => {
 		const map = new Map<string, RunInfo>();
