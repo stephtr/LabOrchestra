@@ -36,7 +36,7 @@ export function StartStop({ state, ready, call, testId, recordTestId, narrow = f
 	return (
 		<div className={`flex w-full flex-none gap-px ${narrow ? 'flex-col' : ''}`}>
 			<Button data-testid={testId} variant={running ? 'default' : 'primary'} icon={running ? 'stop' : 'play'} aria-label={running ? 'Stop' : 'Start'} title={narrow ? (running ? 'Stop' : 'Start') : undefined}
-				className={`!h-10 min-w-0 !rounded-lg ${narrow ? 'w-full !px-0' : '!flex-1'} ${has ? (narrow ? '!rounded-b-none' : '!rounded-r-none') : ''}`} disabled={!ready} onClick={() => void call(running ? 'stop' : 'start')}>
+				className={`!h-10 min-w-0 ${narrow ? 'w-full !px-0' : '!flex-1'} ${!has ? '!rounded-lg' : narrow ? '!rounded-none !rounded-t-lg' : '!rounded-none !rounded-l-lg'}`} disabled={!ready} onClick={() => void call(running ? 'stop' : 'start')}>
 				{!narrow && (running ? 'Stop' : 'Start')}
 			</Button>
 			{has && (
