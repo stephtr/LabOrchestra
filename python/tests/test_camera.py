@@ -360,6 +360,9 @@ def test_a_camera_with_a_genicam_description_is_read_through_its_features(gen):
 def test_features_are_checked_and_set_through_the_description(gen):
     gen.gen.set_feature("Tint", 3.0)  # its limit is a formula with a variable that is not declared (as in a Baumer description): no limit, not a refusal
     assert gen.gen.get_feature("Tint")["value"] == 3.0
+    gen.gen.set_feature("Hue", 3.0)  # its limit uses a named sub-expression (<Expression Name="DOUBLE">): 2 * 1000 + 1
+    with pytest.raises(laborchestra.RemoteError, match="between 0 and 2001"):
+        gen.gen.set_feature("Hue", 2002.0)
     gen.gen.set_feature("Gain", 6.0)
     assert gen.gen.get_feature("Gain")["value"] == 6.0
     with pytest.raises(laborchestra.RemoteError, match="between"):

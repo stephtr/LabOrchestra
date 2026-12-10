@@ -77,10 +77,10 @@ public sealed class NodeMap
 	{
 		var problems = new List<string>();
 		foreach (var (name, node) in _nodes)
-			foreach (var formula in node.Elements().Where(c => c.Name.LocalName is "Formula" or "FormulaTo" or "FormulaFrom"))
+			foreach (var formula in node.Elements().Where(c => c.Name.LocalName is "Formula" or "FormulaTo" or "FormulaFrom" or "Expression"))
 				try
 				{
-					var declared = Children(node, "pVariable").Select(v => v.Attribute("Name")?.Value).ToHashSet();
+					var declared = Children(node, "pVariable").Concat(Children(node, "Expression")).Select(v => v.Attribute("Name")?.Value).ToHashSet();
 					Formula.Evaluate(formula.Value.Trim(), v => v is "TO" or "FROM" or "VALUE" || declared.Contains(v) || _nodes.ContainsKey(v) ? 1 : throw new FormatException($"uses the unknown variable {v} (declared: {(declared.Count == 0 ? "none" : string.Join(", ", declared))})"));
 				}
 				catch (FormatException e) { problems.Add($"{name}: {e.Message}"); }
@@ -134,14 +134,19 @@ public sealed class NodeMap
 	private Func<string, double> Variables(XElement e, (string Name, double Value)? extra)
 	{
 		var named = Children(e, "pVariable").ToDictionary(v => v.Attribute("Name")!.Value, v => v.Value.Trim());
-		return name =>
+		// <Expression Name="X">formula</Expression>: a variable that is itself a formula of the other variables (and of other expressions)
+		var expressions = Children(e, "Expression").ToDictionary(v => v.Attribute("Name")!.Value, v => v.Value.Trim());
+		Func<string, double>? resolve = null;
+		resolve = name =>
 		{
 			if (extra is { } x && x.Name == name) return x.Value;
 			if (named.TryGetValue(name, out var target)) return ReadNode(Node(target));
+			if (expressions.TryGetValue(name, out var expression)) return Formula.Evaluate(expression, resolve!);
 			if (name == "VALUE" && Text(e, "pValue") is { } p) return ReadNode(Node(p));
 			if (_nodes.ContainsKey(name)) return ReadNode(Node(name));
-			throw new FormatException($"The formula of {Name(e)} uses the unknown variable {name} (formula: {Text(e, "Formula") ?? Text(e, "FormulaFrom") ?? Text(e, "FormulaTo")}; declared variables: {(named.Count == 0 ? "none" : string.Join(", ", named.Keys))})");
+			throw new FormatException($"The formula of {Name(e)} uses the unknown variable {name} (formula: {Text(e, "Formula") ?? Text(e, "FormulaFrom") ?? Text(e, "FormulaTo")}; declared variables: {(named.Count + expressions.Count == 0 ? "none" : string.Join(", ", named.Keys.Concat(expressions.Keys)))})");
 		};
+		return resolve;
 	}
 
 	private long Address(XElement e)
