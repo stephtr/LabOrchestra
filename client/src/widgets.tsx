@@ -4,6 +4,7 @@ import { StatusBadge } from './ui';
 import { formatNumber, unitFor } from './format';
 import { ButtonWidget, NumberWidget, ValueWidget } from './generic';
 import { FrequencyWidget, PolarimeterWidget, PositionerWidget, PressureWidget, RecordingWidget, TurboPumpWidget } from './compact';
+import { CameraWidget } from './CameraWidget';
 import { OscilloscopeWidget } from './OscilloscopeWidget';
 import { TraceWidget } from './TraceWidget';
 import type { DeviceInfo } from './store';
@@ -81,6 +82,7 @@ const perChannel = (profile: string) => (info: DeviceInfo) => {
 
 const definitions: WidgetDef[] = [
 	{ type: 'oscilloscope', description: 'Spectrum or time trace with the controls of the instrument', title: 'Oscilloscope', size: 'main', props: [{ name: 'frequency_offset', label: 'Frequency offset', type: 'number', unit: 'Hz', default: 0, help: 'Subtracted from the frequencies of the spectrum, for example for a heterodyne detection: with 5 MHz, a signal measured at 6 MHz is shown at 1 MHz. Only the labels change; the recording keeps the measured frequencies.' }], accepts: (i) => i.schema?.widget === 'oscilloscope', component: ({ id, device, info, props }) => <OscilloscopeWidget id={device} instanceId={id} info={info} frequencyOffset={typeof props.frequency_offset === 'number' ? props.frequency_offset : 0} /> },
+	{ type: 'camera', description: 'The picture of a camera: raw, average, differential or against a reference; start, exposure, zoom, all features', title: 'Camera', size: 'main', accepts: (i) => hasProfile(i, 'camera'), component: ({ device, info }) => <CameraWidget id={device} info={info} /> },
 	{ type: 'device_card', description: 'Everything a device has: state, actions and log', generic: true, title: 'Device card', size: 'main', accepts: () => true, component: ({ device, info }) => <DeviceCard id={device} info={info} /> },
 	{ type: 'pressure', description: 'Pressure of one gauge', title: 'Pressure', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'pressure_sensor'), variants: perChannel('pressure_sensor'), component: PressureWidget },
 	{ type: 'turbo_pump', description: 'State and speed of a pump; click for the controls', title: 'Turbo pump', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'turbo_pump'), variants: perChannel('turbo_pump'), component: TurboPumpWidget },

@@ -49,6 +49,9 @@
 					"Turbo 2"
 				]
 			}
+		},
+		"camera": {
+			"driver": "simulated_camera"
 		}
 	}
 }

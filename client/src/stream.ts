@@ -2,7 +2,7 @@ import { HubConnection, HubConnectionBuilder, HubConnectionState } from '@micros
 import { MessagePackHubProtocol } from '@microsoft/signalr-protocol-msgpack';
 import { getToken, PROTOCOL } from './store';
 
-export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array };
+export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array; /** the same bytes, for streams that are not float32 (the camera's 8-bit images) */ bytes: Uint8Array };
 
 type Handle = {
 	id: string | null;
@@ -36,7 +36,7 @@ function connect(): Promise<HubConnection> {
 			if (!handle) return;
 			// the bytes of a message are not aligned for a Float32Array: copy them once
 			const copy = data.slice();
-			handle.latest = { sequence, meta, data: new Float32Array(copy.buffer, 0, Math.floor(copy.byteLength / 4)) };
+			handle.latest = { sequence, meta, data: new Float32Array(copy.buffer, 0, Math.floor(copy.byteLength / 4)), bytes: copy };
 			// at once: this is how the server learns the round trip time (drawing may take longer)
 			tell(hub, 'received', id, sequence);
 			schedule(handle, hub);
