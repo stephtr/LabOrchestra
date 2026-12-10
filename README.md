@@ -15,7 +15,7 @@
   <img alt="The LabOrchestra dashboard in a browser, here with simulated instruments" src="docs/src/assets/screenshots/dashboard-light.webp">
 </picture>
 
-> **Status: pre-release 0.1.0.** LabOrchestra runs the lab it was developed in, but it is young: expect rough edges, and breaking changes until 1.0. The first stable release is planned for December 2026. The oscilloscope acquires **continuously** (a stream with live FFT); triggered acquisition is planned.
+> **Status: pre-release.** LabOrchestra runs the lab it was developed in, but it is young: expect rough edges, and breaking changes until 1.0. The first stable release is planned for December 2026. The oscilloscope acquires **continuously** (a stream with live FFT); triggered acquisition is planned.
 >
 > New here? [Install it](https://laborchestra.com/docs/getting-started/install/), then follow [the first device](https://laborchestra.com/docs/getting-started/first-device/). The documentation's source is in [`docs/`](docs/); how to build the project is in [DEVELOPMENT.md](DEVELOPMENT.md).
 
@@ -37,11 +37,11 @@ Scientific experiments juggle many devices, each with its own program, API and q
 | **Devices** | Python devices run as separate worker processes, each with its own environment (managed with `uv`), supervised and restarted on failure. C# devices run inside the server for high data rates. Add, stop, restart and remove them at runtime; configuration lives in `devices.json`. |
 | **Device packages and plugins** | Python drivers are plain files or packages with entry points (PyPI). C# drivers are plugins built against `LabOrchestra.Sdk`, loadable and replaceable while the server runs. |
 | **Dashboard** | Web client with split panes, movable gutters, areas of compact widgets and several views. Widgets for the standard device kinds (oscilloscope with live FFT, pressure, positioners, RF generators, pumps, traces, recording) and your own widgets written in React (`.tsx` in the workspace, compiled by the server). |
-| **Instruments** | Drivers for Thorlabs Elliptec stages, SmarAct positioners, Pfeiffer gauges and turbo pumps, Rohde & Schwarz SMA100B and any SCPI RF generator, the Thorlabs PAX polarimeter and PicoScope 4000a/5000a oscilloscopes come with it ([list](https://laborchestra.com/docs/guides/supported-instruments/)). Yours is not there? A driver is a Python file; an exchange for drivers is planned. |
+| **Instruments** | Drivers for Thorlabs Elliptec stages, SmarAct positioners, Pfeiffer gauges and turbo pumps, Rohde & Schwarz SMA100B and any SCPI RF generator, the Thorlabs PAX polarimeter and PicoScope oscilloscopes (series 2000a to 6000a, one driver) come with it ([list](https://laborchestra.com/docs/guides/supported-instruments/)). Yours is not there? A driver is a Python file; an exchange for drivers is planned. |
 | **Oscilloscope pipeline** | Raw data stays inside the server (ring buffers, FFT, disk); the browser gets decimated frames, with backpressure per client. Simulated and PicoScope drivers are included. |
 | **Procedures** | Python functions with typed parameters, run in their own process with pause and abort, presets, and event triggers (for example after a recording finished). |
 | **Python access** | The `laborchestra` package: write devices (`Device`, `@action`), control the lab from scripts (`laborchestra.connect`), load recordings. |
-| **AI access** | An MCP endpoint (off by default, read-only or control mode, revocable tokens) lets Claude read state, call actions and start procedures. |
+| **AI access** | An MCP endpoint (off by default, read-only or control mode, revocable tokens) lets Claude read state, call actions and start procedures. Guides for coding agents are written into the workspace, so Claude Code can write drivers, widgets and procedures, see the errors of the running server, and bring older driver files up to date after an update. |
 | **Desktop app** | The tray app "LabOrchestra Server" supervises the server, handles first-run setup, network access with a certificate for other computers, and signed updates with rollback. |
 
 ## Install
@@ -109,7 +109,7 @@ From another computer, give the address and the passphrase: `laborchestra.connec
 | `drivers/` | First-party Python drivers (Elliptec, Thorlabs polarimeter, RS SMA100B, Pfeiffer, SmarAct, ...), used in place by a device as `shipped:<name>` |
 | `desktop/` | Tray app and updater |
 | `packaging/` | Release packages, Windows installer, signing tool, tests |
-| `templates/` | Templates for new devices, services and widgets |
+| `templates/` | Templates for new devices, services, widgets and C# plugins |
 | `docs/` | User documentation (Astro Starlight), generated reference, and the guides for AI assistants (`docs/ai/`) |
 | `workspace/` | The development workspace: an example setup with simulated devices, views, procedures and widgets |
 | `native/` | Build of the `pffft` library used for the FFT |

@@ -45,7 +45,7 @@ Your own device files keep working after an update; LabOrchestra never changes t
 
 The list is written for a coding agent. In the workspace folder, ask Claude Code: *"Work through the LabOrchestra improvements."* It reads the list (with the skill `laborchestra-improve`), changes one file at a time, restarts the device to check it, and tells you what it changed, so you can review it before you commit. The list is updated whenever a device starts, so an item that is done disappears.
 
-To keep a file as it is, add a comment line `# laborchestra: skip <id>` to it (the id is in the list, for example `serial-port-choices`). Only your own files are listed: the drivers that come with LabOrchestra are updated with it. The folder `.laborchestra` has a `.gitignore` of its own, so the list stays out of your workspace's history.
+To keep a file as it is, add a comment line `# laborchestra: skip <id> (why)` anywhere in it (the id is in the list, for example `serial-port-choices`); the list then shows the file under *Kept as they are*. Only your own files are listed: the drivers that come with LabOrchestra are updated with it. The folder `.laborchestra` has a `.gitignore` of its own, so the list stays out of your workspace's history.
 
 ## Test versions
 

@@ -154,6 +154,7 @@ def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
         if key not in cls.state:
             raise SchemaError(f"Persisted key '{key}' is not in the state of {cls.__name__}")
     options = config_options(cls, Device)
+    improvements, kept = find_improvements(cls, options)
     return {
         "id": device_id,
         "class": cls.__name__,
@@ -164,7 +165,8 @@ def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
         "config": options,
         "actions": [action_schema(n, f) for n, f in sorted(actions.items())],
         "persist": list(cls.persist),
-        "improvements": find_improvements(cls, options),  # what a newer LabOrchestra offers that this file does not use yet (see _improvements)
+        "improvements": improvements,  # what a newer LabOrchestra offers that this file does not use yet (see _improvements)
+        "improvements_skipped": kept,  # ids the file keeps as it is on purpose ("# laborchestra: skip <id>")
         **_profile_schema(cls),
     }
 

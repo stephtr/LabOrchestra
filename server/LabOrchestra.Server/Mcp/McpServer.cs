@@ -17,7 +17,7 @@ namespace LabOrchestra.Server.Mcp;
 /// the lower of the global mode and the token's mode (see <see cref="McpSettings"/>).</summary>
 public sealed class McpServer(
 	DeviceRegistry registry, ActionInvoker invoker, LogStore logs, EventLog eventLog, Procedures.ProcedureService procedures,
-	RecordingService recordings, McpSettings settings, Workspace workspace, AiDocs aiDocs, Supervision.WorkerSupervisor supervisor, Widgets.WidgetService widgets, ILogger<McpServer> log)
+	RecordingService recordings, McpSettings settings, Workspace workspace, AiDocs aiDocs, Supervision.WorkerSupervisor supervisor, Widgets.WidgetService widgets, Supervision.Improvements improvements, ILogger<McpServer> log)
 {
 	private static readonly string[] ProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
 	private const int MaxText = 100_000;
@@ -262,13 +262,13 @@ public sealed class McpServer(
 				}),
 			new("list_widgets", "The dashboard widgets of the workspace (widgets/*.tsx) with their version and the build error, if any: a widget that built has error null. A build error names file, line and column.", None, false, (_, _, _) =>
 				Task.FromResult<object?>(widgets.List())),
-			new("get_docs", "Guides for writing what is specific to this lab: devices, services, procedures, widgets and scripts, with the rules for names and values. Without a topic: the list of topics. Read the topic before you write such a file.", Schema("\"topic\":{\"type\":\"string\",\"description\":\"overview, device, service, procedure, widget or script\"}"), false, (a, _, _) =>
+			new("get_docs", "Guides for writing what is specific to this lab: devices (and the profiles they can fit), services, procedures, widgets, scripts and C# plugins, with the rules for names and values, and how to bring the lab's device files up to date after an update (improve). Without a topic: the list of topics. Read the topic before you write such a file.", Schema("\"topic\":{\"type\":\"string\",\"description\":\"one of the topics that a call without a topic lists: overview, device, profiles, service, procedure, widget, script, plugin, improve\"}"), false, (a, _, _) =>
 			{
 				if (a.Opt("topic") is not { } topic)
 					return Task.FromResult<object?>(new Dictionary<string, object?> { ["topics"] = aiDocs.Topics().Select(t => new Dictionary<string, object?> { ["topic"] = t.Name, ["about"] = t.Description }).ToList() });
 				return Task.FromResult<object?>(aiDocs.Find(topic)?.Text ?? throw new ArgumentException($"No topic '{topic}'. Call get_docs without a topic for the list."));
 			}),
-			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, channels whose status is not ok (the device runs but a reading or a stage is not valid), procedure files that cannot be loaded, and the errors in the log that are still current (a device that keeps failing and restarting is in error only between its attempts, so look at recent_errors when ok is false and devices is empty) (a device\u0027s errors until it was restarted, other errors for 10 minutes). file_missing lists devices that run but whose file was removed or renamed (they will not start again). needs_restart lists devices whose file changed after they started (they still run the old code: restart_device). ok is false while anything else here exists. Call this after something went wrong.", None, false, async (_, _, cancel) =>
+			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, channels whose status is not ok (the device runs but a reading or a stage is not valid), procedure files that cannot be loaded, and the errors in the log that are still current (a device that keeps failing and restarting is in error only between its attempts, so look at recent_errors when ok is false and devices is empty) (a device\u0027s errors until it was restarted, other errors for 10 minutes). file_missing lists devices that run but whose file was removed or renamed (they will not start again). needs_restart lists devices whose file changed after they started (they still run the old code: restart_device). improvements lists the lab's device files that do not use something a newer LabOrchestra offers, with the items a file keeps on purpose (kept) (not a problem, and not counted in ok: the workspace file .laborchestra/improvements.md and the skill laborchestra-improve say what to change). ok is false while anything else here exists. Call this after something went wrong.", None, false, async (_, _, cancel) =>
 			{
 				var sick = registry.All().Where(d => (string?)d.Value["status"] is not ("ready" or "stopped" or "waiting")).Select(d => new Dictionary<string, object?> { ["device"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"] }).ToList();
 				var broken = (await procedures.ListAsync(cancel)).Where(p => p.ContainsKey("error")).Select(p => new Dictionary<string, object?> { ["file"] = p["file"], ["error"] = p["error"] }).ToList();
@@ -276,7 +276,7 @@ public sealed class McpServer(
 				var channels = BadChannels();
 				var stale = registry.All().Where(d => d.Value["changed"] is true).Select(d => d.Key).Order().ToList();
 				var missing = registry.All().Where(d => d.Value["file_missing"] is true).Select(d => d.Key).Order().ToList();
-				return new Dictionary<string, object?> { ["devices"] = sick, ["channels"] = channels, ["needs_restart"] = stale, ["file_missing"] = missing, ["procedures"] = broken, ["recent_errors"] = current, ["ok"] = sick.Count == 0 && missing.Count == 0 && broken.Count == 0 && current.Count == 0 && channels.Count == 0 };
+				return new Dictionary<string, object?> { ["devices"] = sick, ["channels"] = channels, ["needs_restart"] = stale, ["file_missing"] = missing, ["procedures"] = broken, ["recent_errors"] = current, ["improvements"] = improvements.List().Select(f => new Dictionary<string, object?> { ["file"] = f.File, ["devices"] = f.Devices, ["items"] = f.Items.Select(i => new Dictionary<string, object?> { ["id"] = i.Id, ["title"] = i.Title, ["reason"] = i.Reason }).ToList(), ["kept"] = f.Kept }).ToList(), ["ok"] = sick.Count == 0 && missing.Count == 0 && broken.Count == 0 && current.Count == 0 && channels.Count == 0 };
 			}),
 			new("get_logs", "Log entries (newest last). since_cursor: the cursor of an earlier call returns only newer entries. source: e.g. device:pressure, server, run:<id>.", Schema("\"source\":{\"type\":\"string\"},\"level\":{\"type\":\"string\",\"enum\":[\"DEBUG\",\"INFO\",\"WARNING\",\"ERROR\"]},\"since_cursor\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 			{

@@ -12,12 +12,15 @@ import inspect
 import re
 from typing import Any, Callable
 
-_SKIP = re.compile(r"^[ \t]*#\s*laborchestra:\s*skip\s+([A-Za-z0-9_, \-]+)", re.M)  # a comment line of its own
+# a comment line of its own, anywhere in the file: "# laborchestra: skip a-b, c-d (why)"; what follows the ids is the reason and is ignored
+_SKIP = re.compile(r"^[ \t]*#\s*laborchestra:\s*skip\s+([a-z0-9][a-z0-9\-]*(?:\s*,\s*[a-z0-9][a-z0-9\-]*)*)", re.M)
+# a default that is clearly not a serial port: an IP address, or host:port (a serial port is "COM3", "/dev/ttyUSB0", "/dev/tty.usbserial-1420")
+_NETWORK = re.compile(r"^\d{1,3}(\.\d{1,3}){3}(:\d+)?$|^[^/\\]+:\d+$")
 _PORT_NAMES = ("port", "serial_port", "com_port")
 
 
 def _serial_port_choices(cls: type, options: list[dict]) -> str | None:
-    typed = [o["name"] for o in options if o["name"] in _PORT_NAMES and o["type"] == "str" and "choices" not in o]
+    typed = [o["name"] for o in options if o["name"] in _PORT_NAMES and o["type"] == "str" and "choices" not in o and not _NETWORK.match(str(o["default"] or ""))]
     if not typed:
         return None
     names = ", ".join(f"`{n}`" for n in typed)
@@ -38,21 +41,24 @@ def skipped(cls: type) -> set[str]:
         return set()
     found: set[str] = set()
     for match in _SKIP.finditer(text):
-        found.update(part.strip() for part in match.group(1).split(",") if part.strip())
+        found.update(part.strip() for part in match.group(1).split(","))
     return found
 
 
-def find(cls: type, options: list[dict]) -> list[dict[str, Any]]:
-    """The improvements that apply to a device class: ``[{"id", "reason"}]``. A check that fails is left out (it must never stop a device)."""
+def find(cls: type, options: list[dict]) -> tuple[list[dict[str, Any]], list[str]]:
+    """What applies to a device class, ``[{"id", "reason"}]``, and the ids that would apply but the file skips (shown as kept, so a reviewer
+    sees them). A check that fails is left out: a suggestion must never stop a device."""
     skip = skipped(cls)
-    found = []
+    found, kept = [], []
     for id_, check in CHECKS.items():
-        if id_ in skip:
-            continue
         try:
             reason = check(cls, options)
         except Exception:  # noqa: BLE001 - a suggestion is not worth a failing device
             continue
-        if reason:
+        if not reason:
+            continue
+        if id_ in skip:
+            kept.append(id_)
+        else:
             found.append({"id": id_, "reason": reason})
-    return found
+    return found, kept

@@ -13,6 +13,6 @@ class PressureGauge(Device):
     option_choices = {"port": "serial_ports"}
 ```
 
-`option_choices` is not an option itself, and nothing else changes: the value the device gets is the same text as before, and devices that are already configured keep their port. If the instrument is not found through a serial port at all (the option holds a host name, or a VISA resource), the check was wrong: add `# laborchestra: skip serial-port-choices` to the file instead.
+`option_choices` is not an option itself, and nothing else changes: the value the device gets is the same text as before, and devices that are already configured keep their port. If the instrument is not found through a serial port at all (the option holds a host name, or a VISA resource), the check was wrong: add the comment line `# laborchestra: skip serial-port-choices (why)` to the file instead, for example above the option.
 
 When an instrument is found through its vendor's library instead (a serial number of a Thorlabs stage), give the name of a `@staticmethod` that returns the units, as the device guide describes (`option_choices = {"serial": "find_units"}`).

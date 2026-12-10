@@ -17,7 +17,7 @@ public sealed partial class Improvements(Workspace workspace, DeviceRegistry reg
 
 	public sealed record Note(string Id, string Title, string? Since, string Text);
 	public sealed record Item(string Id, string Title, string? Since, string Reason);
-	public sealed record FileItems(string File, List<string> Devices, List<Item> Items);
+	public sealed record FileItems(string File, List<string> Devices, List<Item> Items, List<string> Kept);
 
 	[GeneratedRegex(@"\A---\r?\n(.*?)\r?\n---\r?\n", RegexOptions.Singleline)]
 	private static partial Regex FrontMatter();
@@ -50,7 +50,7 @@ public sealed partial class Improvements(Workspace workspace, DeviceRegistry reg
 			var file = LabFile(device);
 			if (file is null || registry.Get(id)?.Schema is not Dictionary<string, object?> schema) continue;
 			if (schema.GetValueOrDefault("improvements") is not List<object?> found) continue;
-			if (!files.TryGetValue(file, out var entry)) files[file] = entry = new(file, [], []);
+			if (!files.TryGetValue(file, out var entry)) files[file] = entry = new(file, [], [], []);
 			entry.Devices.Add(id);
 			foreach (var raw in found)
 			{
@@ -58,8 +58,10 @@ public sealed partial class Improvements(Workspace workspace, DeviceRegistry reg
 				var note = notes.GetValueOrDefault(itemId);
 				entry.Items.Add(new(itemId, note?.Title ?? itemId, note?.Since, item.GetValueOrDefault("reason") as string ?? ""));
 			}
+			if (schema.GetValueOrDefault("improvements_skipped") is List<object?> kept)
+				foreach (var keptId in kept.OfType<string>()) if (!entry.Kept.Contains(keptId)) entry.Kept.Add(keptId);
 		}
-		return files.Values.Where(f => f.Items.Count > 0).ToList();
+		return files.Values.Where(f => f.Items.Count > 0 || f.Kept.Count > 0).ToList();
 	}
 
 	/// <summary>The file a device is made from, if it is the lab's own: a file of the workspace or a package folder; null for shipped drivers, C# drivers, remote workers and packages from an index.</summary>
@@ -79,21 +81,29 @@ public sealed partial class Improvements(Workspace workspace, DeviceRegistry reg
 	{
 		var text = new StringBuilder();
 		text.Append(Header).Append("\n\n# Improvements for this lab's device files\n\n");
-		if (files.Count == 0)
+		var open = files.Where(f => f.Items.Count > 0).ToList();
+		var kept = files.Where(f => f.Kept.Count > 0).ToList();
+		if (open.Count == 0) text.Append("Nothing to do: every device file of this workspace that has started uses what this version of LabOrchestra offers.\n");
+		else
 		{
-			text.Append($"Nothing to do: every device file of this workspace that has started uses what LabOrchestra {Install.VersionText} offers.\n");
-			return text.ToString();
+			text.Append("These files work as they are, but do not use everything that this version of LabOrchestra offers. The skill `laborchestra-improve` says how to work through this list; ")
+				.Append("what each item means and how to make it is at the end. To keep a file as it is, add a comment line `# laborchestra: skip <id> (why)` anywhere in it ")
+				.Append("(several ids separated by commas; the text after them is the reason).\n");
+			foreach (var file in open)
+			{
+				text.Append($"\n## {file.File}\n\nUsed by: {string.Join(", ", file.Devices.Select(d => $"`{d}`"))}\n\n");
+				foreach (var item in file.Items) text.Append($"- [ ] **{item.Title}** (`{item.Id}`{(item.Since is null ? "" : $", since {item.Since}")}): {item.Reason}\n");
+			}
 		}
-		text.Append($"These files work as they are, but do not use everything that LabOrchestra {Install.VersionText} offers. The skill `laborchestra-improve` says how to work through this list; ")
-			.Append("what each item means and how to make it is at the end. To keep a file as it is, add `# laborchestra: skip <id>` to it.\n");
-		foreach (var file in files)
+		if (kept.Count > 0)
 		{
-			text.Append($"\n## {file.File}\n\nUsed by: {string.Join(", ", file.Devices.Select(d => $"`{d}`"))}\n\n");
-			foreach (var item in file.Items) text.Append($"- [ ] **{item.Title}** (`{item.Id}`{(item.Since is null ? "" : $", since {item.Since}")}): {item.Reason}\n");
+			text.Append("\n## Kept as they are\n\nThese files skip an item on purpose (a `# laborchestra: skip` comment in the file says why):\n\n");
+			foreach (var file in kept) text.Append($"- {file.File}: {string.Join(", ", file.Kept.Select(k => $"`{k}`"))}\n");
 		}
+		if (open.Count == 0) return text.ToString();
 		text.Append("\n---\n\n# What each item means\n");
 		var notes = Notes().ToDictionary(n => n.Id);
-		foreach (var id in files.SelectMany(f => f.Items).Select(i => i.Id).Distinct().Order(StringComparer.Ordinal))
+		foreach (var id in open.SelectMany(f => f.Items).Select(i => i.Id).Distinct().Order(StringComparer.Ordinal))
 		{
 			var note = notes.GetValueOrDefault(id);
 			text.Append($"\n## {note?.Title ?? id} (`{id}`)\n\n").Append(note?.Text ?? "(No explanation came with this version: the reason above says what the check found.)").Append('\n');
