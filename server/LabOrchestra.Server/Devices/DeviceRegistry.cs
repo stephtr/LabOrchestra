@@ -53,6 +53,11 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 	private readonly object _lock = new();
 	private readonly Dictionary<string, DeviceEntry> _devices = new();
 
+	/// <summary>Where the versions of this server run start: the clock, 100 per millisecond. A client that stays connected across a restart (the page is open while
+	/// the server restarts) ignores snapshots and updates with a version lower than the one it has, so a new run must count above everything an earlier one reached
+	/// (a counter from 0 made every device look old until the page was reloaded). A device changes far less often than 100 times per millisecond.</summary>
+	private static readonly long VersionBase = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 100;
+
 	public void Declare(string id, string? kindHint = null) => Mutate(id, true, e => { e.KindHint = kindHint ?? e.KindHint; e.Status = "starting"; e.Error = null; e.ConnectionId = null; e.Changed = false; e.FileMissing = false; return true; });
 
 	public void SetHeld(string id, bool held) => Mutate(id, false, e => { if (e.Held == held) return false; e.Held = held; return true; });
@@ -239,7 +244,7 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 			if (!_devices.TryGetValue(id, out var entry))
 			{
 				if (!create) return false;
-				_devices[id] = entry = new DeviceEntry { Id = id };
+				_devices[id] = entry = new DeviceEntry { Id = id, Version = VersionBase };
 			}
 			var (status, error) = (entry.Status, entry.Error);
 			if (!change(entry)) return false;
