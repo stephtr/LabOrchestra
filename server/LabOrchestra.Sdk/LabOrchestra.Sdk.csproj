@@ -5,6 +5,7 @@
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<RootNamespace>LabOrchestra.Sdk</RootNamespace>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<AssemblyName>LabOrchestra.Sdk</AssemblyName>
 		<!-- The SDK has a version of its own (not LabOrchestra's), and it changes only when the SDK does. Plugins built against it carry this
 		     number, and a server refuses what does not fit (see PluginFile.WhyNot). Within a major version only additions that keep built

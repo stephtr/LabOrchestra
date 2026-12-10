@@ -1,0 +1,147 @@
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+
+namespace LabOrchestra.Sdk.Imaging;
+
+/// <summary>One image of a camera: 16-bit pixels (a camera with fewer bits puts its value in the low bits, <see cref="BitDepth"/> says how many are
+/// used), row after row, in native memory. A frame is <b>reference-counted</b>: whoever keeps it beyond the call that gave it to them calls
+/// <see cref="Retain"/> and, when done, <see cref="Release"/>; the last release gives the buffer back to the pool (or to the driver, for a frame
+/// that the camera's own SDK owns). Never touch the pixels after your release.</summary>
+public sealed unsafe class Frame
+{
+	private readonly FramePool? _pool;
+	private readonly Action? _release;
+	private ushort* _pixels;
+	private int _references;
+	private ulong _sum = ulong.MaxValue;
+
+	internal Frame(FramePool? pool, ushort* pixels, int width, int height, Action? release = null)
+	{
+		_pool = pool;
+		_pixels = pixels;
+		_release = release;
+		Width = width;
+		Height = height;
+	}
+
+	/// <summary>Number of the frame since the camera was opened (set by the pipeline; also counts frames that were dropped).</summary>
+	public long Sequence { get; internal set; }
+
+	public int Width { get; }
+	public int Height { get; }
+
+	/// <summary>How many bits of a pixel the sensor delivers (8 to 16).</summary>
+	public int BitDepth { get; internal set; } = 16;
+
+	/// <summary>Seconds since the camera started acquiring, on the computer's monotonic clock (or the camera's own clock, if the driver gives it).</summary>
+	public double Timestamp { get; internal set; }
+
+	public ushort* Pointer => _pixels;
+
+	public Span<ushort> Pixels => new(_pixels, Width * Height);
+
+	/// <summary>The sum of all pixels (cached; used to normalise for the power of the light).</summary>
+	public ulong Sum
+	{
+		get
+		{
+			if (_sum != ulong.MaxValue) return _sum;
+			ulong sum = 0;
+			var span = Pixels;
+			for (var i = 0; i < span.Length; i++) sum += span[i];
+			return _sum = sum;
+		}
+	}
+
+	internal void Reset()
+	{
+		_sum = ulong.MaxValue;
+		Interlocked.Exchange(ref _references, 1);
+	}
+
+	/// <summary>Keeps the frame alive for one more holder.</summary>
+	public void Retain()
+	{
+		if (Interlocked.Increment(ref _references) <= 1) throw new InvalidOperationException("The frame was released already");
+	}
+
+	public void Release()
+	{
+		var left = Interlocked.Decrement(ref _references);
+		if (left > 0) return;
+		if (left < 0) throw new InvalidOperationException("The frame was released too often");
+		if (_pool is not null) _pool.Return(this);
+		else _release?.Invoke();
+	}
+
+	internal void FreeMemory()
+	{
+		if (_pixels is null) return;
+		NativeMemory.AlignedFree(_pixels);
+		_pixels = null;
+	}
+
+	/// <summary>A frame in memory that the camera's own SDK owns (no copy): <paramref name="release"/> is called when the last holder let go, so the driver can give the
+	/// buffer back to the camera.</summary>
+	public static Frame External(IntPtr pixels, int width, int height, int bitDepth, Action release)
+	{
+		var frame = new Frame(null, (ushort*)pixels, width, height, release) { BitDepth = bitDepth };
+		frame.Reset();
+		return frame;
+	}
+}
+
+/// <summary>A fixed number of equally sized frames in native memory (aligned, so that SIMD code may read them directly), handed out and taken
+/// back without any allocation. When all are in use, <see cref="Rent"/> returns null: the camera outran the consumers (display, recording,
+/// processing) and the frame is dropped and counted, never waited for.</summary>
+public sealed unsafe class FramePool : IDisposable
+{
+	private readonly ConcurrentStack<Frame> _free = new();
+	private readonly int _count;
+	private volatile bool _disposed;
+
+	public FramePool(int count, int width, int height)
+	{
+		if (count < 1) throw new ArgumentOutOfRangeException(nameof(count));
+		_count = count;
+		Width = width;
+		Height = height;
+		var bytes = (nuint)width * (nuint)height * sizeof(ushort);
+		for (var i = 0; i < count; i++)
+		{
+			var memory = (ushort*)NativeMemory.AlignedAlloc(bytes, 64);
+			new Span<byte>(memory, (int)bytes).Clear(); // a fresh frame is black, not whatever the memory held
+			_free.Push(new Frame(this, memory, width, height));
+		}
+	}
+
+	public int Width { get; }
+	public int Height { get; }
+	public int Count => _count;
+	public long BytesPerFrame => (long)Width * Height * sizeof(ushort);
+
+	/// <summary>The part of the frames that is in use, 0 to 1 (the camera's buffer level).</summary>
+	public double Usage => (double)(_count - _free.Count) / _count;
+
+	/// <summary>A frame with one reference (yours), or null when none is free.</summary>
+	public Frame? Rent()
+	{
+		if (!_free.TryPop(out var frame)) return null;
+		frame.Reset();
+		return frame;
+	}
+
+	internal void Return(Frame frame)
+	{
+		_free.Push(frame);
+		if (_disposed) while (_free.TryPop(out var left)) left.FreeMemory(); // the pool was disposed while this frame was in use
+	}
+
+	/// <summary>Frees the buffers that are not in use; those still held by a consumer are freed with their last release.</summary>
+	public void Dispose()
+	{
+		if (_disposed) return;
+		_disposed = true;
+		while (_free.TryPop(out var frame)) frame.FreeMemory();
+	}
+}
