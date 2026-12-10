@@ -367,15 +367,6 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 							</>
 						);
 					})()}
-					{levelsShut && (
-						// folded: the levels on the picture, where they take no room (a click brings back the settings and the histogram)
-						<button type="button" data-testid="camera-levels-expand" title="The levels (black – white). Click to show the settings, the views and the histogram"
-							className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white/80 transition-colors hover:bg-black/80 hover:text-white"
-							onClick={() => setColumnShut(false)}>
-							<span ref={levelText} data-testid="camera-levels" className="text-white" />
-							{!auto && <span className="text-white/60">set by hand</span>}
-						</button>
-					)}
 					<span ref={readout} data-testid="camera-readout" hidden className="pointer-events-none absolute left-2 top-2 whitespace-pre rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white" />
 					{view === 'reference' && (
 						<span className="absolute left-2 bottom-2 flex items-center gap-2 rounded-full bg-black/60 py-0.5 pl-3 pr-1 text-xs text-white">
