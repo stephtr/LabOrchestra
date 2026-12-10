@@ -330,9 +330,34 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 
 	// --- recording ------------------------------------------------------------------------------------------------------
 
+	/// <summary>Whether recordings take this camera's frames (false: a camera that is only watched; its state is recorded either way).
+	/// Applies from the next recording.</summary>
+	[Action]
+	public void SetRecordData(bool record)
+	{
+		if (_inRecording) throw new InvalidOperationException("Not while recording: it applies to whole recordings");
+		Update(s => s.RecordData = record);
+	}
+
+	private volatile bool _inRecording; // also while a recording runs without this camera's frames
+
+	private sealed record SavedSettings(bool RecordData);
+
+	/// <summary>Kept across restarts: whether recordings take the frames. A driver that saves more calls this and adds to it.</summary>
+	public override object? SaveSettings() => new SavedSettings(Read(s => s.RecordData));
+
+	/// <inheritdoc />
+	public override void LoadSettings(System.Text.Json.JsonElement saved)
+	{
+		if (saved.ValueKind == System.Text.Json.JsonValueKind.Object && saved.TryGetProperty("record_data", out var record) && record.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False)
+			Update(s => s.RecordData = record.GetBoolean());
+	}
+
 	/// <inheritdoc />
 	public override async Task OnRecordingStartAsync(IRecordingSession session)
 	{
+		_inRecording = true;
+		if (!Read(s => s.RecordData)) return;
 		await _gate.WaitAsync();
 		try
 		{
@@ -355,6 +380,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 	/// <inheritdoc />
 	public override async Task OnRecordingStopAsync(IRecordingSession session)
 	{
+		_inRecording = false;
 		FrameRecorder? recorder;
 		await _gate.WaitAsync();
 		try { (recorder, _recorder) = (_recorder, null); }

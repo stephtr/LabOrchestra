@@ -129,17 +129,26 @@ class Recording:
         except ImportError:
             return times, values
 
+    def _data(self, device: str, file: str) -> Path:
+        """The path of a data file of the recording; a missing one says why when the device's data was left out of the recording."""
+        path = self.base / file
+        if not path.exists():
+            if self._initial().get(device, {}).get("record_data") is False:
+                raise FileNotFoundError(f"{device} was not recorded in {self.base.name}: its record_data was off (it was only watched)")
+            raise FileNotFoundError(f"{self.base.name} has no {file}")
+        return path
+
     def channel(self, device: str, index: int, mmap: bool = True):
         """A data stream the device wrote (``<device>_C<index>.npy``), by default as a memory map."""
         import numpy as np
 
-        return np.load(self.base / f"{device}_C{index}.npy", mmap_mode="r" if mmap else None)
+        return np.load(self._data(device, f"{device}_C{index}.npy"), mmap_mode="r" if mmap else None)
 
     def _camera_files(self, device: str, mmap: bool):
         import numpy as np
 
         mode = "r" if mmap else None
-        frames = np.load(self.base / f"{device}.npy", mmap_mode=mode)
+        frames = np.load(self._data(device, f"{device}.npy"), mmap_mode=mode)
         times = np.load(self.base / f"{device}_t.npy")
         sums = np.load(self.base / f"{device}_sum.npy")
         # after a crash the three files may differ by the last few frames: they are cut to the shortest
@@ -232,7 +241,7 @@ class Recording:
         screen, not an average over the whole recording (that is :meth:`spectrum`)."""
         import numpy as np
 
-        return np.load(self.base / f"{device}_f.npy"), np.load(self.base / f"{device}_F{channel}.npy")
+        return np.load(self._data(device, f"{device}_f.npy")), np.load(self._data(device, f"{device}_F{channel}.npy"))
 
     def __repr__(self) -> str:
         what = f"{len(self.events)} events, {self.duration} s" if self.kind == "recording" else "snapshot"

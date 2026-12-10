@@ -133,6 +133,9 @@ public sealed class CameraState
 {
 	public bool Running { get; set; }
 	public bool Recording { get; set; }
+	/// <summary>Whether a recording takes this device's data (raw files); false for a device that is only watched. Its state is recorded either way.
+	/// Changed with <c>set_record_data</c>, kept across restarts, not while a recording runs.</summary>
+	public bool RecordData { get; set; } = true;
 	public int SensorWidth { get; set; }
 	public int SensorHeight { get; set; }
 	public int BitDepth { get; set; }

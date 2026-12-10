@@ -1,5 +1,6 @@
 import { ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { OwnPropsContext } from './dock';
+import { RecordData } from './RecordData';
 import { RoiLimits, snapRoi } from './roi';
 import { StepSlider } from './StepSlider';
 import { useCloseOnOutside } from './OscilloscopeWidget';
@@ -262,6 +263,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 				</div>
 				{pinned.length > 0 && <PinnedFeatures id={id} names={pinned} ready={ready} unpin={pinning ? (name) => pinning(pinned.filter((p) => p !== name)) : null} />}
 				<span className="flex-1" />
+				<RecordData state={state} ready={ready} call={call} testId="camera-record-data" />
 				<Button variant="ghost" data-testid="camera-features" icon="settings" className="w-full flex-none justify-start" disabled={!ready} onClick={() => setFeatures(true)}>All features…</Button>
 			</div>
 

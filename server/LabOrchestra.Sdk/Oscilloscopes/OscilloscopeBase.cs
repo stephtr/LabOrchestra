@@ -53,6 +53,9 @@ public sealed class OscilloscopeState
 	[Unit("Hz")]
 	public double SampleRate { get; set; }
 	public bool Recording { get; set; }
+	/// <summary>Whether a recording takes this device's data (raw files); false for a device that is only watched. Its state is recorded either way.
+	/// Changed with <c>set_record_data</c>, kept across restarts, not while a recording runs.</summary>
+	public bool RecordData { get; set; } = true;
 	public double FftsPerSecond { get; set; }
 	public long Overruns { get; set; }
 	public long RecordingOverruns { get; set; }
@@ -247,11 +250,11 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	private sealed record SavedChannel(bool ChannelActive, int RangeInMillivolts, string Coupling);
 	private sealed record SavedGeneratorChannel(double Frequency, double Power);
 	private sealed record SavedSettings(string DisplayMode, double FftFrequency, int FftLength, string FftWindowFunction, string FftAveragingMode,
-		int FftAveragingDurationMs, SavedChannel[] Channels, SavedGeneratorChannel[]? Generator);
+		int FftAveragingDurationMs, SavedChannel[] Channels, SavedGeneratorChannel[]? Generator, bool RecordData = true);
 
 	public override object? SaveSettings() => Read(s => new SavedSettings(s.DisplayMode, s.FftFrequency, s.FftLength, s.FftWindowFunction, s.FftAveragingMode,
 		s.FftAveragingDurationMs, [.. s.Channels.Select(c => new SavedChannel(c.ChannelActive, c.RangeInMillivolts, c.Coupling))],
-		s.Generator?.Channels.Select(c => new SavedGeneratorChannel(c.Frequency, c.Power)).ToArray()));
+		s.Generator?.Channels.Select(c => new SavedGeneratorChannel(c.Frequency, c.Power)).ToArray(), s.RecordData));
 
 	/// <summary>Through the same setters as the actions, which check the values and program the hardware; one that is refused (say, a range that
 	/// this unit does not have) does not keep the others from being restored.</summary>
@@ -270,6 +273,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			if (frequency <= 0) throw new ArgumentException("The frequency must be positive");
 			Update(s => s.FftFrequency = frequency);
 		});
+		Restore("record_data", saved, v => Update(s => s.RecordData = v.GetBoolean()));
 		Restore("fft_length", saved, v => SetFftBinCount(v.GetInt32()));
 		Restore("fft_window_function", saved, v => SetFftWindowFunction(v.GetString()!));
 		// fft_averaging_mode is not restored: the dashboard no longer offers it, so a saved "prefer-display" would stay without anyone seeing it
@@ -699,8 +703,22 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	}
 
 	// --- recording -----------------------------------------------------------------------------------------------
+	/// <summary>Whether recordings take this oscilloscope's samples and spectra (false: only watched; its state is recorded either way).
+	/// Applies from the next recording.</summary>
+	[Action]
+	public void SetRecordData(bool record)
+	{
+		if (_inRecording) throw new InvalidOperationException("Not while recording: it applies to whole recordings");
+		Update(s => s.RecordData = record);
+	}
+
+	private volatile bool _recordsThis, _inRecording; // whether a recording takes our data; whether one runs at all
+
 	public override Task OnRecordingStartAsync(IRecordingSession session)
 	{
+		_inRecording = true;
+		_recordsThis = Read(s => s.RecordData);
+		if (!_recordsThis) return Task.CompletedTask;
 		var channels = _active.Select((a, c) => (a, c)).Where(t => t.a).Select(t => t.c).ToList();
 		_writers = new NpyWriter<float>?[_active.Length];
 		_writerTasks = [];
@@ -735,6 +753,9 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 
 	public override async Task OnRecordingStopAsync(IRecordingSession session)
 	{
+		_inRecording = false;
+		if (!_recordsThis) return;
+		_recordsThis = false;
 		_recording = false;
 		_writersStop?.Cancel();
 		await Task.WhenAll(_writerTasks);

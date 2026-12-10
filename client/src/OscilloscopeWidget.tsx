@@ -2,6 +2,7 @@ import { THEME_EVENT } from './theme';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DockContext } from './dock';
+import { RecordData } from './RecordData';
 import { callAction, DeviceInfo } from './store';
 import { Button, Icon, IconButton, Segmented, Select, StatusBadge } from './ui';
 import { StepSlider } from './StepSlider';
@@ -453,6 +454,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 				{channelPanel && channels[channelPanel.channel] && (
 					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} anchor={channelPanel.anchor} ready={ready} call={call} volts={volts} onClose={() => setChannelPanel(null)} />
 				)}
+				<RecordData state={state} ready={ready} call={call} testId="osc-record-data" />
 				{instanceId && dock?.render(instanceId)}
 			</div>
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">

@@ -336,13 +336,14 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         osc.set_fft_averaging_duration(500)
         osc.set_fft_frequency(2.5e6)
         osc.set_display_mode("time")
+        osc.set_record_data(False)
         osc.set_frequency(0, 250e3)
         osc.set_power(0, -10)
         osc.set_on(0, False)  # the simulation's default is on: a restart goes back to it, it does not remember this
         osc.stop()
         return dict(osc.state)
 
-    kept = ["display_mode", "fft_frequency", "fft_length", "fft_window_function", "fft_averaging_duration_ms"]
+    kept = ["display_mode", "record_data", "fft_frequency", "fft_length", "fft_window_function", "fft_averaging_duration_ms"]
     before = server_run(change)
     file = data / "settings" / "osc.json"
     assert file.is_file()
