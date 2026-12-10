@@ -1,4 +1,6 @@
 import { Component, ComponentType, ErrorInfo, ReactNode, useSyncExternalStore } from 'react';
+import type { AiReport } from './aiReport';
+import { CopyForAi } from './CopyForAi';
 import { describe, reportError } from './errors';
 import { invokeHub, setWidgetsHandler } from './store';
 import type { WidgetMeta, WidgetProps } from './widget-sdk';
@@ -97,8 +99,20 @@ async function sync(listing: Listing) {
 
 setWidgetsHandler((listing) => void sync(listing as Listing));
 
+/** The report of a widget that could not be built or failed while it ran (name as listed: ws:<name> or pkg:<name>). */
+export function widgetReport(name: string, what: string, error: string, stack?: string | null): AiReport {
+	const short = name.replace(/^\w+:/, '');
+	const own = name.startsWith('ws:');
+	return {
+		title: `The widget ${short} ${what}`,
+		context: [['widget', short], ['source', own ? `widgets/${short}.tsx (or the folder widgets/${short}/) of the workspace` : 'a device package']],
+		error,
+		traceback: stack,
+	};
+}
+
 /** One widget instance: a failure inside it shows where it is and does not take the dashboard down. A new version starts it afresh. */
-export class WidgetBoundary extends Component<{ name: string; children: ReactNode }, { error: Error | null }> {
+export class WidgetBoundary extends Component<{ name: string; fullName?: string; children: ReactNode }, { error: Error | null }> {
 	state = { error: null as Error | null };
 
 	static getDerivedStateFromError(error: Error) {
@@ -113,8 +127,9 @@ export class WidgetBoundary extends Component<{ name: string; children: ReactNod
 	render() {
 		if (!this.state.error) return this.props.children;
 		return (
-			<div role="alert" data-testid={`widget-crash-${this.props.name}`} className="h-full overflow-auto rounded-lg border border-bad/40 bg-bad/10 p-2 text-xs text-bad">
-				The widget “{this.props.name}” failed: {String(this.state.error.message)}
+			<div role="alert" className="flex h-full flex-col overflow-auto rounded-lg border border-bad/40 bg-bad/10 p-2 text-xs text-bad">
+				<div data-testid={`widget-crash-${this.props.name}`}>The widget “{this.props.name}” failed: {String(this.state.error.message)}</div>
+				<CopyForAi testId={`copy-ai-widget-${this.props.name}`} className="mt-1 self-start" report={() => widgetReport(this.props.fullName ?? `ws:${this.props.name}`, 'failed while it ran', String(this.state.error?.message), describe(this.state.error).stack)} />
 			</div>
 		);
 	}

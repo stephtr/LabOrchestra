@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './api';
+import { CopyForAi } from './CopyForAi';
 import { Header } from './Header';
 import { LogView } from './LogView';
 import { NewProcedureDialog } from './NewProcedureDialog';
@@ -86,6 +87,18 @@ function RunPanel({ run, title }: { run: RunInfo; title: string }) {
 				<div data-testid="run-error" className="rounded-md bg-bad/10 p-3 text-sm text-bad">
 					<p className="whitespace-pre-wrap font-medium">{run.error.type}: {run.error.message}</p>
 					{run.error.traceback && <details className="mt-1 text-xs"><summary className="cursor-pointer">Traceback</summary><pre className="mt-1 overflow-x-auto">{run.error.traceback}</pre></details>}
+					<CopyForAi
+						testId="copy-ai-run"
+						className="mt-1 -ml-1"
+						report={() => ({
+							title: `The run ${run.id} of the procedure ${run.procedure} ${run.status === 'crashed' ? 'crashed' : 'failed'}`,
+							context: [['procedure', run.procedure], ['file', run.file], ['parameters', JSON.stringify(run.params)], ['devices', run.devices.join(', ')], ['started by', run.caller]],
+							error: `${run.error!.type}: ${run.error!.message}`,
+							traceback: run.error!.traceback,
+							logSource: `run:${run.id}`,
+							file: run.file,
+						})}
+					/>
 				</div>
 			)}
 			{(run.reports?.length ?? 0) > 0 && (

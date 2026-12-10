@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, DeviceEntry } from './api';
+import { CopyForAi, deviceReport } from './CopyForAi';
 import { DeviceDialog } from './DeviceDialog';
 import { NewDeviceDialog } from './NewDeviceDialog';
 import { PluginsPanel } from './PluginsPanel';
@@ -12,7 +13,7 @@ import { isService, useStoreFields } from './store';
 export function DevicesPage() {
 	const { devices, epoch } = useStoreFields('devices', 'epoch');
 	const [entries, setEntries] = useState<Record<string, DeviceEntry>>({});
-	const [dialog, setDialog] = useState<{ id: string | null } | null>(null);
+	const [dialog, setDialog] = useState<{ id: string | null; copyOf?: string } | null>(null);
 	const [creating, setCreating] = useState<'device' | 'service' | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const ids = Object.keys(devices).sort();
@@ -65,6 +66,7 @@ export function DevicesPage() {
 												)}
 												{info.in_editor && <div data-testid={`row-in-editor-${id}`} className="text-xs text-accent">running in an editor</div>}
 												{info.error && <div className="max-w-64 truncate text-xs text-bad" title={info.error}>{info.error.split('\n').filter(Boolean).at(-1)}</div>}
+												{info.error && <CopyForAi testId={`copy-ai-${id}`} className="-ml-1" report={() => deviceReport(id, info, entries[id])} />}
 											</td>
 											<td className="break-all font-mono text-xs text-muted">{sourceOf(id)}</td>
 											<td>
@@ -81,6 +83,7 @@ export function DevicesPage() {
 														testId={`more-${id}`}
 														menu={[
 															{ key: 'edit', label: 'Change…', icon: 'edit', testId: `edit-${id}`, onSelect: () => setDialog({ id }) },
+															...(entries[id] ? [{ key: 'duplicate', label: 'Duplicate…', icon: 'copy' as const, testId: `duplicate-${id}`, onSelect: () => setDialog({ id: null, copyOf: id }) }] : []),
 															...(entries[id]?.file ? [
 																{ key: 'editor', label: 'Open in editor', icon: 'code' as const, testId: `open-editor-${entries[id]!.file}`, onSelect: () => void run(api.openFile(entries[id]!.file!, 'editor')) },
 																{ key: 'folder', label: 'Show in folder', icon: 'folder' as const, testId: `open-folder-${entries[id]!.file}`, onSelect: () => void run(api.openFile(entries[id]!.file!, 'folder')) },
@@ -127,7 +130,7 @@ export function DevicesPage() {
 				</div>
 			</main>
 			{creating && <NewDeviceDialog key={creating} kind={creating} onClose={() => setCreating(null)} />}
-			{dialog && <DeviceDialog key={dialog.id ?? '+'} deviceId={dialog.id} onClose={() => setDialog(null)} onNewPython={() => { setDialog(null); setCreating('device'); }} />}
+			{dialog && <DeviceDialog key={dialog.id ?? dialog.copyOf ?? '+'} deviceId={dialog.id} copyOf={dialog.copyOf} takenIds={ids} onClose={() => setDialog(null)} onNewPython={() => { setDialog(null); setCreating('device'); }} />}
 		</>
 	);
 }

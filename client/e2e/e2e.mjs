@@ -302,6 +302,22 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await waitText('row-status-second_gauge', 'ready');
 	ok('device changed through the dialog');
 
+	// Duplicate: the dialog is filled in from the original under a free id, and adds the copy only when saved
+	await rowMenu('second_gauge', 'duplicate-second_gauge');
+	await dialog.locator('#opt-noise').waitFor();
+	assert.equal(await dialog.getByTestId('field-id').inputValue(), 'second_gauge_2');
+	assert.equal(await dialog.locator('#opt-noise').inputValue(), '0.25');
+	assert.ok(!('second_gauge_2' in devicesFile()), 'nothing is added before Add');
+	await dialog.getByTestId('field-id').fill('third_gauge');
+	await dialog.getByTestId('save-device').click();
+	await dialog.waitFor({ state: 'detached' });
+	assert.deepEqual(devicesFile().third_gauge, devicesFile().second_gauge);
+	await waitText('row-status-third_gauge', 'ready');
+	page.once('dialog', (d) => d.accept());
+	await rowMenu('third_gauge', 'remove-third_gauge');
+	await page.getByTestId('row-third_gauge').waitFor({ state: 'detached' });
+	ok('a device is duplicated through the dialog, under a free id');
+
 	await page.getByTestId('nav-settings').click();
 	await page.getByTestId('settings-tab-python').click();
 	await page.getByLabel('Secret name').fill('demo_key');
@@ -1603,6 +1619,16 @@ async def occupation(lab):
 	assert.match(await text('service-warning'), /crashing is not working/);
 	await page.getByTestId('service-warning').click(); // takes you to where it can be dealt with
 	await page.getByTestId('services').getByTestId('row-crashing').waitFor();
+	// "Copy for AI": the error with what failed, the file to check and the recent log, ready to paste into a coding agent
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	await page.getByTestId('copy-ai-crashing').click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="copy-ai-crashing"]')?.textContent?.includes('Copied'));
+	const forAi = await page.evaluate(() => navigator.clipboard.readText());
+	assert.match(forAi, /^The service crashing is (error|failed|starting|restarting)/);
+	assert.match(forAi, /- file: services\/crashing\.py/);
+	assert.match(forAi, /RuntimeError: cannot start/);
+	assert.match(forAi, /`laborchestra check services\/crashing\.py`/);
+	ok('copy for AI: a failing service\'s error with its file and log');
 	page.once('dialog', (d) => d.accept());
 	await rowMenu('crashing', 'remove-crashing');
 	await page.getByTestId('service-warning').waitFor({ state: 'detached' });

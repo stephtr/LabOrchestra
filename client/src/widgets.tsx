@@ -9,7 +9,8 @@ import { TraceWidget } from './TraceWidget';
 import type { DeviceInfo } from './store';
 import type { PropSpec } from './settings';
 import { PresetWidget } from './PresetWidget';
-import { RuntimeWidget, runtimeWidgets, useRuntimeWidgets, WidgetBoundary } from './runtimeWidgets';
+import { RuntimeWidget, runtimeWidgets, useRuntimeWidgets, widgetReport, WidgetBoundary } from './runtimeWidgets';
+import { CopyForAi } from './CopyForAi';
 
 /**
  * The kinds of widget the client knows. A widget either fills a pane ("main") or sits in the strip as a compact widget of fixed height:
@@ -119,12 +120,13 @@ function makeRuntimeDef(w: RuntimeWidget): WidgetDef {
 		accepts: (info) => !meta?.profile || hasProfile(info, meta.profile),
 		component: (props) =>
 			Module ? (
-				<WidgetBoundary key={w.version} name={w.name.replace(/^\w+:/, '')}>
+				<WidgetBoundary key={w.version} name={w.name.replace(/^\w+:/, '')} fullName={w.name}>
 					<Module {...props} />
 				</WidgetBoundary>
 			) : (
-				<div data-testid={`widget-error-${w.name.replace(/^\w+:/, '')}`} className="h-full overflow-auto whitespace-pre-wrap rounded-lg border border-bad/40 bg-bad/10 p-2 font-mono text-xs text-bad">
-					{w.error}
+				<div className="flex h-full flex-col overflow-auto rounded-lg border border-bad/40 bg-bad/10 p-2">
+					<div data-testid={`widget-error-${w.name.replace(/^\w+:/, '')}`} className="whitespace-pre-wrap font-mono text-xs text-bad">{w.error}</div>
+					<CopyForAi testId={`copy-ai-widget-${w.name.replace(/^\w+:/, '')}`} className="mt-1 self-start" report={() => widgetReport(w.name, 'could not be built', w.error ?? '')} />
 				</div>
 			),
 	};

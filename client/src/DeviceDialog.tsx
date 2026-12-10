@@ -146,10 +146,19 @@ function OptionField({ param, source, value, secrets, onChange }: { param: Param
 }
 
 /** Add a device (deviceId null) or change one: choose the file, fill in the options the file offers. */
-export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: string | null; onClose: () => void; onNewPython?: () => void }) {
+/** A free id for a copy: gauge -> gauge_2 (gauge_2 -> gauge_3). */
+export function copyId(of: string, taken: readonly string[]): string {
+	const base = of.replace(/_\d+$/, '');
+	for (let n = 2; ; n++) if (!taken.includes(`${base}_${n}`)) return `${base}_${n}`;
+}
+
+/** Adds (deviceId null), changes (deviceId) or duplicates a device (copyOf: a new device filled in from that one's entry in devices.json; it is
+ * added only when saved, so that a port can be changed first). */
+export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPython }: { deviceId: string | null; copyOf?: string; takenIds?: readonly string[]; onClose: () => void; onNewPython?: () => void }) {
 	const editing = deviceId !== null;
-	const saved = useRef<Record<string, unknown> | null>(null); // the options now in devices.json (when changing)
-	const [id, setId] = useState(deviceId ?? '');
+	const from = deviceId ?? copyOf ?? null; // whose entry fills the form
+	const saved = useRef<Record<string, unknown> | null>(null); // the options now in devices.json (when changing or duplicating)
+	const [id, setId] = useState(deviceId ?? (copyOf ? copyId(copyOf, takenIds) : ''));
 	const [kind, setKind] = useState<'file' | 'driver' | 'remote' | 'package'>('file');
 	const [file, setFile] = useState('');
 	const [driver, setDriver] = useState('');
@@ -179,8 +188,8 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 			setSecrets(s);
 			setDrivers(d);
 		}, (e: Error) => setError(e.message));
-		if (deviceId !== null) {
-			void api.getDeviceConfig(deviceId).then((entry) => {
+		if (from !== null) {
+			void api.getDeviceConfig(from).then((entry) => {
 				saved.current = entry.config;
 				setPython(entry.python ?? '');
 				setDescription(entry.description ?? '');
@@ -191,7 +200,7 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 				setFile(entry.file ?? '');
 			}, (e: Error) => setError(e.message));
 		}
-	}, [deviceId]);
+	}, [from]);
 
 	const chosen = kind === 'file' ? file : kind === 'driver' ? driver : '';
 
@@ -206,7 +215,7 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 			setPkgEntry(found.entry ?? '');
 			if (found.schema) {
 				setSchema(found.schema);
-				setValues(initialValues(found.schema, editing && saved.current ? saved.current : null));
+				setValues(initialValues(found.schema, saved.current));
 			}
 		} catch (e) {
 			setContents(null);
@@ -216,8 +225,8 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 		}
 	}
 	useEffect(() => {
-		if (kind === 'package' && editing && pkg && !contents) void lookInside(pkgEntry || null);
-	}, [kind, editing, pkg]); // eslint-disable-line react-hooks/exhaustive-deps
+		if (kind === 'package' && from !== null && pkg && !contents) void lookInside(pkgEntry || null);
+	}, [kind, from, pkg]); // eslint-disable-line react-hooks/exhaustive-deps
 	useEffect(() => {
 		if (!chosen) return;
 		let current = true;
@@ -228,7 +237,7 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 			(described) => {
 				if (!current) return;
 				setSchema(described);
-				setValues(initialValues(described, editing && saved.current ? saved.current : null));
+				setValues(initialValues(described, saved.current));
 				setDescribing(false);
 			},
 			(e: Error) => {
@@ -304,7 +313,7 @@ export function DeviceDialog({ deviceId, onClose, onNewPython }: { deviceId: str
 	// a Python device: where its Python comes from is the file's business; the person may override it here
 	const isPython = kind === 'file' || kind === 'package';
 	return (
-		<Dialog title={editing ? `Change ${deviceId}` : 'Add a device'} testId="device-dialog" onClose={onClose}>
+		<Dialog title={editing ? `Change ${deviceId}` : copyOf ? `Duplicate ${copyOf}` : 'Add a device'} testId="device-dialog" onClose={onClose}>
 			{(close) => (
 				<form className="flex min-h-0 flex-col" onSubmit={(e) => { e.preventDefault(); void save(close); }}>
 					<DialogBody>

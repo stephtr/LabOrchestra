@@ -5,6 +5,7 @@ sources:
   - docs/ai/
   - server/LabOrchestra.Server/Mcp/
   - python/src/laborchestra/cli.py
+  - client/src/aiReport.ts
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -32,6 +33,10 @@ The simplest way is to work with **Claude Code in the workspace folder**. There 
 6. **Back to the hypothesis.** The result is in the conversation, next to the code that made it. Change the parameters, or the idea, and go on.
 
 You decide when something runs on hardware: use the mode **Read-only** while an assistant is only planning, and **Control** only when you are at the instrument.
+
+## When something fails
+
+Every error in the dashboard has a small **Copy for AI** button: a device or service in error on the Devices page or in its card, a procedure run that failed, a widget that could not be built or failed while it ran. It copies one text with what failed (the device, its file or driver, the procedure and its parameters), the error and traceback, the last 40 lines of its log, the version of LabOrchestra and the workspace folder, and the command that checks the file. Paste it into Claude Code in the workspace folder, or into any other assistant. Nothing is sent anywhere by the button itself.
 
 ## When to use Claude Desktop
 

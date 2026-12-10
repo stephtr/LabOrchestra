@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from './api';
 import { formatNumber, unitFor } from './format';
+import { CopyForAi, deviceReport } from './CopyForAi';
 import { LogView } from './LogView';
 import { Button, Input, StatusBadge } from './ui';
 import {
@@ -166,9 +167,10 @@ export function DeviceCard({ id, info }: { id: string; info: DeviceInfo }) {
 			</div>
 			{info.schema?.doc && <p className="mb-2 text-sm text-muted">{info.schema.doc}</p>}
 			{info.error && (
-				<pre data-testid={`error-${id}`} className="mb-2 overflow-x-auto rounded-md bg-bad/10 p-2 text-xs text-bad">
-					{info.error}
-				</pre>
+				<div className="mb-2">
+					<pre data-testid={`error-${id}`} className="overflow-x-auto rounded-md bg-bad/10 p-2 text-xs text-bad">{info.error}</pre>
+					<CopyForAi testId={`copy-ai-card-${id}`} className="mt-1" report={() => deviceReport(id, info)} />
+				</div>
 			)}
 			{info.state && (
 				<div className={`mb-3 text-sm ${ready ? '' : 'opacity-50'}`}>
