@@ -221,6 +221,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		frame.BitDepth = _info.BitDepth;
 		frame.Sequence = Interlocked.Increment(ref _sequence);
 		frame.Timestamp = timestamp ?? Elapsed();
+		frame.CameraTime = timestamp is not null;
 		Interlocked.Increment(ref _acquired);
 		frame.Retain();
 		Frame? old;
@@ -364,7 +365,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 			var roi = CurrentRoi;
 			// room for the queue: what the acquisition buffer holds, less a few frames for the display and the processing
 			var capacity = Math.Max(2, Options.BufferFrames - 8);
-			var recorder = new FrameRecorder(session.CreateFile($"{Id}.npy"), session.CreateFile($"{Id}_t.npy"), session.CreateFile($"{Id}_sum.npy"),
+			var recorder = new FrameRecorder(session.CreateFile($"{Id}.npy"), () => session.CreateFile($"{Id}_t.npy"),
 				roi.Width, roi.Height, capacity, frame => frame.Timestamp + _recordShift);
 			_recordClock.Restart();
 			_recordShift = _acquiring is null ? 0 : -Elapsed();
@@ -372,7 +373,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 			_recordTickAt = Stopwatch.GetTimestamp();
 			_recorder = recorder;
 			AddConsumer(recorder);
-			Update(s => (s.Recording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate) = (true, 0, 0, 0));
+			Update(s => (s.Recording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate, s.RecordingFrameRate) = (true, 0, 0, 0, 0));
 		}
 		finally { _gate.Release(); }
 	}
@@ -390,7 +391,8 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		var dropped = recorder.Dropped;
 		await Task.Run(recorder.Dispose); // writes what is queued
 		if (dropped > 0) Log.LogWarning("The recording lost {Frames} frames: the disk could not keep up", dropped);
-		Update(s => (s.Recording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate) = (false, recorder.Written, dropped, 0));
+		var frameRate = recorder.MeanFrameRate;
+		Update(s => (s.Recording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate, s.RecordingFrameRate) = (false, recorder.Written, dropped, 0, frameRate));
 	}
 
 	// --- processing and the reference -------------------------------------------------------------------------------------

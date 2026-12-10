@@ -45,7 +45,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		public Channel<DeviceEvent> Queue { get; } = Channel.CreateUnbounded<DeviceEvent>(new UnboundedChannelOptions { SingleReader = true });
 		public Action<DeviceEvent> Listener { get; set; } = _ => { };
 		public Session Files { get; set; } = null!;
-		public List<LabOrchestra.Sdk.Device> Devices { get; } = [];
+		public List<(LabOrchestra.Sdk.Device Device, Func<Task> Flush)> Devices { get; } = [];
 		public StreamWriter Events { get; set; } = null!;
 		public Task Writer { get; set; } = Task.CompletedTask;
 		public long Count;
@@ -103,12 +103,12 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 			WriteHeader(active, null);
 			active.Writer = Task.Run(() => WriteEvents(active));
 			active.Files = new Session(name, basePath);
-			foreach (var (deviceId, device) in registry.LocalDevices())
+			foreach (var (deviceId, device, flush) in registry.LocalDevices())
 			{
 				try
 				{
 					device.OnRecordingStartAsync(active.Files).GetAwaiter().GetResult();
-					active.Devices.Add(device);
+					active.Devices.Add((device, flush));
 				}
 				catch (Exception e) { log.LogError(e, "The device {Device} could not join the recording '{Name}'", deviceId, name); }
 			}
@@ -154,9 +154,10 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 			active = _active ?? throw new InvalidOperationException("Nothing is being recorded");
 			_active = null;
 		}
-		foreach (var device in active.Devices)
+		foreach (var (device, flush) in active.Devices)
 		{
-			try { device.OnRecordingStopAsync(active.Files).GetAwaiter().GetResult(); }
+			// what the device set when its data ended (frames written, the mean frame rate) belongs to the end state of the header
+			try { device.OnRecordingStopAsync(active.Files).GetAwaiter().GetResult(); flush().GetAwaiter().GetResult(); }
 			catch (Exception e) { log.LogError(e, "The device {Device} could not finish its data of the recording '{Name}'", device.Id, active.Name); }
 		}
 		registry.Unsubscribe(active.Listener);

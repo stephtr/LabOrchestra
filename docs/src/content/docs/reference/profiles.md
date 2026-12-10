@@ -170,8 +170,8 @@ Each entry of `channels` (`TurboPumpChannel`):
 ## Camera
 
 `camera`, version 1. A monochrome camera (8 to 16 bits) that streams frames to a pipeline on the server: the `image` stream for displays, recordings of every
-frame as `<device>.npy` of shape (frames, height, width) with `<device>_t.npy` (seconds from the start of the recording) and
-`<device>_sum.npy` (the sum of each frame), and a processing stage (average, differential, referenced). Drivers are written in C# (the data
+frame as `<device>.npy` of shape (frames, height, width) (with `<device>_t.npy`, seconds from the start of the recording, only when
+the camera has a clock of its own: else frame n is at n / frame rate, `Recording.frame_times`), and a processing stage (average, differential, referenced). Drivers are written in C# (the data
 rate does not allow a process in between), so the profile is declared there with `[Profile("camera", 1)]`; this class is the definition they
 are checked against. Every setting of the camera beyond these is reachable generically with `list_features`, `get_feature` and
 `set_feature` (named like GenICam's standard features, `ExposureTime`, `Gain`, ...).

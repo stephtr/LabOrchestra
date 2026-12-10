@@ -27,6 +27,9 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 		public int Spots { get; set; } = 3;
 		/// <summary>The same seed gives the same noise.</summary>
 		public int Seed { get; set; } = 1;
+		/// <summary>Gives every frame the time of a clock of the camera's own (as cameras with timestamps do; exactly on schedule): recordings then have
+		/// <c>&lt;device&gt;_t.npy</c>. Without it the times of the frames follow from the frame rate.</summary>
+		public bool CameraClock { get; set; }
 	}
 
 	private const double ReferenceExposure = 10; // ms, at gain 0 dB: the pattern uses about half of the range
@@ -117,6 +120,7 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 		var width = Options.Width;
 		var full = (ushort)((1 << Options.BitDepth) - 1);
 		var clock = Stopwatch.StartNew();
+		var origin = sink.Now; // where the camera's clock starts on the pipeline's
 		long frames = 0;
 		var period = 1.0 / Rate;
 		var seconds = 0.0;
@@ -138,7 +142,7 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 			var frame = sink.Rent();
 			if (frame is null) continue;
 			Fill(frame, roi, width, full, n);
-			sink.Publish(frame);
+			if (Options.CameraClock) sink.Publish(frame, origin + due); else sink.Publish(frame);
 		}
 	}
 

@@ -719,13 +719,25 @@ rec.frames(device: str, mmap: bool = True)
 The images of a camera as an array of shape `(frames, height, width)` (unsigned 16 bit, the camera's raw values), by default
 as a memory map: only what is read is loaded.
 
+### `rec.frame_rate()`
+
+```python
+rec.frame_rate(device: str) -> float
+```
+
+Frames per second of a camera's recording: the rate it was set to (`frame_rate_target` at the start), or for a camera that ran
+freely the mean rate the camera measured over the recording (`recording_frame_rate` at the end; after a crash, which has no end,
+the measured `frame_rate` at the start, an estimate: a warning says so).
+
 ### `rec.frame_times()`
 
 ```python
 rec.frame_times(device: str)
 ```
 
-The time of each frame of a camera in seconds from the start of the recording (the clock of the server's computer).
+The time of each frame of a camera in seconds from the start of its recording. From the camera's own clock when the driver gives
+one (the file `<device>_t.npy`), else frame n is at n / `frame_rate(device)`, like the samples of an oscilloscope (the arrival on
+the computer jitters). Frames the recording lost (`recording_dropped`) shift the later ones: a warning says so.
 
 ### `rec.frame_sums()`
 
@@ -733,7 +745,8 @@ The time of each frame of a camera in seconds from the start of the recording (t
 rec.frame_sums(device: str)
 ```
 
-The sum of all pixels of each frame of a camera (its brightness: for normalising to the power of the light).
+The sum of all pixels of each frame of a camera (its brightness: for normalising to the power of the light), as int64. Computed
+from the frames, read in blocks (a recording of any size fits; it reads the whole file once).
 
 ### `rec.tag()`
 

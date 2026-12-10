@@ -41,15 +41,17 @@ public sealed unsafe class NpyFrameWriter : IDisposable
 }
 
 /// <summary>The recording of a camera: a consumer of the frames with its own writer thread. The driver's thread only puts the frame into a queue (it never waits:
-/// a full queue is a counted drop); the thread writes the frames, their times (seconds from the start of the recording) and their sums (all pixels added up,
-/// the brightness of the frame, for normalising) into three files next to each other.</summary>
+/// a full queue is a counted drop); the thread writes the frames, and their times (seconds from the start of the recording) into a second file only when
+/// the camera gives them (its own clock): otherwise frame n is at n / frame rate, like the samples of an oscilloscope (the arrival on the computer jitters),
+/// and the mean rate over the recording is measured here for a camera that runs freely.</summary>
 internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 {
 	private readonly ConcurrentQueue<Frame> _queue = new();
 	private readonly SemaphoreSlim _signal = new(0);
 	private readonly NpyFrameWriter _frames;
-	private readonly NpyWriter<double> _times;
-	private readonly NpyWriter<long> _sums;
+	private readonly Func<Stream> _createTimes;
+	private NpyWriter<double>? _times;
+	private bool _timesDecided;
 	private readonly Func<Frame, double> _time;
 	private readonly int _capacity, _width, _height;
 	private readonly Thread _thread;
@@ -58,15 +60,11 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 	private long _dropped, _bytes, _written;
 	private Exception? _error;
 
-	public FrameRecorder(Stream frames, Stream times, Stream sums, int width, int height, int capacity, Func<Frame, double> time)
+	public FrameRecorder(Stream frames, Func<Stream> createTimes, int width, int height, int capacity, Func<Frame, double> time)
 	{
-		(_width, _height, _capacity, _time) = (width, height, Math.Max(1, capacity), time);
+		(_width, _height, _capacity, _time, _createTimes) = (width, height, Math.Max(1, capacity), time, createTimes);
 		_frames = new NpyFrameWriter(frames, width, height);
-		_times = new NpyWriter<double>(times);
-		_sums = new NpyWriter<long>(sums);
-		_frames.Flush();
-		_times.Flush();
-		_sums.Flush(); // the headers are on disk at once, so that a file is never empty after a crash
+		_frames.Flush(); // the header is on disk at once, so that the file is never empty after a crash
 		_thread = new Thread(Loop) { Name = "camera recording", IsBackground = true };
 		_thread.Start();
 	}
@@ -77,9 +75,18 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 	public long TakeBytes() => Interlocked.Exchange(ref _bytes, 0);
 	public Exception? Error => _error;
 
+	// the frames that arrived (also those the recording lost) and the times of the first and the last: the mean frame rate
+	private long _arrived;
+	private double _firstTime, _lastTime;
+
+	/// <summary>Frames per second over the recording (0 with fewer than two frames).</summary>
+	public double MeanFrameRate => _arrived > 1 && _lastTime > _firstTime ? (_arrived - 1) / (_lastTime - _firstTime) : 0;
+
 	public void Offer(Frame frame)
 	{
 		if (_stopping || _error is not null) return;
+		if (_arrived++ == 0) _firstTime = frame.Timestamp;
+		_lastTime = frame.Timestamp;
 		if (frame.Width != _width || frame.Height != _height || Volatile.Read(ref _queued) >= _capacity)
 		{
 			Interlocked.Increment(ref _dropped);
@@ -94,7 +101,6 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 	private void Loop()
 	{
 		var times = new double[256];
-		var sums = new long[256];
 		var n = 0;
 		try
 		{
@@ -102,7 +108,7 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 			{
 				if (!_queue.TryDequeue(out var frame))
 				{
-					if (n > 0) { Flush(times, sums, ref n); }
+					if (n > 0) Flush(times, ref n);
 					if (_stopping && _queue.IsEmpty) break;
 					_signal.Wait(20);
 					continue;
@@ -110,15 +116,19 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 				Interlocked.Decrement(ref _queued);
 				try
 				{
+					if (!_timesDecided)
+					{
+						_timesDecided = true;
+						if (frame.CameraTime) { _times = new NpyWriter<double>(_createTimes()); _times.Flush(); }
+					}
 					times[n] = _time(frame);
-					sums[n] = (long)frame.Sum;
 					_frames.Write(frame);
 					n++;
 					Interlocked.Add(ref _bytes, (long)_width * _height * 2);
 					Interlocked.Increment(ref _written);
 				}
 				finally { frame.Release(); }
-				if (n == times.Length) Flush(times, sums, ref n);
+				if (n == times.Length) Flush(times, ref n);
 			}
 		}
 		catch (Exception e)
@@ -128,16 +138,17 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 		}
 		finally
 		{
-			try { if (n > 0) Flush(times, sums, ref n); } catch { }
+			try { if (n > 0) Flush(times, ref n); } catch { }
 		}
 	}
 
-	private void Flush(double[] times, long[] sums, ref int n)
+	private void Flush(double[] times, ref int n)
 	{
-		_times.Write(times.AsSpan(0, n));
-		_sums.Write(sums.AsSpan(0, n));
-		_times.Flush();
-		_sums.Flush();
+		if (_times is { } writer)
+		{
+			writer.Write(times.AsSpan(0, n));
+			writer.Flush();
+		}
 		n = 0;
 	}
 
@@ -149,7 +160,6 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 		_thread.Join();
 		while (_queue.TryDequeue(out var frame)) frame.Release();
 		_frames.Dispose();
-		_times.Dispose();
-		_sums.Dispose();
+		_times?.Dispose();
 	}
 }

@@ -36,6 +36,9 @@ public sealed unsafe class Frame
 	/// <summary>Seconds since the camera started acquiring, on the computer's monotonic clock (or the camera's own clock, if the driver gives it).</summary>
 	public double Timestamp { get; internal set; }
 
+	/// <summary>Whether <see cref="Timestamp"/> comes from the camera's own clock (the driver gave it), not from the arrival on the computer.</summary>
+	public bool CameraTime { get; internal set; }
+
 	public ushort* Pointer => _pixels;
 
 	public Span<ushort> Pixels => new(_pixels, Width * Height);

@@ -161,6 +161,9 @@ public sealed class CameraState
 	public long RecordingFrames { get; set; }
 	public long RecordingDropped { get; set; }
 	[Unit("MB/s")] public double RecordingRate { get; set; }
+	/// <summary>The mean frame rate during the last recording (frames that arrived, also those the recording lost, over the time between the first and the
+	/// last), set when it ends: frame n of a recording without its own frame times is at n / frame_rate_target, or n / this when the camera ran freely.</summary>
+	[Unit("Hz")] public double RecordingFrameRate { get; set; }
 	public ProcessingState Processing { get; set; } = new();
 	public bool HasReference { get; set; }
 }

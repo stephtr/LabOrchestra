@@ -20,6 +20,8 @@ public sealed class DeviceEntry
 	public LabOrchestra.Sdk.StreamRegistry? Streams { get; set; }
 	/// <summary>The device itself, if it runs inside the server (recordings ask it for its own data).</summary>
 	public LabOrchestra.Sdk.Device? LocalDevice { get; set; }
+	/// <summary>Publishes what the device inside the server changed at once, instead of after its usual 50 ms (a recording's end state needs it).</summary>
+	public Func<Task>? LocalFlush { get; set; }
 	/// <summary>How often a worker registered; lets the supervisor tell whether a process ever came up.</summary>
 	public int Registrations { get; set; }
 	/// <summary>Actions in a row that failed for a reason on the device's side (not a wrong argument).</summary>
@@ -72,7 +74,7 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		Mutate(id, false, e =>
 		{
 			e.Status = status; e.Error = error; e.ActionFailures = 0; e.DegradedBy = null;
-			if (!IsUp(status)) (e.ConnectionId, e.LocalCall, e.Streams, e.LocalDevice) = (null, null, null, null); // a device of a plugin must not be kept in memory by this
+			if (!IsUp(status)) (e.ConnectionId, e.LocalCall, e.Streams, e.LocalDevice, e.LocalFlush) = (null, null, null, null, null); // a device of a plugin must not be kept in memory by this
 			return true;
 		});
 
@@ -172,16 +174,16 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 			return true;
 		});
 
-	public void SetLocalCall(string id, string connectionId, Func<string, object?[], string, CancellationToken, Task<object?>> call, LabOrchestra.Sdk.StreamRegistry streams, LabOrchestra.Sdk.Device device)
+	public void SetLocalCall(string id, string connectionId, Func<string, object?[], string, CancellationToken, Task<object?>> call, LabOrchestra.Sdk.StreamRegistry streams, LabOrchestra.Sdk.Device device, Func<Task> flush)
 	{
 		lock (_lock)
-			if (_devices.TryGetValue(id, out var e) && e.ConnectionId == connectionId) (e.LocalCall, e.Streams, e.LocalDevice) = (call, streams, device);
+			if (_devices.TryGetValue(id, out var e) && e.ConnectionId == connectionId) (e.LocalCall, e.Streams, e.LocalDevice, e.LocalFlush) = (call, streams, device, flush);
 	}
 
 	/// <summary>The devices that run inside the server and are ready.</summary>
-	public List<(string Id, LabOrchestra.Sdk.Device Device)> LocalDevices()
+	public List<(string Id, LabOrchestra.Sdk.Device Device, Func<Task> Flush)> LocalDevices()
 	{
-		lock (_lock) return _devices.Values.Where(e => e is { LocalDevice: not null } && IsUp(e.Status)).Select(e => (e.Id, e.LocalDevice!)).ToList();
+		lock (_lock) return _devices.Values.Where(e => e is { LocalDevice: not null } && IsUp(e.Status)).Select(e => (e.Id, e.LocalDevice!, e.LocalFlush ?? (() => Task.CompletedTask))).ToList();
 	}
 
 	public void Remove(string id)

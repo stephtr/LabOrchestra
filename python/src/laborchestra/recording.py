@@ -144,29 +144,61 @@ class Recording:
 
         return np.load(self._data(device, f"{device}_C{index}.npy"), mmap_mode="r" if mmap else None)
 
-    def _camera_files(self, device: str, mmap: bool):
-        import numpy as np
-
-        mode = "r" if mmap else None
-        frames = np.load(self._data(device, f"{device}.npy"), mmap_mode=mode)
-        times = np.load(self.base / f"{device}_t.npy")
-        sums = np.load(self.base / f"{device}_sum.npy")
-        # after a crash the three files may differ by the last few frames: they are cut to the shortest
-        n = min(len(frames), len(times), len(sums))
-        return frames[:n], times[:n], sums[:n]
-
     def frames(self, device: str, mmap: bool = True):
         """The images of a camera as an array of shape ``(frames, height, width)`` (unsigned 16 bit, the camera's raw values), by default
         as a memory map: only what is read is loaded."""
-        return self._camera_files(device, mmap)[0]
+        import numpy as np
+
+        return np.load(self._data(device, f"{device}.npy"), mmap_mode="r" if mmap else None)
+
+    def frame_rate(self, device: str) -> float:
+        """Frames per second of a camera's recording: the rate it was set to (``frame_rate_target`` at the start), or for a camera that ran
+        freely the mean rate the camera measured over the recording (``recording_frame_rate`` at the end; after a crash, which has no end,
+        the measured ``frame_rate`` at the start, an estimate: a warning says so)."""
+        import warnings
+
+        start = self._initial().get(device) or {}
+        target = start.get("frame_rate_target") or 0
+        if target > 0:
+            return float(target)
+        end = ((self.header.get("final_state") or {}).get(device) or {}).get("state") or {}
+        if (end.get("recording_frame_rate") or 0) > 0:
+            return float(end["recording_frame_rate"])
+        if (start.get("frame_rate") or 0) > 0:
+            warnings.warn(f"{self.base.name} has no mean frame rate of {device} (it did not end properly): the rate measured at the start is used",
+                          stacklevel=2)
+            return float(start["frame_rate"])
+        raise ValueError(f"{self.base.name} has no frame rate of {device}")
 
     def frame_times(self, device: str):
-        """The time of each frame of a camera in seconds from the start of the recording (the clock of the server's computer)."""
-        return self._camera_files(device, True)[1]
+        """The time of each frame of a camera in seconds from the start of its recording. From the camera's own clock when the driver gives
+        one (the file ``<device>_t.npy``), else frame n is at n / ``frame_rate(device)``, like the samples of an oscilloscope (the arrival on
+        the computer jitters). Frames the recording lost (``recording_dropped``) shift the later ones: a warning says so."""
+        import warnings
+
+        import numpy as np
+
+        n = len(self.frames(device))
+        times = self.base / f"{device}_t.npy"
+        if times.exists():
+            return np.load(times)[:n]  # after a crash the two files may differ by the last few frames
+        end = ((self.header.get("final_state") or {}).get(device) or {}).get("state") or {}
+        if (end.get("recording_dropped") or 0) > 0:
+            warnings.warn(f"The recording lost {end['recording_dropped']} frames of {device}: the times of the frames after them are too early",
+                          stacklevel=2)
+        return np.arange(n) / self.frame_rate(device)
 
     def frame_sums(self, device: str):
-        """The sum of all pixels of each frame of a camera (its brightness: for normalising to the power of the light)."""
-        return self._camera_files(device, True)[2]
+        """The sum of all pixels of each frame of a camera (its brightness: for normalising to the power of the light), as int64. Computed
+        from the frames, read in blocks (a recording of any size fits; it reads the whole file once)."""
+        import numpy as np
+
+        frames = self.frames(device)
+        block = max(1, (64 << 20) // max(1, frames[0].nbytes if len(frames) else 1))
+        sums = np.empty(len(frames), dtype=np.int64)
+        for i in range(0, len(frames), block):
+            sums[i : i + block] = frames[i : i + block].sum(axis=(1, 2), dtype=np.int64)
+        return sums
 
     def tag(self, key: str, unit: str | None = None):
         """The value of a tag; with ``unit``, a number converted into it from the unit it was typed with.

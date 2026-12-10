@@ -120,8 +120,8 @@ def test_the_generic_features(lab):
         lab.cam.get_feature("NoSuchThing")
 
 
-def test_a_recording_has_every_frame_with_its_time_and_sum(cam_server, lab):
-    lab.cam.set_exposure(10.0)
+def test_a_recording_has_every_frame_and_their_times_follow_from_the_frame_rate(cam_server, lab):
+    lab.cam.set_exposure(4.0)
     lab.cam.start()
     wait_for(lambda: lab.cam.state["running"], 5)
     lab.start_recording("frames")
@@ -132,13 +132,48 @@ def test_a_recording_has_every_frame_with_its_time_and_sum(cam_server, lab):
     wait_for(lambda: not lab.cam.state["recording"], 5, "the recording ends")
     state = lab.cam.state
     assert state["recording_dropped"] == 0 and state["recording_frames"] > 150
-    rec = laborchestra.load_recording(cam_server[1] / "recordings" / "frames")
+    assert 150 < state["recording_frame_rate"] < 250  # measured: about the set 200 frames a second
+    folder = cam_server[1] / "recordings" / "frames"
+    assert sorted(p.name for p in folder.iterdir() if p.name.startswith("cam")) == ["cam.npy"]  # no times (no clock of its own), no sums
+    rec = laborchestra.load_recording(folder)
     frames, times, sums = rec.frames("cam"), rec.frame_times("cam"), rec.frame_sums("cam")
     assert frames.dtype == np.uint16 and frames.shape == (len(times), 240, 320) and len(sums) == len(times) == state["recording_frames"]
-    assert (np.diff(times) > 0).all() and times[0] >= 0 and times[-1] < 30
-    assert 100 < len(times) / (times[-1] - times[0]) < 300  # about the set 200 frames a second
-    assert (frames[:20].sum(axis=(1, 2), dtype=np.int64) == sums[:20]).all()
+    assert rec.frame_rate("cam") == 200 and np.allclose(times, np.arange(len(times)) / 200)  # like the samples of an oscilloscope
+    assert (frames.sum(axis=(1, 2), dtype=np.int64) == sums).all()
     assert frames.max() <= 4095 and frames.max() > 100
+
+
+def test_a_camera_with_a_clock_of_its_own_records_the_times_and_a_free_running_one_its_mean_rate(tmp_path):
+    workspace, data = tmp_path / "workspace", tmp_path / "data"
+    workspace.mkdir()
+    devices = {"clocked": {"driver": "simulated_camera", "config": {"width": 64, "height": 48, "frame_rate": 100, "camera_clock": True}},
+               "free": {"driver": "simulated_camera", "config": {"width": 64, "height": 48, "frame_rate": 0}}}
+    (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
+    url = f"http://127.0.0.1:{free_port()}"
+    process, log = launch(workspace, data, url)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            lab.clocked.wait_ready(30)
+            lab.free.wait_ready(30)
+            lab.free.set_exposure(5.0)  # free running: one frame per exposure, about 200 a second
+            lab.clocked.start()
+            lab.free.start()
+            wait_for(lambda: lab.clocked.state["running"] and lab.free.state["running"], 5)
+            time.sleep(0.3)
+            lab.start_recording("clocks")
+            wait_for(lambda: lab.clocked.state["recording_frames"] > 100 and lab.free.state["recording_frames"] > 100, 10)
+            lab.stop_recording()
+            wait_for(lambda: not lab.clocked.state["recording"] and not lab.free.state["recording"], 5)
+            free_rate = lab.free.state["recording_frame_rate"]
+    finally:
+        stop_server(process, log, workspace, url)
+    rec = laborchestra.load_recording(data / "recordings" / "clocks")
+    assert (rec.base / "clocked_t.npy").exists() and not (rec.base / "free_t.npy").exists()
+    times = rec.frame_times("clocked")
+    assert len(times) == len(rec.frames("clocked")) and times[0] >= 0
+    assert np.allclose(np.diff(times), 0.01, atol=1e-6)  # the camera's clock: exactly on schedule, no jitter of the arrival
+    assert 120 < free_rate < 260 and rec.frame_rate("free") == free_rate
+    assert np.allclose(rec.frame_times("free"), np.arange(len(rec.frames("free"))) / free_rate)
 
 
 def test_a_fast_recording_keeps_count_of_what_it_could_not_write(cam_server):
@@ -185,8 +220,8 @@ def test_after_a_crash_the_frame_files_are_repaired(tmp_path):
     try:
         rec = laborchestra.load_recording(data / "recordings" / "crash")
         assert rec.interrupted
-        frames, times, sums = rec.frames("cam"), rec.frame_times("cam"), rec.frame_sums("cam")
-        assert len(frames) == len(times) == len(sums) >= 50 and frames.shape[1:] == (48, 64)
+        frames, times, sums = rec.frames("cam"), rec.frame_times("cam"), rec.frame_sums("cam")  # 200 a second, set: no end needed for the times
+        assert len(frames) == len(times) == len(sums) >= 50 and frames.shape[1:] == (48, 64) and times[1] == 1 / 200
     finally:
         second.terminate()
         second.wait(20)
