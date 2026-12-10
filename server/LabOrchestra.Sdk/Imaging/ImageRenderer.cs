@@ -89,8 +89,9 @@ public static unsafe class ImageRenderer
 			["mean"] = Unit(stats.Mean), ["saturated"] = stats.Saturated, ["sensor_width"] = width, ["sensor_height"] = height,
 		};
 		if (derived) { meta["offset"] = offset; meta["scale"] = scale; }
-		// the distribution of the values, for choosing the levels on it: 256 bins from the smallest to the largest value (in units), counted in the same pass as the minimum and maximum
-		var (histogram, from, to) = Collapse(fine, stats.Min, stats.Max, derived ? 4 : Math.Max(0, bitDepth - 12));
+		// the distribution of the values, for choosing the levels on it: 256 bins over a fixed range (the whole range of the sensor, or +-4096 steps around zero of a
+		// difference), so that the picture of it does not move; counted in the same pass as the minimum and maximum
+		var (histogram, from, to) = Collapse(fine, derived, bitDepth, offset);
 		meta["histogram"] = histogram; meta["histogram_min"] = Unit(from); meta["histogram_max"] = Unit(to);
 		if (request.Depth == 16)
 		{
@@ -169,18 +170,25 @@ public static unsafe class ImageRenderer
 		return table;
 	}
 
-	/// <summary>Fine bins (a value shifted right by <paramref name="shift"/>) to 256 bins between the smallest and the largest value.</summary>
-	private static (List<object?> Counts, double From, double To) Collapse(int[] fine, ushort min, ushort max, int shift)
+	/// <summary>The fine bins (a value shifted right by 4 for a result of the processing stage, by bits - 12 for raw ones) added up to 256 bins over a fixed range
+	/// (stored values; a value outside lands in the first or last bin).</summary>
+	private static (List<object?> Counts, double From, double To) Collapse(int[] fine, bool derived, int bitDepth, double offset)
 	{
 		var counts = new long[256];
-		var span = Math.Max(1.0, max - min);
-		for (var i = min >> shift; i <= max >> shift; i++)
+		double from, to;
+		if (derived)
 		{
-			if (fine[i] == 0) continue;
-			var centre = Math.Clamp(((double)(i << shift) + (1 << shift) / 2.0), min, max);
-			counts[Math.Min(255, (int)((centre - min) / span * 256))] += fine[i];
+			(from, to) = (offset - 4096, offset + 4096);
+			var start = (int)(from / 16);
+			for (var i = 0; i < 4096; i++) counts[Math.Clamp((i - start) * 256 / 512, 0, 255)] += fine[i];
 		}
-		return (counts.Select(c => (object?)(int)Math.Min(c, int.MaxValue)).ToList(), min, max);
+		else
+		{
+			(from, to) = (0, (1 << bitDepth) - 1);
+			var bins = 1 << Math.Min(bitDepth, 12);
+			for (var i = 0; i < bins; i++) counts[i * 256 / bins] += fine[i];
+		}
+		return (counts.Select(c => (object?)(int)Math.Min(c, int.MaxValue)).ToList(), from, to);
 	}
 
 	private static int BitDepthOf(int saturation) => 32 - System.Numerics.BitOperations.LeadingZeroCount((uint)saturation);

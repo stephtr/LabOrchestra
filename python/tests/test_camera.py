@@ -266,3 +266,85 @@ def test_the_camera_fits_its_profile(lab):
     assert any(p["name"] == "camera" for p in lab.cam.schema["profiles"])
     problems = [e for e in lab.cam.logs() if e["level"] == "ERROR"]
     assert not problems, problems
+
+
+@pytest.fixture(scope="module")
+def gen_server(tmp_path_factory):
+    build_server()
+    workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
+    devices = {
+        "gen": {"driver": "genicam_test_unit", "config": {"width": 320, "height": 240, "frame_rate": 100}},
+        "nocti": {"driver": "gentl", "config": {"producer": str(workspace / "missing.cti")}},
+    }
+    (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
+    url = f"http://127.0.0.1:{free_port()}"
+    process, log = launch(workspace, data, url)
+    try:
+        yield url
+    finally:
+        print(stop_server(process, log, workspace, url))
+
+
+@pytest.fixture()
+def gen(gen_server):
+    with laborchestra.connect(gen_server, PASSPHRASE) as lab:
+        lab.gen.wait_ready(30)
+        yield lab
+        try:
+            lab.gen.stop()
+        except Exception:
+            pass
+
+
+def test_a_camera_with_a_genicam_description_is_read_through_its_features(gen):
+    state = gen.gen.state
+    assert (state["sensor_width"], state["sensor_height"], state["bit_depth"]) == (320, 240, 16)  # the widest monochrome format the camera offers
+    assert state["exposure"] == 10.0 and (state["exposure_min"], state["exposure_max"]) == (0.01, 1000.0)
+    features = {f["name"]: f for f in gen.gen.list_features()}
+    assert {"DeviceModelName", "Width", "Height", "OffsetX", "PixelFormat", "ExposureTime", "Gain", "AcquisitionStart", "PayloadSize"} <= set(features)
+    assert features["DeviceModelName"]["value"] == "Fake GenICam 320x240" and features["DeviceModelName"]["access"] == "r"
+    assert features["PixelFormat"]["type"] == "enum" and features["PixelFormat"]["choices"] == ["Mono8", "Mono12", "Mono16"]
+    assert features["PixelFormat"]["value"] == "Mono16"
+    assert features["ExposureTime"]["unit"] == "us" and features["ExposureTime"]["value"] == 10000.0
+    assert features["Width"]["increment"] == 2 and features["Width"]["max"] == 320 and features["Width"]["category"] == "ImageFormatControl"
+    assert features["AcquisitionStart"]["type"] == "command" and features["PayloadSize"]["value"] == 320 * 240 * 2
+
+
+def test_features_are_checked_and_set_through_the_description(gen):
+    gen.gen.set_feature("Gain", 6.0)
+    assert gen.gen.get_feature("Gain")["value"] == 6.0
+    with pytest.raises(laborchestra.RemoteError, match="between"):
+        gen.gen.set_feature("Gain", 99.0)
+    with pytest.raises(laborchestra.RemoteError, match="multiple of 2"):
+        gen.gen.set_feature("Width", 101)
+    with pytest.raises(laborchestra.RemoteError, match="one of"):
+        gen.gen.set_feature("PixelFormat", "Mono13")
+    with pytest.raises(laborchestra.RemoteError, match="cannot be changed"):
+        gen.gen.set_feature("WidthMax", 10)
+    gen.gen.set_exposure(5.0)  # milliseconds for LabOrchestra, microseconds for the camera: a converter node in between
+    assert gen.gen.state["exposure"] == 5.0 and gen.gen.get_feature("ExposureTime")["value"] == 5000.0
+
+
+def test_the_genicam_camera_streams_frames_and_takes_a_region(gen):
+    gen.gen.start()
+    wait_for(lambda: gen.gen.state["frames_acquired"] > 30, 10, "frames arrive")
+    with pytest.raises(laborchestra.RemoteError, match="cannot be changed"):
+        gen.gen.set_feature("Width", 100)  # the parameters are locked while it acquires
+    with gen.stream("gen", "image", {"depth": 16, "region": [0, 0, 64, 4]}) as frames:
+        frame = next_frame(frames)
+    pixels = np.frombuffer(frame.data, dtype="<u2").reshape(4, 64)
+    step = (pixels[0, 1:].astype(int) - pixels[0, :-1]) % 4096
+    assert (step == 8).all() and pixels.max() < 4096  # the test pattern: 8 per pixel along a row, 12 bits
+    gen.gen.set_roi(10, 20, 100, 60)
+    roi = gen.gen.state["roi"]
+    assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (10, 20, 100, 60) and gen.gen.get_feature("Width")["value"] == 100
+    wait_for(lambda: gen.gen.state["running"] and gen.gen.state["frames_acquired"] > 5, 10)
+    with gen.stream("gen", "image", {"max_width": 100, "max_height": 60}) as frames:
+        frame = next_frame(frames, lambda f: f.meta["width"] == 100)
+    assert frame.meta["height"] == 60
+
+
+def test_a_producer_that_does_not_exist_is_an_error_that_says_what_to_set(gen_server):
+    with laborchestra.connect(gen_server, PASSPHRASE) as lab:
+        wait_for(lambda: lab.nocti.status == "error" and "does not exist" in lab.nocti.error, 20, "the missing producer is reported")
+        assert "set `producer` to the .cti file" in lab.nocti.error

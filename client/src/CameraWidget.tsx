@@ -107,7 +107,7 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		const el = histogram.current, a = axis.current;
 		if (!el || !a) return null;
 		const rect = el.getBoundingClientRect();
-		return a.from + ((event.clientX - rect.left) / rect.width) * (a.to - a.from);
+		return a.from + Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * (a.to - a.from);
 	};
 	const current = (): [number, number] => (auto && last.current ? [Number(last.current.meta.low ?? levels[0]), Number(last.current.meta.high ?? levels[1])] : levels);
 	const nearest = (event: { clientX: number }): 0 | 1 => {
@@ -222,21 +222,21 @@ function drawHistogram(el: HTMLCanvasElement | null, frame: StreamFrame): { from
 	if (!context) return null;
 	const low = Number(frame.meta.low ?? frame.meta.histogram_min), high = Number(frame.meta.high ?? frame.meta.histogram_max);
 	const hmin = Number(frame.meta.histogram_min), hmax = Number(frame.meta.histogram_max);
-	const from = Math.min(hmin, low), to = Math.max(hmax, high), span = to - from || 1;
+	const from = hmin, to = hmax, span = to - from || 1; // fixed: the whole range, so that the picture does not move
 	const style = getComputedStyle(el);
 	const { width, height } = el;
 	context.clearRect(0, 0, width, height);
 	const peak = Math.log1p(Math.max(...bins, 1));
 	context.fillStyle = style.color || '#888';
 	context.globalAlpha = 0.55;
-	const x0 = ((hmin - from) / span) * width, bar = Math.max(1, (((hmax - hmin) / span) * width) / bins.length);
+	const x0 = 0, bar = width / bins.length;
 	bins.forEach((count, i) => {
 		const h = (Math.log1p(count) / peak) * (height - 4);
 		context.fillRect(x0 + i * bar, height - h, Math.ceil(bar), h);
 	});
 	context.globalAlpha = 1;
 	for (const [value, colour] of [[low, '#9ca3af'], [high, '#f3f4f6']] as const) {
-		const x = ((value - from) / span) * width;
+		const x = Math.min(width - 2, Math.max(1, ((value - from) / span) * width));
 		context.fillStyle = colour;
 		context.fillRect(Math.round(x) - 1, 0, 3, height);
 		context.strokeStyle = '#0006';
