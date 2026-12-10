@@ -35,6 +35,9 @@ def test_the_last_error_stays_while_the_device_starts_again_and_goes_when_it_is_
             assert "the instrument said no" in seen["last_error"] and seen["error"] is None and seen["last_error_at"]
             (workspace / "devices" / "flaky.py").write_text(WORKING)
             wait_for(lambda: info()["status"] == "ready", 90, "the device to start with the fixed file")
-            assert info()["last_error"] is None and info()["last_error_at"] is None
+            assert "the instrument said no" in info()["last_error"]  # it stays for a while after the device is ready: a device that fails soon after is not "ready" for long
+            call("stop_device", "flaky")
+            wait_for(lambda: info()["status"] == "stopped", 20, "the device to stop")
+            assert info()["last_error"] is None and info()["last_error_at"] is None  # stopped by hand: nothing to look into any more
     finally:
         print(stop_server(process, log, workspace, url))

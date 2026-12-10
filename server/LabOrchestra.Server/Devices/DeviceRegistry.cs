@@ -10,7 +10,8 @@ public sealed class DeviceEntry
 	public string Status { get; set; } = "starting";
 	public string? Error { get; set; }
 	/// <summary>The latest error or offline reason, kept while the device starts again (its status is "starting" then, without an error), so that it can still be
-	/// read and copied; gone when the device is ready or stopped.</summary>
+	/// read and copied; gone when the device has been ready for <see cref="DeviceRegistry.KeepLastError"/> (a device that fails soon after it is ready, in its
+	/// acquisition for example, keeps it) or is stopped.</summary>
 	public string? LastError { get; set; }
 	public DateTimeOffset? LastErrorAt { get; set; }
 	public object? Schema { get; set; }
@@ -145,10 +146,21 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		Mutate(id, false, e =>
 		{
 			e.Status = "ready"; e.Error = null; e.DegradedBy = null; e.ActionFailures = 0; e.ConnectionId = connectionId; e.Schema = schema; e.State = state;
-			(e.LastError, e.LastErrorAt) = (null, null);
 			e.Revision++; e.Registrations++;
+			if (e.LastError is not null) ForgetLastErrorLater(id, e.Registrations);
 			return true;
 		}, replaced: true);
+
+	/// <summary>How long a device must stay ready before its last error is forgotten.</summary>
+	public static readonly TimeSpan KeepLastError = TimeSpan.FromSeconds(30);
+
+	private void ForgetLastErrorLater(string id, int registration) =>
+		_ = Task.Delay(KeepLastError).ContinueWith(_ => Mutate(id, false, e =>
+		{
+			if (e.Registrations != registration || !IsUp(e.Status) || e.LastError is null) return false; // started again or failed meanwhile: keep it
+			(e.LastError, e.LastErrorAt) = (null, null);
+			return true;
+		}), TaskScheduler.Default);
 
 	/// <summary>The device sends its whole state (it does so when a patch was rejected).</summary>
 	public bool StateReplaced(string id, string connectionId, Dictionary<string, object?> state) =>
