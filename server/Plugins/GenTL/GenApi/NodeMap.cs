@@ -78,7 +78,11 @@ public sealed class NodeMap
 		var problems = new List<string>();
 		foreach (var (name, node) in _nodes)
 			foreach (var formula in node.Elements().Where(c => c.Name.LocalName is "Formula" or "FormulaTo" or "FormulaFrom"))
-				try { Formula.Evaluate(formula.Value.Trim(), _ => 1); }
+				try
+				{
+					var declared = Children(node, "pVariable").Select(v => v.Attribute("Name")?.Value).ToHashSet();
+					Formula.Evaluate(formula.Value.Trim(), v => v is "TO" or "FROM" or "VALUE" || declared.Contains(v) || _nodes.ContainsKey(v) ? 1 : throw new FormatException($"uses the unknown variable {v} (declared: {(declared.Count == 0 ? "none" : string.Join(", ", declared))})"));
+				}
 				catch (FormatException e) { problems.Add($"{name}: {e.Message}"); }
 				catch (Exception) { } // a value problem (an unknown function argument count, ...) is not a syntax problem
 		return problems;
@@ -136,7 +140,7 @@ public sealed class NodeMap
 			if (named.TryGetValue(name, out var target)) return ReadNode(Node(target));
 			if (name == "VALUE" && Text(e, "pValue") is { } p) return ReadNode(Node(p));
 			if (_nodes.ContainsKey(name)) return ReadNode(Node(name));
-			throw new FormatException($"The formula of {Name(e)} uses the unknown variable {name}");
+			throw new FormatException($"The formula of {Name(e)} uses the unknown variable {name} (formula: {Text(e, "Formula") ?? Text(e, "FormulaFrom") ?? Text(e, "FormulaTo")}; declared variables: {(named.Count == 0 ? "none" : string.Join(", ", named.Keys))})");
 		};
 	}
 
@@ -372,9 +376,12 @@ public sealed class NodeMap
 		var target = Text(e, "pValue") is { } p && _nodes.TryGetValue(p, out var t) ? t : null;
 		if (target is not null && Kind(target) is not ("Enumeration" or "Boolean" or "Command"))
 			(min, max, inc) = Limits(target);
-		if (Text(e, "Min") is { } a) min = Number(a); else if (Text(e, "pMin") is { } pa) min = ReadNode(Node(pa));
-		if (Text(e, "Max") is { } b) max = Number(b); else if (Text(e, "pMax") is { } pb) max = ReadNode(Node(pb));
-		if (Text(e, "Inc") is { } c) inc = Number(c); else if (Text(e, "pInc") is { } pc) inc = ReadNode(Node(pc));
+		// A limit whose formula cannot be evaluated (a syntax or a variable this engine does not know) is no limit: the camera checks its own, and refusing every
+		// change because of it would make the feature unusable. `FormulaProblems` lists such formulas when the camera opens.
+		double Limit(string pName, double fallback) { try { return ReadNode(Node(pName)); } catch (FormatException) { return fallback; } }
+		if (Text(e, "Min") is { } a) min = Number(a); else if (Text(e, "pMin") is { } pa) min = Limit(pa, double.NegativeInfinity);
+		if (Text(e, "Max") is { } b) max = Number(b); else if (Text(e, "pMax") is { } pb) max = Limit(pb, double.PositiveInfinity);
+		if (Text(e, "Inc") is { } c) inc = Number(c); else if (Text(e, "pInc") is { } pc) inc = Limit(pc, 0);
 		if (Kind(e) is "IntReg" or "MaskedIntReg" && double.IsInfinity(min) && Text(e, "Length") is { } len && Number(len) < 8 && Kind(e) == "IntReg")
 		{
 			var bits = (int)Number(len) * 8;

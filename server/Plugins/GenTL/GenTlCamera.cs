@@ -40,7 +40,9 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 	private CameraInfo Open()
 	{
 		_source = OpenSource();
+		Log.LogInformation("Reading the camera's description ({Size} KB)", _source.Xml.Length / 1024);
 		_map = new NodeMap(_source.Xml, _source.Port);
+		SaveDescription(_source.Xml);
 		var map = _map;
 		Log.LogInformation("Opened the camera {Camera}: {Model}", _source.Description, map.Has("DeviceModelName") ? map.Get("DeviceModelName") : "?");
 		if (map.FormulaProblems() is { Count: > 0 } problems)
@@ -67,6 +69,18 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 			CanSetFrameRate = map.Has("AcquisitionFrameRate"), CanRunFree = map.Has("AcquisitionFrameRateEnable"),
 			FrameRate = map.Has("AcquisitionFrameRateEnable") && map.Read("AcquisitionFrameRateEnable") == 0 ? 0 : Try("AcquisitionFrameRate") ?? 0,
 		};
+	}
+
+	/// <summary>The camera's GenICam description next to the log files of the data folder's temp area, for a report when a feature does not work.</summary>
+	private void SaveDescription(string xml)
+	{
+		try
+		{
+			var path = Path.Combine(Path.GetTempPath(), $"laborchestra-genicam-{Id}.xml");
+			File.WriteAllText(path, xml);
+			Log.LogInformation("The camera's description is saved as {Path}", path);
+		}
+		catch (Exception e) { Log.LogDebug(e, "Could not save the camera's description"); }
 	}
 
 	private static int Step(FeatureInfo f) => (int)Math.Max(1, f.Increment ?? 1);

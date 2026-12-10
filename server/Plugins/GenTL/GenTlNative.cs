@@ -50,7 +50,7 @@ internal sealed unsafe class GenTlProducer
 	private int _users;
 
 	// A producer allows one GCInitLib and one TLOpen per process ("multiple open attempt" otherwise), and GCCloseLib ends it for everybody in the process. So every
-	// .cti is opened once and shared by the option list and all devices that use it; it is closed when the last of them lets go. Its interfaces are opened once too
+	// .cti is opened once and shared by the option list and all devices that use it, and kept open. Its interfaces are opened once too
 	// (a second TLOpenInterface of the same one may be refused while a camera on it is open).
 	private static readonly Lock Shared = new();
 	private static readonly Dictionary<string, GenTlProducer> Opened = new(StringComparer.OrdinalIgnoreCase);
@@ -67,21 +67,11 @@ internal sealed unsafe class GenTlProducer
 		}
 	}
 
-	/// <summary>Lets go of a producer from <see cref="Acquire"/>; the last user closes it.</summary>
+	/// <summary>Lets go of a producer from <see cref="Acquire"/>. <b>It stays open for the life of the process</b>: producers are made to be initialised once
+	/// (GCInitLib, TLOpen, interfaces), and one that was closed and loaded again in the same process hung the start of a camera (Baumer).</summary>
 	public void Release()
 	{
-		lock (Shared)
-		{
-			if (--_users > 0) return;
-			Opened.Remove(_path);
-			lock (_lock)
-			{
-				foreach (var handle in _interfaces.Values) try { _ifClose(handle); } catch { }
-				_interfaces.Clear();
-				try { _tlClose(_tl); _gcCloseLib(); } catch { }
-			}
-			NativeLibrary.Free(_library);
-		}
+		lock (Shared) _users--;
 	}
 
 	// the exported functions (cdecl on every 64 bit system)
