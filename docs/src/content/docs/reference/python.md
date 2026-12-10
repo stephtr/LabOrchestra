@@ -709,6 +709,31 @@ rec.channel(device: str, index: int, mmap: bool = True)
 
 A data stream the device wrote (`<device>_C<index>.npy`), by default as a memory map.
 
+### `rec.frames()`
+
+```python
+rec.frames(device: str, mmap: bool = True)
+```
+
+The images of a camera as an array of shape `(frames, height, width)` (unsigned 16 bit, the camera's raw values), by default
+as a memory map: only what is read is loaded.
+
+### `rec.frame_times()`
+
+```python
+rec.frame_times(device: str)
+```
+
+The time of each frame of a camera in seconds from the start of the recording (the clock of the server's computer).
+
+### `rec.frame_sums()`
+
+```python
+rec.frame_sums(device: str)
+```
+
+The sum of all pixels of each frame of a camera (its brightness: for normalising to the power of the light).
+
 ### `rec.tag()`
 
 ```python

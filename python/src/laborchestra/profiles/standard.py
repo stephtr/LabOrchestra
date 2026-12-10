@@ -161,3 +161,72 @@ class Oscilloscope(Profile):
 
     def set_fft_frequency(self, frequency: float):
         """The top of the spectrum in Hz; the sample rate is twice that."""
+
+
+class CameraRoi(TypedDict):
+    x: int  # sensor pixels
+    y: int
+    width: int
+    height: int
+
+
+class CameraProcessing(TypedDict):
+    mode: Literal["none", "average", "differential", "referenced"]
+    frames: int  # the average, or each of the two groups of the differential
+    normalize_power: bool
+    skipped: Annotated[float, Unit("%")]  # the share of the frames the stage could not take because it was busy
+
+
+class Camera(Profile):
+    """A monochrome camera (8 to 16 bits) that streams frames to a pipeline on the server: the ``image`` stream for displays, recordings of every
+    frame as ``<device>.npy`` of shape (frames, height, width) with ``<device>_t.npy`` (seconds from the start of the recording) and
+    ``<device>_sum.npy`` (the sum of each frame), and a processing stage (average, differential, referenced). Drivers are written in C# (the data
+    rate does not allow a process in between), so the profile is declared there with ``[Profile("camera", 1)]``; this class is the definition they
+    are checked against. Every setting of the camera beyond these is reachable generically with ``list_features``, ``get_feature`` and
+    ``set_feature`` (named like GenICam's standard features, ``ExposureTime``, ``Gain``, ...)."""
+
+    name = "camera"
+    version = 1
+    running: bool
+    recording: bool
+    sensor_width: int
+    sensor_height: int
+    bit_depth: int  # the significant bits of a pixel value; frames are 16 bit containers
+    roi: CameraRoi
+    exposure: Annotated[float, Unit("ms")]
+    exposure_min: Annotated[float, Unit("ms")]
+    exposure_max: Annotated[float, Unit("ms")]
+    frame_rate: Annotated[float, Unit("Hz")]  # measured; 0 while not acquiring
+    frames_acquired: int
+    frames_dropped: int  # lost because the buffer was full, or reported lost by the camera
+    buffer_usage: Annotated[float, Unit("1")]  # 0 to 1
+    recording_frames: int
+    recording_dropped: int
+    recording_rate: Annotated[float, Unit("MB/s")]
+    processing: CameraProcessing
+    has_reference: bool
+
+    def start(self):
+        """Starts acquiring."""
+
+    def stop(self):
+        """Stops acquiring."""
+
+    def set_exposure(self, exposure: float):
+        """The exposure time in milliseconds (also while acquiring)."""
+
+    def set_roi(self, x: int, y: int, width: int, height: int):
+        """The region of the sensor that is read out, in sensor pixels; the camera may round it to its steps (the state has what it made of it)."""
+
+    def set_processing(self, mode: str, frames: int = 20, normalize_power: bool = False):
+        """What the processing stage makes of the frames: none, average, differential or referenced."""
+
+    def take_reference(self, frames: int = 100):
+        """Makes the reference image of the next frames (median per pixel, outliers left out)."""
+
+    def clear_reference(self):
+        """Forgets the reference."""
+
+    @optional
+    def set_frame_rate(self, frame_rate: float):
+        """The frame rate in hertz, for cameras that can set it."""

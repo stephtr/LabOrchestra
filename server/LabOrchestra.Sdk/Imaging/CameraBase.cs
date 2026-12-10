@@ -69,6 +69,7 @@ internal interface IFrameConsumer
 /// }
 /// </code>
 /// </summary>
+[Profile("camera", 1)]
 public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where TOptions : CameraOptions, new()
 {
 	private readonly SemaphoreSlim _gate = new(1, 1);

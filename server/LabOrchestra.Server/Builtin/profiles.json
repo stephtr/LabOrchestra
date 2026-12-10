@@ -1,5 +1,229 @@
 {
  "profiles": {
+  "camera": {
+   "actions": [
+    {
+     "doc": "Forgets the reference.",
+     "name": "clear_reference",
+     "optional": false,
+     "params": []
+    },
+    {
+     "doc": "The exposure time in milliseconds (also while acquiring).",
+     "name": "set_exposure",
+     "optional": false,
+     "params": [
+      {
+       "name": "exposure",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "The frame rate in hertz, for cameras that can set it.",
+     "name": "set_frame_rate",
+     "optional": true,
+     "params": [
+      {
+       "name": "frame_rate",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "What the processing stage makes of the frames: none, average, differential or referenced.",
+     "name": "set_processing",
+     "optional": false,
+     "params": [
+      {
+       "name": "mode",
+       "required": true,
+       "type": "str"
+      },
+      {
+       "name": "frames",
+       "required": false,
+       "type": "int"
+      },
+      {
+       "name": "normalize_power",
+       "required": false,
+       "type": "bool"
+      }
+     ]
+    },
+    {
+     "doc": "The region of the sensor that is read out, in sensor pixels; the camera may round it to its steps (the state has what it made of it).",
+     "name": "set_roi",
+     "optional": false,
+     "params": [
+      {
+       "name": "x",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "y",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "width",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "height",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "Starts acquiring.",
+     "name": "start",
+     "optional": false,
+     "params": []
+    },
+    {
+     "doc": "Stops acquiring.",
+     "name": "stop",
+     "optional": false,
+     "params": []
+    },
+    {
+     "doc": "Makes the reference image of the next frames (median per pixel, outliers left out).",
+     "name": "take_reference",
+     "optional": false,
+     "params": [
+      {
+       "name": "frames",
+       "required": false,
+       "type": "int"
+      }
+     ]
+    }
+   ],
+   "doc": "A monochrome camera (8 to 16 bits) that streams frames to a pipeline on the server: the ``image`` stream for displays, recordings of every\nframe as ``<device>.npy`` of shape (frames, height, width) with ``<device>_t.npy`` (seconds from the start of the recording) and\n``<device>_sum.npy`` (the sum of each frame), and a processing stage (average, differential, referenced). Drivers are written in C# (the data\nrate does not allow a process in between), so the profile is declared there with ``[Profile(\"camera\", 1)]``; this class is the definition they\nare checked against. Every setting of the camera beyond these is reachable generically with ``list_features``, ``get_feature`` and\n``set_feature`` (named like GenICam's standard features, ``ExposureTime``, ``Gain``, ...).",
+   "name": "camera",
+   "state": {
+    "bit_depth": {
+     "type": "int"
+    },
+    "buffer_usage": {
+     "type": "float",
+     "unit": "1"
+    },
+    "exposure": {
+     "type": "float",
+     "unit": "ms"
+    },
+    "exposure_max": {
+     "type": "float",
+     "unit": "ms"
+    },
+    "exposure_min": {
+     "type": "float",
+     "unit": "ms"
+    },
+    "frame_rate": {
+     "type": "float",
+     "unit": "Hz"
+    },
+    "frames_acquired": {
+     "type": "int"
+    },
+    "frames_dropped": {
+     "type": "int"
+    },
+    "has_reference": {
+     "type": "bool"
+    },
+    "processing": {
+     "fields": {
+      "frames": {
+       "required": true,
+       "type": "int"
+      },
+      "mode": {
+       "required": true,
+       "type": "enum",
+       "values": [
+        "none",
+        "average",
+        "differential",
+        "referenced"
+       ]
+      },
+      "normalize_power": {
+       "required": true,
+       "type": "bool"
+      },
+      "skipped": {
+       "required": true,
+       "type": "float",
+       "unit": "%"
+      }
+     },
+     "type": "object"
+    },
+    "recording": {
+     "type": "bool"
+    },
+    "recording_dropped": {
+     "type": "int"
+    },
+    "recording_frames": {
+     "type": "int"
+    },
+    "recording_rate": {
+     "type": "float",
+     "unit": "MB/s"
+    },
+    "roi": {
+     "fields": {
+      "height": {
+       "required": true,
+       "type": "int"
+      },
+      "width": {
+       "required": true,
+       "type": "int"
+      },
+      "x": {
+       "required": true,
+       "type": "int"
+      },
+      "y": {
+       "required": true,
+       "type": "int"
+      }
+     },
+     "type": "object"
+    },
+    "running": {
+     "type": "bool"
+    },
+    "sensor_height": {
+     "type": "int"
+    },
+    "sensor_width": {
+     "type": "int"
+    }
+   },
+   "units": {
+    "buffer_usage": "1",
+    "exposure": "ms",
+    "exposure_max": "ms",
+    "exposure_min": "ms",
+    "frame_rate": "Hz",
+    "processing.skipped": "%",
+    "recording_rate": "MB/s"
+   },
+   "version": 1
+  },
   "frequency_generator": {
    "actions": [
     {
