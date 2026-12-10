@@ -1,6 +1,7 @@
 """The camera base and the simulated camera: frames, the image stream, the region, the exposure, the generic features."""
 
 import json
+import time
 
 import numpy as np
 import pytest
@@ -13,19 +14,20 @@ from helpers import PASSPHRASE, build_server, free_port, launch, stop_server, wa
 def cam_server(tmp_path_factory):
     build_server()
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
-    devices = {"cam": {"driver": "simulated_camera", "config": {"width": 320, "height": 240, "bit_depth": 12, "frame_rate": 200, "seed": 7}}}
+    devices = {"cam": {"driver": "simulated_camera", "config": {"width": 320, "height": 240, "bit_depth": 12, "frame_rate": 200, "seed": 7}},
+               "fast": {"driver": "simulated_camera", "config": {"width": 512, "height": 512, "bit_depth": 14, "frame_rate": 600, "max_frame_rate": 5000, "buffer_frames": 60}}}
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url)
     try:
-        yield url
+        yield url, data
     finally:
         print(stop_server(process, log, workspace, url))
 
 
 @pytest.fixture()
 def lab(cam_server):
-    with laborchestra.connect(cam_server, PASSPHRASE) as lab:
+    with laborchestra.connect(cam_server[0], PASSPHRASE) as lab:
         lab.cam.wait_ready(30)
         yield lab
         try:
@@ -102,3 +104,76 @@ def test_the_generic_features(lab):
     assert lab.cam.get_feature("Gain")["value"] == 2.0
     with pytest.raises(laborchestra.RemoteError):
         lab.cam.get_feature("NoSuchThing")
+
+
+def test_a_recording_has_every_frame_with_its_time_and_sum(cam_server, lab):
+    lab.cam.set_exposure(10.0)
+    lab.cam.start()
+    wait_for(lambda: lab.cam.state["running"], 5)
+    lab.start_recording("frames")
+    wait_for(lambda: lab.cam.state["recording_frames"] > 150, 10, "frames are written")
+    with pytest.raises(laborchestra.RemoteError):
+        lab.cam.set_roi(0, 0, 100, 100)  # the frames of a recording have one size
+    lab.stop_recording()
+    wait_for(lambda: not lab.cam.state["recording"], 5, "the recording ends")
+    state = lab.cam.state
+    assert state["recording_dropped"] == 0 and state["recording_frames"] > 150
+    rec = laborchestra.load_recording(cam_server[1] / "recordings" / "frames")
+    frames, times, sums = rec.frames("cam"), rec.frame_times("cam"), rec.frame_sums("cam")
+    assert frames.dtype == np.uint16 and frames.shape == (len(times), 240, 320) and len(sums) == len(times) == state["recording_frames"]
+    assert (np.diff(times) > 0).all() and times[0] >= 0 and times[-1] < 30
+    assert 100 < len(times) / (times[-1] - times[0]) < 300  # about the set 200 frames a second
+    assert (frames[:20].sum(axis=(1, 2), dtype=np.int64) == sums[:20]).all()
+    assert frames.max() <= 4095 and frames.max() > 100
+
+
+def test_a_fast_recording_keeps_count_of_what_it_could_not_write(cam_server):
+    """About 300 MB/s of frames into a small buffer: whatever the disk does, every frame is either in the file or counted, and nothing stalls."""
+    with laborchestra.connect(cam_server[0], PASSPHRASE) as lab:
+        lab.fast.wait_ready(30)
+        lab.fast.start()
+        wait_for(lambda: lab.fast.state["frames_acquired"] > 50, 10)
+        lab.start_recording("fast")
+        before = lab.fast.state["frames_acquired"]
+        time.sleep(2.0)
+        lab.stop_recording()
+        wait_for(lambda: not lab.fast.state["recording"], 10, "the recording ends")
+        state = lab.fast.state
+        acquired = state["frames_acquired"] - before
+        lab.fast.stop()
+    rec = laborchestra.load_recording(cam_server[1] / "recordings" / "fast")
+    frames, times = rec.frames("fast"), rec.frame_times("fast")
+    assert len(frames) == len(times) == state["recording_frames"] > 300
+    assert state["recording_frames"] + state["recording_dropped"] >= acquired - 30  # the counters are read a little apart
+    assert state["frames_dropped"] == 0 or state["buffer_usage"] <= 1
+    assert (np.diff(times) > 0).all()
+    assert frames.max() <= 16383
+
+
+def test_after_a_crash_the_frame_files_are_repaired(tmp_path):
+    workspace, data = tmp_path / "workspace", tmp_path / "data"
+    workspace.mkdir()
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"cam": {"driver": "simulated_camera", "config": {"width": 64, "height": 48, "frame_rate": 200}}}}))
+    url = f"http://127.0.0.1:{free_port()}"
+    first, log1 = launch(workspace, data, url)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            lab.cam.wait_ready(30)
+            lab.cam.start()
+            lab.start_recording("crash")
+            wait_for(lambda: lab.cam.state["recording_frames"] > 100, 10)
+        first.kill()
+        first.wait()
+    finally:
+        log1.close()
+    assert np.load(data / "recordings" / "crash" / "cam.npy").shape == (0, 48, 64)  # the header still says: nothing
+    second, log2 = launch(workspace, data, f"http://127.0.0.1:{free_port()}")
+    try:
+        rec = laborchestra.load_recording(data / "recordings" / "crash")
+        assert rec.interrupted
+        frames, times, sums = rec.frames("cam"), rec.frame_times("cam"), rec.frame_sums("cam")
+        assert len(frames) == len(times) == len(sums) >= 50 and frames.shape[1:] == (48, 64)
+    finally:
+        second.terminate()
+        second.wait(20)
+        log2.close()

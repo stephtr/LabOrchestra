@@ -135,6 +135,30 @@ class Recording:
 
         return np.load(self.base / f"{device}_C{index}.npy", mmap_mode="r" if mmap else None)
 
+    def _camera_files(self, device: str, mmap: bool):
+        import numpy as np
+
+        mode = "r" if mmap else None
+        frames = np.load(self.base / f"{device}.npy", mmap_mode=mode)
+        times = np.load(self.base / f"{device}_t.npy")
+        sums = np.load(self.base / f"{device}_sum.npy")
+        # after a crash the three files may differ by the last few frames: they are cut to the shortest
+        n = min(len(frames), len(times), len(sums))
+        return frames[:n], times[:n], sums[:n]
+
+    def frames(self, device: str, mmap: bool = True):
+        """The images of a camera as an array of shape ``(frames, height, width)`` (unsigned 16 bit, the camera's raw values), by default
+        as a memory map: only what is read is loaded."""
+        return self._camera_files(device, mmap)[0]
+
+    def frame_times(self, device: str):
+        """The time of each frame of a camera in seconds from the start of the recording (the clock of the server's computer)."""
+        return self._camera_files(device, True)[1]
+
+    def frame_sums(self, device: str):
+        """The sum of all pixels of each frame of a camera (its brightness: for normalising to the power of the light)."""
+        return self._camera_files(device, True)[2]
+
     def tag(self, key: str, unit: str | None = None):
         """The value of a tag; with ``unit``, a number converted into it from the unit it was typed with.
 

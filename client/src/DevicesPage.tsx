@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { api, DeviceEntry } from './api';
-import { CopyForAi, deviceReport } from './CopyForAi';
+import { CopyForAi, copyText, deviceReport } from './CopyForAi';
 import { DeviceDialog } from './DeviceDialog';
 import { NewDeviceDialog } from './NewDeviceDialog';
 import { PluginsPanel } from './PluginsPanel';
 import { Header } from './Header';
 import { Section, TABLE } from './Section';
-import { Button, ErrorText, IconButton, MenuButton, StatusBadge } from './ui';
+import { Button, Dialog, DialogBody, DialogFooter, ErrorText, IconButton, MenuButton, StatusBadge } from './ui';
 import { isService, useStoreFields } from './store';
 
 /** Add, change, restart and remove the devices, services and drivers of the workspace (devices.json). What is set up once (recordings, network, Python, secrets) is on the settings page. */
@@ -16,6 +16,7 @@ export function DevicesPage() {
 	const [dialog, setDialog] = useState<{ id: string | null; copyOf?: string } | null>(null);
 	const [creating, setCreating] = useState<'device' | 'service' | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [improving, setImproving] = useState<string | null>(null);
 	const ids = Object.keys(devices).sort();
 
 	useEffect(() => {
@@ -56,13 +57,15 @@ export function DevicesPage() {
 												{info.changed && !info.file_missing && <div data-testid={`row-changed-${id}`} className="text-xs text-accent">file changed</div>}
 												{info.file_missing && <div data-testid={`row-missing-${id}`} className="text-xs text-warn" title="The file was removed or renamed. The device runs on what it had loaded and will not start again until the file is back or the device points to another file.">file missing</div>}
 												{(info.schema?.improvements?.length ?? 0) > 0 && !entries[id]?.file?.startsWith('shipped:') && (
-													<div
+													<button
+														type="button"
 														data-testid={`row-improvements-${id}`}
-														className="text-xs text-faint"
-														title={`${info.schema!.improvements!.map((i) => `• ${i.reason}`).join('\n')}\n\nThe file works as it is. A coding agent such as Claude Code can make the change: the list is in .laborchestra/improvements.md of the workspace (skill laborchestra-improve).`}
+														className="block text-left text-xs text-faint underline decoration-dotted underline-offset-2 hover:text-ink"
+														title="Newer LabOrchestra versions offer things this file does not use yet. Click to see what and how to apply it."
+														onClick={() => setImproving(id)}
 													>
 														{info.schema!.improvements!.length === 1 ? '1 improvement possible' : `${info.schema!.improvements!.length} improvements possible`}
-													</div>
+													</button>
 												)}
 												{info.in_editor && <div data-testid={`row-in-editor-${id}`} className="text-xs text-accent">running in an editor</div>}
 												{info.error && <div className="max-w-64 truncate text-xs text-bad" title={info.error}>{info.error.split('\n').filter(Boolean).at(-1)}</div>}
@@ -129,8 +132,33 @@ export function DevicesPage() {
 					<PluginsPanel onNewPython={() => setCreating('device')} />
 				</div>
 			</main>
+			{improving && devices[improving] && <ImprovementsDialog id={improving} reasons={(devices[improving]!.schema?.improvements ?? []).map((i) => i.reason)} onClose={() => setImproving(null)} />}
 			{creating && <NewDeviceDialog key={creating} kind={creating} onClose={() => setCreating(null)} />}
 			{dialog && <DeviceDialog key={dialog.id ?? dialog.copyOf ?? '+'} deviceId={dialog.id} copyOf={dialog.copyOf} takenIds={ids} onClose={() => setDialog(null)} onNewPython={() => { setDialog(null); setCreating('device'); }} />}
 		</>
+	);
+}
+
+const IMPROVE_PROMPT = (id: string) => `Please apply the improvements for the device "${id}" listed in .laborchestra/improvements.md of this workspace (skill laborchestra-improve): change only that device's file, restart the device to check it, and tell me what you changed.`;
+
+/** What an "improvement possible" note is, and what to do with it: nothing is applied by the server, the file works as it is. */
+function ImprovementsDialog({ id, reasons, onClose }: { id: string; reasons: string[]; onClose: () => void }) {
+	const [copied, setCopied] = useState(false);
+	return (
+		<Dialog title={`Improvements for ${id}`} testId="improvements-dialog" onClose={onClose}>
+			{(close) => (
+				<>
+					<DialogBody>
+						<p className="text-sm text-muted">This LabOrchestra version offers something that the device&apos;s file does not use yet. The file works as it is and nothing is changed by itself.</p>
+						<ul className="list-disc space-y-1 pl-5 text-sm">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+						<p className="text-sm text-muted">To apply them, ask a coding agent such as Claude Code in the workspace folder. The details are in <code>.laborchestra/improvements.md</code> of the workspace.</p>
+					</DialogBody>
+					<DialogFooter>
+						<Button data-testid="improvements-copy" onClick={() => void copyText(IMPROVE_PROMPT(id)).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy request for a coding agent'}</Button>
+						<Button variant="primary" onClick={close}>Close</Button>
+					</DialogFooter>
+				</>
+			)}
+		</Dialog>
 	);
 }

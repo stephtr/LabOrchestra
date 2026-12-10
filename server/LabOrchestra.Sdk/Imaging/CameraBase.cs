@@ -83,6 +83,9 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 	private volatile Exception? _acquisitionFault;
 	private CameraInfo _info = null!;
 	private long _tickAcquired;
+	private FrameRecorder? _recorder;
+	private readonly Stopwatch _recordClock = new();
+	private double _recordShift;
 	private long _tickAt;
 	private double _frameRate;
 
@@ -183,7 +186,22 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 	}
 
 	/// <summary>Where consumers (recording, processing) put their own counters into the state, once per tick.</summary>
-	private protected virtual void TickConsumers() { }
+	private protected virtual void TickConsumers()
+	{
+		if (_recorder is not { } recorder) return;
+		var seconds = Stopwatch.GetElapsedTime(_recordTickAt).TotalSeconds;
+		_recordTickAt = Stopwatch.GetTimestamp();
+		var rate = seconds > 0 ? Math.Round(recorder.TakeBytes() / seconds / 1e6, 1) : 0;
+		var (written, dropped) = (recorder.Written, recorder.Dropped);
+		if (recorder.Error is { } error && !_recordFailureLogged)
+		{
+			_recordFailureLogged = true;
+			Log.LogError(error, "The recording of the frames stopped: {Message}", error.Message);
+		}
+		Update(s => (s.RecordingFrames, s.RecordingDropped, s.RecordingRate) = (written, dropped, rate));
+	}
+	private long _recordTickAt = Stopwatch.GetTimestamp();
+	private bool _recordFailureLogged;
 
 	// --- the pipeline ------------------------------------------------------------------------------------------------
 
@@ -255,6 +273,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 
 	private void StartLocked()
 	{
+		if (_recorder is not null) _recordShift = _recordClock.Elapsed.TotalSeconds; // the clock of the frames starts again at 0
 		var roi = CurrentRoi;
 		var pool = new FramePool(Math.Max(2, Options.BufferFrames), roi.Width, roi.Height);
 		_pool = pool;
@@ -298,6 +317,45 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		_frameRate = 0;
 	}
 
+	// --- recording ------------------------------------------------------------------------------------------------------
+
+	/// <inheritdoc />
+	public override async Task OnRecordingStartAsync(IRecordingSession session)
+	{
+		await _gate.WaitAsync();
+		try
+		{
+			var roi = CurrentRoi;
+			// room for the queue: what the acquisition buffer holds, less a few frames for the display and the processing
+			var capacity = Math.Max(2, Options.BufferFrames - 8);
+			var recorder = new FrameRecorder(session.CreateFile($"{Id}.npy"), session.CreateFile($"{Id}_t.npy"), session.CreateFile($"{Id}_sum.npy"),
+				roi.Width, roi.Height, capacity, frame => frame.Timestamp + _recordShift);
+			_recordClock.Restart();
+			_recordShift = _acquiring is null ? 0 : -Elapsed();
+			_recordFailureLogged = false;
+			_recordTickAt = Stopwatch.GetTimestamp();
+			_recorder = recorder;
+			AddConsumer(recorder);
+			Update(s => (s.Recording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate) = (true, 0, 0, 0));
+		}
+		finally { _gate.Release(); }
+	}
+
+	/// <inheritdoc />
+	public override async Task OnRecordingStopAsync(IRecordingSession session)
+	{
+		FrameRecorder? recorder;
+		await _gate.WaitAsync();
+		try { (recorder, _recorder) = (_recorder, null); }
+		finally { _gate.Release(); }
+		if (recorder is null) return;
+		RemoveConsumer(recorder);
+		var dropped = recorder.Dropped;
+		await Task.Run(recorder.Dispose); // writes what is queued
+		if (dropped > 0) Log.LogWarning("The recording lost {Frames} frames: the disk could not keep up", dropped);
+		Update(s => (s.Recording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate) = (false, recorder.Written, dropped, 0));
+	}
+
 	// --- settings ---------------------------------------------------------------------------------------------------------
 
 	/// <summary>Sets the exposure time in milliseconds (also while acquiring); what the camera made of it is the new value.</summary>
@@ -323,6 +381,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 			Y = Math.Clamp(y / step * step, 0, _info.SensorHeight - h),
 			Width = w, Height = h,
 		};
+		if (_recorder is not null) throw new InvalidOperationException("The region cannot be changed while a recording is running: its frames must all have the same size");
 		await _gate.WaitAsync();
 		try
 		{

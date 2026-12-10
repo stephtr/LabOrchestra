@@ -4,7 +4,7 @@ import { getStore, invokeHub } from './store';
 import { Icon } from './ui';
 
 /** Copies text; also where the page is not a secure context (plain http from another computer), where navigator.clipboard is missing. */
-async function copyText(text: string) {
+export async function copyText(text: string) {
 	if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
 	const area = document.createElement('textarea');
 	area.value = text;

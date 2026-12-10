@@ -40,7 +40,7 @@ The previous version stays on the computer. Choose **Check for Updates…** when
 
 Your own device files keep working after an update; LabOrchestra never changes them. A newer version may offer something they do not use yet, for example a drop-down of the serial ports in the dialog for adding a device. Each device checks its file when it starts, and:
 
-- the **Devices** page shows *1 improvement possible* under the device's status (the pointer over it says what it is);
+- the **Devices** page shows *1 improvement possible* under the device's status; click it to see what is offered and to copy a request for your coding agent;
 - the workspace gets a list, `.laborchestra/improvements.md`: per file, what could be improved, and at the end what each item means and how to make it.
 
 The list is written for a coding agent. In the workspace folder, ask Claude Code: *"Work through the LabOrchestra improvements."* It reads the list (with the skill `laborchestra-improve`), changes one file at a time, restarts the device to check it, and tells you what it changed, so you can review it before you commit. The list is updated whenever a device starts, so an item that is done disappears.

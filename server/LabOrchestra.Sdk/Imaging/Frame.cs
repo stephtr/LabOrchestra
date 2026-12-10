@@ -46,11 +46,33 @@ public sealed unsafe class Frame
 		get
 		{
 			if (_sum != ulong.MaxValue) return _sum;
-			ulong sum = 0;
-			var span = Pixels;
-			for (var i = 0; i < span.Length; i++) sum += span[i];
-			return _sum = sum;
+			return _sum = SumOf(Pixels);
 		}
+	}
+
+	/// <summary>All values added up, with vectors (a lane of 32 bits is emptied into the total before it can overflow).</summary>
+	public static ulong SumOf(ReadOnlySpan<ushort> span)
+	{
+		ulong total = 0;
+		var i = 0;
+		if (System.Numerics.Vector.IsHardwareAccelerated && span.Length >= System.Numerics.Vector<ushort>.Count)
+		{
+			var width = System.Numerics.Vector<ushort>.Count;
+			while (i + width <= span.Length)
+			{
+				System.Numerics.Vector<uint> lo = default, hi = default;
+				var stop = Math.Min(span.Length - width, i + 32768L * width);
+				for (; i <= stop; i += width)
+				{
+					System.Numerics.Vector.Widen(new System.Numerics.Vector<ushort>(span[i..]), out var l, out var h);
+					lo += l;
+					hi += h;
+				}
+				for (var k = 0; k < System.Numerics.Vector<uint>.Count; k++) total += lo[k] + (ulong)hi[k];
+			}
+		}
+		for (; i < span.Length; i++) total += span[i];
+		return total;
 	}
 
 	internal void Reset()
