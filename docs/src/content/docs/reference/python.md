@@ -401,10 +401,11 @@ What a C# driver offers: its options, actions, state and profiles.
 ### `lab.list_choices()`
 
 ```python
-lab.list_choices(driver: str, option: str) -> list[dict]
+lab.list_choices(driver: str, option: str, options: dict[str, str] | None = None) -> list[dict]
 ```
 
 The list an option of a C# driver is picked from, such as the connected units: `[{"value": ..., "label": ...}]`.
+A list that depends on other options (the cameras of a producer) takes them as `options`: `{"producer": "/path/vendor.cti"}`.
 
 ### `lab.add_device()`
 

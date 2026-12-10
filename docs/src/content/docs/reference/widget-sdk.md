@@ -40,7 +40,7 @@ export type DeviceInfo = {
     state: Record<string, unknown> | null;
 };
 export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number; /** who started it: ui, script, run:<id>, ... */ started_by?: string; tags?: Record<string, unknown>; /** units of tags typed with one: "833 kHz" is tags.x = 833, tag_units.x = "kHz" */ tag_units?: Record<string, string> };
-export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array };
+export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array; /** the same bytes, for streams that are not float32 (the camera's 8-bit images) */ bytes: Uint8Array };
 
 /** What a widget gets as props. */
 export type WidgetProps = { id: string; device: string; info: DeviceInfo; props: Record<string, unknown> };

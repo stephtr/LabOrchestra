@@ -137,6 +137,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 			s.SensorHeight = _info.SensorHeight;
 			s.BitDepth = _info.BitDepth;
 			s.Roi = new Roi { X = 0, Y = 0, Width = _info.SensorWidth, Height = _info.SensorHeight };
+			s.RoiLimits = _info.Limits;
 			s.Exposure = _info.Exposure;
 			s.ExposureMin = _info.ExposureMin;
 			s.ExposureMax = _info.ExposureMax;
@@ -476,15 +477,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 	[Action]
 	public async Task SetRoi(int x, int y, int width, int height)
 	{
-		var step = Math.Max(1, _info.RoiStep);
-		var w = Math.Clamp(width / step * step, Math.Max(step, _info.RoiMinWidth), _info.SensorWidth);
-		var h = Math.Clamp(height / step * step, Math.Max(step, _info.RoiMinHeight), _info.SensorHeight);
-		var wanted = new Roi
-		{
-			X = Math.Clamp(x / step * step, 0, _info.SensorWidth - w),
-			Y = Math.Clamp(y / step * step, 0, _info.SensorHeight - h),
-			Width = w, Height = h,
-		};
+		var wanted = _info.Snap(x, y, width, height); // the smallest region the camera can take that holds the one asked for
 		if (_recorder is not null) throw new InvalidOperationException("The region cannot be changed while a recording is running: its frames must all have the same size");
 		await _gate.WaitAsync();
 		try

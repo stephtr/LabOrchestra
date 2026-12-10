@@ -96,6 +96,7 @@ export const api = {
 	listDrivers: () => invokeHub<DriverInfo[]>('list_drivers'),
 	describeDriver: (driver: string) => invokeHub<Schema>('describe_driver', driver),
 	listChoices: (driver: string, option: string) => invokeHub<{ value: string; label: string }[]>('list_choices', driver, option),
+	listChoicesFor: (driver: string, option: string, options: Record<string, string>) => invokeHub<{ value: string; label: string }[]>('list_choices_for', driver, option, options),
 	listPythonChoices: (source: { file?: string; package?: string; entry?: string | null; python?: string | null }, option: string) =>
 		invokeHub<{ value: string; label: string }[]>('list_python_choices', source.file ?? null, source.package ?? null, source.entry ?? null, source.python ?? null, option),
 	listSerialPorts: () => invokeHub<{ value: string; label: string }[]>('list_serial_ports'),

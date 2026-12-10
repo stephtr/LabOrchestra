@@ -57,13 +57,16 @@ public static class DriverSchema
 	}
 
 	/// <summary>The list an option is picked from (see <see cref="OptionChoicesAttribute"/>): value and label of each entry.</summary>
-	public static List<Dictionary<string, string>> Choices(Type driver, string option)
+	public static List<Dictionary<string, string>> Choices(Type driver, string option, IReadOnlyDictionary<string, string>? options = null)
 	{
 		var attribute = driver.GetCustomAttributes<OptionChoicesAttribute>().FirstOrDefault(a => Wire.Name(a.Option) == option)
 			?? throw new ArgumentException($"The option \"{option}\" of this driver is not picked from a list");
-		var method = driver.GetMethod(attribute.Method, BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes)
+		// with the options typed so far, if the method takes them (a list that depends on another option), else without
+		var withOptions = driver.GetMethod(attribute.Method, BindingFlags.Public | BindingFlags.Static, [typeof(IReadOnlyDictionary<string, string>)]);
+		var method = withOptions ?? driver.GetMethod(attribute.Method, BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes)
 			?? throw new InvalidOperationException($"{driver.Name} has no public static method {attribute.Method}()");
-		try { return ((IEnumerable<Choice>)method.Invoke(null, null)!).Select(c => new Dictionary<string, string> { ["value"] = c.Value, ["label"] = c.Label }).ToList(); }
+		object?[]? arguments = withOptions is null ? null : [options ?? new Dictionary<string, string>()];
+		try { return ((IEnumerable<Choice>)method.Invoke(null, arguments)!).Select(c => new Dictionary<string, string> { ["value"] = c.Value, ["label"] = c.Label }).ToList(); }
 		catch (TargetInvocationException e) when (e.InnerException is not null) { throw new InvalidOperationException(e.InnerException.Message, e.InnerException); }
 	}
 
@@ -82,6 +85,8 @@ public static class DriverSchema
 				["default"] = required ? null : Plain.FromJson(JsonSerializer.SerializeToElement(p.GetValue(defaults), json)),
 				["required"] = required,
 				["choices"] = driver.GetCustomAttributes<OptionChoicesAttribute>().Any(a => Wire.Name(a.Option) == Wire.Name(p.Name)),
+				["choices_depend_on"] = driver.GetCustomAttributes<OptionChoicesAttribute>().FirstOrDefault(a => Wire.Name(a.Option) == Wire.Name(p.Name)) is { DependsOn.Length: > 0 } a
+					? a.DependsOn.Select(Wire.Name).ToList() : null,
 			};
 		}).ToList();
 		// a device with channels can name them (the host puts the names into the state): offered as an option, nothing to declare in a driver

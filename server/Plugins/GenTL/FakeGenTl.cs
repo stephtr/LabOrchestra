@@ -21,9 +21,9 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
   <StringReg Name="DeviceModelName"><Address>0x100</Address><Length>32</Length><AccessMode>RO</AccessMode></StringReg>
   <Integer Name="WidthMax"><pValue>WidthMaxReg</pValue><ImposedAccessMode>RO</ImposedAccessMode></Integer>
   <Integer Name="HeightMax"><pValue>HeightMaxReg</pValue><ImposedAccessMode>RO</ImposedAccessMode></Integer>
-  <Integer Name="Width"><pValue>WidthReg</pValue><Min>16</Min><pMax>WidthLimit</pMax><Inc>2</Inc><pIsLocked>TLParamsLocked</pIsLocked></Integer>
+  <Integer Name="Width"><pValue>WidthReg</pValue><Min>20</Min><pMax>WidthLimit</pMax><Inc>12</Inc><pIsLocked>TLParamsLocked</pIsLocked></Integer>
   <Integer Name="Height"><pValue>HeightReg</pValue><Min>16</Min><pMax>HeightLimit</pMax><Inc>2</Inc><pIsLocked>TLParamsLocked</pIsLocked></Integer>
-  <Integer Name="OffsetX"><pValue>OffsetXReg</pValue><Min>0</Min><pMax>OffsetXLimit</pMax><Inc>2</Inc><pIsLocked>TLParamsLocked</pIsLocked></Integer>
+  <Integer Name="OffsetX"><pValue>OffsetXReg</pValue><Min>0</Min><pMax>OffsetXLimit</pMax><Inc>4</Inc><pIsLocked>TLParamsLocked</pIsLocked></Integer>
   <Integer Name="OffsetY"><pValue>OffsetYReg</pValue><Min>0</Min><pMax>OffsetYLimit</pMax><Inc>2</Inc><pIsLocked>TLParamsLocked</pIsLocked></Integer>
   <IntSwissKnife Name="WidthLimit"><pVariable Name="M">WidthMaxReg</pVariable><pVariable Name="O">OffsetXReg</pVariable><Formula>M - O</Formula></IntSwissKnife>
   <IntSwissKnife Name="HeightLimit"><pVariable Name="M">HeightMaxReg</pVariable><pVariable Name="O">OffsetYReg</pVariable><Formula>M - O</Formula></IntSwissKnife>

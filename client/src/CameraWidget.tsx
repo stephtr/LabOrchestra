@@ -1,5 +1,6 @@
 import { ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { OwnPropsContext } from './dock';
+import { RoiLimits, snapRoi } from './roi';
 import { StepSlider } from './StepSlider';
 import { useCloseOnOutside } from './OscilloscopeWidget';
 import { callAction, DeviceInfo } from './store';
@@ -157,10 +158,12 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 		const x = Math.min(rr.x0, rr.x1), y = Math.min(rr.y0, rr.y1);
 		return { left: rect.left - outer.left + (x - r[0]!) * sx, top: rect.top - outer.top + (y - r[1]!) * sy, width: Math.abs(rr.x1 - rr.x0) * sx, height: Math.abs(rr.y1 - rr.y0) * sy };
 	}
+	// the rectangle in sensor pixels, snapped to the camera's steps (what set_roi will set), and back in pixels of the image for drawing it
 	const roiOf = (rr: { x0: number; y0: number; x1: number; y1: number }) => {
-		const base = state.roi ?? { x: 0, y: 0 };
-		const x = Math.round(Math.min(rr.x0, rr.x1)), y = Math.round(Math.min(rr.y0, rr.y1));
-		return { x: Number(base.x) + x, y: Number(base.y) + y, w: Math.round(Math.max(rr.x0, rr.x1)) - x, h: Math.round(Math.max(rr.y0, rr.y1)) - y };
+		const base = { x: Number(state.roi?.x ?? 0), y: Number(state.roi?.y ?? 0) };
+		const x = Math.min(rr.x0, rr.x1), y = Math.min(rr.y0, rr.y1);
+		const r = snapRoi(base.x + x, base.y + y, Math.abs(rr.x1 - rr.x0), Math.abs(rr.y1 - rr.y0), Number(state.sensor_width), Number(state.sensor_height), state.roi_limits as RoiLimits | undefined);
+		return { x: r.x, y: r.y, w: r.width, h: r.height, drawn: { x0: r.x - base.x, y0: r.y - base.y, x1: r.x - base.x + r.width, y1: r.y - base.y + r.height } };
 	};
 	const applyRoi = (x: number, y: number, w: number, h: number) => {
 		setBusy(true);
@@ -328,7 +331,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 						onDoubleClick={() => setRegion(null)}
 					/>
 					{roiMode && (() => {
-						const at = roiRect && onScreen(roiRect), chosen = roiRect && roiOf(roiRect), usable = chosen && chosen.w >= 8 && chosen.h >= 8;
+						const chosen = roiRect && roiOf(roiRect), at = chosen && onScreen(chosen.drawn), usable = !!roiRect && Math.abs(roiRect.x1 - roiRect.x0) >= 4 && Math.abs(roiRect.y1 - roiRect.y0) >= 4;
 						return (
 							<>
 								{at && (

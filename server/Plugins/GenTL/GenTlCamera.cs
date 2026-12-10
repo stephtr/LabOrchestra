@@ -46,12 +46,15 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 		{
 			SensorWidth = sensorWidth, SensorHeight = sensorHeight, BitDepth = PixelFormats.BitDepth(_pixelFormat),
 			Exposure = Microseconds(exposure.Value) / 1000, ExposureMin = (exposure.Min ?? 1) / 1000, ExposureMax = (exposure.Max ?? 1e6) / 1000,
-			RoiStep = (int)Math.Max(1, Math.Max(width.Increment ?? 1, map.Has("OffsetX") ? map.Describe("OffsetX").Increment ?? 1 : 1)),
+			// each of the four has its own increment (a camera may want widths in 16s and offsets in 4s); a size counts from its minimum
+			RoiStepWidth = Step(width), RoiStepHeight = Step(height),
+			RoiStepX = map.Has("OffsetX") ? Step(map.Describe("OffsetX")) : 1, RoiStepY = map.Has("OffsetY") ? Step(map.Describe("OffsetY")) : 1,
 			RoiMinWidth = (int)(width.Min ?? 1), RoiMinHeight = (int)(height.Min ?? 1),
 			CanSetFrameRate = map.Has("AcquisitionFrameRate"), FrameRate = Try("AcquisitionFrameRate") ?? 0,
 		});
 	}
 
+	private static int Step(FeatureInfo f) => (int)Math.Max(1, f.Increment ?? 1);
 	private static double Microseconds(object? value) => Convert.ToDouble(value ?? 0, System.Globalization.CultureInfo.InvariantCulture);
 	private string ExposureName => Map.Has("ExposureTime") ? "ExposureTime" : "ExposureTimeAbs";
 
@@ -162,6 +165,8 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 
 public sealed class GenTlTestOptions : GenTlOptions
 {
+	/// <summary>The sensor's width. The unit's widths are 20 plus a multiple of 12 and its horizontal offsets multiples of 4 (uneven on purpose, to test how a region
+	/// is snapped to a camera's steps), so this must be one of them, e.g. 320 or 644.</summary>
 	public int Width { get; set; } = 320;
 	public int Height { get; set; } = 240;
 	public double FrameRate { get; set; } = 100;
@@ -176,18 +181,48 @@ public sealed class GenTlTestCamera : GenTlCameraBase<GenTlTestOptions>
 
 public sealed class GenTlProducerOptions : GenTlOptions
 {
-	/// <summary>The producer: the <c>.cti</c> file that comes with the camera or with its vendor's software (its full path).</summary>
+	/// <summary>The producer: the <c>.cti</c> file that comes with the camera's vendor software (its full path). The vendor's installer registers its folder in
+	/// <c>GENICAM_GENTL64_PATH</c>; the producers found there are offered in a list.</summary>
 	public string Producer { get; set; } = "";
-	/// <summary>Which camera, if the producer sees several: part of its id or serial number. Without it the first one is used.</summary>
+	/// <summary>Which camera, if the producer sees several: its id, or part of it (such as the serial number). Without it the first one is used.</summary>
 	public string? Device { get; set; }
 }
 
 /// <summary>Any camera that has a GenTL producer (GigE Vision, USB3 Vision, CoaXPress, Camera Link): the <c>.cti</c> file is the vendor's and is not shipped with LabOrchestra.
 /// The settings are the camera's GenICam features. <b>Not yet tried with a real camera</b>: the GenICam and GenTL code is tested with an in-memory camera only.</summary>
+[OptionChoices(nameof(GenTlProducerOptions.Producer), nameof(FindProducers))]
+[OptionChoices(nameof(GenTlProducerOptions.Device), nameof(FindDevices), DependsOn = [nameof(GenTlProducerOptions.Producer)])]
 [Driver("gentl", Title = "GenICam camera (GenTL producer)", Category = "imaging", Description = "Any GigE Vision or USB3 Vision camera through the .cti file of its vendor.", Widget = "camera")]
 public sealed class GenTlCamera : GenTlCameraBase<GenTlProducerOptions>
 {
 	private GenTlProducer? _producer;
+
+	/// <summary>The producers registered on this computer: the .cti files in the folders of <c>GENICAM_GENTL64_PATH</c> (<c>GENICAM_GENTL32_PATH</c> in a 32-bit
+	/// process), where the vendors' installers put them.</summary>
+	public static IEnumerable<Choice> FindProducers()
+	{
+		var variable = Environment.Is64BitProcess ? "GENICAM_GENTL64_PATH" : "GENICAM_GENTL32_PATH";
+		var folders = (Environment.GetEnvironmentVariable(variable) ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+		var found = folders.Where(Directory.Exists).SelectMany(f => Directory.EnumerateFiles(f, "*.cti")).Distinct(StringComparer.OrdinalIgnoreCase)
+			.Select(f => new Choice(f, $"{Path.GetFileNameWithoutExtension(f)} ({Path.GetDirectoryName(f)})")).ToList();
+		if (found.Count == 0)
+			throw new InvalidOperationException(folders.Length == 0
+				? $"No producer is registered on this computer ({variable} is empty). Install your camera vendor's software, or type the path of its .cti file."
+				: $"No .cti file in the folders of {variable}. Type the path of your vendor's .cti file.");
+		return found;
+	}
+
+	/// <summary>The cameras the chosen producer sees (one that a running device has open may be missing).</summary>
+	public static IEnumerable<Choice> FindDevices(IReadOnlyDictionary<string, string> options)
+	{
+		if (!options.TryGetValue("producer", out var path) || string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("Choose the producer first");
+		if (!File.Exists(path)) throw new InvalidOperationException($"The producer file '{path}' does not exist");
+		GenTlProducer producer;
+		try { producer = new GenTlProducer(path); }
+		catch (Exception e) { throw new InvalidOperationException($"The producer '{path}' could not be loaded: {e.Message}", e); }
+		using var _ = producer;
+		return producer.Devices().Select(d => new Choice(d.Device, d.Interface == "" ? d.Device : $"{d.Device} ({d.Interface})")).ToList();
+	}
 
 	internal override IGenTlSource OpenSource()
 	{

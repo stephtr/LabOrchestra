@@ -41,6 +41,10 @@ public sealed class OptionChoicesAttribute(string option, string method) : Attri
 	/// <summary>The option (a property of the options class, as in C#: <c>nameof(Options.Serial)</c>).</summary>
 	public string Option { get; } = option;
 	public string Method { get; } = method;
+	/// <summary>Options the list depends on (as C#: <c>nameof(Options.Producer)</c>), e.g. the cameras of the chosen producer. The method then takes
+	/// <c>IReadOnlyDictionary&lt;string, string&gt;</c>: the options as typed so far, by their snake_case names (an option not typed is missing), and the
+	/// dialog looks again when one of them changes.</summary>
+	public string[] DependsOn { get; init; } = [];
 }
 
 /// <summary>The unit of a numeric state property, fixed by the profile (the driver converts): "Hz", "mV", "mbar".</summary>

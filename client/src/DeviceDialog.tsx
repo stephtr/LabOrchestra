@@ -64,42 +64,58 @@ function buildConfig(schema: Schema, values: Record<string, OptionValue>, kept: 
 /** Where the lists of an option come from: a C# driver, or a Python file or package whose device finds them in its own environment. */
 type ChoiceSource = { driver: string } | { file: string } | { package: string; entry: string | null; python: string | null };
 
-function ChoiceSelect({ source, param, inputId, value, onChange }: { source: ChoiceSource | null; param: Param; inputId: string; value: OptionValue; onChange: (v: OptionValue) => void }) {
+function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { source: ChoiceSource | null; param: Param; inputId: string; value: OptionValue; onChange: (v: OptionValue) => void; /** the options the list depends on, as typed so far */ depends?: Record<string, string> }) {
 	const [found, setFound] = useState<{ value: string; label: string }[] | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
+	// "Other": typed instead of picked (a file the list does not know, a unit that is not found now)
+	const [typing, setTyping] = useState(false);
 	const look = () => {
 		setFound(null);
 		setProblem(null);
-		(param.choices === 'serial_ports' ? api.listSerialPorts() : source && 'driver' in source ? api.listChoices(source.driver, param.name) : api.listPythonChoices(source as Exclude<ChoiceSource, { driver: string }>, param.name)).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
+		(param.choices === 'serial_ports' ? api.listSerialPorts()
+			: source && 'driver' in source ? (param.choices_depend_on?.length ? api.listChoicesFor(source.driver, param.name, depends ?? {}) : api.listChoices(source.driver, param.name))
+			: api.listPythonChoices(source as Exclude<ChoiceSource, { driver: string }>, param.name)).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
 	};
-	useEffect(look, [JSON.stringify(source), param.name]); // eslint-disable-line react-hooks/exhaustive-deps
+	const dependsKey = JSON.stringify(depends ?? {});
+	useEffect(() => {
+		// a dependency that is typed: looked up when the typing pauses
+		const timer = setTimeout(look, depends ? 400 : 0);
+		return () => clearTimeout(timer);
+	}, [JSON.stringify(source), param.name, dependsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 	const listed = found ?? [];
 	const ports = param.choices === 'serial_ports';
-	if (ports && found !== null && listed.length === 0 && !problem)
-		return ( // no port to choose from (none plugged in, or a simulated device): the name can be typed
+	const typed = (placeholder: string, back: boolean) => (
+		<div className="flex gap-1.5">
+			<Input id={inputId} data-testid={`choice-${param.name}`} className="min-w-0 flex-1" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
+			{back ? <Button type="button" data-testid={`choice-list-${param.name}`} onClick={() => setTyping(false)} title="Pick from the list">List</Button>
+				: <Button type="button" data-testid={`choice-refresh-${param.name}`} onClick={look} title="Look again">Refresh</Button>}
+		</div>
+	);
+	if (typing) return typed(param.required ? 'required' : 'type it', true);
+	if (found !== null && listed.length === 0)
+		return ( // nothing to choose from (none plugged in, none registered, or a simulated device): it can be typed
 			<div className="flex flex-col gap-1">
-				<div className="flex gap-1.5">
-					<Input id={inputId} data-testid={`choice-${param.name}`} className="min-w-0 flex-1" placeholder='no serial port found; type one, e.g. "COM3"' value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
-					<Button type="button" data-testid={`choice-refresh-${param.name}`} onClick={look} title="Look again">Refresh</Button>
-				</div>
+				{typed(ports ? 'no serial port found; type one, e.g. "COM3"' : param.required ? 'type it' : 'type it, or leave it empty', false)}
+				{problem ? <p className="text-xs text-warn">{problem}</p> : !ports && <p className="text-xs text-faint">Nothing found. A unit that another program or a running device has open is not listed.</p>}
 			</div>
 		);
 	return (
 		<div className="flex flex-col gap-1">
 			<div className="flex gap-1.5">
-				<Select id={inputId} data-testid={`choice-${param.name}`} className="min-w-0 flex-1" value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })}>
+				<Select id={inputId} data-testid={`choice-${param.name}`} className="min-w-0 flex-1" value={value.text} onChange={(e) => (e.target.value === '\u0000other' ? setTyping(true) : onChange({ ...value, text: e.target.value }))}>
 					<option value="">{found === null ? 'looking…' : param.required || ports ? 'choose…' : 'the first one found'}</option>
 					{value.text && !listed.some((c) => c.value === value.text) && <option value={value.text}>{value.text} (not found now)</option>}
 					{listed.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+					{found !== null && <option value={'\u0000other'}>Other (type it)…</option>}
 				</Select>
 				<Button type="button" data-testid={`choice-refresh-${param.name}`} onClick={look} title="Look again">Refresh</Button>
 			</div>
-			{problem ? <p className="text-xs text-warn">{problem}</p> : !ports && found !== null && listed.length === 0 && <p className="text-xs text-faint">Nothing found. A unit that another program or a running device has open is not listed.</p>}
+			{problem && <p className="text-xs text-warn">{problem}</p>}
 		</div>
 	);
 }
 
-function OptionField({ param, source, value, secrets, onChange }: { param: Param; source: ChoiceSource | null; value: OptionValue; secrets: string[]; onChange: (v: OptionValue) => void }) {
+function OptionField({ param, source, value, secrets, onChange, depends }: { param: Param; source: ChoiceSource | null; value: OptionValue; secrets: string[]; onChange: (v: OptionValue) => void; depends?: Record<string, string> }) {
 	// A text option that looks like a serial port, in a file written before option_choices existed: the file is not changed, but the list can be used here
 	const [portList, setPortList] = useState(false);
 	const looksLikePort = !param.choices && param.type === 'str' && /^(port|serial_port|com_port)$/.test(param.name) && source !== null && !('driver' in source);
@@ -137,7 +153,7 @@ function OptionField({ param, source, value, secrets, onChange }: { param: Param
 					{secrets.map((s) => <option key={s}>{s}</option>)}
 				</Select>
 			) : param.choices && (source || param.choices === 'serial_ports') ? (
-				<ChoiceSelect source={source} param={param} inputId={inputId} value={value} onChange={onChange} />
+				<ChoiceSelect source={source} param={param} inputId={inputId} value={value} onChange={onChange} depends={depends} />
 			) : (
 				<Input id={inputId} type={param.type === 'int' || param.type === 'float' ? 'number' : 'text'} step="any" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
 			)}
@@ -374,7 +390,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 								{schema.config.length === 0 && <p className="text-sm text-faint">This device has no options.</p>}
 								<div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
 									{schema.config.map((p) => (
-										<OptionField key={p.name} param={p} source={choiceSource} secrets={secrets} value={values[p.name] ?? { text: '', checked: false, touched: false, secret: null }} onChange={(v) => setValues({ ...values, [p.name]: v })} />
+										<OptionField key={p.name} param={p} source={choiceSource} secrets={secrets} depends={p.choices_depend_on?.length ? Object.fromEntries(p.choices_depend_on.map((n) => [n, values[n]?.text ?? ''])) : undefined} value={values[p.name] ?? { text: '', checked: false, touched: false, secret: null }} onChange={(v) => setValues({ ...values, [p.name]: v })} />
 									))}
 								</div>
 								{Object.keys(kept).length > 0 && <p className="text-xs text-warn">Not offered by this file, kept as they are: {Object.keys(kept).join(', ')}</p>}

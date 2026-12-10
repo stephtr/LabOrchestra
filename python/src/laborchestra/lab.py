@@ -340,8 +340,11 @@ class AsyncLab:
         """What a C# driver offers: its options, actions, state and profiles."""
         return await self._hub.invoke("describe_driver", driver)
 
-    async def list_choices(self, driver: str, option: str) -> list[dict]:
-        """The list an option of a C# driver is picked from, such as the connected units: ``[{"value": ..., "label": ...}]``."""
+    async def list_choices(self, driver: str, option: str, options: dict[str, str] | None = None) -> list[dict]:
+        """The list an option of a C# driver is picked from, such as the connected units: ``[{"value": ..., "label": ...}]``.
+        A list that depends on other options (the cameras of a producer) takes them as ``options``: ``{"producer": "/path/vendor.cti"}``."""
+        if options is not None:
+            return await self._hub.invoke("list_choices_for", driver, option, {k: str(v) for k, v in options.items()})
         return await self._hub.invoke("list_choices", driver, option)
 
     async def add_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None, remote: bool = False) -> None:
@@ -633,8 +636,8 @@ class Lab:
     def describe_driver(self, driver: str) -> dict:
         return self._run(self._async.describe_driver(driver))
 
-    def list_choices(self, driver: str, option: str) -> list[dict]:
-        return self._run(self._async.list_choices(driver, option))
+    def list_choices(self, driver: str, option: str, options: dict[str, str] | None = None) -> list[dict]:
+        return self._run(self._async.list_choices(driver, option, options))
 
     def add_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None, remote: bool = False) -> None:
         self._run(self._async.add_device(device_id, file, config, python, description, driver, remote))

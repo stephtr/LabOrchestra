@@ -6,7 +6,7 @@ import { applyPatch, Patch } from './patch';
 /** The wire protocol this client speaks; the server refuses a version it does not understand. */
 export const PROTOCOL = 1;
 
-export type Param = { name: string; type: string; default: unknown; required: boolean; /** picked from a list the driver finds (connected units), `true`: the driver's own list (`list_choices`); `"lookup"`: the lookup of a Python device (`list_python_choices`); `"serial_ports"`: the serial ports of the server's computer */ choices?: boolean | string };
+export type Param = { name: string; type: string; default: unknown; required: boolean; /** picked from a list the driver finds (connected units), `true`: the driver's own list (`list_choices`); `"lookup"`: the lookup of a Python device (`list_python_choices`); `"serial_ports"`: the serial ports of the server's computer */ choices?: boolean | string; /** options the list depends on (a C# driver's `DependsOn`): sent with the request (`list_choices_for`), looked up again when they change */ choices_depend_on?: string[] | null };
 export type ActionSchema = { name: string; doc: string | null; params: Param[] };
 export type Schema = {
 	id: string;

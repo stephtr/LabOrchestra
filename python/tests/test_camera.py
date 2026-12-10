@@ -1,6 +1,7 @@
 """The camera base and the simulated camera: frames, the image stream, the region, the exposure, the generic features."""
 
 import json
+import os
 import time
 
 import numpy as np
@@ -21,8 +22,11 @@ def cam_server(tmp_path_factory):
                "huge": {"driver": "simulated_camera", "config": {"width": 4096, "height": 4096, "buffer_frames": 4}},
                "fast": {"driver": "simulated_camera", "config": {"width": 512, "height": 512, "bit_depth": 14, "frame_rate": 600, "max_frame_rate": 5000, "buffer_frames": 60}}}
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
+    # where vendors register their producers: one folder with a .cti file in it (not a real producer: only the list is tested with it)
+    producers = tmp_path_factory.mktemp("producers")
+    (producers / "vendor_gige.cti").write_bytes(b"not a library")
     url = f"http://127.0.0.1:{free_port()}"
-    process, log = launch(workspace, data, url)
+    process, log = launch(workspace, data, url, env={"GENICAM_GENTL64_PATH": str(producers), "GENICAM_GENTL32_PATH": str(producers)})
     try:
         yield url, data
     finally:
@@ -283,8 +287,11 @@ def gen_server(tmp_path_factory):
         "nocti": {"driver": "gentl", "config": {"producer": str(workspace / "missing.cti")}},
     }
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
+    # where vendors register their producers: one folder with a .cti file in it (not a real producer: only the list is tested with it)
+    producers = tmp_path_factory.mktemp("producers")
+    (producers / "vendor_gige.cti").write_bytes(b"not a library")
     url = f"http://127.0.0.1:{free_port()}"
-    process, log = launch(workspace, data, url)
+    process, log = launch(workspace, data, url, env={"GENICAM_GENTL64_PATH": str(producers), "GENICAM_GENTL32_PATH": str(producers)})
     try:
         yield url
     finally:
@@ -312,7 +319,7 @@ def test_a_camera_with_a_genicam_description_is_read_through_its_features(gen):
     assert features["PixelFormat"]["type"] == "enum" and features["PixelFormat"]["choices"] == ["Mono8", "Mono12", "Mono16"]
     assert features["PixelFormat"]["value"] == "Mono16"
     assert features["ExposureTime"]["unit"] == "us" and features["ExposureTime"]["value"] == 10000.0
-    assert features["Width"]["increment"] == 2 and features["Width"]["max"] == 320 and features["Width"]["category"] == "ImageFormatControl"
+    assert features["Width"]["increment"] == 12 and features["Width"]["min"] == 20 and features["Width"]["max"] == 320 and features["Width"]["category"] == "ImageFormatControl"
     assert features["AcquisitionStart"]["type"] == "command" and features["PayloadSize"]["value"] == 320 * 240 * 2
 
 
@@ -321,7 +328,7 @@ def test_features_are_checked_and_set_through_the_description(gen):
     assert gen.gen.get_feature("Gain")["value"] == 6.0
     with pytest.raises(laborchestra.RemoteError, match="between"):
         gen.gen.set_feature("Gain", 99.0)
-    with pytest.raises(laborchestra.RemoteError, match="multiple of 2"):
+    with pytest.raises(laborchestra.RemoteError, match="20 plus a multiple of 12"):
         gen.gen.set_feature("Width", 101)
     with pytest.raises(laborchestra.RemoteError, match="one of"):
         gen.gen.set_feature("PixelFormat", "Mono13")
@@ -341,16 +348,36 @@ def test_the_genicam_camera_streams_frames_and_takes_a_region(gen):
     pixels = np.frombuffer(frame.data, dtype="<u2").reshape(4, 64)
     step = (pixels[0, 1:].astype(int) - pixels[0, :-1]) % 4096
     assert (step == 8).all() and pixels.max() < 4096  # the test pattern: 8 per pixel along a row, 12 bits
+    # the unit's steps are uneven: widths 20 + 12 k, horizontal offsets in 4s, heights 16 + 2 k; the region is snapped outward, so it holds the one asked for
+    assert gen.gen.state["roi_limits"] == {"x_step": 4, "y_step": 2, "width_step": 12, "height_step": 2, "min_width": 20, "min_height": 16}
     gen.gen.set_roi(10, 20, 100, 60)
     roi = gen.gen.state["roi"]
-    assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (10, 20, 100, 60) and gen.gen.get_feature("Width")["value"] == 100
+    assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (8, 20, 104, 60) and gen.gen.get_feature("Width")["value"] == 104
     wait_for(lambda: gen.gen.state["running"] and gen.gen.state["frames_acquired"] > 5, 10)
-    with gen.stream("gen", "image", {"max_width": 100, "max_height": 60}) as frames:
-        frame = next_frame(frames, lambda f: f.meta["width"] == 100)
+    with gen.stream("gen", "image", {"max_width": 104, "max_height": 60}) as frames:
+        frame = next_frame(frames, lambda f: f.meta["width"] == 104)
     assert frame.meta["height"] == 60
+    gen.gen.set_roi(310, 0, 50, 50)  # at the edge and narrower than the smallest width: the smallest width, moved back onto the sensor
+    roi = gen.gen.state["roi"]
+    assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (300, 0, 20, 50)
 
 
 def test_a_producer_that_does_not_exist_is_an_error_that_says_what_to_set(gen_server):
     with laborchestra.connect(gen_server, PASSPHRASE) as lab:
         wait_for(lambda: lab.nocti.status == "error" and "does not exist" in lab.nocti.error, 20, "the missing producer is reported")
         assert "set `producer` to the .cti file" in lab.nocti.error
+
+
+def test_the_producers_are_offered_from_their_registered_folders_and_the_cameras_of_the_chosen_one(gen_server):
+    with laborchestra.connect(gen_server, PASSPHRASE) as lab:
+        producers = lab.list_choices("gentl", "producer")
+        assert [os.path.basename(c["value"]) for c in producers] == ["vendor_gige.cti"] and "vendor_gige" in producers[0]["label"]
+        # the cameras depend on the producer: the dialog sends it along, and looks again when it changes
+        device = next(o for o in lab.describe_driver("gentl")["config"] if o["name"] == "device")
+        assert device["choices"] and device["choices_depend_on"] == ["producer"]
+        with pytest.raises(laborchestra.RemoteError, match="Choose the producer first"):
+            lab.list_choices("gentl", "device", {})
+        with pytest.raises(laborchestra.RemoteError, match="does not exist"):
+            lab.list_choices("gentl", "device", {"producer": "/nowhere/x.cti"})
+        with pytest.raises(laborchestra.RemoteError, match="could not be loaded"):
+            lab.list_choices("gentl", "device", {"producer": producers[0]["value"]})  # a file that is not a producer: said, not a crash

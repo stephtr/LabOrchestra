@@ -23,13 +23,65 @@ public sealed class CameraInfo
 	public double ExposureMin { get; init; } = 0.001;
 	public double ExposureMax { get; init; } = 1000;
 	public double Exposure { get; init; } = 10;
-	/// <summary>The steps in which the readout region can be set (a camera usually needs multiples of 4, 8 or 16) and its smallest size.</summary>
+	/// <summary>The steps in which the readout region can be set (a camera usually needs multiples of 4, 8 or 16) and its smallest size.
+	/// <see cref="RoiStep"/> is the step of everything that has none of its own below.</summary>
 	public int RoiStep { get; init; } = 1;
 	public int RoiMinWidth { get; init; } = 1;
 	public int RoiMinHeight { get; init; } = 1;
+	/// <summary>The step of the horizontal offset (GenICam: the increment of <c>OffsetX</c>); null: <see cref="RoiStep"/>.</summary>
+	public int? RoiStepX { get; init; }
+	/// <summary>The step of the vertical offset (<c>OffsetY</c>); null: <see cref="RoiStep"/>.</summary>
+	public int? RoiStepY { get; init; }
+	/// <summary>The step of the width, counted from <see cref="RoiMinWidth"/> (a valid width is the minimum plus a multiple of it, as GenICam has it); null: <see cref="RoiStep"/>.</summary>
+	public int? RoiStepWidth { get; init; }
+	/// <summary>The step of the height, counted from <see cref="RoiMinHeight"/>; null: <see cref="RoiStep"/>.</summary>
+	public int? RoiStepHeight { get; init; }
+
+	/// <summary>The rules of the readout region as the state shows them (so that a client can snap a region while it is drawn).</summary>
+	public RoiLimits Limits => new()
+	{
+		XStep = Math.Max(1, RoiStepX ?? RoiStep), YStep = Math.Max(1, RoiStepY ?? RoiStep),
+		WidthStep = Math.Max(1, RoiStepWidth ?? RoiStep), HeightStep = Math.Max(1, RoiStepHeight ?? RoiStep),
+		MinWidth = Math.Max(1, RoiMinWidth), MinHeight = Math.Max(1, RoiMinHeight),
+	};
+
+	/// <summary>The region the camera can take that contains the one asked for: offsets rounded down to their step, sizes rounded up to the minimum plus
+	/// a multiple of their step, never larger than the sensor (then moved back onto it). A region partly off the sensor is cut to it first.</summary>
+	public Roi Snap(int x, int y, int width, int height)
+	{
+		var l = Limits;
+		var (sx, sw) = Axis(x, width, SensorWidth, l.XStep, l.MinWidth, l.WidthStep);
+		var (sy, sh) = Axis(y, height, SensorHeight, l.YStep, l.MinHeight, l.HeightStep);
+		return new Roi { X = sx, Y = sy, Width = sw, Height = sh };
+	}
+
+	private static (int Start, int Size) Axis(int start, int length, int sensor, int offsetStep, int min, int sizeStep)
+	{
+		min = Math.Min(min, sensor);
+		var largest = min + (sensor - min) / sizeStep * sizeStep;
+		var end = Math.Clamp((long)start + Math.Max(1, length), 1, sensor);
+		start = Math.Clamp(start, 0, sensor - 1);
+		var position = start / offsetStep * offsetStep;
+		var need = (int)end - position;
+		var size = need <= min ? min : min + (need - min + sizeStep - 1) / sizeStep * sizeStep;
+		size = Math.Min(size, largest);
+		if (position + size > sensor) position = (sensor - size) / offsetStep * offsetStep;
+		return (position, size);
+	}
 	/// <summary>Whether <see cref="CameraBase{TOptions}.ApplyFrameRate"/> does something.</summary>
 	public bool CanSetFrameRate { get; init; }
 	public double FrameRate { get; init; }
+}
+
+/// <summary>The steps and the smallest size of the readout region (see <see cref="CameraInfo.Snap"/>).</summary>
+public sealed class RoiLimits
+{
+	public int XStep { get; set; } = 1;
+	public int YStep { get; set; } = 1;
+	public int WidthStep { get; set; } = 1;
+	public int HeightStep { get; set; } = 1;
+	public int MinWidth { get; set; } = 1;
+	public int MinHeight { get; set; } = 1;
 }
 
 /// <summary>One setting of a camera (a GenICam feature, or what a vendor SDK offers in its place), as shown in the "all features" list.</summary>
@@ -82,6 +134,8 @@ public sealed class CameraState
 	public int SensorHeight { get; set; }
 	public int BitDepth { get; set; }
 	public Roi Roi { get; set; } = new();
+	/// <summary>The steps and smallest size in which <c>set_roi</c> sets the region (it snaps to them, outward).</summary>
+	public RoiLimits RoiLimits { get; set; } = new();
 	[Unit("ms")] public double Exposure { get; set; }
 	[Unit("ms")] public double ExposureMin { get; set; }
 	[Unit("ms")] public double ExposureMax { get; set; }

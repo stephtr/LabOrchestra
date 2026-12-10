@@ -360,6 +360,16 @@ public sealed class ControlHub(
 		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
 	}
 
+	/// <summary>The same, for a list that depends on other options (<c>choices_depend_on</c> of the option): the options as typed so far, by name.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("list_choices_for")]
+	public async Task<List<Dictionary<string, string>>> ListChoicesFor(string driver, string option, Dictionary<string, string>? options)
+	{
+		var type = drivers.Find(driver) ?? throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
+		try { return await Task.Run(() => Drivers.DriverSchema.Choices(type, option, options)); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
+	}
+
 	/// <summary>The list an option of a Python device is picked from, found by the device's own lookup in its environment (a file of the workspace, or a
 	/// package with its device).</summary>
 	[Authorize(Roles = Roles.Client)]
