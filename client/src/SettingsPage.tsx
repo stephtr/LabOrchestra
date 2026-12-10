@@ -105,7 +105,10 @@ export function SettingsPage() {
 										<a className="text-accent hover:underline" href="https://github.com/stephtr/LabOrchestra/releases" target="_blank" rel="noreferrer">Release notes</a>
 									</dd>
 									<dt className="text-muted">License</dt>
-									<dd>Server and dashboard GPL-3.0; SDKs and templates Apache-2.0.</dd>
+									<dd>
+											Server and dashboard GPL-3.0; SDKs and templates Apache-2.0.{' '}
+											<a data-testid="third-party-notices" className="text-accent hover:underline" href="/api/third-party-notices" target="_blank" rel="noreferrer">Third-party licenses</a>
+										</dd>
 								</dl>
 								<div className="border-t border-line px-4 py-3">
 									<Button data-testid="feedback" onClick={() => setFeedback(true)}>Send feedback…</Button>

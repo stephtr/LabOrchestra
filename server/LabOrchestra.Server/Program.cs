@@ -221,6 +221,10 @@ LabOrchestra.Server.Mcp.McpServer.Map(app);
 app.MapGet("/api/certificate", (NetworkAccess access) => access.Certificate is { } certificate
 	? Results.File(System.Text.Encoding.ASCII.GetBytes(certificate.ExportCertificatePem() + "\n"), "application/x-pem-file", "laborchestra.crt")
 	: Results.NotFound());
+// the licenses of the third-party code a release ships (made by packaging/notices.py; a source checkout has none: its lockfiles say it)
+app.MapGet("/api/third-party-notices", () => Install.Current is { IsRelease: true } install && File.Exists(Path.Combine(install.Root, "licenses", "THIRD-PARTY-NOTICES.txt"))
+	? Results.File(Path.Combine(install.Root, "licenses", "THIRD-PARTY-NOTICES.txt"), "text/plain; charset=utf-8")
+	: Results.Text("This is not a release: the third-party notices are made when a release is packaged (packaging/notices.py).\n", "text/plain; charset=utf-8", statusCode: 404));
 {
 	var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Network");
 	NetworkReload.Report(network, log);

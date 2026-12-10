@@ -175,6 +175,8 @@ def main() -> int:
 
         check('id="root"' in wait_for(page, "the server to answer", 60), "the server starts by itself and serves its web client")
         check(workspace.is_dir(), "the settings come from config.json, and a first start makes the workspace")
+        notices = urllib.request.urlopen(f"{url}/api/third-party-notices", timeout=10).read().decode()
+        check("react " in notices and "Microsoft.NETCore.App" in notices and "uv" in notices, "the release carries the third-party licenses and serves them")
         with laborchestra.connect(url, PASSPHRASE) as lab:
             def invoke(method, *args):
                 return lab._run(lab._async._hub.invoke(method, *args))

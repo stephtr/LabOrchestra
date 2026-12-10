@@ -233,6 +233,11 @@ def main() -> None:
     shutil.copy(ROOT / "native" / "pffft" / "LICENSE.txt", licenses / "pffft-LICENSE.txt")
     for text in (ROOT / "server" / "Plugins" / "Picoscope" / "Vendor").glob("LICENSE*"):
         shutil.copy(text, licenses / f"picoscope-api-{text.name}")
+    # one file with every third-party license of the release (folds the files above into it; see notices.py)
+    sys.path.insert(0, str(ROOT / "packaging"))
+    import notices
+
+    notices.write(release, rid, used)
 
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     # release.json marks the folder as a release: the server then uses only what lies in it (see Install.cs)
