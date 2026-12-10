@@ -721,15 +721,13 @@ function PickerGroup({ id, title, hint, count, open, onToggle, children }: { id:
 
 const PICTURE: Record<string, ReactNode> = {
 	oscilloscope: <path d="M3 25h8l2-19 2 19h9l2-12 2 12h17M3 4v24h42" />,
-	// the picture of a camera: the control column, an image with fringes and a bright spot, the histogram with its two level marks below
+	// a camera: the body with the lens, the viewfinder on top and a small window beside it
 	camera: (
 		<>
-			<path d="M3 4h7M3 9h7M3 13h7M3 17h5" />
-			<rect x="14" y="3" width="31" height="19" rx="1.5" />
-			<path d="M17 20l9-14M22 20l9-14M27 20l9-14M32 20l9-14" strokeWidth="0.8" opacity="0.5" />
-			<circle cx="35" cy="10" r="1.8" fill="currentColor" stroke="none" />
-			<path d="M14 30c3-4 5-5 8-5s6 1 9 3 6 2 14 2" />
-			<path d="M18 25v5M39 25v5" strokeWidth="1.8" />
+			<path d="M12 9h4.5l2.5-3.5h10l2.5 3.5H36a2.5 2.5 0 0 1 2.5 2.5v13A2.5 2.5 0 0 1 36 27H12a2.5 2.5 0 0 1-2.5-2.5v-13A2.5 2.5 0 0 1 12 9z" />
+			<circle cx="24" cy="17.5" r="5.5" />
+			<circle cx="24" cy="17.5" r="2.3" />
+			<path d="M33 12.5h2" strokeWidth="1.8" />
 		</>
 	),
 	device_card: <path d="M4 6h14M36 6h8M4 13h10M20 13h16M4 19h8M20 19h20M4 26h10M34 23h10v5H34z" />,

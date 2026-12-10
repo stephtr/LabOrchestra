@@ -538,7 +538,7 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 }
 
 /** Closes a floating panel on a click elsewhere (not on the button that opened it, which toggles it itself) and on Escape. */
-function useCloseOnOutside(panel: React.RefObject<HTMLElement | null>, opener: string, onClose: () => void) {
+export function useCloseOnOutside(panel: React.RefObject<HTMLElement | null>, opener: string, onClose: () => void) {
 	const close = useRef(onClose);
 	close.current = onClose;
 	useEffect(() => {

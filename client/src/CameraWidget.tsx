@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Field } from './compact';
+import { StepSlider } from './StepSlider';
+import { useCloseOnOutside } from './OscilloscopeWidget';
 import { callAction, DeviceInfo } from './store';
 import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
-import { Button, Dialog, DialogBody, Icon, Input, Select, StatusBadge } from './ui';
+import { Button, Dialog, DialogBody, Icon, Input, Segmented, Select, StatusBadge } from './ui';
 
 type Region = { x: number; y: number; w: number; h: number };
 type View = 'raw' | 'average' | 'differential' | 'referenced' | 'reference';
@@ -44,6 +45,7 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [features, setFeatures] = useState(false);
+	const [panel, setPanel] = useState(false);
 	const call = (action: string, ...args: unknown[]) => callAction(id, action, args).then(() => setError(null), (e: Error) => setError(e.message));
 	const frameRegion = region ?? { x: 0, y: 0, w: sensor.w, h: sensor.h };
 	const processed = view === 'average' || view === 'differential' || view === 'referenced';
@@ -123,15 +125,26 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		return { x: Math.floor(r[0]! + (ix + 0.5) * (m.binning ?? 1)), y: Math.floor(r[1]! + (iy + 0.5) * (m.binning ?? 1)), value: low + (grey / 255) * (high - low), fx, fy };
 	}
 
+	/** The region of the sensor around a point at a scale (sensor pixels per screen pixel), in the shape of the widget's area, so that a zoomed picture fills it;
+	 *  null when it would hold the whole sensor. (Only what is sent to this widget: the camera's ROI stays as it is.) */
+	function regionAt(scale: number, cx: number, cy: number, fx = 0.5, fy = 0.5): Region | null {
+		const w = Math.min(sensor.w, Math.max(16, Math.round(scale * size.w))), h = Math.min(sensor.h, Math.max(16, Math.round(scale * size.h)));
+		if (w >= sensor.w && h >= sensor.h) return null;
+		return { x: Math.round(Math.min(sensor.w - w, Math.max(0, cx - fx * w))), y: Math.round(Math.min(sensor.h - h, Math.max(0, cy - fy * h))), w, h };
+	}
+	const scaleOf = (r: Region) => Math.max(r.w / size.w, r.h / size.h);
+
 	function wheel(event: React.WheelEvent) {
 		const p = pixelAt(event);
 		if (!p || !sensor.w) return;
 		const factor = event.deltaY < 0 ? 0.8 : 1.25;
-		const r = frameRegion;
-		const w = Math.min(sensor.w, Math.max(16, Math.round(r.w * factor))), h = Math.min(sensor.h, Math.max(16, Math.round(r.h * factor)));
-		const x = Math.round(Math.min(sensor.w - w, Math.max(0, p.x - p.fx * w))), y = Math.round(Math.min(sensor.h - h, Math.max(0, p.y - p.fy * h)));
-		setRegion(w >= sensor.w && h >= sensor.h ? null : { x, y, w, h });
+		setRegion(regionAt(scaleOf(frameRegion) * factor, p.x, p.y, p.fx, p.fy));
 	}
+	// the widget changes its size: a zoomed region takes the new shape, at the same scale, around the same centre
+	useEffect(() => {
+		setRegion((r) => (r ? regionAt(Math.max(r.w / size.w, r.h / size.h), r.x + r.w / 2, r.y + r.h / 2) : r));
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [size.w, size.h]);
 
 	const drag = useRef<{ x: number; y: number; region: Region } | null>(null);
 	function move(event: React.PointerEvent) {
@@ -169,72 +182,69 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		setLevels([Number(next[0].toPrecision(6)), Number(next[1].toPrecision(6))]);
 	};
 
-	const zoom = region && sensor.w ? Math.round((sensor.w / region.w) * 100) / 100 : 1;
-	const columnButton = (active: boolean) => `flex h-9 w-full items-center rounded-lg px-3 text-left text-sm transition-colors disabled:opacity-40 ${active ? 'bg-panel font-medium text-ink shadow-sm ring-1 ring-line' : 'bg-raised text-muted hover:bg-hover hover:text-ink'}`;
+	const zoom = region && sensor.w ? Math.round((Math.max(sensor.w / size.w, sensor.h / size.h) / scaleOf(region)) * 10) / 10 : 1;
+	const segment: View = view === 'reference' ? 'referenced' : view;
+	const processedSegment = segment !== 'raw';
 	return (
 		<section data-testid={`camera-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
-			{/* the column: what is set on the camera, then what the picture shows */}
+			{/* the column: the camera itself (run, exposure, frame rate, sensor) */}
 			<div className="flex w-40 flex-none flex-col gap-2 overflow-y-auto">
 				<Button data-testid="camera-start" variant={running ? 'default' : 'primary'} icon={running ? 'stop' : 'play'} className="!h-10 w-full flex-none !rounded-lg" disabled={!ready} onClick={() => void call(running ? 'stop' : 'start')}>
 					{running ? 'Stop' : 'Start'}
 				</Button>
-				<div className="flex flex-none flex-col gap-1.5 rounded-lg bg-raised p-2">
-					<Label text="Exposure">
-						<Field testId="camera-exposure" label="Exposure in milliseconds" suffix="ms" value={state.exposure} format={short} parse={parseFloat} onCommit={(v) => void call('set_exposure', v)} className="w-full rounded-md" />
-					</Label>
-					{state.can_set_frame_rate === true && (
-						<Label text="Frame rate">
-							<Field testId="camera-frame-rate" label="Frame rate in hertz" suffix="Hz" value={state.frame_rate} format={(v) => short(v)} parse={parseFloat} onCommit={(v) => void call('set_frame_rate', v)} className="w-full rounded-md" />
-						</Label>
-					)}
-				</div>
-				<div role="group" aria-label="Image" className="flex flex-none flex-col gap-1">
-					{VIEWS.map((v) => (
-						<button key={v.value} type="button" data-testid={`camera-view-${v.value}`} aria-pressed={view === v.value} title={v.title} disabled={!ready || busy} className={columnButton(view === v.value)} onClick={() => void choose(v.value)}>
-							{v.label}
-						</button>
-					))}
-				</div>
-				{processed && (
-					<div className="flex flex-none flex-col gap-1.5 rounded-lg bg-raised p-2">
-						<Label text={view === 'average' ? 'Frames' : 'Frames per half'}>
-							<Field testId="camera-frames" label="Frames of the average, or of each half of the difference" value={processing.frames} format={String} parse={(t) => Math.round(parseFloat(t))} onCommit={(v) => void call('set_processing', mode, v, processing.normalize_power ?? false)} className="w-full rounded-md" />
-						</Label>
-						<label className="flex items-center gap-2 text-xs text-muted" title="Scales every frame to the brightness of the first, so that a flickering light source does not show as a change">
-							<input type="checkbox" checked={processing.normalize_power ?? false} onChange={(e) => void call('set_processing', mode, processing.frames ?? 20, e.target.checked)} />
-							Normalise power
-						</label>
-						{view === 'referenced' && (
-							<div className="flex gap-1">
-								<Button data-testid="camera-take-reference" className="!h-7 flex-1 !px-2 text-xs" disabled={!running || busy} title="Makes the reference image of the next 100 frames" onClick={() => { setBusy(true); void call('take_reference', 100).finally(() => setBusy(false)); }}>New reference</Button>
-								<Button className="!h-7 !px-2 text-xs" disabled={!state.has_reference} title="Shows the reference image" aria-pressed={false} onClick={() => setView('reference')}>Show</Button>
-							</div>
-						)}
-						{(processing.skipped ?? 0) > 0 && <span className="text-xs text-warn" title="The processing could not keep up with the frames">skips {processing.skipped} %</span>}
-					</div>
+				<Setting testId="camera-exposure" label="Exposure" unit="ms" value={state.exposure} disabled={!ready}
+					range={Number(state.exposure_max) > Number(state.exposure_min) ? [Math.max(1e-6, Number(state.exposure_min)), Number(state.exposure_max)] : undefined}
+					onCommit={(v) => void call('set_exposure', v)} />
+				{state.can_set_frame_rate === true ? (
+					<Setting testId="camera-frame-rate" label="Frame rate" unit="Hz" value={state.frame_rate} disabled={!ready} onCommit={(v) => void call('set_frame_rate', v)} />
+				) : (
+					<Reading label="Frame rate" value={running ? short(Number(state.frame_rate ?? 0)) : '–'} unit="Hz" />
 				)}
-				{view === 'reference' && (
-					<button type="button" className={columnButton(true)} onClick={() => setView('referenced')}><Icon name="chevron-left" size={14} className="mr-1" />Reference image</button>
-				)}
+				<Reading label="Sensor" small value={state.sensor_width ? `${state.sensor_width} × ${state.sensor_height}` : '–'}
+					hint={[state.bit_depth ? `${state.bit_depth} bit` : '', state.roi && (state.roi.width !== state.sensor_width || state.roi.height !== state.sensor_height) ? `ROI ${state.roi.width} × ${state.roi.height} at ${state.roi.x}, ${state.roi.y}` : ''].filter(Boolean).join(' · ') || undefined} />
 				<span className="flex-1" />
 				<Button variant="ghost" data-testid="camera-features" icon="settings" className="w-full flex-none justify-start" disabled={!ready} onClick={() => setFeatures(true)}>All features…</Button>
 			</div>
 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
-				<div className="flex min-h-8 flex-none flex-wrap items-center gap-x-3 gap-y-1 pr-8 text-xs tabular-nums text-muted">{/* (room for the widget's settings button in the corner) */}
+				{/* what the picture shows (as the oscilloscope's Time trace | FFT), and the status at the right end */}
+				<div className="flex min-h-10 flex-none flex-wrap items-center gap-x-3 gap-y-1 pr-8">{/* (room for the widget's settings button in the corner) */}
+					<span className="relative inline-flex items-center">
+						<Segmented tall label="Image" disabled={!ready || busy} value={segment} onChange={(v) => { if (v !== segment) setPanel(false); void choose(v); }}
+							options={VIEWS.map((v) => ({
+								value: v.value, label: v.label, title: v.title, testId: `camera-view-${v.value}`,
+								// the arrow to the settings of a processed image belongs to its button, as "FFT ▾" of the oscilloscope
+								addon: v.value !== 'raw' && segment === v.value && (
+									<button type="button" data-testid="camera-processing-settings" aria-label={`${v.label} settings`} title={`${v.label} settings`} aria-expanded={panel} disabled={!ready}
+										className={`flex h-9 w-7 items-center justify-center rounded-r border-l border-line text-muted hover:text-ink disabled:opacity-40 ${panel ? 'text-ink' : ''}`}
+										onClick={() => setPanel(!panel)}>
+										<Icon name="chevron-down" size={14} />
+									</button>
+								),
+							}))} />
+						{panel && processedSegment && (
+							<ProcessingSettings title={VIEWS.find((v) => v.value === segment)!.label} segment={segment} processing={processing} mode={mode} running={running} busy={busy}
+								hasReference={state.has_reference === true} showingReference={view === 'reference'} call={call}
+								takeReference={() => { setBusy(true); void call('take_reference', 100).finally(() => setBusy(false)); }}
+								showReference={(show) => setView(show ? 'reference' : 'referenced')} onClose={() => setPanel(false)} />
+						)}
+					</span>
 					<StatusBadge status={info.status} hidden={ready} />
-					{running ? (
-						<>
-							<span title="Frames per second from the camera, and drawn here"><span className="text-ink">{short(Number(state.frame_rate ?? 0))}</span> fps · <span ref={shown}>0</span> shown</span>
-							{state.frames_dropped > 0 && <span className="text-warn" title="Frames lost because the buffer was full">{state.frames_dropped} dropped</span>}
-							{state.buffer_usage > 0.5 && <span className={state.buffer_usage > 0.8 ? 'text-warn' : ''} title="How full the camera's buffer is">buffer {Math.round(state.buffer_usage * 100)} %</span>}
-						</>
-					) : ready && <span>stopped</span>}
-					{state.recording === true && (
-						<span className="inline-flex items-center gap-1 text-bad"><Icon name="record" size={10} />{state.recording_frames} frames · {state.recording_rate} MB/s{state.recording_dropped > 0 ? ` · ${state.recording_dropped} lost!` : ''}</span>
-					)}
 					<span className="flex-1" />
-					{region && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole picture (or double click it)" onClick={() => setRegion(null)}>{zoom}× · Reset zoom</Button>}
+					<span className="flex flex-wrap items-center gap-x-3 text-xs tabular-nums text-muted">
+						{running && (
+							<>
+								<span title="Frames per second from the camera, and drawn here"><span className="text-ink">{short(Number(state.frame_rate ?? 0))}</span> fps · <span ref={shown}>0</span> shown</span>
+								{state.frames_dropped > 0 && <span className="text-warn" title="Frames lost because the buffer was full">{state.frames_dropped} dropped</span>}
+								{state.buffer_usage > 0.5 && <span className={state.buffer_usage > 0.8 ? 'text-warn' : ''} title="How full the camera's buffer is">buffer {Math.round(state.buffer_usage * 100)} %</span>}
+							</>
+						)}
+						{(processing.skipped ?? 0) > 0 && processedSegment && <span className="text-warn" title="The processing could not keep up with the frames">processing skips {processing.skipped} %</span>}
+						{state.recording === true && (
+							<span className="inline-flex items-center gap-1 text-bad"><Icon name="record" size={10} />{state.recording_frames} frames · {state.recording_rate} MB/s{state.recording_dropped > 0 ? ` · ${state.recording_dropped} lost!` : ''}</span>
+						)}
+						{region && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole picture (or double click it)" onClick={() => setRegion(null)}>{zoom}× · Reset zoom</Button>}
+					</span>
 				</div>
 
 				<div ref={box} className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-black">
@@ -251,6 +261,12 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 						onDoubleClick={() => setRegion(null)}
 					/>
 					<span ref={readout} data-testid="camera-readout" hidden className="pointer-events-none absolute left-2 top-2 whitespace-pre rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white" />
+					{view === 'reference' && (
+						<span className="absolute left-2 bottom-2 flex items-center gap-2 rounded-full bg-black/60 py-0.5 pl-3 pr-1 text-xs text-white">
+							Reference image
+							<button type="button" data-testid="camera-reference-back" className="rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25" onClick={() => setView('referenced')}>Back to contrast</button>
+						</span>
+					)}
 					{ready && !running && (
 						<span className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
 							<span className="rounded-full border border-line bg-panel/80 px-3 py-1 text-sm text-muted shadow-sm">Stopped · press Start</span>
@@ -276,7 +292,7 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 						onPointerUp={() => { histDrag.current = null; }}
 						onDoubleClick={() => setAuto(true)}
 					/>
-					<span className="flex w-24 flex-none flex-col items-end gap-0.5 text-xs tabular-nums">
+					<span className="flex w-28 flex-none flex-col items-end gap-0.5 whitespace-nowrap text-xs tabular-nums">
 						<span ref={levelText} data-testid="camera-levels" className="text-ink" title="Black and white" />
 						{view === 'raw' && (
 							<label className="flex items-center gap-1 text-faint" title="Pixels at the largest value the camera can give are shown in red">
@@ -293,9 +309,91 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 	);
 }
 
-const Label = ({ text, children }: { text: string; children: React.ReactNode }) => (
-	<label className="flex flex-col gap-0.5 text-xs text-muted">{text}{children}</label>
+const FRAMES = [1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000];
+
+/** The settings of the processed image under the arrow next to its button: a panel as the oscilloscope's FFT settings. */
+function ProcessingSettings({ title, segment, processing, mode, running, busy, hasReference, showingReference, call, takeReference, showReference, onClose }: {
+	title: string; segment: View; processing: { frames?: number; normalize_power?: boolean }; mode: string; running: boolean; busy: boolean; hasReference: boolean; showingReference: boolean;
+	call: (action: string, ...args: unknown[]) => Promise<unknown>; takeReference: () => void; showReference: (show: boolean) => void; onClose: () => void;
+}) {
+	const panel = useRef<HTMLDivElement>(null);
+	useCloseOnOutside(panel, '[data-testid="camera-processing-settings"]', onClose);
+	const frames = processing.frames ?? 20, normalize = processing.normalize_power ?? false;
+	return (
+		<div ref={panel} role="dialog" aria-label={`${title} settings`} data-testid="camera-processing" className="absolute left-0 top-full z-30 mt-1 flex w-80 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
+			<div className="text-sm font-semibold">{title} settings</div>
+			<StepSlider label={segment === 'average' ? 'Frames' : 'Frames per half'} testId="camera-frames" values={FRAMES} value={frames} format={String} marks={[1, 10, 100, 1000]}
+				onCommit={(n) => void call('set_processing', mode, n, normalize)} />
+			{segment !== 'average' && <p className="-mt-2 text-xs text-faint">The sum of the newest {frames} frames minus the sum of the {frames} before{segment === 'referenced' ? ', divided by the reference' : ''}.</p>}
+			<label className="flex items-start gap-2 text-sm">
+				<input data-testid="camera-normalize" type="checkbox" className="mt-0.5" checked={normalize} onChange={(e) => void call('set_processing', mode, frames, e.target.checked)} />
+				<span>Normalise power<span className="block text-xs text-faint">Scales every frame to the brightness of the first, so that a flickering light source does not show as a change</span></span>
+			</label>
+			{segment === 'referenced' && (
+				<div className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
+					Reference image
+					<div className="flex gap-2">
+						<Button data-testid="camera-take-reference" className="flex-1" disabled={!running || busy} title="The median of the next 100 frames" onClick={takeReference}>{busy ? 'Taking…' : 'Take a new one'}</Button>
+						<Button data-testid="camera-show-reference" aria-pressed={showingReference} disabled={!hasReference} onClick={() => showReference(!showingReference)}>{showingReference ? 'Hide' : 'Show'}</Button>
+					</div>
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** A setting of the camera as a tile: its name, the value large (typed), and for a range a slider on a log scale below. The slider sends when it is let go. */
+function Setting({ label, unit, value, range, onCommit, disabled, testId }: { label: string; unit: string; value: unknown; range?: [number, number]; onCommit: (v: number) => void; disabled?: boolean; testId: string }) {
+	const [slide, setSlide] = useState<number | null>(null);
+	const current = typeof value === 'number' ? value : null;
+	const toPos = (v: number) => (range ? Math.log(v / range[0]) / Math.log(range[1] / range[0]) : 0);
+	const fromPos = (p: number) => (range ? Number((range[0] * Math.pow(range[1] / range[0], p)).toPrecision(3)) : 0);
+	const pos = slide ?? (current !== null ? Math.min(1, Math.max(0, toPos(current))) : 0);
+	const release = () => { if (slide !== null) { onCommit(fromPos(slide)); setSlide(null); } };
+	return (
+		<div className="flex flex-none flex-col rounded-lg bg-raised px-3 pb-1.5 pt-2">
+			<span className="text-xs text-muted">{label}</span>
+			<label className="flex items-baseline gap-0.5">
+				<BigField testId={testId} label={`${label} in ${unit}`} value={slide !== null ? fromPos(slide) : current} disabled={disabled} onCommit={onCommit} />
+				<span className="flex-none text-sm text-faint">{unit}</span>
+			</label>
+			{range && (
+				<input type="range" aria-label={`${label} (slider)`} data-testid={`${testId}-slider`} min={0} max={1000} step={1} value={Math.round(pos * 1000)} disabled={disabled}
+					className="lo-range lo-range-small -mx-0.5 mt-0.5 w-[calc(100%+4px)] disabled:opacity-40" style={{ '--fill': `${pos * 100}%` } as React.CSSProperties}
+					onChange={(e) => setSlide(Number(e.target.value) / 1000)} onPointerUp={release} onKeyUp={release} onBlur={release}
+					title={`${short(range[0])} to ${short(range[1])} ${unit}`} />
+			)}
+		</div>
+	);
+}
+
+/** The value of a tile, typed in place: large, without a frame until it is hovered or focused. */
+function BigField({ value, onCommit, label, testId, disabled }: { value: number | null; onCommit: (v: number) => void; label: string; testId: string; disabled?: boolean }) {
+	const [draft, setDraft] = useState<string | null>(null);
+	const commit = () => {
+		if (draft === null) return;
+		const v = parseFloat(draft.replace(',', '.'));
+		setDraft(null);
+		if (Number.isFinite(v) && v !== value) onCommit(v);
+	};
+	const text = draft ?? (value !== null ? short(value) : '–');
+	return (
+		<input data-testid={testId} aria-label={label} disabled={disabled} value={text} style={{ width: `calc(${Math.max(1, text.length)}ch + 0.6rem)` }}
+			className="-ml-1 min-w-0 max-w-full rounded bg-transparent px-1 text-xl font-medium tabular-nums text-ink outline-none transition-colors hover:bg-hover focus:bg-field focus:ring-1 focus:ring-accent disabled:opacity-40"
+			onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()} onBlur={commit}
+			onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setDraft(null); e.currentTarget.blur(); } }} />
+	);
+}
+
+/** A value of the camera that is only shown. */
+const Reading = ({ label, value, unit, hint, small }: { label: string; value: string; unit?: string; hint?: string; small?: boolean }) => (
+	<div className="flex flex-none flex-col rounded-lg bg-raised px-3 py-2" title={hint}>
+		<span className="text-xs text-muted">{label}</span>
+		<span className="flex items-baseline gap-1.5 whitespace-nowrap"><span className={`${small ? 'text-base' : 'text-xl'} font-medium tabular-nums text-ink`}>{value}</span>{unit && <span className="text-sm text-faint">{unit}</span>}</span>
+		{hint && <span className="truncate text-xs text-faint">{hint}</span>}
+	</div>
 );
+
 
 /** The distribution of the values (log height, so that a few bright pixels do not flatten it) over the fixed range of the camera, the grey ramp that the levels give,
  *  and the two marks (dark: black, light: white). Returns the values the axis spans. */

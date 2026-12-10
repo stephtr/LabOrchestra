@@ -101,6 +101,11 @@ body {
 	box-shadow: 0 0 0 2px var(--color-accent);
 	transition: background-color 120ms;
 }
+/* a smaller one inside a tile (the camera's exposure) */
+.lo-range-small { height: 14px; }
+.lo-range-small::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; }
+.lo-range-small::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; border-width: 2px; }
+.lo-range-small::-moz-range-track, .lo-range-small::-moz-range-progress { height: 4px; }
 /* the dot in the ring only while the slider is touched (hover, drag, keyboard focus) */
 .lo-range:hover::-webkit-slider-thumb,
 .lo-range:active::-webkit-slider-thumb,
