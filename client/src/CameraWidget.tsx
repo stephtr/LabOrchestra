@@ -244,11 +244,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 				<Setting testId="camera-exposure" label="Exposure" unit="ms" value={state.exposure} disabled={!ready}
 					range={Number(state.exposure_max) > Number(state.exposure_min) ? [Math.max(1e-6, Number(state.exposure_min)), Number(state.exposure_max)] : undefined}
 					onCommit={(v) => call('set_exposure', v)} />
-				{state.can_set_frame_rate === true ? (
-					<Setting testId="camera-frame-rate" label="Frame rate" unit="Hz" value={state.frame_rate} disabled={!ready} onCommit={(v) => call('set_frame_rate', v)} />
-				) : (
-					<Reading label="Frame rate" value={running ? short(Number(state.frame_rate ?? 0)) : '–'} unit="Hz" />
-				)}
+				<FrameRate state={state} running={running} ready={ready} call={call} />
 				<div data-testid="camera-sensor" className="flex flex-none flex-col gap-1.5 rounded-lg bg-raised px-3 py-2">
 					<span className="text-xs text-muted">Sensor</span>
 					<span className="-mt-1 whitespace-nowrap text-base font-medium tabular-nums text-ink">{state.sensor_width ? `${state.sensor_width} × ${state.sensor_height}` : '–'}{state.bit_depth ? <span className="ml-1.5 text-xs font-normal text-faint">{state.bit_depth} bit</span> : null}</span>
@@ -529,6 +525,60 @@ function StringValue({ value, disabled, label, onSet }: { value: string; disable
 	const [draft, setDraft] = useState<string | null>(null);
 	const commit = () => { if (draft !== null && draft !== value) onSet(draft); setDraft(null); };
 	return <Input aria-label={label} className="!h-7 w-full text-sm" disabled={disabled} value={draft ?? value} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />;
+}
+
+/** The frame rate: what the camera is set to and what it delivers are two things. Fixed: the rate set is typed (it does not move while typing), the measured one
+ *  is below it, amber when the camera does not reach the rate (an exposure longer than the period, a slow link). Free: the camera runs as fast as its exposure allows,
+ *  and the measured rate is all there is to show. A camera that cannot set its rate shows the measured one. */
+function FrameRate({ state, running, ready, call }: { state: Record<string, any>; running: boolean; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown> }) {
+	const measured = Number(state.frame_rate ?? 0);
+	const target = typeof state.frame_rate_target === 'number' ? state.frame_rate_target : null;
+	const settable = state.can_set_frame_rate === true;
+	const free = settable && target === 0;
+	// the rate to go back to when Fixed is chosen again
+	const lastFixed = useRef<number | null>(null);
+	if (target) lastFixed.current = target;
+	const measuredText = running ? `${short(measured)} Hz` : 'not acquiring';
+	const short_of = !free && target && running && measured > 0 && measured < target * 0.95;
+	const toggle = settable && state.can_run_free === true && (
+		<span role="group" aria-label="Frame rate mode" className="flex rounded-md bg-ground/60 p-0.5">
+			{([['free', 'Free', 'As fast as the exposure allows'], ['fixed', 'Fixed', 'At the rate typed below']] as const).map(([mode, text, title]) => {
+				const active = (mode === 'free') === free;
+				return (
+					<button key={mode} type="button" data-testid={`camera-frame-rate-${mode}`} aria-pressed={active} title={title} disabled={!ready}
+						className={`h-5 rounded px-1 text-[11px] transition-colors disabled:opacity-40 ${active ? 'bg-panel text-ink shadow-sm dark:bg-hover' : 'text-muted hover:text-ink'}`}
+						onClick={() => { if (!active) void call('set_frame_rate', mode === 'free' ? 0 : lastFixed.current ?? (measured > 0 ? Number(measured.toPrecision(2)) : 30)); }}>
+						{text}
+					</button>
+				);
+			})}
+		</span>
+	);
+	return (
+		<div data-testid="camera-frame-rate-tile" className="flex flex-none flex-col rounded-lg bg-raised px-3 py-2">
+			<span className="flex items-center justify-between gap-1 whitespace-nowrap text-xs text-muted">Frame rate{toggle}</span>
+			{settable && !free && target !== null ? (
+				<>
+					<label className="flex items-baseline gap-0.5">
+						<BigField testId="camera-frame-rate" label="Frame rate set, in hertz" value={target} disabled={!ready} onCommit={(v) => (v > 0 ? call('set_frame_rate', v) : undefined)} />
+						<span className="flex-none text-sm text-faint">Hz</span>
+					</label>
+					<span data-testid="camera-frame-rate-measured" className={`text-xs tabular-nums ${short_of ? 'text-warn' : 'text-faint'}`}
+						title={short_of ? 'The camera does not reach the rate set: is the exposure longer than one period?' : 'What the camera delivers'}>
+						{running ? `measured ${measuredText}` : measuredText}
+					</span>
+				</>
+			) : (
+				<>
+					<span className="flex items-baseline gap-1.5 whitespace-nowrap">
+						<span data-testid="camera-frame-rate-measured" className="text-xl font-medium tabular-nums text-ink">{running ? short(measured) : '–'}</span>
+						<span className="text-sm text-faint">Hz</span>
+					</span>
+					{free && <span className="text-xs text-faint" title="The camera runs as fast as its exposure and readout allow">free running</span>}
+				</>
+			)}
+		</div>
+	);
 }
 
 /** A setting of the camera as a tile: its name, the value large (typed), and for a range a slider on a log scale below. The slider sends when it is let go. */

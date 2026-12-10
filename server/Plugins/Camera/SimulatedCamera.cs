@@ -18,7 +18,7 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 		public int Width { get; set; } = 640;
 		public int Height { get; set; } = 480;
 		public int BitDepth { get; set; } = 12;
-		/// <summary>Frames per second when the device starts (it can be changed while it runs).</summary>
+		/// <summary>Frames per second when the device starts (it can be changed while it runs); 0: free running, as fast as the exposure allows.</summary>
 		public double FrameRate { get; set; } = 60;
 		/// <summary>The most frames per second the camera delivers.</summary>
 		public double MaxFrameRate { get; set; } = 5000;
@@ -47,7 +47,7 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 		if (o.Width < 8 || o.Height < 8 || o.Width > 16384 || o.Height > 16384) throw new ArgumentException("The size must be between 8 and 16384 pixels");
 		if (o.BitDepth is < 8 or > 16) throw new ArgumentException("The bit depth must be between 8 and 16");
 		_spotCount = Math.Clamp(o.Spots, 0, 8);
-		_frameRate = Math.Clamp(o.FrameRate, 0.1, o.MaxFrameRate);
+		_frameRate = o.FrameRate <= 0 ? 0 : Math.Clamp(o.FrameRate, 0.1, o.MaxFrameRate);
 		_model = $"Simulated {o.Width}x{o.Height} {o.BitDepth} bit";
 		var full = (1 << o.BitDepth) - 1;
 		_background = new ushort[o.Width * o.Height];
@@ -77,7 +77,7 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 		return Task.FromResult(new CameraInfo
 		{
 			SensorWidth = o.Width, SensorHeight = o.Height, BitDepth = o.BitDepth, ExposureMin = 0.01, ExposureMax = 1000, Exposure = ReferenceExposure,
-			RoiStep = 2, RoiMinWidth = 16, RoiMinHeight = 16, CanSetFrameRate = true, FrameRate = _frameRate,
+			RoiStep = 2, RoiMinWidth = 16, RoiMinHeight = 16, CanSetFrameRate = true, CanRunFree = true, FrameRate = _frameRate,
 		});
 	}
 
@@ -101,9 +101,12 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 
 	protected override double ApplyFrameRate(double hertz)
 	{
-		_frameRate = Math.Clamp(hertz, 0.1, Options.MaxFrameRate);
+		_frameRate = hertz <= 0 ? 0 : Math.Clamp(hertz, 0.1, Options.MaxFrameRate);
 		return _frameRate;
 	}
+
+	/// <summary>The rate frames come at: the one set, or free running: one frame per exposure (as a camera whose readout overlaps the exposure), at most the maximum.</summary>
+	private double Rate => _frameRate > 0 ? _frameRate : Math.Min(Options.MaxFrameRate, 1000 / Math.Max(0.05, _exposure));
 
 	protected override Task AcquireAsync(FrameSink sink, CancellationToken cancel) =>
 		Task.Factory.StartNew(() => Generate(sink, cancel), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -115,11 +118,11 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 		var full = (ushort)((1 << Options.BitDepth) - 1);
 		var clock = Stopwatch.StartNew();
 		long frames = 0;
-		var period = 1.0 / _frameRate;
+		var period = 1.0 / Rate;
 		var seconds = 0.0;
 		while (!cancel.IsCancellationRequested)
 		{
-			var rate = _frameRate;
+			var rate = Rate;
 			if (Math.Abs(1.0 / rate - period) > 1e-12) { period = 1.0 / rate; seconds = clock.Elapsed.TotalSeconds; frames = 0; } // a new rate: the schedule starts again from now
 			var due = seconds + frames * period;
 			while (true)
@@ -193,7 +196,8 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 			new() { Name = "DeviceModelName", Type = "string", Access = "r", Value = _model, Category = "DeviceControl" },
 			new() { Name = "ExposureTime", Type = "float", Value = Read(s => s.Exposure), Min = info.ExposureMin, Max = info.ExposureMax, Unit = "ms", Category = "AcquisitionControl", Description = "How long the sensor collects light for one frame" },
 			new() { Name = "Gain", Type = "float", Value = _gainDb, Min = 0, Max = 24, Unit = "dB", Category = "AnalogControl" },
-			new() { Name = "AcquisitionFrameRate", Type = "float", Value = _frameRate, Min = 0.1, Max = Options.MaxFrameRate, Unit = "Hz", Category = "AcquisitionControl" },
+			new() { Name = "AcquisitionFrameRateEnable", Type = "bool", Value = _frameRate > 0, Category = "AcquisitionControl", Description = "On: the camera runs at AcquisitionFrameRate. Off: as fast as the exposure allows" },
+			new() { Name = "AcquisitionFrameRate", Type = "float", Access = _frameRate > 0 ? "rw" : "r", Value = Math.Round(Rate, 3), Min = 0.1, Max = Options.MaxFrameRate, Unit = "Hz", Category = "AcquisitionControl" },
 			new() { Name = "Width", Type = "int", Access = "r", Value = roi.Width, Min = info.RoiMinWidth, Max = info.SensorWidth, Increment = info.RoiStep, Category = "ImageFormat", Description = "Set with set_roi" },
 			new() { Name = "Height", Type = "int", Access = "r", Value = roi.Height, Min = info.RoiMinHeight, Max = info.SensorHeight, Increment = info.RoiStep, Category = "ImageFormat" },
 			new() { Name = "OffsetX", Type = "int", Access = "r", Value = roi.X, Category = "ImageFormat" },
@@ -214,6 +218,7 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 				Rescale();
 				break;
 			case "AcquisitionFrameRate": SetFrameRate(value.GetDouble()); break;
+			case "AcquisitionFrameRateEnable": SetFrameRate(value.GetBoolean() ? Math.Round(Rate, 1) : 0); break;
 			case "SpotCount": _spotCount = Math.Clamp(value.GetInt32(), 0, 8); break;
 			case "Width" or "Height" or "OffsetX" or "OffsetY" or "DeviceModelName": throw new ArgumentException($"'{name}' cannot be set here (use set_roi for the readout region)");
 			default: throw new ArgumentException($"The camera has no feature '{name}'");

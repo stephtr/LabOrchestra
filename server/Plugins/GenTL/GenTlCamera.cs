@@ -50,7 +50,9 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 			RoiStepWidth = Step(width), RoiStepHeight = Step(height),
 			RoiStepX = map.Has("OffsetX") ? Step(map.Describe("OffsetX")) : 1, RoiStepY = map.Has("OffsetY") ? Step(map.Describe("OffsetY")) : 1,
 			RoiMinWidth = (int)(width.Min ?? 1), RoiMinHeight = (int)(height.Min ?? 1),
-			CanSetFrameRate = map.Has("AcquisitionFrameRate"), FrameRate = Try("AcquisitionFrameRate") ?? 0,
+			// free running = AcquisitionFrameRateEnable off; a camera without that switch always runs at AcquisitionFrameRate
+			CanSetFrameRate = map.Has("AcquisitionFrameRate"), CanRunFree = map.Has("AcquisitionFrameRateEnable"),
+			FrameRate = map.Has("AcquisitionFrameRateEnable") && map.Read("AcquisitionFrameRateEnable") == 0 ? 0 : Try("AcquisitionFrameRate") ?? 0,
 		});
 	}
 
@@ -105,7 +107,12 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 
 	protected override double ApplyFrameRate(double hertz)
 	{
-		if (Map.Has("AcquisitionFrameRateEnable")) TrySet("AcquisitionFrameRateEnable", "true");
+		if (hertz == 0)
+		{
+			Map.Set("AcquisitionFrameRateEnable", JsonSerializer.SerializeToElement(false));
+			return 0;
+		}
+		if (Map.Has("AcquisitionFrameRateEnable")) Map.Set("AcquisitionFrameRateEnable", JsonSerializer.SerializeToElement(true));
 		Map.Set("AcquisitionFrameRate", JsonSerializer.SerializeToElement(hertz));
 		return Map.Read("AcquisitionFrameRate");
 	}

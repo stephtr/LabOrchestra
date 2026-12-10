@@ -110,7 +110,8 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 	/// <summary>Sets the region that is read out (never while acquiring); returns what the camera made of it, which may differ (steps).</summary>
 	protected virtual Roi ApplyRoi(Roi wanted) => wanted;
 
-	/// <summary>Sets the frame rate if <see cref="CameraInfo.CanSetFrameRate"/> says it can; returns what the camera made of it.</summary>
+	/// <summary>Sets the frame rate if <see cref="CameraInfo.CanSetFrameRate"/> says it can; returns what the camera made of it. 0: run freely (only called
+	/// when <see cref="CameraInfo.CanRunFree"/>), return 0.</summary>
 	protected virtual double ApplyFrameRate(double hertz) => throw new NotSupportedException("This camera's frame rate cannot be set");
 
 	/// <summary>All settings of the camera that are offered generically (a GenICam feature tree, or the settings a vendor's SDK has).</summary>
@@ -142,6 +143,8 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 			s.ExposureMin = _info.ExposureMin;
 			s.ExposureMax = _info.ExposureMax;
 			s.CanSetFrameRate = _info.CanSetFrameRate;
+			s.CanRunFree = _info.CanSetFrameRate && _info.CanRunFree;
+			s.FrameRateTarget = _info.FrameRate;
 		});
 	}
 
@@ -491,13 +494,16 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		finally { _gate.Release(); }
 	}
 
-	/// <summary>Sets the frame rate (hertz), for cameras that can; what the camera made of it is the measured rate after a moment.</summary>
+	/// <summary>Sets the frame rate in hertz (cameras that can), or 0: run freely, as fast as the exposure and the readout allow (cameras that can, see
+	/// <c>can_run_free</c>). <c>frame_rate_target</c> says what the camera made of it, <c>frame_rate</c> what it delivers (measured).</summary>
 	[Action]
 	public void SetFrameRate(double frameRate)
 	{
 		if (!_info.CanSetFrameRate) throw new NotSupportedException("This camera's frame rate cannot be set");
-		if (!(frameRate > 0)) throw new ArgumentException("The frame rate must be positive");
-		ApplyFrameRate(frameRate);
+		if (!(frameRate >= 0) || double.IsInfinity(frameRate)) throw new ArgumentException("The frame rate must be positive, or 0 to run freely");
+		if (frameRate == 0 && !_info.CanRunFree) throw new ArgumentException("This camera cannot run freely: it always runs at the frame rate set");
+		var actual = ApplyFrameRate(frameRate);
+		Update(s => s.FrameRateTarget = frameRate == 0 ? 0 : actual);
 	}
 
 	// --- all features -------------------------------------------------------------------------------------------------------

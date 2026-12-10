@@ -70,6 +70,9 @@ public sealed class CameraInfo
 	}
 	/// <summary>Whether <see cref="CameraBase{TOptions}.ApplyFrameRate"/> does something.</summary>
 	public bool CanSetFrameRate { get; init; }
+	/// <summary>Whether the camera can also run freely (as fast as its exposure and readout allow; GenICam: <c>AcquisitionFrameRateEnable</c> off). A camera without it always runs at the rate set.</summary>
+	public bool CanRunFree { get; init; }
+	/// <summary>The frame rate the camera is set to when it is opened, in hertz; 0: it runs freely.</summary>
 	public double FrameRate { get; init; }
 }
 
@@ -141,7 +144,12 @@ public sealed class CameraState
 	[Unit("ms")] public double ExposureMax { get; set; }
 	/// <summary>Frames per second, measured over the last second or so (0 while not acquiring).</summary>
 	[Unit("Hz")] public double FrameRate { get; set; }
+	/// <summary>The frame rate the camera is set to (what <c>set_frame_rate</c> set), in hertz; 0: it runs freely, as fast as the exposure and the readout allow.
+	/// The measured rate is <see cref="FrameRate"/>.</summary>
+	[Unit("Hz")] public double FrameRateTarget { get; set; }
 	public bool CanSetFrameRate { get; set; }
+	/// <summary>Whether <c>set_frame_rate(0)</c> lets the camera run freely.</summary>
+	public bool CanRunFree { get; set; }
 	public long FramesAcquired { get; set; }
 	/// <summary>Frames that were lost because the buffer was full (or that the camera reported as lost).</summary>
 	public long FramesDropped { get; set; }

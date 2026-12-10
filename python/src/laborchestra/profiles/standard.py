@@ -229,4 +229,5 @@ class Camera(Profile):
 
     @optional
     def set_frame_rate(self, frame_rate: float):
-        """The frame rate in hertz, for cameras that can set it."""
+        """The frame rate in hertz, for cameras that can set it; 0: run freely, as fast as the exposure allows (if the state has ``can_run_free``).
+        A camera that has it says what it is set to in ``frame_rate_target`` (0: free running); ``frame_rate`` is always the measured rate."""

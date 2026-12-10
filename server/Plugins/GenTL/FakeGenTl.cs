@@ -14,7 +14,7 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
   <Category Name="Root"><pFeature>DeviceControl</pFeature><pFeature>ImageFormatControl</pFeature><pFeature>AcquisitionControl</pFeature><pFeature>AnalogControl</pFeature><pFeature>TransportLayerControl</pFeature></Category>
   <Category Name="DeviceControl"><pFeature>DeviceModelName</pFeature></Category>
   <Category Name="ImageFormatControl"><pFeature>WidthMax</pFeature><pFeature>HeightMax</pFeature><pFeature>Width</pFeature><pFeature>Height</pFeature><pFeature>OffsetX</pFeature><pFeature>OffsetY</pFeature><pFeature>PixelFormat</pFeature></Category>
-  <Category Name="AcquisitionControl"><pFeature>AcquisitionStart</pFeature><pFeature>AcquisitionStop</pFeature><pFeature>ExposureTime</pFeature><pFeature>AcquisitionFrameRate</pFeature></Category>
+  <Category Name="AcquisitionControl"><pFeature>AcquisitionStart</pFeature><pFeature>AcquisitionStop</pFeature><pFeature>ExposureTime</pFeature><pFeature>AcquisitionFrameRateEnable</pFeature><pFeature>AcquisitionFrameRate</pFeature></Category>
   <Category Name="AnalogControl"><pFeature>Gain</pFeature></Category>
   <Category Name="TransportLayerControl"><pFeature>PayloadSize</pFeature><pFeature>TLParamsLocked</pFeature></Category>
 
@@ -35,6 +35,7 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
   <Float Name="ExposureTime"><pValue>ExposureConverter</pValue><Min>10</Min><Max>1000000</Max><Unit>us</Unit></Float>
   <Converter Name="ExposureConverter"><pVariable Name="K">Kilo</pVariable><FormulaTo>FROM * 1000</FormulaTo><FormulaFrom>TO / 1000</FormulaFrom><pValue>ExposureNs</pValue></Converter>
   <Integer Name="Kilo"><Value>1000</Value></Integer>
+  <Boolean Name="AcquisitionFrameRateEnable"><pValue>FrameRateEnableReg</pValue></Boolean>
   <Float Name="AcquisitionFrameRate"><pValue>FrameRateReg</pValue><Min>0.1</Min><Max>5000</Max><Unit>Hz</Unit></Float>
   <Float Name="Gain"><pValue>GainReg</pValue><Min>0</Min><Max>24</Max><Unit>dB</Unit></Float>
   <IntSwissKnife Name="PayloadSize"><pVariable Name="W">WidthReg</pVariable><pVariable Name="H">HeightReg</pVariable><pVariable Name="F">PixelFormatReg</pVariable><Formula>W * H * (F == 0x01080001 ? 1 : 2)</Formula></IntSwissKnife>
@@ -51,6 +52,7 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
   <IntReg Name="AcquisitionStartReg"><Address>0x30</Address><Length>4</Length><AccessMode>WO</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
   <IntReg Name="AcquisitionStopReg"><Address>0x34</Address><Length>4</Length><AccessMode>WO</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
   <MaskedIntReg Name="LockedReg"><Address>0x38</Address><Length>4</Length><AccessMode>RW</AccessMode><pPort>Device</pPort><Bit>0</Bit><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></MaskedIntReg>
+  <MaskedIntReg Name="FrameRateEnableReg"><Address>0x44</Address><Length>4</Length><AccessMode>RW</AccessMode><pPort>Device</pPort><Bit>0</Bit><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></MaskedIntReg>
   <IntReg Name="WidthMaxReg"><Address>0x3C</Address><Length>4</Length><AccessMode>RO</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
   <IntReg Name="HeightMaxReg"><Address>0x40</Address><Length>4</Length><AccessMode>RO</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
 </RegisterDescription>
@@ -69,6 +71,7 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 		BitConverter.GetBytes(10_000_000UL).CopyTo(_memory, 0x14); // 10 ms in ns
 		BitConverter.GetBytes(0.0).CopyTo(_memory, 0x20);
 		BitConverter.GetBytes(frameRate).CopyTo(_memory, 0x28);
+		Set32(0x44, 1); // AcquisitionFrameRateEnable on
 		Encoding.ASCII.GetBytes($"Fake GenICam {width}x{height}").CopyTo(_memory, 0x100);
 	}
 
@@ -82,7 +85,8 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 	internal int Width => (int)Get32(0x00);
 	internal int Height => (int)Get32(0x04);
 	internal bool Mono8 => _memory[0x11] == 0x08;
-	internal double FrameRate { get { lock (_memory) return BitConverter.ToDouble(_memory, 0x28); } }
+	/// <summary>The rate frames come at: AcquisitionFrameRate, or with AcquisitionFrameRateEnable off one frame per exposure (free running).</summary>
+	internal double FrameRate { get { lock (_memory) return (Get32(0x44) & 1) != 0 ? BitConverter.ToDouble(_memory, 0x28) : Math.Min(5000, 1e9 / Math.Max(1, BitConverter.ToUInt64(_memory, 0x14))); } }
 	internal double ExposureMs { get { lock (_memory) return BitConverter.ToUInt64(_memory, 0x14) / 1e6; } }
 
 	public void Read(long address, Span<byte> buffer)

@@ -208,4 +208,5 @@ are checked against. Every setting of the camera beyond these is reachable gener
 - `set_processing(mode: str, frames: int = 20, normalize_power: bool = False)`: What the processing stage makes of the frames: none, average, differential or referenced.
 - `take_reference(frames: int = 100)`: Makes the reference image of the next frames (median per pixel, outliers left out).
 - `clear_reference()`: Forgets the reference.
-- `set_frame_rate(frame_rate: float)`: The frame rate in hertz, for cameras that can set it.
+- `set_frame_rate(frame_rate: float)`: The frame rate in hertz, for cameras that can set it; 0: run freely, as fast as the exposure allows (if the state has `can_run_free`).
+A camera that has it says what it is set to in `frame_rate_target` (0: free running); `frame_rate` is always the measured rate.

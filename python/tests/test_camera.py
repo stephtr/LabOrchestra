@@ -381,3 +381,35 @@ def test_the_producers_are_offered_from_their_registered_folders_and_the_cameras
             lab.list_choices("gentl", "device", {"producer": "/nowhere/x.cti"})
         with pytest.raises(laborchestra.RemoteError, match="could not be loaded"):
             lab.list_choices("gentl", "device", {"producer": producers[0]["value"]})  # a file that is not a producer: said, not a crash
+
+
+def test_a_fixed_frame_rate_and_free_running_are_two_settings_and_the_measured_rate_is_a_third(lab):
+    state = lab.cam.state
+    assert state["can_run_free"] and state["frame_rate_target"] == 200.0
+    lab.cam.set_exposure(20.0)
+    lab.cam.start()
+    try:
+        lab.cam.set_frame_rate(0)  # free: one frame per exposure, 50 Hz at 20 ms
+        assert lab.cam.state["frame_rate_target"] == 0
+        assert lab.cam.get_feature("AcquisitionFrameRateEnable")["value"] is False
+        wait_for(lambda: 40 < lab.cam.state["frame_rate"] < 60, 10, "free running at about 1 / exposure")
+        lab.cam.set_feature("AcquisitionFrameRateEnable", True)  # back to a fixed rate through the feature: the rate it ran at
+        assert 40 < lab.cam.state["frame_rate_target"] < 60
+        lab.cam.set_frame_rate(25.0)
+        assert lab.cam.state["frame_rate_target"] == 25.0
+        wait_for(lambda: 20 < lab.cam.state["frame_rate"] < 30, 10, "the fixed rate")
+        with pytest.raises(laborchestra.RemoteError, match="positive"):
+            lab.cam.set_frame_rate(-1)
+    finally:
+        lab.cam.stop()
+        lab.cam.set_frame_rate(200.0)
+        lab.cam.set_exposure(10.0)
+
+
+def test_a_genicam_camera_runs_freely_with_acquisition_frame_rate_enable_off(gen):
+    assert gen.gen.state["can_run_free"] and gen.gen.state["frame_rate_target"] == 100.0
+    gen.gen.set_frame_rate(0)
+    assert gen.gen.state["frame_rate_target"] == 0 and gen.gen.get_feature("AcquisitionFrameRateEnable")["value"] is False
+    gen.gen.set_frame_rate(40.0)
+    assert gen.gen.state["frame_rate_target"] == 40.0 and gen.gen.get_feature("AcquisitionFrameRateEnable")["value"] is True
+    gen.gen.set_frame_rate(100.0)
