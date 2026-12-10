@@ -1,6 +1,6 @@
 import { ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { OwnPropsContext } from './dock';
-import { RecordData } from './RecordData';
+import { StartStop } from './StartStop';
 import { RoiLimits, snapRoi } from './roi';
 import { StepSlider } from './StepSlider';
 import { useCloseOnOutside } from './OscilloscopeWidget';
@@ -239,9 +239,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 		<section data-testid={`camera-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
 			{/* the column: the camera itself (run, exposure, frame rate, sensor) */}
 			<div className="flex w-40 flex-none flex-col gap-2 overflow-y-auto">
-				<Button data-testid="camera-start" variant={running ? 'default' : 'primary'} icon={running ? 'stop' : 'play'} className="!h-10 w-full flex-none !rounded-lg" disabled={!ready} onClick={() => void call(running ? 'stop' : 'start')}>
-					{running ? 'Stop' : 'Start'}
-				</Button>
+				<StartStop state={state} ready={ready} call={call} testId="camera-start" recordTestId="camera-record-data" />
 				<Setting testId="camera-exposure" label="Exposure" unit="ms" value={state.exposure} disabled={!ready}
 					range={Number(state.exposure_max) > Number(state.exposure_min) ? [Math.max(1e-6, Number(state.exposure_min)), Number(state.exposure_max)] : undefined}
 					onCommit={(v) => call('set_exposure', v)} />
@@ -263,7 +261,6 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 				</div>
 				{pinned.length > 0 && <PinnedFeatures id={id} names={pinned} ready={ready} unpin={pinning ? (name) => pinning(pinned.filter((p) => p !== name)) : null} />}
 				<span className="flex-1" />
-				<RecordData state={state} ready={ready} call={call} testId="camera-record-data" />
 				<Button variant="ghost" data-testid="camera-features" icon="settings" className="w-full flex-none justify-start" disabled={!ready} onClick={() => setFeatures(true)}>All features…</Button>
 			</div>
 
