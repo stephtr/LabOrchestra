@@ -172,9 +172,27 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 			var type = PyType(p.GetValueOrDefault("type") as string ?? "json");
 			var required = p.GetValueOrDefault("required") is true;
 			if (!required && p.GetValueOrDefault("default") is null && type != "Any") type += " | None";
-			return $", {p["name"]}: {type}{(required ? "" : " = ...")}";
+			// the real default, not "...": Pylance reports "..." as a value of the wrong type (seen 2026-12-10)
+			return $", {p["name"]}: {type}{(required ? "" : " = " + (PyLiteral(p.GetValueOrDefault("default")) ?? "..."))}";
 		}));
 	}
+
+	/// <summary>A JSON value as a Python literal, or null when it cannot be written as one (NaN, an unknown object).</summary>
+	internal static string? PyLiteral(object? value) => value switch
+	{
+		null => "None",
+		bool b => b ? "True" : "False",
+		string text => System.Text.Json.JsonSerializer.Serialize(text, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }),
+		double d when !double.IsFinite(d) => null,
+		float f when !float.IsFinite(f) => null,
+		double or float => Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture).ToString("R", System.Globalization.CultureInfo.InvariantCulture) is var r && (r.Contains('.') || r.Contains('E')) ? r.Replace("E", "e") : r + ".0",
+		sbyte or byte or short or ushort or int or uint or long or ulong or decimal => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture),
+		IDictionary map => map.Keys.Cast<object>().All(k => k is string)
+			&& map.Keys.Cast<string>().Select(k => (Key: PyLiteral(k), Value: PyLiteral(map[k]))).ToList() is var items && items.All(i => i.Value is not null)
+				? "{" + string.Join(", ", items.Select(i => $"{i.Key}: {i.Value}")) + "}" : null,
+		IEnumerable list => list.Cast<object?>().Select(PyLiteral).ToList() is var items && items.All(i => i is not null) ? "[" + string.Join(", ", items) + "]" : null,
+		_ => null,
+	};
 
 	private static string PyDoc(object? doc, string indent)
 	{

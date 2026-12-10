@@ -69,6 +69,9 @@ def test_the_types_of_the_devices_are_written_for_editors(tmp_path):
             assert issubclass(module.Lab, laborchestra.Lab) and issubclass(module.ProcedureLab, laborchestra.procedures.Run)
             signature = inspect.signature(module.GaugeDevice.set_pressure)
             assert [(p.name, p.annotation) for p in list(signature.parameters.values())[1:]] == [("channel", int), ("pressure", float)]
+            # an optional parameter has its real default, not "..." (which Pylance reports as a value of the wrong type)
+            assert inspect.signature(module.CounterDevice.fail).parameters["message"].default == "failed on purpose"
+            assert "= ...)" not in stub.read_text()
             assert inspect.iscoroutinefunction(module.GaugeAsyncDevice.set_pressure) and not inspect.iscoroutinefunction(module.GaugeDevice.set_pressure)
             state = typing.get_type_hints(module.GaugeState)
             assert set(state) == {"simulated", "process_id", "channels"} and state["simulated"] is bool
