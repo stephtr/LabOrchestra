@@ -337,6 +337,7 @@ async function sync(connection: HubConnection) {
 	set({ connection: 'connected', devices, info, views, recording, epoch: store.epoch + 1 });
 	connection.invoke<UpdateNotice | null>('get_update').then((update) => set({ update }), () => undefined);
 	connection.invoke<RunInfo[]>('list_runs', 50).then((list) => set({ runs: Object.fromEntries(list.map((r) => [r.id, r])) }), () => undefined);
+	// (the server answers once its widgets are built; if it cannot answer, the "widgets" event that follows brings the list)
 	connection.invoke('list_widgets').then((listing) => widgetsHandler?.(listing), () => undefined);
 	await Promise.all([...subscribedLogs].map((source) => loadLogs(connection, source)));
 }

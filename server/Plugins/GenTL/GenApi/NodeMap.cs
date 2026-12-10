@@ -284,7 +284,9 @@ public sealed class NodeMap
 					break;
 				}
 				case "Boolean":
-					WriteNode(e, value.ValueKind == JsonValueKind.True ? Number(Text(e, "OnValue") ?? "1") : value.ValueKind == JsonValueKind.False ? Number(Text(e, "OffValue") ?? "0") : throw new ArgumentException("A boolean feature takes true or false"));
+					var on = value.ValueKind == JsonValueKind.True || value.ValueKind == JsonValueKind.Number && value.GetDouble() != 0;
+					var off = value.ValueKind == JsonValueKind.False || value.ValueKind == JsonValueKind.Number && value.GetDouble() == 0;
+					WriteNode(e, on ? Number(Text(e, "OnValue") ?? "1") : off ? Number(Text(e, "OffValue") ?? "0") : throw new ArgumentException("A boolean feature takes true or false"));
 					break;
 				case "Command":
 					Execute(name);
@@ -294,7 +296,8 @@ public sealed class NodeMap
 					break;
 				default:
 				{
-					var wanted = value.ValueKind == JsonValueKind.String ? Number(value.GetString()!) : value.GetDouble();
+					// true and false are 1 and 0 (the standard's TLParamsLocked is an integer, some descriptions make it a boolean)
+					var wanted = value.ValueKind switch { JsonValueKind.String => Number(value.GetString()!), JsonValueKind.True => 1, JsonValueKind.False => 0, _ => value.GetDouble() };
 					var (min, max, inc) = Limits(e);
 					if (wanted < min || wanted > max) throw new ArgumentException($"{name} must be between {min} and {max}");
 					if (Kind(e) is "Integer" or "IntReg" or "MaskedIntReg" or "IntSwissKnife" or "IntConverter")

@@ -42,7 +42,7 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
   <Float Name="AcquisitionFrameRate"><pValue>FrameRateReg</pValue><Min>0.1</Min><Max>5000</Max><Unit>Hz</Unit></Float>
   <Float Name="Gain"><pValue>GainReg</pValue><Min>0</Min><Max>24</Max><Unit>dB</Unit></Float>
   <IntSwissKnife Name="PayloadSize"><pVariable Name="W">WidthReg</pVariable><pVariable Name="H">HeightReg</pVariable><pVariable Name="F">PixelFormatReg</pVariable><Formula>W * H * ((F=0x01080001)?(1):((F=0x01100005)?(2):(2)))</Formula></IntSwissKnife>
-  <Boolean Name="TLParamsLocked"><pValue>LockedReg</pValue></Boolean>
+  <Integer Name="TLParamsLocked"><pValue>LockedReg</pValue><Min>0</Min><Max>1</Max></Integer>
   </Group>
 
   <IntReg Name="WidthReg"><Address>0x00</Address><Length>4</Length><AccessMode>RW</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>

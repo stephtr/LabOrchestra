@@ -515,7 +515,7 @@ public sealed class ControlHub(
 	/// <summary>The runtime widgets (widgets/ in the workspace): name, version (changes with the code), build error; and the version of the stylesheet.</summary>
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("list_widgets")]
-	public Dictionary<string, object?> ListWidgets() => widgets.List();
+	public Task<Dictionary<string, object?>> ListWidgets() => widgets.ListWhenBuiltAsync();
 
 	/// <summary>The compiled module of a widget (ES module text) or why it did not build.</summary>
 	[Authorize(Roles = Roles.Client)]

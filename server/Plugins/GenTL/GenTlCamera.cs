@@ -146,7 +146,7 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 		var expected = PixelFormats.Bytes(format, (long)width * height);
 		var payload = map.Has("PayloadSize") ? (long)map.Read("PayloadSize") : expected;
 		using var stream = _source!.OpenStream(Math.Max(payload, expected), Math.Clamp(Options.StreamBuffers, 2, 256));
-		if (map.Has("TLParamsLocked")) map.Set("TLParamsLocked", JsonSerializer.SerializeToElement(true));
+		if (map.Has("TLParamsLocked")) try { map.Set("TLParamsLocked", JsonSerializer.SerializeToElement(true)); } catch (Exception e) { Log.LogDebug(e, "Could not lock the transport parameters"); }
 		try
 		{
 			stream.Start();

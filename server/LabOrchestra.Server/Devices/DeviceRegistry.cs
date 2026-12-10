@@ -142,10 +142,14 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		"ArgumentException", "ArgumentNullException", "ArgumentOutOfRangeException", "NotSupportedException", "OperationCanceledException",
 	];
 
-	public void Registered(string id, string connectionId, object schema, Dictionary<string, object?> state) =>
+	/// <summary>A device is ready. A device that runs inside the server hands over how to call it and its streams <b>in the same step</b>: clients react to the
+	/// status at once, and one that subscribed to a stream or called an action between "ready" and a second call was refused ("offers no streams").</summary>
+	public void Registered(string id, string connectionId, object schema, Dictionary<string, object?> state,
+		(Func<string, object?[], string, CancellationToken, Task<object?>> Call, LabOrchestra.Sdk.StreamRegistry Streams, LabOrchestra.Sdk.Device Device, Func<Task> Flush)? local = null) =>
 		Mutate(id, false, e =>
 		{
 			e.Status = "ready"; e.Error = null; e.DegradedBy = null; e.ActionFailures = 0; e.ConnectionId = connectionId; e.Schema = schema; e.State = state;
+			if (local is { } l) (e.LocalCall, e.Streams, e.LocalDevice, e.LocalFlush) = (l.Call, l.Streams, l.Device, l.Flush);
 			e.Revision++; e.Registrations++;
 			if (e.LastError is not null) ForgetLastErrorLater(id, e.Registrations);
 			return true;

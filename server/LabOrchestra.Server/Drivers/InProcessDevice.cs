@@ -52,8 +52,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		_sent = Snapshot();
 		CheckProfiles(_sent);
 		CheckSize(_sent);
-		registry.Registered(id, _connection, schema, _sent);
-		registry.SetLocalCall(id, _connection, Invoke, _device.Streams, _device, FlushAsync);
+		registry.Registered(id, _connection, schema, _sent, (Invoke, _device.Streams, _device, FlushAsync));
 		_device.StateChanged += OnChanged;
 		_device.ConnectionChanged += OnConnectionChanged;
 		using var publishing = CancellationTokenSource.CreateLinkedTokenSource(stop);

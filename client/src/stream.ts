@@ -71,7 +71,19 @@ function schedule(handle: Handle, hub: HubConnection) {
 
 async function subscribe(hub: HubConnection, handle: Handle) {
 	handle.id = null;
-	handle.id = await hub.invoke<string>('subscribe', handle.device, handle.stream, handle.params, 8, 30);
+	// A device that is still starting (or starting again) has no stream yet: try again until it has, as long as somebody wants the frames.
+	for (let attempt = 0; ; attempt++) {
+		try {
+			handle.id = await hub.invoke<string>('subscribe', handle.device, handle.stream, handle.params, 8, 30);
+			if (handle.closed) void hub.invoke('unsubscribe', handle.id).catch(() => undefined); // closed while we waited
+			return;
+		} catch (e) {
+			if (handle.closed || hub.state !== 'Connected') return; // a reconnect subscribes again
+			if (!/LookupError/.test(String(e))) return;
+			await new Promise((resolve) => setTimeout(resolve, Math.min(500 * 2 ** Math.min(attempt, 3), 4000)));
+			if (handle.closed) return;
+		}
+	}
 }
 
 export type StreamSubscription = { update: (params: Record<string, unknown>) => void; close: () => void };

@@ -45,7 +45,7 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 		Directory.CreateDirectory(Folder);
 		_ = Task.Run(async () =>
 		{
-			await RebuildAsync(announce: false);
+			await RebuildAsync(announce: true); // the widgets of the workspace are there now: the packages' (an environment can take a while) follow
 			await RefreshPackagesAsync(announce: true); // after the first publication: building an environment can take a while
 		});
 		workspace.Changed += () => _ = RefreshPackagesAsync(announce: true);
@@ -74,6 +74,16 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 	}
 
 	// --- what clients ask for ----------------------------------------------------------------------------------------------
+	private readonly TaskCompletionSource _firstBuild = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	/// <summary>The list, once the widgets of the workspace have been built for the first time (at most 20 s): a client that reconnects right after a restart
+	/// would otherwise get an empty list and show "unknown widget" for every one.</summary>
+	public async Task<Dictionary<string, object?>> ListWhenBuiltAsync()
+	{
+		await Task.WhenAny(_firstBuild.Task, Task.Delay(TimeSpan.FromSeconds(20)));
+		return List();
+	}
+
 	public Dictionary<string, object?> List()
 	{
 		lock (_gate)
@@ -194,6 +204,7 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 			_problem = _workspaceProblem;
 			if (css is not null) (_css, _cssVersion) = (css, Hash(css));
 		}
+		_firstBuild.TrySetResult();
 		if (announce) await hub.Clients.All.SendAsync("widgets", List());
 	}
 
