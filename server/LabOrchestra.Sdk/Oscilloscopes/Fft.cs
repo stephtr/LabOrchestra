@@ -1,4 +1,4 @@
-namespace LabOrchestra.Plugins.Oscilloscope;
+namespace LabOrchestra.Sdk.Oscilloscopes;
 
 /// <summary>A real FFT that gives the power of each bin: |X[k]|^2 * scale for k = 0 .. n/2.</summary>
 public interface IRealFft
@@ -11,7 +11,7 @@ public interface IRealFft
 }
 
 /// <summary>A plain radix-2 FFT in managed code (a real FFT through a complex one of half the size). Slower than a native library but
-/// needs nothing installed; <see cref="Create"/> will prefer a native one when there is one.</summary>
+/// needs nothing installed; <see cref="FftFactory.Create"/> prefers pffft when the server has it.</summary>
 public sealed class ManagedRealFft : IRealFft
 {
 	private readonly int _n, _m;

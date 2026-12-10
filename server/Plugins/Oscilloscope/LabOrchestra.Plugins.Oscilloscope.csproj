@@ -11,7 +11,8 @@
 		<GenerateDependencyFile>true</GenerateDependencyFile>
 	</PropertyGroup>
 
-	<!-- pffft (native/pffft) next to the plugin; without a C compiler the build goes on and the plugin uses its managed FFT -->
+	<!-- pffft (native/pffft) into the server's plugins folder, where the SDK's oscilloscope code finds it (LabOrchestra.Sdk.Oscilloscopes.PffftRealFft); built here
+	     because this plugin is part of every server build; without a C compiler the build goes on and the managed FFT is used -->
 	<PropertyGroup>
 		<PffftFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">pffft.dll</PffftFile>
 		<PffftFile Condition="$([MSBuild]::IsOSPlatform('OSX'))">libpffft.dylib</PffftFile>

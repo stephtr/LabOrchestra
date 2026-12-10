@@ -5,7 +5,7 @@ using System.Text.Json;
 using LabOrchestra.Sdk;
 using Microsoft.Extensions.Logging;
 
-namespace LabOrchestra.Plugins.Oscilloscope;
+namespace LabOrchestra.Sdk.Oscilloscopes;
 
 public class OscilloscopeOptions
 {

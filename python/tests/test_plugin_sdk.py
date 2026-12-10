@@ -148,3 +148,77 @@ def test_a_plugin_builds_against_the_nuget_package_and_loads(built, tmp_path):  
         shutil.copy(package_copy, tmp_path / "ws" / "plugins" / "LabOrchestra.Sdk.dll")
     problems = preflight(config)
     assert problems == {}, problems
+
+
+SCOPE = """using LabOrchestra.Sdk;
+using LabOrchestra.Sdk.Oscilloscopes;
+
+namespace SomeLab;
+
+/// <summary>An oscilloscope of somebody's own: only the acquisition is written, the rest (FFT, display, recording, controls) comes with the SDK.</summary>
+[Driver("lab_scope", Category = "oscilloscope", Widget = "oscilloscope")]
+public sealed class Scope : OscilloscopeBase<OscilloscopeOptions>
+{
+	protected override int InitialChannelCount => 2;
+
+	protected override Task OpenHardwareAsync(CancellationToken cancel)
+	{
+		Update(s => s.Channels[0].ChannelActive = true);
+		return Task.CompletedTask;
+	}
+
+	protected override async Task AcquireAsync(AcquisitionSink sink, CancellationToken cancel)
+	{
+		var rate = Read(s => 2 * s.FftFrequency);
+		sink.Begin(1 / rate);
+		var block = new float[4096];
+		long position = 0;
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		while (!cancel.IsCancellationRequested)
+		{
+			for (var i = 0; i < block.Length; i++) block[i] = (float)(0.1 * Math.Sin(2 * Math.PI * 50e3 * (position + i) / rate));
+			sink.Write(0, block);
+			position += block.Length;
+			var early = position / rate - clock.Elapsed.TotalSeconds;
+			if (early > 0.001) await Task.Delay(TimeSpan.FromSeconds(early), cancel);
+		}
+	}
+}
+"""
+
+
+def test_an_oscilloscope_of_its_own_builds_against_the_sdk_alone_and_shares_the_servers_fft(built, tmp_path):  # noqa: F811
+    """OscilloscopeBase is part of the SDK: a third-party scope driver needs nothing but the SDK, and the server's pffft serves it too."""
+    import os
+
+    import numpy as np
+
+    reference = ROOT / "server" / "LabOrchestra.Server" / "bin" / "Release" / "net11.0" / "LabOrchestra.Sdk.dll"
+    project = tmp_path / "scope"
+    project.mkdir()
+    (project / "Scope.cs").write_text(SCOPE)
+    (project / "SomeLab.Scope.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="LabOrchestra.Sdk"><HintPath>{reference}</HintPath><Private>false</Private></Reference>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.*-*" />
+  </ItemGroup>
+</Project>""")
+    build(project / "SomeLab.Scope.csproj")
+    workspace = tmp_path / "ws"
+    (workspace / "plugins").mkdir(parents=True)
+    shutil.copy(project / "bin" / "Release" / "net11.0" / "SomeLab.Scope.dll", workspace / "plugins")
+    (workspace / "devices.json").write_text(json.dumps({"version": 1, "devices": {"scope": {"driver": "lab_scope"}}}))
+    url = f"http://127.0.0.1:{free_port()}"
+    process, log = launch(workspace, tmp_path / "data", url)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            wait_for(lambda: lab.scope.status in ("ready", "error"), 60, "the scope to start")
+            assert lab.scope.status == "ready", lab.scope.error
+            wait_for(lambda: lab.scope.state["running"], 20, "the scope to acquire")
+            assert lab.scope.state["fft_engine"] == ("managed" if os.environ.get("LABORCHESTRA_MANAGED_FFT") else "pffft")
+            wait_for(lambda: lab.scope.get_fft(0, 40e3, 60e3)[0], 15, "a spectrum")
+            f, psd = lab.scope.get_fft(0, 40e3, 60e3)
+            assert abs(f[int(np.argmax(psd))] - 50e3) <= 500
+    finally:
+        stop_server(process, log, workspace, url)

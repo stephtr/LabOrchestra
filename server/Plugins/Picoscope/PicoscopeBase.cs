@@ -1,4 +1,4 @@
-using LabOrchestra.Plugins.Oscilloscope;
+using LabOrchestra.Sdk.Oscilloscopes;
 using LabOrchestra.Sdk;
 using Microsoft.Extensions.Logging;
 

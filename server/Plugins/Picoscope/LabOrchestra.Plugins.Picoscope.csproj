@@ -12,7 +12,6 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="../Oscilloscope/LabOrchestra.Plugins.Oscilloscope.csproj" />
 		<ProjectReference Include="../../LabOrchestra.Sdk/LabOrchestra.Sdk.csproj">
 			<Private>false</Private>
 		</ProjectReference>

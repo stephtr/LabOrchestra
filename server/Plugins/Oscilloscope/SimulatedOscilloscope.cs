@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using LabOrchestra.Sdk;
+using LabOrchestra.Sdk.Oscilloscopes;
 
 namespace LabOrchestra.Plugins.Oscilloscope;
 

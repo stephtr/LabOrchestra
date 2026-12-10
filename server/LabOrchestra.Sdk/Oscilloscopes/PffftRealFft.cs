@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 
-namespace LabOrchestra.Plugins.Oscilloscope;
+namespace LabOrchestra.Sdk.Oscilloscopes;
 
 /// <summary>pffft (SIMD, single precision) through P/Invoke. Buffers are aligned native memory; the input is filled in place.</summary>
 public sealed unsafe class PffftRealFft : IRealFft, IDisposable
@@ -50,14 +50,17 @@ public sealed unsafe class PffftRealFft : IRealFft, IDisposable
 	private static void InstallResolver()
 	{
 		if (Interlocked.Exchange(ref _resolverInstalled, 1) == 1) return;
+		// the server brings pffft (the plugins share the server's SDK, so they share its pffft): next to the SDK, or in the server's plugins folder, where the
+		// server's build and the release put it; a plugin author's own build has none, and the managed FFT is used
 		var assembly = typeof(PffftRealFft).Assembly;
 		var folder = Path.GetDirectoryName(assembly.Location) ?? AppContext.BaseDirectory;
 		NativeLibrary.SetDllImportResolver(assembly, (name, _, _) =>
 		{
 			if (name != "pffft") return 0;
 			var file = OperatingSystem.IsWindows() ? "pffft.dll" : OperatingSystem.IsMacOS() ? "libpffft.dylib" : "libpffft.so";
-			var path = Path.Combine(folder, file);
-			return File.Exists(path) && NativeLibrary.TryLoad(path, out var handle) ? handle : 0;
+			foreach (var path in new[] { Path.Combine(folder, file), Path.Combine(folder, "plugins", file) })
+				if (File.Exists(path) && NativeLibrary.TryLoad(path, out var handle)) return handle;
+			return 0;
 		});
 	}
 }

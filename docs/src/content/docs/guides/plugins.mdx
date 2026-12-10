@@ -44,6 +44,7 @@ public class Camera : Device<CameraOptions, CameraState>
 - **Name in the list:** `[Driver("camera", Title = "Acme camera", Category = "imaging")]`; the categories are the short words of [Write a device](/docs/guides/write-a-device/#show-it-in-the-add-device-list).
 - **Settings that survive a restart:** override `SaveSettings()` and `LoadSettings(...)`.
 - **A lost instrument:** throw `ConnectionLostException`, `TimeoutException`, `IOException` or `SocketException` (or call `Offline(reason)`). The device shows as offline and the server connects it again by itself.
+- **An oscilloscope or a camera:** derive from `OscilloscopeBase<TOptions>` (`LabOrchestra.Sdk.Oscilloscopes`) or `CameraBase<TOptions>` (`LabOrchestra.Sdk.Imaging`) instead of `Device`. They bring the FFT, the display and image streams, recording, processing and the controls of the built-in widgets; your driver only opens the hardware and delivers samples or frames.
 - **Creating the project** needs the passphrase of the server: an MCP token is refused.
 
 The guide for AI assistants (`get_docs` topic `plugin`) has a complete example.
