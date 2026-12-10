@@ -156,10 +156,14 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 		{
 			var reference = _reference();
 			if (reference is null || reference.Length != _pixels) return;
+			// where the reference is nearly dark (outside the illuminated field) a contrast means nothing but noise divided by almost zero: it is shown as zero
+			var brightest = 0f;
+			for (var i = 0; i < _pixels; i++) if (reference[i] > brightest) brightest = reference[i];
+			var dark = Math.Max(1f, 0.02f * brightest);
 			for (var i = 0; i < _pixels; i++)
 			{
 				var r = reference[i];
-				var contrast = r > 0 ? acc[i] / (double)_n / r : 0;
+				var contrast = r > dark ? acc[i] / (double)_n / r : 0;
 				back[i] = (ushort)Math.Clamp(DifferenceOffset + Math.Round(contrast * ContrastScale), 0, 65535);
 			}
 		}

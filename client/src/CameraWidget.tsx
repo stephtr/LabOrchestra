@@ -2,38 +2,51 @@ import { useEffect, useRef, useState } from 'react';
 import { Field } from './compact';
 import { callAction, DeviceInfo } from './store';
 import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
-import { Button, Dialog, DialogBody, Input, Segmented, Select, StatusBadge } from './ui';
+import { Button, Dialog, DialogBody, Icon, Input, Select, StatusBadge } from './ui';
 
 type Region = { x: number; y: number; w: number; h: number };
-type Feature = { name: string; type: string; access: string; value: unknown; min?: number | null; max?: number | null; unit?: string | null; category?: string | null; description?: string | null; options?: string[] | null };
-const VIEWS = [['raw', 'Raw'], ['average', 'Average'], ['differential', 'Differential'], ['referenced', 'Referenced'], ['reference', 'Reference']] as const;
+type View = 'raw' | 'average' | 'differential' | 'referenced' | 'reference';
+type Feature = { name: string; type: string; access: string; value: unknown; min?: number | null; max?: number | null; increment?: number | null; unit?: string | null; category?: string | null; description?: string | null; choices?: string[] | null };
+/** The images the column offers, with what each one is. */
+const VIEWS: { value: View; label: string; title: string }[] = [
+	{ value: 'raw', label: 'Raw', title: 'The newest frame as the camera delivered it' },
+	{ value: 'average', label: 'Average', title: 'The mean of the newest frames' },
+	{ value: 'differential', label: 'Difference', title: 'The newest frames minus the ones before: what changes' },
+	{ value: 'referenced', label: 'Contrast', title: 'The difference divided by the reference image' },
+];
+/** Numbers in the levels and the readout: four significant digits, a point as the decimal mark, whatever the browser's language. */
+const short = (v: number) => (Number.isFinite(v) ? String(Number(v.toPrecision(4))) : '–');
 
-/** The picture of a camera: raw or processed (average, differential, referenced), zoomed by the wheel and moved by dragging (the server sends only the region and the
- *  resolution that is shown), with the levels, the reference and the camera's own features. */
+/** The picture of a camera: raw or processed (average, difference, contrast against a reference), zoomed by the wheel and moved by dragging (the server sends only the region
+ *  and the resolution that is shown). The column on the left has what is set on the camera and what the image is; the bar below the picture has the levels on the histogram. */
 export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 	const state = (info.state ?? {}) as Record<string, any>;
 	const processing = (state.processing ?? {}) as { mode?: string; frames?: number; normalize_power?: boolean; skipped?: number };
 	const ready = info.status === 'ready' || info.status === 'degraded';
+	const running = state.running === true;
 	const sensor = { w: Number(state.roi?.width ?? state.sensor_width ?? 0), h: Number(state.roi?.height ?? state.sensor_height ?? 0) };
 	const box = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
-	const readout = useRef<HTMLSpanElement>(null);
 	const histogram = useRef<HTMLCanvasElement>(null);
 	const axis = useRef<{ from: number; to: number } | null>(null);
+	const readout = useRef<HTMLSpanElement>(null);
+	const levelText = useRef<HTMLSpanElement>(null);
 	const shown = useRef<HTMLSpanElement>(null);
 	const stream = useRef<StreamSubscription | null>(null);
 	const last = useRef<StreamFrame | null>(null);
 	const count = useRef({ n: 0, at: performance.now() });
-	const [view, setView] = useState<(typeof VIEWS)[number][0]>('raw');
+	const [view, setView] = useState<View>('raw');
 	const [region, setRegion] = useState<Region | null>(null);
 	const [auto, setAuto] = useState(true);
 	const [levels, setLevels] = useState<[number, number]>([0, 4095]);
 	const [marked, setMarked] = useState(true);
 	const [size, setSize] = useState({ w: 640, h: 480 });
 	const [error, setError] = useState<string | null>(null);
+	const [busy, setBusy] = useState(false);
 	const [features, setFeatures] = useState(false);
 	const call = (action: string, ...args: unknown[]) => callAction(id, action, args).then(() => setError(null), (e: Error) => setError(e.message));
 	const frameRegion = region ?? { x: 0, y: 0, w: sensor.w, h: sensor.h };
+	const processed = view === 'average' || view === 'differential' || view === 'referenced';
 
 	const params = () => ({
 		view,
@@ -53,6 +66,7 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 			const r = element.getBoundingClientRect();
 			const ratio = window.devicePixelRatio || 1;
 			setSize({ w: Math.max(16, Math.round(r.width * ratio)), h: Math.max(16, Math.round(r.height * ratio)) });
+			if (last.current) draw(canvas.current, box.current, last.current);
 		});
 		observer.observe(element);
 		return () => observer.disconnect();
@@ -64,10 +78,11 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 			last.current = frame;
 			draw(canvas.current, box.current, frame);
 			axis.current = drawHistogram(histogram.current, frame);
+			if (levelText.current) levelText.current.textContent = `${short(Number(frame.meta.low))} – ${short(Number(frame.meta.high))}`;
 			count.current.n++;
 			const now = performance.now();
 			if (now - count.current.at > 1000) {
-				if (shown.current) shown.current.textContent = `${((count.current.n * 1000) / (now - count.current.at)).toFixed(0)} shown`;
+				if (shown.current) shown.current.textContent = `${Math.round((count.current.n * 1000) / (now - count.current.at))}`;
 				count.current = { n: 0, at: now };
 			}
 		});
@@ -78,17 +93,34 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 	// a changed readout region of the camera changes the image's coordinates: show everything again
 	useEffect(() => setRegion(null), [state.roi?.width, state.roi?.height]);
 
+	/** Switches the image; a processed one switches the processing stage to it (a contrast first takes a reference if there is none). */
+	async function choose(next: View) {
+		setView(next);
+		if (next === 'raw' || next === 'reference' || processing.mode === next) return;
+		setBusy(true);
+		try {
+			if (next === 'referenced' && !state.has_reference) await callAction(id, 'take_reference', [100]);
+			await callAction(id, 'set_processing', [next, processing.frames ?? 20, processing.normalize_power ?? false]);
+			setError(null);
+		} catch (e) {
+			setError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setBusy(false);
+		}
+	}
+	const mode = processing.mode && processing.mode !== 'none' ? processing.mode : view;
+
 	function pixelAt(event: { clientX: number; clientY: number }) {
 		const el = canvas.current, frame = last.current;
 		if (!el || !frame) return null;
 		const rect = el.getBoundingClientRect();
 		const fx = (event.clientX - rect.left) / rect.width, fy = (event.clientY - rect.top) / rect.height;
-		const m = frame.meta, region = (m.region as number[]) ?? [0, 0, m.width, m.height];
+		const m = frame.meta, r = (m.region as number[]) ?? [0, 0, m.width, m.height];
 		const ix = Math.floor(fx * m.width), iy = Math.floor(fy * m.height);
 		if (ix < 0 || iy < 0 || ix >= m.width || iy >= m.height) return null;
 		const grey = frame.bytes[iy * m.width + ix] ?? 0;
 		const low = Number(m.low ?? 0), high = Number(m.high ?? 255);
-		return { x: Math.floor(region[0]! + (ix + 0.5) * (m.binning ?? 1)), y: Math.floor(region[1]! + (iy + 0.5) * (m.binning ?? 1)), value: low + (grey / 255) * (high - low), fx, fy };
+		return { x: Math.floor(r[0]! + (ix + 0.5) * (m.binning ?? 1)), y: Math.floor(r[1]! + (iy + 0.5) * (m.binning ?? 1)), value: low + (grey / 255) * (high - low), fx, fy };
 	}
 
 	function wheel(event: React.WheelEvent) {
@@ -101,7 +133,21 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		setRegion(w >= sensor.w && h >= sensor.h ? null : { x, y, w, h });
 	}
 
-	// choosing the levels on the histogram: the nearer of the two lines follows the pointer; a double click goes back to automatic levels
+	const drag = useRef<{ x: number; y: number; region: Region } | null>(null);
+	function move(event: React.PointerEvent) {
+		const p = pixelAt(event);
+		if (readout.current) {
+			readout.current.textContent = p ? `${p.x}, ${p.y}   ${short(p.value)}` : '';
+			readout.current.hidden = !p;
+		}
+		const d = drag.current, el = canvas.current;
+		if (!d || !el || !region) return;
+		const rect = el.getBoundingClientRect();
+		const dx = ((event.clientX - d.x) / rect.width) * d.region.w, dy = ((event.clientY - d.y) / rect.height) * d.region.h;
+		setRegion({ ...d.region, x: Math.round(Math.min(sensor.w - d.region.w, Math.max(0, d.region.x - dx))), y: Math.round(Math.min(sensor.h - d.region.h, Math.max(0, d.region.y - dy))) });
+	}
+
+	// choosing the levels on the histogram: the nearer of the two marks follows the pointer; a double click goes back to automatic levels
 	const histDrag = useRef<0 | 1 | null>(null);
 	const lineValue = (event: { clientX: number }) => {
 		const el = histogram.current, a = axis.current;
@@ -123,124 +169,183 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		setLevels([Number(next[0].toPrecision(6)), Number(next[1].toPrecision(6))]);
 	};
 
-	const drag = useRef<{ x: number; y: number; region: Region } | null>(null);
-	function move(event: React.PointerEvent) {
-		const p = pixelAt(event);
-		if (readout.current) readout.current.textContent = p ? `x ${p.x}  y ${p.y}  ≈ ${Number(p.value.toPrecision(5))}` : '';
-		const d = drag.current, el = canvas.current;
-		if (!d || !el) return;
-		const rect = el.getBoundingClientRect();
-		const dx = ((event.clientX - d.x) / rect.width) * d.region.w, dy = ((event.clientY - d.y) / rect.height) * d.region.h;
-		setRegion({ ...d.region, x: Math.round(Math.min(sensor.w - d.region.w, Math.max(0, d.region.x - dx))), y: Math.round(Math.min(sensor.h - d.region.h, Math.max(0, d.region.y - dy))) });
-	}
-
-	const running = state.running === true;
-	const referencing = view === 'referenced' || view === 'reference';
+	const zoom = region && sensor.w ? Math.round((sensor.w / region.w) * 100) / 100 : 1;
+	const columnButton = (active: boolean) => `flex h-9 w-full items-center rounded-lg px-3 text-left text-sm transition-colors disabled:opacity-40 ${active ? 'bg-panel font-medium text-ink shadow-sm ring-1 ring-line' : 'bg-raised text-muted hover:bg-hover hover:text-ink'}`;
 	return (
-		<div data-testid={`camera-${id}`} className="flex h-full min-h-64 flex-col gap-2 p-2">
-			<div className="flex flex-wrap items-center gap-2">
-				<Button variant={running ? 'default' : 'primary'} data-testid="camera-start" disabled={!ready} onClick={() => void call(running ? 'stop' : 'start')}>{running ? 'Stop' : 'Start'}</Button>
-				<label className="flex items-center gap-1 text-xs text-muted">Exposure
-					<Field testId="camera-exposure" label="Exposure in milliseconds" suffix="ms" value={state.exposure} format={(v) => String(Number(v.toPrecision(4)))} parse={parseFloat} onCommit={(v) => void call('set_exposure', v)} />
-				</label>
-				<Segmented label="Image" value={view} onChange={(v) => { setView(v); if (v !== 'raw' && v !== 'reference' && processing.mode !== v) void call('set_processing', v, processing.frames ?? 20, processing.normalize_power ?? false); }} options={VIEWS.filter(([v]) => v !== 'reference' || state.has_reference).map(([value, label]) => ({ value, label }))} />
-				{view !== 'raw' && view !== 'reference' && (
-					<>
-						<label className="flex items-center gap-1 text-xs text-muted">Frames
-							<Field testId="camera-frames" label="Frames of the average or of each half of the difference" value={processing.frames} format={String} parse={(t) => Math.round(parseFloat(t))} onCommit={(v) => void call('set_processing', processing.mode === 'none' ? view : processing.mode, v, processing.normalize_power ?? false)} className="w-16 rounded-md" />
+		<section data-testid={`camera-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
+			{/* the column: what is set on the camera, then what the picture shows */}
+			<div className="flex w-40 flex-none flex-col gap-2 overflow-y-auto">
+				<Button data-testid="camera-start" variant={running ? 'default' : 'primary'} icon={running ? 'stop' : 'play'} className="!h-10 w-full flex-none !rounded-lg" disabled={!ready} onClick={() => void call(running ? 'stop' : 'start')}>
+					{running ? 'Stop' : 'Start'}
+				</Button>
+				<div className="flex flex-none flex-col gap-1.5 rounded-lg bg-raised p-2">
+					<Label text="Exposure">
+						<Field testId="camera-exposure" label="Exposure in milliseconds" suffix="ms" value={state.exposure} format={short} parse={parseFloat} onCommit={(v) => void call('set_exposure', v)} className="w-full rounded-md" />
+					</Label>
+					{state.can_set_frame_rate === true && (
+						<Label text="Frame rate">
+							<Field testId="camera-frame-rate" label="Frame rate in hertz" suffix="Hz" value={state.frame_rate} format={(v) => short(v)} parse={parseFloat} onCommit={(v) => void call('set_frame_rate', v)} className="w-full rounded-md" />
+						</Label>
+					)}
+				</div>
+				<div role="group" aria-label="Image" className="flex flex-none flex-col gap-1">
+					{VIEWS.map((v) => (
+						<button key={v.value} type="button" data-testid={`camera-view-${v.value}`} aria-pressed={view === v.value} title={v.title} disabled={!ready || busy} className={columnButton(view === v.value)} onClick={() => void choose(v.value)}>
+							{v.label}
+						</button>
+					))}
+				</div>
+				{processed && (
+					<div className="flex flex-none flex-col gap-1.5 rounded-lg bg-raised p-2">
+						<Label text={view === 'average' ? 'Frames' : 'Frames per half'}>
+							<Field testId="camera-frames" label="Frames of the average, or of each half of the difference" value={processing.frames} format={String} parse={(t) => Math.round(parseFloat(t))} onCommit={(v) => void call('set_processing', mode, v, processing.normalize_power ?? false)} className="w-full rounded-md" />
+						</Label>
+						<label className="flex items-center gap-2 text-xs text-muted" title="Scales every frame to the brightness of the first, so that a flickering light source does not show as a change">
+							<input type="checkbox" checked={processing.normalize_power ?? false} onChange={(e) => void call('set_processing', mode, processing.frames ?? 20, e.target.checked)} />
+							Normalise power
 						</label>
-						<label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={processing.normalize_power ?? false} onChange={(e) => void call('set_processing', processing.mode === 'none' ? view : processing.mode, processing.frames ?? 20, e.target.checked)} />Normalise power</label>
-					</>
+						{view === 'referenced' && (
+							<div className="flex gap-1">
+								<Button data-testid="camera-take-reference" className="!h-7 flex-1 !px-2 text-xs" disabled={!running || busy} title="Makes the reference image of the next 100 frames" onClick={() => { setBusy(true); void call('take_reference', 100).finally(() => setBusy(false)); }}>New reference</Button>
+								<Button className="!h-7 !px-2 text-xs" disabled={!state.has_reference} title="Shows the reference image" aria-pressed={false} onClick={() => setView('reference')}>Show</Button>
+							</div>
+						)}
+						{(processing.skipped ?? 0) > 0 && <span className="text-xs text-warn" title="The processing could not keep up with the frames">skips {processing.skipped} %</span>}
+					</div>
 				)}
-				{referencing || view === 'differential' ? (
-					<>
-						<Button data-testid="camera-take-reference" disabled={!running} title="Makes the reference image of the next 100 frames" onClick={() => void call('take_reference', 100)}>Take reference</Button>
-						{state.has_reference === true && <Button onClick={() => void call('clear_reference')}>Clear</Button>}
-					</>
-				) : null}
+				{view === 'reference' && (
+					<button type="button" className={columnButton(true)} onClick={() => setView('referenced')}><Icon name="chevron-left" size={14} className="mr-1" />Reference image</button>
+				)}
 				<span className="flex-1" />
-				<label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />Auto levels</label>
-				{!auto && (
-					<span className="flex items-center gap-1">
-						<Input aria-label="Black level" className="!w-20" type="number" value={levels[0]} onChange={(e) => setLevels([Number(e.target.value), levels[1]])} />
-						<Input aria-label="White level" className="!w-20" type="number" value={levels[1]} onChange={(e) => setLevels([levels[0], Number(e.target.value)])} />
+				<Button variant="ghost" data-testid="camera-features" icon="settings" className="w-full flex-none justify-start" disabled={!ready} onClick={() => setFeatures(true)}>All features…</Button>
+			</div>
+
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
+				<div className="flex min-h-8 flex-none flex-wrap items-center gap-x-3 gap-y-1 pr-8 text-xs tabular-nums text-muted">{/* (room for the widget's settings button in the corner) */}
+					<StatusBadge status={info.status} hidden={ready} />
+					{running ? (
+						<>
+							<span title="Frames per second from the camera, and drawn here"><span className="text-ink">{short(Number(state.frame_rate ?? 0))}</span> fps · <span ref={shown}>0</span> shown</span>
+							{state.frames_dropped > 0 && <span className="text-warn" title="Frames lost because the buffer was full">{state.frames_dropped} dropped</span>}
+							{state.buffer_usage > 0.5 && <span className={state.buffer_usage > 0.8 ? 'text-warn' : ''} title="How full the camera's buffer is">buffer {Math.round(state.buffer_usage * 100)} %</span>}
+						</>
+					) : ready && <span>stopped</span>}
+					{state.recording === true && (
+						<span className="inline-flex items-center gap-1 text-bad"><Icon name="record" size={10} />{state.recording_frames} frames · {state.recording_rate} MB/s{state.recording_dropped > 0 ? ` · ${state.recording_dropped} lost!` : ''}</span>
+					)}
+					<span className="flex-1" />
+					{region && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole picture (or double click it)" onClick={() => setRegion(null)}>{zoom}× · Reset zoom</Button>}
+				</div>
+
+				<div ref={box} className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-black">
+					<canvas
+						ref={canvas}
+						data-testid="camera-canvas"
+						className={`absolute inset-0 m-auto ${region ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
+						style={{ imageRendering: 'pixelated' }}
+						onWheel={wheel}
+						onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, region: frameRegion }; (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
+						onPointerUp={() => { drag.current = null; }}
+						onPointerMove={move}
+						onPointerLeave={() => { if (readout.current) readout.current.hidden = true; }}
+						onDoubleClick={() => setRegion(null)}
+					/>
+					<span ref={readout} data-testid="camera-readout" hidden className="pointer-events-none absolute left-2 top-2 whitespace-pre rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white" />
+					{ready && !running && (
+						<span className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+							<span className="rounded-full border border-line bg-panel/80 px-3 py-1 text-sm text-muted shadow-sm">Stopped · press Start</span>
+						</span>
+					)}
+					{!ready && <div className="absolute inset-0 grid place-items-center text-sm text-white/70">The camera is {info.status}</div>}
+				</div>
+
+				{/* the levels: on the histogram of the picture, with the grey ramp they give below it */}
+				<div className="flex h-12 flex-none items-center gap-2">
+					<button type="button" data-testid="camera-auto-levels" aria-pressed={auto} title={auto ? 'The levels follow the picture. Drag a mark on the histogram to set them yourself' : 'Let the levels follow the picture again'}
+						className={`h-full w-12 flex-none rounded-lg text-xs font-medium transition-colors ${auto ? 'bg-accent/15 text-accent' : 'bg-raised text-muted hover:bg-hover hover:text-ink'}`}
+						onClick={() => setAuto(!auto)}>
+						Auto
+					</button>
+					<canvas
+						ref={histogram}
+						data-testid="camera-histogram"
+						className="h-full min-w-0 flex-1 cursor-ew-resize rounded-lg bg-raised text-faint"
+						title="The values in the picture. Drag the dark or the light mark to set the levels; double click for automatic levels"
+						onPointerDown={(e) => { histDrag.current = nearest(e); setLevel(histDrag.current, e); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
+						onPointerMove={(e) => { if (histDrag.current !== null) setLevel(histDrag.current, e); }}
+						onPointerUp={() => { histDrag.current = null; }}
+						onDoubleClick={() => setAuto(true)}
+					/>
+					<span className="flex w-24 flex-none flex-col items-end gap-0.5 text-xs tabular-nums">
+						<span ref={levelText} data-testid="camera-levels" className="text-ink" title="Black and white" />
+						{view === 'raw' && (
+							<label className="flex items-center gap-1 text-faint" title="Pixels at the largest value the camera can give are shown in red">
+								<input type="checkbox" checked={marked} onChange={(e) => setMarked(e.target.checked)} />
+								<span className={marked ? 'text-bad' : ''}>saturated</span>
+							</label>
+						)}
 					</span>
-				)}
-				{view === 'raw' && <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={marked} onChange={(e) => setMarked(e.target.checked)} />Mark saturated</label>}
-				{region && <Button onClick={() => setRegion(null)}>Reset zoom</Button>}
-				<Button data-testid="camera-features" onClick={() => setFeatures(true)}>All features</Button>
-			</div>
-			<canvas
-				ref={histogram}
-				data-testid="camera-histogram"
-				height={56}
-				width={1024}
-				className="h-14 w-full flex-none cursor-ew-resize rounded-md bg-plot"
-				title="The values in the picture. Drag the black and the white line to set the levels"
-				onPointerDown={(e) => { histDrag.current = nearest(e); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
-				onPointerMove={(e) => { if (histDrag.current !== null) setLevel(histDrag.current, e); }}
-				onPointerUp={() => { histDrag.current = null; }}
-				onDoubleClick={() => setAuto(true)}
-			/>
-			<div ref={box} className="relative min-h-0 flex-1 overflow-hidden rounded-md bg-plot">
-				<canvas
-					ref={canvas}
-					data-testid="camera-canvas"
-					className="absolute inset-0 m-auto cursor-crosshair"
-					style={{ imageRendering: 'pixelated' }}
-					onWheel={wheel}
-					onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, region: frameRegion }; (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
-					onPointerUp={() => { drag.current = null; }}
-					onPointerMove={move}
-					onPointerLeave={() => { if (readout.current) readout.current.textContent = ''; }}
-					onDoubleClick={() => setRegion(null)}
-				/>
-				{!ready && <div className="absolute inset-0 grid place-items-center text-sm text-muted">The camera is {info.status}</div>}
-			</div>
-			<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-muted">
-				<StatusBadge status={running ? 'running' : 'stopped'} />
-				<span>{Number(state.frame_rate ?? 0).toFixed(state.frame_rate >= 100 ? 0 : 1)} fps acquired</span>
-				<span ref={shown}>0 shown</span>
-				<span className={state.frames_dropped > 0 ? 'text-warn' : ''}>{state.frames_dropped ?? 0} dropped</span>
-				<span title="How full the camera's buffer is" className={state.buffer_usage > 0.8 ? 'text-warn' : ''}>buffer {Math.round((state.buffer_usage ?? 0) * 100)} %</span>
-				{state.recording === true && <span className={state.recording_dropped > 0 ? 'text-bad' : 'text-bad'}>● {state.recording_frames} frames, {state.recording_rate} MB/s{state.recording_dropped > 0 ? `, ${state.recording_dropped} lost` : ''}</span>}
-				{processing.mode && processing.mode !== 'none' && (processing.skipped ?? 0) > 0 && <span className="text-warn" title="The processing could not keep up with the frames">processing skips {processing.skipped} %</span>}
-				<span className="flex-1" />
-				<span ref={readout} data-testid="camera-readout" />
-				{error && <span className="text-bad" title={error}>{error.slice(0, 80)}</span>}
+				</div>
+				{error && <p role="alert" className="flex-none text-sm text-bad">{error}</p>}
 			</div>
 			{features && <FeaturesDialog id={id} onClose={() => setFeatures(false)} />}
-		</div>
+		</section>
 	);
 }
 
-/** The distribution of the values of the picture (log height, so that a few bright pixels do not flatten it) with the two level lines; returns the values the axis spans. */
+const Label = ({ text, children }: { text: string; children: React.ReactNode }) => (
+	<label className="flex flex-col gap-0.5 text-xs text-muted">{text}{children}</label>
+);
+
+/** The distribution of the values (log height, so that a few bright pixels do not flatten it) over the fixed range of the camera, the grey ramp that the levels give,
+ *  and the two marks (dark: black, light: white). Returns the values the axis spans. */
 function drawHistogram(el: HTMLCanvasElement | null, frame: StreamFrame): { from: number; to: number } | null {
 	const bins = frame.meta.histogram as number[] | undefined;
 	if (!el || !bins) return null;
+	const ratio = window.devicePixelRatio || 1;
+	const width = Math.max(1, Math.round(el.clientWidth * ratio)), height = Math.max(1, Math.round(el.clientHeight * ratio));
+	if (el.width !== width || el.height !== height) { el.width = width; el.height = height; }
 	const context = el.getContext('2d');
 	if (!context) return null;
-	const low = Number(frame.meta.low ?? frame.meta.histogram_min), high = Number(frame.meta.high ?? frame.meta.histogram_max);
-	const hmin = Number(frame.meta.histogram_min), hmax = Number(frame.meta.histogram_max);
-	const from = hmin, to = hmax, span = to - from || 1; // fixed: the whole range, so that the picture does not move
-	const style = getComputedStyle(el);
-	const { width, height } = el;
+	const from = Number(frame.meta.histogram_min), to = Number(frame.meta.histogram_max), span = to - from || 1;
+	const low = Number(frame.meta.low ?? from), high = Number(frame.meta.high ?? to);
+	const xOf = (v: number) => Math.min(width, Math.max(0, ((v - from) / span) * width));
+	const ramp = 6 * ratio, handle = 8 * ratio, plot = height - ramp - 2 * ratio;
 	context.clearRect(0, 0, width, height);
+	// the bars, a little brighter between the levels (what is shown in grey)
 	const peak = Math.log1p(Math.max(...bins, 1));
-	context.fillStyle = style.color || '#888';
-	context.globalAlpha = 0.55;
-	const x0 = 0, bar = width / bins.length;
+	const colour = getComputedStyle(el).color || '#888';
+	const bar = width / bins.length;
 	bins.forEach((count, i) => {
-		const h = (Math.log1p(count) / peak) * (height - 4);
-		context.fillRect(x0 + i * bar, height - h, Math.ceil(bar), h);
+		if (!count) return;
+		const h = Math.max(ratio, (Math.log1p(count) / peak) * (plot - 3 * ratio));
+		const centre = from + ((i + 0.5) / bins.length) * span;
+		context.globalAlpha = centre >= low && centre <= high ? 0.9 : 0.4;
+		context.fillStyle = colour;
+		context.fillRect(i * bar, plot - h, Math.ceil(bar), h);
 	});
 	context.globalAlpha = 1;
-	for (const [value, colour] of [[low, '#9ca3af'], [high, '#f3f4f6']] as const) {
-		const x = Math.min(width - 2, Math.max(1, ((value - from) / span) * width));
-		context.fillStyle = colour;
-		context.fillRect(Math.round(x) - 1, 0, 3, height);
-		context.strokeStyle = '#0006';
-		context.strokeRect(Math.round(x) - 1.5, 0.5, 4, height - 1);
+	// the ramp: black up to the black level, the grey ramp, white beyond
+	const gradient = context.createLinearGradient(xOf(low), 0, Math.max(xOf(low) + 1, xOf(high)), 0);
+	gradient.addColorStop(0, '#000');
+	gradient.addColorStop(1, '#fff');
+	context.fillStyle = gradient;
+	context.fillRect(0, height - ramp, width, ramp);
+	// the marks: a line over the bars, and a handle on the ramp that can be taken (dark: black, light: white)
+	for (const [value, fill] of [[low, '#111'], [high, '#f5f5f5']] as const) {
+		const x = Math.min(width - 6 * ratio, Math.max(6 * ratio, Math.round(xOf(value))));
+		context.fillStyle = '#8888';
+		context.fillRect(x - ratio, 0, 2 * ratio, plot);
+		context.beginPath();
+		context.moveTo(x, height - handle - 2 * ratio);
+		context.lineTo(x + 5.5 * ratio, height - ratio);
+		context.lineTo(x - 5.5 * ratio, height - ratio);
+		context.closePath();
+		context.fillStyle = fill;
+		context.fill();
+		context.lineWidth = 1.5 * ratio;
+		context.strokeStyle = '#888';
+		context.stroke();
 	}
 	return { from, to };
 }
@@ -310,8 +415,8 @@ function FeatureValue({ feature, onSet }: { feature: Feature; onSet: (value: unk
 	const writable = feature.access.includes('w');
 	if (feature.type === 'command') return <Button disabled={!writable} onClick={() => onSet(true)}>Run</Button>;
 	if (feature.type === 'bool') return <input type="checkbox" disabled={!writable} checked={feature.value === true} onChange={(e) => onSet(e.target.checked)} />;
-	if (feature.type === 'enum' && feature.options) {
-		return <Select disabled={!writable} value={String(feature.value)} onChange={(e) => onSet(e.target.value)}>{feature.options.map((o) => <option key={o}>{o}</option>)}</Select>;
+	if (feature.type === 'enum' && feature.choices) {
+		return <Select disabled={!writable} value={String(feature.value)} onChange={(e) => onSet(e.target.value)}>{feature.choices.map((o) => <option key={o}>{o}</option>)}</Select>;
 	}
 	const numeric = feature.type === 'int' || feature.type === 'float';
 	const commit = () => {
