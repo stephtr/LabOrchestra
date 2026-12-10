@@ -15,6 +15,10 @@ def cam_server(tmp_path_factory):
     build_server()
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
     devices = {"cam": {"driver": "simulated_camera", "config": {"width": 320, "height": 240, "bit_depth": 12, "frame_rate": 200, "seed": 7}},
+               "proc_avg": {"driver": "simulated_camera", "config": {"width": 64, "height": 48, "frame_rate": 100, "seed": 3}},
+               "proc_diff": {"driver": "simulated_camera", "config": {"width": 64, "height": 48, "frame_rate": 100, "seed": 4}},
+               "proc_norm": {"driver": "simulated_camera", "config": {"width": 64, "height": 48, "frame_rate": 100, "seed": 5}},
+               "huge": {"driver": "simulated_camera", "config": {"width": 4096, "height": 4096, "buffer_frames": 4}},
                "fast": {"driver": "simulated_camera", "config": {"width": 512, "height": 512, "bit_depth": 14, "frame_rate": 600, "max_frame_rate": 5000, "buffer_frames": 60}}}
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
     url = f"http://127.0.0.1:{free_port()}"
@@ -177,3 +181,82 @@ def test_after_a_crash_the_frame_files_are_repaired(tmp_path):
         second.terminate()
         second.wait(20)
         log2.close()
+
+
+def window_result(name, mode, n, normalize, cam_server):
+    """Runs a camera from its first frame with a recording and the processing stage, and returns the stage's image, the frame it
+    ends with and every frame that was recorded."""
+    with laborchestra.connect(cam_server[0], PASSPHRASE) as lab:
+        device = getattr(lab, name)
+        device.wait_ready(30)
+        lab.start_recording(name)
+        device.set_processing(mode, n, normalize)
+        device.start()
+        wait_for(lambda: device.state["frames_acquired"] > 4 * n + 10, 20)
+        time.sleep(0.3)
+        with lab.stream(name, "image", {"view": mode, "depth": 16}) as frames:
+            frame = next_frame(frames, lambda f: f.meta["view"] == mode)
+        device.stop()
+        lab.stop_recording()
+        wait_for(lambda: not device.state["recording"], 10)
+        state = device.state
+    rec = laborchestra.load_recording(cam_server[1] / "recordings" / name)
+    return frame, state, rec.frames(name).astype(np.int64)
+
+
+def normalised(frames, factor_from_first=True):
+    sums = frames.sum(axis=(1, 2))
+    factors = ((sums[0] << 14) + sums // 2) // sums
+    return np.minimum(65535, (frames * factors[:, None, None] + 8192) >> 14)
+
+
+def test_the_average_is_exactly_the_mean_of_the_newest_frames(cam_server):
+    n = 5
+    frame, state, frames = window_result("proc_avg", "average", n, False, cam_server)
+    assert state["processing"]["skipped"] == 0 and state["frames_dropped"] == 0
+    s = frame.meta["sequence"]
+    expected = (frames[s - n:s].sum(axis=0) + n // 2) // n
+    got = np.frombuffer(frame.data, dtype="<u2").reshape(48, 64)
+    assert (got == expected).all()
+
+
+@pytest.mark.parametrize("name, normalize", [("proc_diff", False), ("proc_norm", True)])
+def test_the_differential_image_is_exact(cam_server, name, normalize):
+    n = 4
+    frame, state, frames = window_result(name, "differential", n, normalize, cam_server)
+    assert state["processing"]["skipped"] == 0 and state["frames_dropped"] == 0
+    s = frame.meta["sequence"]
+    used = normalised(frames) if normalize else frames
+    acc = used[s - n:s].sum(axis=0) - used[s - 2 * n:s - n].sum(axis=0)
+    expected = np.clip(32768 + np.floor_divide(acc * 16 + n // 2, n), 0, 65535)
+    got = np.frombuffer(frame.data, dtype="<u2").reshape(48, 64)
+    assert (got == expected).all()
+    assert frame.meta["offset"] == 32768 and frame.meta["scale"] == 16
+
+
+def test_a_reference_and_the_contrast_against_it(lab):
+    lab.cam.set_exposure(10.0)
+    lab.cam.start()
+    with pytest.raises(laborchestra.RemoteError):
+        lab.cam.set_processing("referenced", 5)  # no reference yet
+    lab.cam.take_reference(20)
+    assert lab.cam.state["has_reference"]
+    with lab.stream("cam", "image", {"view": "reference", "depth": 16}) as frames:
+        reference = np.frombuffer(next_frame(frames).data, dtype="<u2")
+    assert 100 < reference.mean() < 4095
+    lab.cam.set_processing("referenced", 5)
+    with lab.stream("cam", "image", {"view": "referenced", "depth": 16}) as frames:
+        contrast = np.frombuffer(next_frame(frames, lambda f: f.meta["view"] == "referenced").data, dtype="<u2").astype(float)
+    assert abs(np.median(contrast) - 32768) < 400  # the scene hardly changes: the contrast is about zero (16384 steps are 1.0)
+    lab.cam.clear_reference()
+    assert not lab.cam.state["has_reference"] and lab.cam.state["processing"]["mode"] == "differential"
+    with pytest.raises(laborchestra.RemoteError):
+        lab.cam.set_processing("differential", 100000)  # more than 32768 frames
+
+
+def test_a_window_that_does_not_fit_is_refused_with_the_numbers(cam_server):
+    with laborchestra.connect(cam_server[0], PASSPHRASE) as lab:
+        lab.huge.wait_ready(30)
+        with pytest.raises(laborchestra.RemoteError, match=r"32768 frames of 4096 x 4096 pixels needs [\d]+ MB; at most [\d]+ MB"):
+            lab.huge.set_processing("average", 32768)  # about a terabyte
+        assert lab.huge.state["processing"]["mode"] == "none"

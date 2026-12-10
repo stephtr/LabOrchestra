@@ -83,6 +83,9 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 	private volatile Exception? _acquisitionFault;
 	private CameraInfo _info = null!;
 	private long _tickAcquired;
+	private FrameProcessor? _processor;
+	private volatile float[]? _reference;
+	private ReferenceCollector? _collector;
 	private FrameRecorder? _recorder;
 	private readonly Stopwatch _recordClock = new();
 	private double _recordShift;
@@ -182,6 +185,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		var rateRounded = Math.Round(_frameRate, _frameRate < 100 ? 1 : 0);
 		var usageRounded = Math.Round(usage, 2);
 		TickConsumers();
+		if (_processor is { } processor) { var skipped = Math.Round(processor.SkippedPercent, 1); Update(s => s.Processing.Skipped = skipped); }
 		Update(s => (s.FrameRate, s.FramesAcquired, s.FramesDropped, s.BufferUsage) = (rateRounded, acquired, dropped, usageRounded));
 	}
 
@@ -279,6 +283,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		_pool = pool;
 		_acquisitionFault = null;
 		_clock.Restart();
+		RebuildProcessor(roi);
 		var sink = new FrameSink(roi.Width, roi.Height, _info.BitDepth, pool.Rent, Dispatch, n => Interlocked.Add(ref _dropped, n), Elapsed);
 		var cancel = _acquisition = new CancellationTokenSource();
 		_acquiring = Task.Run(async () =>
@@ -311,6 +316,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		_acquiring = null;
 		_acquisition.Dispose();
 		_acquisition = null;
+		RemoveProcessor();
 		_pool?.Dispose(); // frames that the display or a recording still holds are freed with their last release
 		_pool = null;
 		Update(s => (s.Running, s.FrameRate) = (false, 0));
@@ -354,6 +360,103 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		await Task.Run(recorder.Dispose); // writes what is queued
 		if (dropped > 0) Log.LogWarning("The recording lost {Frames} frames: the disk could not keep up", dropped);
 		Update(s => (s.Recording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate) = (false, recorder.Written, dropped, 0));
+	}
+
+	// --- processing and the reference -------------------------------------------------------------------------------------
+
+	private static long MemoryLimit => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 2;
+
+	private void RemoveProcessor()
+	{
+		if (_processor is not { } old) return;
+		_processor = null;
+		RemoveConsumer(old);
+		old.Dispose();
+	}
+
+	private void RebuildProcessor(Roi roi)
+	{
+		RemoveProcessor();
+		var p = Read(s => (s.Processing.Mode, s.Processing.Frames, s.Processing.NormalizePower));
+		if (p.Mode == "none") return;
+		var needed = FrameProcessor.MemoryNeeded(p.Mode, p.Frames, roi.Width, roi.Height);
+		if (needed > MemoryLimit)
+		{
+			Log.LogWarning("The processing stage needs {Needed:F0} MB at this size, more than the {Limit:F0} MB it may use: it is off", needed / 1048576.0, MemoryLimit / 1048576.0);
+			Update(s => s.Processing.Mode = "none");
+			return;
+		}
+		var processor = new FrameProcessor(p.Mode, p.Frames, p.NormalizePower, roi.Width, roi.Height, () => _reference);
+		_processor = processor;
+		AddConsumer(processor);
+	}
+
+	/// <summary>Sets what the processing stage makes of the frames besides the raw image: <c>none</c>, <c>average</c> of the newest <paramref name="frames"/>, <c>differential</c>
+	/// (the newest <paramref name="frames"/> minus the <paramref name="frames"/> before, as in interferometric scattering microscopy) or <c>referenced</c> (the differential
+	/// image divided by the reference image). With <paramref name="normalizePower"/> each frame is first scaled to the brightness of the first one. The window is the
+	/// stage's own memory; a window that does not fit is refused.</summary>
+	[Action]
+	public async Task SetProcessing(string mode, int frames = 20, bool normalizePower = false)
+	{
+		if (mode is not ("none" or "average" or "differential" or "referenced")) throw new ArgumentException("The mode must be none, average, differential or referenced");
+		if (frames is < 1 or > 32768) throw new ArgumentException("The number of frames must be between 1 and 32768");
+		if (mode == "referenced" && _reference is null) throw new InvalidOperationException("There is no reference yet: take one first (take_reference)");
+		await _gate.WaitAsync();
+		try
+		{
+			var roi = CurrentRoi;
+			var needed = mode == "none" ? 0 : FrameProcessor.MemoryNeeded(mode, frames, roi.Width, roi.Height);
+			if (needed > MemoryLimit)
+				throw new ArgumentException($"A window of {(mode is "differential" or "referenced" ? 2 * frames : frames)} frames of {roi.Width} x {roi.Height} pixels needs {needed / 1048576.0:F0} MB; at most {MemoryLimit / 1048576.0:F0} MB may be used. Use fewer frames or a smaller region.");
+			Update(s => (s.Processing.Mode, s.Processing.Frames, s.Processing.NormalizePower, s.Processing.Skipped) = (mode, frames, normalizePower, 0));
+			if (_acquiring is not null) RebuildProcessor(roi);
+		}
+		finally { _gate.Release(); }
+	}
+
+	/// <summary>Takes <paramref name="frames"/> frames and makes the reference image of them (median per pixel, outliers left out); the camera must be running.</summary>
+	[Action]
+	public async Task TakeReference(int frames = 100, CancellationToken cancel = default)
+	{
+		if (frames is < 3 or > 5000) throw new ArgumentException("The number of frames must be between 3 and 5000");
+		ReferenceCollector collector;
+		await _gate.WaitAsync(cancel);
+		try
+		{
+			if (_acquiring is null) throw new InvalidOperationException("The camera is not running");
+			if (_collector is not null) throw new InvalidOperationException("A reference is being taken already");
+			var roi = CurrentRoi;
+			var needed = (long)frames * roi.Width * roi.Height * 2;
+			if (needed > MemoryLimit) throw new ArgumentException($"{frames} frames of {roi.Width} x {roi.Height} pixels need {needed / 1048576.0:F0} MB; at most {MemoryLimit / 1048576.0:F0} MB may be used. Use fewer frames or a smaller region.");
+			collector = _collector = new ReferenceCollector(frames, roi.Width, roi.Height);
+			AddConsumer(collector);
+		}
+		finally { _gate.Release(); }
+		try
+		{
+			var rate = Math.Max(1, _frameRate);
+			await collector.Done.WaitAsync(TimeSpan.FromSeconds(frames / rate * 2 + 10), cancel);
+			var reference = await Task.Run(collector.Compute, cancel);
+			_reference = reference;
+			Update(s => s.HasReference = true);
+		}
+		catch (TimeoutException) { throw new TimeoutException("The camera did not deliver the frames of the reference in time"); }
+		finally
+		{
+			RemoveConsumer(collector);
+			_collector = null;
+			collector.Dispose();
+		}
+	}
+
+	/// <summary>Forgets the reference; the <c>referenced</c> mode then becomes <c>differential</c>.</summary>
+	[Action]
+	public async Task ClearReference()
+	{
+		_reference = null;
+		Update(s => s.HasReference = false);
+		if (Read(s => s.Processing.Mode) == "referenced")
+			await SetProcessing("differential", Read(s => s.Processing.Frames), Read(s => s.Processing.NormalizePower));
 	}
 
 	// --- settings ---------------------------------------------------------------------------------------------------------
@@ -422,18 +525,78 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 
 	// --- the image stream -----------------------------------------------------------------------------------------------------
 
+	private StreamFrame? RenderProcessed(FrameProcessor processor, ImageRequest request, long after, ref double span, ref long spanAt)
+	{
+		var (offset, scale) = processor.Units;
+		// automatic levels of a difference: symmetric around zero, following the largest value over about half a second so that the picture does not flicker
+		double s = span;
+		long at = spanAt;
+		var result = processor.WithOutput(after, (pointer, sequence) =>
+		{
+			var req = request;
+			unsafe
+			{
+				if (request.Levels is null && request.Depth != 16 && scale != 1)
+				{
+					var (min, max) = ImageRenderer.Range((ushort*)pointer, processor.Width, processor.Height, request, offset, scale);
+					var now = Stopwatch.GetTimestamp();
+					var target = Math.Max(Math.Max(Math.Abs(min), Math.Abs(max)), 1.0 / scale);
+					var dt = at == 0 ? 1 : Stopwatch.GetElapsedTime(at, now).TotalSeconds;
+					s = s <= 0 ? target : s + (target - s) * Math.Min(1, dt / 0.5);
+					at = now;
+					req = request.WithLevels(-s, s);
+				}
+				var image = ImageRenderer.Render((ushort*)pointer, processor.Width, processor.Height, 16, req, offset, scale);
+				image.Meta["sequence"] = sequence;
+				image.Meta["fps"] = _frameRate;
+				image.Meta["running"] = IsRunning;
+				image.Meta["frames"] = Read(st => st.Processing.Frames);
+				return new StreamFrame(sequence, image.Meta, image.Data);
+			}
+		});
+		span = s;
+		spanAt = at;
+		return result;
+	}
+
+	private StreamFrame? RenderReference(ImageRequest request, long after)
+	{
+		var reference = _reference;
+		if (reference is null) return null;
+		var roi = CurrentRoi;
+		if (reference.Length != roi.Width * roi.Height) return null;
+		var pixels = new ushort[reference.Length];
+		for (var i = 0; i < pixels.Length; i++) pixels[i] = (ushort)Math.Clamp((int)Math.Round(reference[i]), 0, 65535);
+		unsafe
+		{
+			fixed (ushort* p = pixels)
+			{
+				var image = ImageRenderer.Render(p, roi.Width, roi.Height, _info.BitDepth, request);
+				image.Meta["sequence"] = long.MaxValue / 2;
+				return new StreamFrame(long.MaxValue / 2, image.Meta, image.Data);
+			}
+		}
+	}
+
 	private sealed class ImageSource(CameraBase<TOptions> camera) : IStreamSource
 	{
 		public long LatestSequence => camera.LatestSequence;
 
+		private double _span;
+		private long _spanAt;
+
 		public StreamFrame? Render(IReadOnlyDictionary<string, object?> parameters, long afterSequence)
 		{
+			var wanted = ImageRequest.From(parameters);
+			if (wanted.View == "reference") return camera.RenderReference(wanted, afterSequence);
+			if (wanted.View is "average" or "differential" or "referenced" && camera._processor is { } processor && processor.Mode == wanted.View)
+				return camera.RenderProcessed(processor, wanted, afterSequence, ref _span, ref _spanAt);
 			var frame = camera.LatestFrame();
 			if (frame is null) return null;
 			try
 			{
 				if (frame.Sequence <= afterSequence) return null;
-				var request = ImageRequest.From(parameters);
+				var request = wanted.View == "raw" ? wanted : wanted.WithView("raw");
 				RenderedImage image;
 				unsafe { image = ImageRenderer.Render(frame.Pointer, frame.Width, frame.Height, frame.BitDepth, request); }
 				image.Meta["sequence"] = frame.Sequence;

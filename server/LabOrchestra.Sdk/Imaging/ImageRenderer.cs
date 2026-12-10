@@ -18,6 +18,16 @@ public sealed class ImageRequest
 	public int Depth { get; init; } = 8;
 	public string View { get; init; } = "raw";
 
+	public ImageRequest WithView(string view) => new()
+	{
+		Region = Region, MaxWidth = MaxWidth, MaxHeight = MaxHeight, Levels = Levels, MarkSaturated = MarkSaturated, Depth = Depth, View = view,
+	};
+
+	public ImageRequest WithLevels(double low, double high) => new()
+	{
+		Region = Region, MaxWidth = MaxWidth, MaxHeight = MaxHeight, Levels = (low, high), MarkSaturated = MarkSaturated, Depth = Depth, View = View,
+	};
+
 	public static ImageRequest From(IReadOnlyDictionary<string, object?> p)
 	{
 		(int, int, int, int)? region = null;
@@ -58,16 +68,27 @@ public static unsafe class ImageRenderer
 	public const long MaxExactPixels = 1 << 20;
 
 	/// <summary>Renders <paramref name="pixels"/> (<paramref name="width"/> by <paramref name="height"/> values) as the request says.</summary>
-	public static RenderedImage Render(ushort* pixels, int width, int height, int bitDepth, ImageRequest request)
+	/// <param name="pixels">The values, row by row.</param>
+	/// <param name="width">The width of the values in pixels.</param>
+	/// <param name="height">The height of the values in pixels.</param>
+	/// <param name="bitDepth">The significant bits of a value (a value of all ones is saturated).</param>
+	/// <param name="request">What the client asked for.</param>
+	/// <param name="offset">For results of the processing stage (differences, contrasts), which can be negative: the stored value that means zero.</param>
+	/// <param name="scale">... and how many stored steps make one unit. The levels of the request, and the minimum, maximum and mean of the result, are in units
+	/// (stored value = offset + unit * scale). With a scale other than 1, or an offset, no pixel is marked as saturated, and automatic levels are symmetric around zero.</param>
+	public static RenderedImage Render(ushort* pixels, int width, int height, int bitDepth, ImageRequest request, double offset = 0, double scale = 1)
 	{
+		var derived = offset != 0 || scale != 1;
 		var (x0, y0, w, h) = Clip(request.Region, width, height);
-		var saturation = (1 << bitDepth) - 1;
+		var saturation = derived ? int.MaxValue : (1 << bitDepth) - 1;
 		var stats = Measure(pixels, width, x0, y0, w, h, saturation);
+		double Unit(double stored) => (stored - offset) / scale;
 		var meta = new Dictionary<string, object?>
 		{
-			["view"] = "raw", ["bit_depth"] = bitDepth, ["min"] = (int)stats.Min, ["max"] = (int)stats.Max, ["mean"] = stats.Mean,
-			["saturated"] = stats.Saturated, ["sensor_width"] = width, ["sensor_height"] = height,
+			["view"] = request.View, ["bit_depth"] = bitDepth, ["min"] = derived ? Unit(stats.Min) : (int)stats.Min, ["max"] = derived ? Unit(stats.Max) : (int)stats.Max,
+			["mean"] = Unit(stats.Mean), ["saturated"] = stats.Saturated, ["sensor_width"] = width, ["sensor_height"] = height,
 		};
+		if (derived) { meta["offset"] = offset; meta["scale"] = scale; }
 		if (request.Depth == 16)
 		{
 			if ((long)w * h > MaxExactPixels) h = (int)(MaxExactPixels / w);
@@ -80,9 +101,10 @@ public static unsafe class ImageRenderer
 		var bin = Math.Max(1, Math.Max((w + request.MaxWidth - 1) / request.MaxWidth, (h + request.MaxHeight - 1) / request.MaxHeight));
 		var ow = Math.Max(1, w / bin);
 		var oh = Math.Max(1, h / bin);
-		var (low, high) = request.Levels ?? (stats.Min, stats.Max);
-		if (!(high > low)) high = low + 1;
-		var lut = BuildTable(saturation, low, high, request.MarkSaturated);
+		var span = Math.Max(Math.Abs(Unit(stats.Min)), Math.Abs(Unit(stats.Max)));
+		var (low, high) = request.Levels ?? (derived ? (-span, span) : (stats.Min, stats.Max));
+		if (!(high > low)) high = low + (derived ? 1.0 / scale : 1);
+		var lut = BuildTable(saturation, offset + low * scale, offset + high * scale, request.MarkSaturated && !derived);
 		var data = new byte[ow * oh];
 		if (bin == 1)
 		{
@@ -114,6 +136,14 @@ public static unsafe class ImageRenderer
 		meta["width"] = ow; meta["height"] = oh; meta["region"] = new List<object?> { x0, y0, ow * bin, oh * bin }; meta["binning"] = bin;
 		meta["low"] = low; meta["high"] = high; meta["depth"] = 8;
 		return new RenderedImage(data, meta);
+	}
+
+	/// <summary>The smallest and largest value of a region in units (see <c>Render</c>), e.g. to smooth automatic levels over time.</summary>
+	public static (double Min, double Max) Range(ushort* pixels, int width, int height, ImageRequest request, double offset = 0, double scale = 1)
+	{
+		var (x0, y0, w, h) = Clip(request.Region, width, height);
+		var stats = Measure(pixels, width, x0, y0, w, h, int.MaxValue);
+		return ((stats.Min - offset) / scale, (stats.Max - offset) / scale);
 	}
 
 	public static (int X, int Y, int Width, int Height) Clip((int X, int Y, int Width, int Height)? region, int width, int height)
