@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TOPICS = sorted((ROOT / "docs" / "ai").glob("*.md"))
+NOTES = sorted((ROOT / "docs" / "ai" / "improvements").glob("*.md"))  # what each suggested improvement means (test_improvements.py)
 
 
 def blocks(text: str, lang: str):
@@ -12,14 +13,14 @@ def blocks(text: str, lang: str):
 
 
 def test_every_topic_has_a_description():
-    assert {p.stem for p in TOPICS} == {"overview", "device", "profiles", "service", "procedure", "widget", "script", "plugin"}
+    assert {p.stem for p in TOPICS} == {"overview", "device", "profiles", "service", "procedure", "widget", "script", "plugin", "improve"}
     for p in TOPICS:
         assert re.match(r"---\ndescription: .+\n---\n", p.read_text()), p
 
 
 def test_python_examples_parse_and_use_real_names():
     import laborchestra
-    for p in TOPICS:
+    for p in TOPICS + NOTES:
         for code in blocks(p.read_text(), "python"):
             tree = ast.parse(code)
             for node in ast.walk(tree):

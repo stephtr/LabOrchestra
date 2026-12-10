@@ -244,7 +244,7 @@ def test_the_guides_for_ai_assistants_come_by_get_docs_and_as_skills_in_the_work
     invoke(lab, "set_mcp_mode", "read_only")
     token = invoke(lab, "create_mcp_token", "docs", "read_only")["token"]
     listing = json.loads(call(url, token, "get_docs")[1])["topics"]
-    assert {t["topic"] for t in listing} == {"overview", "device", "profiles", "service", "procedure", "widget", "script", "plugin"}
+    assert {t["topic"] for t in listing} == {"overview", "device", "profiles", "service", "procedure", "widget", "script", "plugin", "improve"}
     result, text = call(url, token, "get_docs", topic="device")
     assert not result["isError"] and text.startswith("# Write a device") and "simulate" in text  # the text itself, not JSON
     result, text = call(url, token, "get_docs", topic="nonsense")

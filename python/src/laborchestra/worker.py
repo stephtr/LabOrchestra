@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from ._hub import Hub
+from ._improvements import find as find_improvements
 from ._load import load_file
 from ._schema import (
     action_methods,
@@ -152,6 +153,7 @@ def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
         check_name(key, "Persisted state key")
         if key not in cls.state:
             raise SchemaError(f"Persisted key '{key}' is not in the state of {cls.__name__}")
+    options = config_options(cls, Device)
     return {
         "id": device_id,
         "class": cls.__name__,
@@ -159,9 +161,10 @@ def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
         "laborchestra_version": __version__,
         "widget": getattr(cls, "widget", None),  # the built-in widget of the client for this device, if any
         "kind": getattr(cls, "kind", "device"),  # "service": a background task (laborchestra.Service)
-        "config": config_options(cls, Device),
+        "config": options,
         "actions": [action_schema(n, f) for n, f in sorted(actions.items())],
         "persist": list(cls.persist),
+        "improvements": find_improvements(cls, options),  # what a newer LabOrchestra offers that this file does not use yet (see _improvements)
         **_profile_schema(cls),
     }
 

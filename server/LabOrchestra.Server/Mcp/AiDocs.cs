@@ -36,7 +36,7 @@ public sealed partial class AiDocs(Workspace workspace)
 	private const string AgentsText = """
 		# This lab's LabOrchestra workspace
 
-		This folder is a LabOrchestra workspace: devices, services, procedures and widgets of the lab. Before you write or change any of them, read the skill `laborchestra` (the rules for names, values and files) and the skill of the kind of file you write (`laborchestra-device`, `-profiles`, `-service`, `-procedure`, `-widget`, `-script`, `-plugin`). If LabOrchestra is connected as an MCP server, `get_docs` has the same texts, and `get_problems`, `get_logs` and `describe_device` tell you whether your change works.
+		This folder is a LabOrchestra workspace: devices, services, procedures and widgets of the lab. Before you write or change any of them, read the skill `laborchestra` (the rules for names, values and files) and the skill of the kind of file you write (`laborchestra-device`, `-profiles`, `-service`, `-procedure`, `-widget`, `-script`, `-plugin`). After a LabOrchestra update, `.laborchestra/improvements.md` may list things the lab's device files could use: the skill `laborchestra-improve` says how to work through it. If LabOrchestra is connected as an MCP server, `get_docs` has the same texts, and `get_problems`, `get_logs` and `describe_device` tell you whether your change works.
 
 		Keep this file for what is specific to this lab. Examples: which instruments exist and how they are connected, which devices must never be moved without asking, the unit conventions of the analysis. The generated skills are replaced when LabOrchestra is updated; this file never is.
 

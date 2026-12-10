@@ -54,6 +54,15 @@ export function DevicesPage() {
 												<StatusBadge status={info.status} testId={`row-status-${id}`} title={info.error ?? undefined} />
 												{info.changed && !info.file_missing && <div data-testid={`row-changed-${id}`} className="text-xs text-accent">file changed</div>}
 												{info.file_missing && <div data-testid={`row-missing-${id}`} className="text-xs text-warn" title="The file was removed or renamed. The device runs on what it had loaded and will not start again until the file is back or the device points to another file.">file missing</div>}
+												{(info.schema?.improvements?.length ?? 0) > 0 && !entries[id]?.file?.startsWith('shipped:') && (
+													<div
+														data-testid={`row-improvements-${id}`}
+														className="text-xs text-faint"
+														title={`${info.schema!.improvements!.map((i) => `• ${i.reason}`).join('\n')}\n\nThe file works as it is. A coding agent such as Claude Code can make the change: the list is in .laborchestra/improvements.md of the workspace (skill laborchestra-improve).`}
+													>
+														{info.schema!.improvements!.length === 1 ? '1 improvement possible' : `${info.schema!.improvements!.length} improvements possible`}
+													</div>
+												)}
 												{info.in_editor && <div data-testid={`row-in-editor-${id}`} className="text-xs text-accent">running in an editor</div>}
 												{info.error && <div className="max-w-64 truncate text-xs text-bad" title={info.error}>{info.error.split('\n').filter(Boolean).at(-1)}</div>}
 											</td>

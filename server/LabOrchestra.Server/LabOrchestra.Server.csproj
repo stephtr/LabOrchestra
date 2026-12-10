@@ -26,6 +26,8 @@
 		<Content Include="Builtin/**/*" Link="builtin/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
 		<!-- the guides for AI assistants (docs/ai): get_docs, and the skills that "Add AI guides" writes into the workspace -->
 		<Content Include="../../docs/ai/*.md" Link="builtin/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+		<!-- what each suggested improvement of a lab's device file means (Supervision/Improvements.cs) -->
+		<Content Include="../../docs/ai/improvements/*.md" Link="builtin/docs/improvements/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<ItemGroup>

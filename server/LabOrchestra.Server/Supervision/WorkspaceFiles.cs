@@ -1,15 +1,18 @@
+using LabOrchestra.Server.Events;
 using LabOrchestra.Server.Mcp;
 
 namespace LabOrchestra.Server.Supervision;
 
 /// <summary>Keeps the files that tools need next to the workspace up to date, without anyone asking: the debug configurations of the Python devices
 /// in <c>.vscode/launch.json</c> (<see cref="VsCodeSetup"/>) and the guides for AI assistants (<see cref="AiDocs"/>: skills, and <c>AGENTS.md</c> /
-/// <c>CLAUDE.md</c> when they are missing). It runs a little after the server has started (so a new version brings its newer skills) and again
+/// <c>CLAUDE.md</c> when they are missing), and the list of improvements for the lab's device files (<see cref="Improvements"/>, rewritten when a device
+/// has started). It runs a little after the server has started (so a new version brings its newer skills) and again
 /// whenever devices.json changes. What is not ours is never touched: a launch.json with comments, a skill edited by hand, the lab's AGENTS.md.
 /// <c>"workspace_files": false</c> in config.json switches it off.</summary>
-public sealed class WorkspaceFiles(Workspace workspace, VsCodeSetup vsCode, AiDocs aiDocs, IConfiguration config, ILogger<WorkspaceFiles> log) : BackgroundService
+public sealed class WorkspaceFiles(Workspace workspace, VsCodeSetup vsCode, AiDocs aiDocs, Improvements improvements, EventBus bus, IConfiguration config, ILogger<WorkspaceFiles> log) : BackgroundService
 {
 	private readonly SemaphoreSlim _changed = new(0, 1);
+	private readonly SemaphoreSlim _started = new(0, 1);
 
 	protected override async Task ExecuteAsync(CancellationToken stop)
 	{
@@ -17,6 +20,12 @@ public sealed class WorkspaceFiles(Workspace workspace, VsCodeSetup vsCode, AiDo
 		void Notify() { try { _changed.Release(); } catch (SemaphoreFullException) { } }
 		workspace.Changed += Notify; // a hand edit or a git pull
 		workspace.Edited += Notify; // the dashboard's own edit
+		void Started(DeviceEvent e)
+		{
+			if (e.Kind == "status" && e.Data.GetValueOrDefault("status") as string == "ready") try { _started.Release(); } catch (SemaphoreFullException) { }
+		}
+		bus.Published += Started; // a device that has started has checked its file
+		var listing = KeepImprovementsAsync(stop);
 		try
 		{
 			await Task.Delay(TimeSpan.FromSeconds(5), stop); // the devices come first
@@ -26,6 +35,27 @@ public sealed class WorkspaceFiles(Workspace workspace, VsCodeSetup vsCode, AiDo
 				if (Directory.Exists(workspace.Path)) await TryVsCodeAsync(stop);
 				await _changed.WaitAsync(stop);
 				await Task.Delay(TimeSpan.FromSeconds(2), stop); // a burst of edits is one change
+			}
+		}
+		catch (OperationCanceledException) { }
+		finally { bus.Published -= Started; }
+		await listing;
+	}
+
+	private async Task KeepImprovementsAsync(CancellationToken stop)
+	{
+		try
+		{
+			await Task.Delay(TimeSpan.FromSeconds(5), stop);
+			while (!stop.IsCancellationRequested)
+			{
+				if (Directory.Exists(workspace.Path))
+				{
+					try { if (improvements.Write()) log.LogInformation("The list of improvements for the lab's device files was updated: {File}", Improvements.RelativePath); }
+					catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning("The list of improvements was not written: {Reason}", e.Message); }
+				}
+				await _started.WaitAsync(stop);
+				await Task.Delay(TimeSpan.FromSeconds(2), stop); // devices start in a burst
 			}
 		}
 		catch (OperationCanceledException) { }

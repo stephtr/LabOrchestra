@@ -22,6 +22,8 @@ export type Schema = {
 	streams?: string[];
 	/** A built-in widget of the client for this device (e.g. "oscilloscope"); without one the generated card is used. */
 	widget?: string | null;
+	/** What a newer LabOrchestra offers that the device's file does not use yet (the server lists them in .laborchestra/improvements.md). */
+	improvements?: { id: string; reason: string }[];
 	/** "service": a background task (shown in its own section, kept off the dashboards); an instrument is a "device". */
 	kind?: 'device' | 'service';
 };
