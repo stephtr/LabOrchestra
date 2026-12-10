@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from './api';
 import { Header } from './Header';
 import { LogView } from './LogView';
+import { NewProcedureDialog } from './NewProcedureDialog';
 import { duration, Procedure, ProcedureListing } from './procedureForm';
 import { usePresets } from './presets';
 import { usePresetStart } from './PresetStart';
@@ -100,6 +101,7 @@ export function ProceduresPage() {
 	const [error, setError] = useState<string | null>(null);
 	const [running, setRunning] = useState<Procedure | null>(null);
 	const [selected, setSelected] = useState<string | null>(null);
+	const [creating, setCreating] = useState(false);
 
 	const presetListing = usePresets();
 	const presets = presetListing?.presets ?? [];
@@ -130,9 +132,10 @@ export function ProceduresPage() {
 				<div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6">
 					{(error ?? presetStart.error ?? presetListing?.problem) && <ErrorText>{error ?? presetStart.error ?? presetListing?.problem}</ErrorText>}
 					{presetStart.dialog}
-					<Section title="Procedures" description={<>Python functions in <code className="font-mono">procedures/</code> of the workspace (marked with <code className="font-mono">@procedure</code>). Their parameters make the form.</>}>
+					{creating && <NewProcedureDialog onClose={() => setCreating(false)} />}
+					<Section title="Procedures" description={<>Python functions in <code className="font-mono">procedures/</code> of the workspace (marked with <code className="font-mono">@procedure</code>). Their parameters make the form.</>} actions={<Button data-testid="new-procedure" onClick={() => setCreating(true)}>New procedure…</Button>}>
 						{listing === null && !error && <p className="px-4 py-4 text-sm text-muted">Looking at the files…</p>}
-						{listing !== null && procedures.length === 0 && broken.length === 0 && <p className="px-4 py-6 text-center text-sm text-muted">No procedures yet. Put a file with an <code className="font-mono">@procedure</code> async function into <code className="font-mono">procedures/</code>.</p>}
+						{listing !== null && procedures.length === 0 && broken.length === 0 && <p className="px-4 py-6 text-center text-sm text-muted">No procedures yet. Make one with “New procedure…”, or put a file with an <code className="font-mono">@procedure</code> async function into <code className="font-mono">procedures/</code>.</p>}
 						<ul className="divide-y divide-line">
 							{procedures.map((p) => {
 								const busy = busyFor(p);

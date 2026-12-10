@@ -1466,6 +1466,20 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	assert.equal(await page.locator('[data-testid^="history-"]').count(), 3); // two runs here and the timed recording from the dashboard
 	ok('procedures: a device is reserved while a run goes; an abort runs the cleanup; history');
 
+	// "New procedure": a parameter scan for one action of a running device, written from a template and listed at once
+	await page.getByTestId('new-procedure').click();
+	await page.getByTestId('procedure-template-parameter_scan').check();
+	await page.getByTestId('new-procedure-device').selectOption('pressure');
+	assert.equal(await page.getByTestId('new-procedure-action').inputValue(), 'set_pressure'); // a set_ action is preferred
+	await page.getByTestId('new-procedure-name').fill('pressure_scan');
+	await page.getByTestId('create-procedure').click();
+	await page.getByTestId('new-procedure-done').waitFor();
+	const scanFile = fs.readFileSync(path.join(dir, 'workspace/procedures/pressure_scan.py'), 'utf8');
+	assert.ok(scanFile.includes('await lab.pressure.set_pressure(channel, value)') && scanFile.includes('before = lab.pressure.state["channels"][channel]["pressure"]'));
+	await page.getByTestId('new-procedure-dialog').getByRole('button', { name: 'Done' }).click();
+	await page.getByTestId('procedure-pressure_scan').waitFor();
+	ok('new procedure: a parameter scan for a chosen action, listed at once');
+
 	// presets: saved from the run form, started with one click from the page and from a widget on a dashboard; timed recordings ship with some
 	await page.getByTestId('procedure-timed_recording').getByTestId('preset-record_5_min').waitFor();
 	await page.getByTestId('run-measure').click();

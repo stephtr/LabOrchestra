@@ -37,13 +37,14 @@ export type EnvironmentInfo = {
 };
 export type PythonInfo = { version: string; path: string; implementation: string | null };
 
-export type TemplateInfo = { id: string; title: string; description: string; profile: string | null; source: string };
+export type TemplateInfo = { id: string; title: string; description: string; profile: string | null; source: string; /** "action": the template is filled in for one action of a device (the parameter scan). */ needs?: string | null };
 export type Scaffolded = { device: string; file: string; path: string; template: string };
 
 export type PluginInfo = { file: string; drivers: string[]; reloadable: boolean; generation: number; problem?: string; builtin?: boolean };
 
 export type ScaffoldedPlugin = { path: string; driver: string; project: string; output: string; files: string[] };
 
+export type ScaffoldedProcedure = { procedure: string; file: string; path: string; template: string };
 export type ScaffoldedWidget = { widget: string; name: string; file: string; path: string; template: string };
 
 export type PackageContents = {
@@ -69,6 +70,8 @@ export const api = {
 	history: (device: string, path: string, since: number, until: number, maxPoints: number) => invokeHub<[number, number][]>('get_history', device, path, since, until, maxPoints),
 	openFile: (path: string, how: 'editor' | 'folder') => invokeHub<string>('open_file', path, how),
 	describePackage: (pkg: string, entry: string | null, python: string | null) => invokeHub<PackageContents>('describe_package', pkg, entry, python),
+	listProcedureTemplates: () => invokeHub<TemplateInfo[]>('list_procedure_templates'),
+	scaffoldProcedure: (template: string, name: string, device: string | null, action: string | null) => invokeHub<ScaffoldedProcedure>('scaffold_procedure', template, name, device, action),
 	listWidgetTemplates: () => invokeHub<TemplateInfo[]>('list_widget_templates'),
 	scaffoldWidget: (template: string, name: string) => invokeHub<ScaffoldedWidget>('scaffold_widget', template, name),
 	scaffoldAiGuides: () => invokeHub<{ written: string[]; kept: string[] }>('scaffold_ai_guides'),

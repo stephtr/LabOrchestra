@@ -5,6 +5,8 @@ sources:
   - python/src/laborchestra/procedures.py
   - python/src/laborchestra/procedure_runner.py
   - client/src/ProceduresPage.tsx
+  - client/src/NewProcedureDialog.tsx
+  - templates/procedure/
   - client/src/RunDialog.tsx
   - client/src/PresetWidget.tsx
   - server/LabOrchestra.Server/Procedures/
@@ -18,7 +20,13 @@ A procedure is a measurement that you can start from the dashboard: a scan over 
 
 ## Write one
 
-Put a file into the `procedures/` folder of the workspace:
+The quickest start is **New procedure…** on the **Procedures** page (or `laborchestra new procedure <name>` on the command line). It offers three templates:
+
+- **Blank**: a procedure with one parameter and comments that show what a run can do.
+- **Parameter scan**: choose a device and one of its actions; the procedure steps a number parameter of that action over a list of values, makes a recording at each step, and sets the value back at the end (also when it is aborted). The action's other parameters (a channel, say) become parameters of the procedure.
+- **Analysis after a recording**: runs by itself whenever a recording has finished and opens it; the rest is yours (a plot of the overview, numbers computed from the data). The comments in it show what a recording gives you.
+
+The file goes into the `procedures/` folder of the workspace; open it in your editor and change it. Or write one from scratch:
 
 ```python title="procedures/detuning_scan.py"
 from laborchestra import procedure

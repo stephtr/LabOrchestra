@@ -1,0 +1,30 @@
+# template {"title": "Parameter scan", "description": "Steps a value of a device through a list and records at each step; puts the value back at the end.", "needs": "action"}
+from laborchestra import procedure
+
+
+@procedure(devices=["{{device}}"], title="{{title}}")
+async def {{name}}(lab, values: list[{{value_type}}], dwell_s: float = 10, record: bool = True{{extra_params}}):
+    """Steps {{device}}.{{action}} through a list of values and records at each one.
+
+    The value from before the scan is set again at the end, also when the scan is aborted or fails.
+
+    Args:
+        values: the values for {{value_name}}{{value_unit}}, one after the other
+        dwell_s: how long to stay at each value, in seconds
+        record: make one recording per value{{extra_docs}}
+    """
+    before = {{read_before}}
+    try:
+        for i, value in enumerate(lab.progress(values, "values")):
+            lab.status(f"{{value_name}} = {value:g}")
+            await lab.{{device}}.{{action}}({{call_args}})
+            if record:
+                async with lab.recording(f"{{name}} {i:03d}", tags={"{{value_name}}": value, "index": i}):
+                    await lab.sleep(dwell_s)
+            else:
+                await lab.sleep(dwell_s)
+        lab.status("finished")
+        return {"steps": len(values)}
+    finally:
+        if before is not None:
+            await lab.{{device}}.{{action}}({{restore_args}})

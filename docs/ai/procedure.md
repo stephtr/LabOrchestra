@@ -27,6 +27,8 @@ async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60):
         await lab.rf.set_frequency(0, base)      # abort runs this too
 ```
 
+Start from a template: `laborchestra new procedure <name>` (blank), `--template parameter_scan --device rf --action set_frequency` (steps one number parameter of an action over a list of values, a recording per step, the value before is restored at the end), `--template analysis` (runs after every recording and reads it). The person has the same as "New procedure…" on the Procedures page.
+
 Rules:
 
 - **First parameter: `lab`.** `lab.<device>` calls actions (awaited; each waits until done) and reads `.state`. Also `lab.progress(items)`, `lab.sleep(s)` (never `asyncio.sleep` or `time.sleep`: pause must stop the clock), `lab.status(text)`, `lab.recording(name, tags)` (an `async with` block), `lab.checkpoint()`.

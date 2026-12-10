@@ -7,7 +7,7 @@ namespace LabOrchestra.Server.Devices;
 /// <summary>"New device": makes a device file from a template, registers it in devices.json and starts it (simulated, see the templates).
 /// Templates are <c>templates/device/&lt;id&gt;.py.tmpl</c> next to the server and in the workspace (the workspace's win by id). One
 /// implementation for the UI, scripts and later the CLI and MCP. It never overwrites a file.</summary>
-public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalog, ILogger<Scaffolder> log)
+public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalog, DeviceRegistry registry, ILogger<Scaffolder> log)
 {
 	public static readonly string[] Connections = ["none", "serial", "tcp", "visa"];
 
@@ -100,9 +100,9 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		return new() { ["path"] = folder, ["driver"] = driver, ["project"] = Path.Combine(folder, name + ".csproj"), ["output"] = Path.Combine(workspace.Path, "plugins"), ["files"] = made };
 	}
 
-	private sealed record Template(string Id, string Title, string Description, string? Profile, string Source, string Path);
+	private sealed record Template(string Id, string Title, string Description, string? Profile, string Source, string Path, string? Needs = null);
 
-	/// <summary>The templates of a kind: "device" (*.py.tmpl) or "widget" (*.tsx.tmpl).</summary>
+	/// <summary>The templates of a kind: "device", "service", "procedure" (*.py.tmpl) or "widget" (*.tsx.tmpl).</summary>
 	private IEnumerable<Template> Templates(string kind = "device")
 	{
 		var extension = kind == "widget" ? ".tsx.tmpl" : ".py.tmpl";
@@ -115,7 +115,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 				var id = Path.GetFileName(file)[..^extension.Length];
 				if (!SnakeCase().IsMatch(id)) continue;
 				var meta = Header(file);
-				found[id] = new Template(id, meta.GetValueOrDefault("title") ?? id, meta.GetValueOrDefault("description") ?? "", meta.GetValueOrDefault("profile"), source, file);
+				found[id] = new Template(id, meta.GetValueOrDefault("title") ?? id, meta.GetValueOrDefault("description") ?? "", meta.GetValueOrDefault("profile"), source, file, meta.GetValueOrDefault("needs"));
 			}
 		}
 		return found.Values.OrderBy(t => t.Id == "blank" ? 0 : 1).ThenBy(t => t.Title);
@@ -132,7 +132,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 	}
 
 	public List<Dictionary<string, object?>> List(string kind = "device") => Templates(kind)
-		.Select(t => new Dictionary<string, object?> { ["id"] = t.Id, ["title"] = t.Title, ["description"] = t.Description, ["profile"] = t.Profile, ["source"] = t.Source })
+		.Select(t => new Dictionary<string, object?> { ["id"] = t.Id, ["title"] = t.Title, ["description"] = t.Description, ["profile"] = t.Profile, ["source"] = t.Source, ["needs"] = t.Needs })
 		.ToList();
 
 	/// <summary>Fills the connection's placeholders. With a real connection the "TODO: open the connection" line that follows <c>{{connection}}</c> is replaced
@@ -146,7 +146,6 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 			: Regex.Replace(text, @"\{\{connection_hint\}\}\n[ ]*raise NotImplementedError\(""TODO: open the connection[^\n]*\n", _ => code.Connect);
 	}
 
-	/// <summary>Creates <c>devices/&lt;id&gt;.py</c> and the entry in devices.json; the device starts at once. Returns what was made.</summary>
 	/// <summary>"Load the demo setup": the simulated instruments, a dashboard and a procedure of <c>templates/demo</c>, for a workspace that has no devices yet. Files that
 	/// exist are never overwritten; the devices use the shipped drivers in place.</summary>
 	public async Task<Dictionary<string, object?>> LoadDemoAsync()
@@ -172,7 +171,8 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		return new() { ["devices"] = (demo.Devices ?? []).Keys.Order().ToList(), ["files"] = copied };
 	}
 
-	/// <summary><paramref name="kind"/> "service" makes a background task (templates/service, file in services/): no connection, and it runs for real from the start.</summary>
+	/// <summary>Creates <c>devices/&lt;id&gt;.py</c> and the entry in devices.json; the device starts at once. Returns what was made.
+	/// <paramref name="kind"/> "service" makes a background task (templates/service, file in services/): no connection, and it runs for real from the start.</summary>
 	public async Task<Dictionary<string, object?>> CreateAsync(string templateId, string id, string connection, string? python, string kind = "device")
 	{
 		var service = kind == "service";
@@ -234,6 +234,105 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		log.LogInformation("Widget {Widget} created from the template {Template}", name, templateId);
 		return Task.FromResult<Dictionary<string, object?>>(new() { ["widget"] = $"ws:{name}", ["name"] = name, ["file"] = $"widgets/{name}.tsx", ["path"] = full, ["template"] = templateId });
 	}
+
+	/// <summary>Creates <c>procedures/&lt;name&gt;.py</c> from a template (never overwrites); the server lists it at once. A template that says
+	/// <c>"needs": "action"</c> (the parameter scan) is filled in for one action of a device: the number parameter it steps (the last int or float),
+	/// the other parameters as parameters of the procedure, and where the state keeps the value, so that it is put back at the end.</summary>
+	public Dictionary<string, object?> CreateProcedure(string templateId, string name, string? device = null, string? action = null)
+	{
+		if (!SnakeCase().IsMatch(name)) throw new ArgumentException($"The name '{name}' must be snake_case: lowercase letters, digits and underscores, starting with a letter (e.g. detuning_scan)");
+		var template = Templates("procedure").FirstOrDefault(t => t.Id == templateId) ?? throw new ArgumentException($"There is no procedure template '{templateId}' (templates: {string.Join(", ", Templates("procedure").Select(t => t.Id))})");
+		var relative = $"procedures/{name}.py";
+		var full = Path.Combine(workspace.Path, "procedures", name + ".py");
+		if (File.Exists(full)) throw new ArgumentException($"{relative} exists already; it is never overwritten. Choose another name");
+
+		var text = File.ReadAllText(template.Path).Replace("\r\n", "\n");
+		text = text[(text.IndexOf('\n') + 1)..];
+		var title = char.ToUpper(name[0]) + name[1..].Replace('_', ' ');
+		if (template.Needs == "action")
+			foreach (var (key, value) in ScanValues(device, action, name)) text = text.Replace("{{" + key + "}}", value);
+		text = text.Replace("{{name}}", name).Replace("{{title}}", title);
+		Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+		using (var stream = new FileStream(full, FileMode.CreateNew, FileAccess.Write))
+			stream.Write(new UTF8Encoding(false).GetBytes(text));
+		log.LogInformation("Procedure {Procedure} created from the template {Template}", name, templateId);
+		return new() { ["procedure"] = name, ["file"] = relative, ["path"] = full, ["template"] = templateId };
+	}
+
+	private static readonly HashSet<string> ScanOwn = ["lab", "values", "dwell_s", "record", "value", "before", "i", "event"];
+
+	/// <summary>The placeholders of the parameter scan for one action of a running device.</summary>
+	private Dictionary<string, string> ScanValues(string? device, string? action, string name)
+	{
+		if (string.IsNullOrWhiteSpace(device) || string.IsNullOrWhiteSpace(action)) throw new ArgumentException("A parameter scan needs a device and the action it steps (for example rf and set_frequency)");
+		var entry = registry.Get(device) ?? throw new ArgumentException($"There is no device '{device}'");
+		if (entry.Schema is not Dictionary<string, object?> schema) throw new ArgumentException($"The device '{device}' has not started yet, so its actions are not known: start it first");
+		var actions = (schema.GetValueOrDefault("actions") as List<object?> ?? []).OfType<Dictionary<string, object?>>().ToList();
+		var found = actions.FirstOrDefault(a => a.GetValueOrDefault("name") as string == action)
+			?? throw new ArgumentException($"The device '{device}' has no action '{action}' (actions: {string.Join(", ", actions.Select(a => a.GetValueOrDefault("name")))})");
+		var parameters = (found.GetValueOrDefault("params") as List<object?> ?? []).OfType<Dictionary<string, object?>>().ToList();
+		var scanned = parameters.LastOrDefault(p => p.GetValueOrDefault("type") is "float" or "int")
+			?? throw new ArgumentException($"The action {device}.{action} has no number parameter to step through");
+		var scannedName = (string)scanned["name"]!;
+		var others = parameters.Where(p => p != scanned).ToList();
+		var clash = others.Select(p => (string)p["name"]!).FirstOrDefault(ScanOwn.Contains);
+		if (clash is not null) throw new ArgumentException($"The action {device}.{action} has a parameter '{clash}', a name the scan uses itself: write this procedure from the blank template");
+
+		var extraParams = new StringBuilder();
+		var extraDocs = new StringBuilder();
+		foreach (var p in others)
+		{
+			var pName = (string)p["name"]!;
+			var (annotation, fallback) = (p.GetValueOrDefault("type") as string) switch
+			{
+				"bool" => ("bool", "False"), "int" => ("int", "0"), "float" => ("float", "0.0"), "str" => ("str", "\"\""), _ => ("dict | list | None", "None"),
+			};
+			var given = p.GetValueOrDefault("default");
+			extraParams.Append($", {pName}: {annotation} = {(given is null ? fallback : PythonLiteral(given))}");
+			extraDocs.Append($"\n        {pName}: the {pName} of {action}");
+		}
+		var callArgs = string.Join(", ", parameters.Select(p => p == scanned ? "value" : (string)p["name"]!));
+		var (read, unit) = ReadBack(entry.State, schema, action!, scannedName, others.Any(p => (string)p["name"]! == "channel"));
+		return new()
+		{
+			["device"] = device!, ["action"] = action!, ["value_type"] = (string)scanned["type"]!, ["value_name"] = scannedName,
+			["value_unit"] = unit is null ? "" : $" in {unit}", ["extra_params"] = extraParams.ToString(), ["extra_docs"] = extraDocs.ToString(),
+			["call_args"] = callArgs, ["restore_args"] = string.Join(", ", parameters.Select(p => p == scanned ? "before" : (string)p["name"]!)),
+			["read_before"] = read is null
+				? $"None  # TODO: read the current value from lab.{device}.state, so that it is put back at the end"
+				: $"lab.{device}.state{read}",
+		};
+	}
+
+	/// <summary>Where the state keeps what <c>set_x</c> sets (x, else target_x; at the top, under a mounted profile, or in the channel's entry when the action
+	/// takes a channel), as a Python index expression, and its unit.</summary>
+	private static (string? Read, string? Unit) ReadBack(Dictionary<string, object?>? state, Dictionary<string, object?> schema, string action, string parameter, bool byChannel)
+	{
+		if (state is null) return (null, null);
+		var field = action.StartsWith("set_", StringComparison.Ordinal) ? action[4..] : parameter;
+		var units = (schema.GetValueOrDefault("units") as Dictionary<string, object?>) ?? [];
+		var places = new List<(string Python, string UnitPath, Dictionary<string, object?> Map)> { ("", "", state) };
+		places.AddRange(state.Where(kv => kv.Value is Dictionary<string, object?>).Select(kv => ($"[\"{kv.Key}\"]", kv.Key + ".", (Dictionary<string, object?>)kv.Value!)));
+		foreach (var name in new[] { field, "target_" + field, parameter })
+			foreach (var (python, unitPath, map) in places)
+			{
+				if (byChannel && map.GetValueOrDefault("channels") is List<object?> { Count: > 0 } channels && channels[0] is Dictionary<string, object?> first && first.ContainsKey(name))
+					return ($"{python}[\"channels\"][channel][\"{name}\"]", units.GetValueOrDefault($"{unitPath}channels.*.{name}") as string);
+				if (!byChannel && map.ContainsKey(name) && map[name] is not (Dictionary<string, object?> or List<object?>))
+					return ($"{python}[\"{name}\"]", units.GetValueOrDefault(unitPath + name) as string);
+			}
+		return (null, null);
+	}
+
+	private static string PythonLiteral(object value) => value switch
+	{
+		bool b => b ? "True" : "False",
+		string text => JsonSerializer.Serialize(text),
+		double d => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture) is var r && !r.Contains('.') && !r.Contains('E') ? r + ".0" : d.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+		float f => ((double)f).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+		IFormattable n => n.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+		_ => JsonSerializer.Serialize(value).Replace("null", "None").Replace("true", "True").Replace("false", "False"),
+	};
 
 	private static string ClassName(string id) => string.Concat(id.Split('_').Select(w => char.ToUpper(w[0]) + w[1..]));
 }

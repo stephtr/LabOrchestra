@@ -1,0 +1,38 @@
+# template {"title": "Analysis after each recording", "description": "Runs by itself when a recording has finished and opens it: the place for your own evaluation."}
+# Libraries such as numpy or matplotlib: put a header like this at the very top of the file (without the indent), and LabOrchestra
+# installs them for this procedure:
+#
+#     # /// script
+#     # dependencies = ["numpy", "matplotlib"]
+#     # ///
+from laborchestra import load_recording, procedure
+
+
+# Only for some recordings: when= is checked by the server, and any other recording starts nothing. For example the tags that the # of the
+# record bar sets, or the name:   when={"tags": {"measurement": "ground_state"}}   when={"name": "gs*"}
+@procedure(on="recording.finished", title="{{title}}")  # declares no devices: the recording has every state, and the run is never refused
+async def {{name}}(lab, event: dict | None = None, path: str = ""):
+    """Evaluates a recording.
+
+    It starts by itself when a recording has finished; started by hand it takes the recording in `path`.
+
+    Args:
+        path: a recording (its .yaml file) to read when started by hand
+    """
+    target = (event or {}).get("path") or path
+    if not target:
+        raise ValueError("No recording: set 'path' to its .yaml file")
+    recording = load_recording(target)
+    lab.status(f"reading {recording.name}")
+
+    # Now do something with the measurement data. What the recording has:
+    #   recording.series("pressure.channels.0.pressure")   times and values of one state field (numpy arrays)
+    #   recording.channel("scope", 1)                       the data stream of a device, e.g. an oscilloscope channel (numpy, memory-mapped)
+    #   recording.spectrum("scope", 1, fmin=..., fmax=...)  its power spectrum averaged over the whole recording (V²/Hz; area = power)
+    #   recording.state_at(t)                               the state of every device at t seconds (no t: at the end)
+    #   recording.tags, recording.header, recording.duration  (tags: what the # of the record bar or a procedure gave it)
+    #   recording.base                                      its folder: a good place for a plot or a result file
+    # For example a plot of the overview saved next to the data, or numbers you compute from it.
+    # lab.report("...") and lab.report(fig) show them on the dashboard of everyone who has it open, and keep them with the run.
+
+    return {"recording": recording.name}

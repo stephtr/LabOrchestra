@@ -1,0 +1,17 @@
+# template {"title": "Blank", "description": "An empty procedure with one parameter: write your steps into it."}
+from laborchestra import procedure
+
+
+@procedure(devices=[], title="{{title}}")  # list every device the procedure uses: devices=["rf", "pressure"]
+async def {{name}}(lab, duration_s: float = 10):
+    """What this procedure does, in one sentence (shown on the Procedures page).
+
+    Args:
+        duration_s: how long to wait, in seconds
+    """
+    lab.status("waiting")
+    # await lab.rf.set_frequency(0, 1e6)          # an action of a declared device; returns when it is done
+    # value = lab.pressure.state["channels"][0]["pressure"]
+    # async with lab.recording("{{name}}"):       # records while the block runs
+    await lab.sleep(duration_s)  # never asyncio.sleep: a pause must stop the clock
+    lab.status("finished")
