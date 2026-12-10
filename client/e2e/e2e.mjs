@@ -1526,6 +1526,7 @@ async def occupation(lab):
 	await page.getByTestId('tags-clear').click(); // later steps record without tags
 	await page.keyboard.press('Escape');
 	assert.equal(await tagsButton.getAttribute('aria-pressed'), 'false');
+	await page.getByTestId('nav-procedures').click(); // back where the next steps start
 	ok('tags: set with the #, suggested from earlier recordings, sent with the recording');
 
 	// presets: saved from the run form, started with one click from the page and from a widget on a dashboard; timed recordings ship with some
@@ -1920,7 +1921,7 @@ async def occupation(lab):
 		await page.waitForTimeout(100);
 		const fold = await page.evaluate(() => {
 			const bar = document.querySelector('[data-testid="header-recording-widget"]');
-			const shown = (el) => !!el && getComputedStyle(el).display !== 'none';
+			const shown = (el) => !!el && el.getClientRects().length > 0; // also hidden when a box around it is
 			return { room: bar.parentElement.clientWidth, fits: bar.scrollWidth <= bar.parentElement.clientWidth + 1 && bar.offsetWidth <= bar.parentElement.clientWidth + 1, text: shown(bar.querySelector('[data-testid="header-snapshot"] span')), name: shown(bar.querySelector('[data-testid="header-recording-name"]')) };
 		});
 		assert.equal(fold.text, fold.room >= 420, `texts at ${JSON.stringify(fold)}`);

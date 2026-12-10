@@ -79,7 +79,7 @@ export function TagsButton({ className, testId, running }: { className: string; 
 
 function TagsPanel({ anchor, tags, setTags, running, onClose }: { anchor: React.RefObject<HTMLSpanElement | null>; tags: Record<string, string>; setTags: (t: Record<string, string>) => void; running: Record<string, unknown> | null; onClose: () => void }) {
 	const panel = useRef<HTMLDivElement>(null);
-	const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+	const [place, setPlace] = useState<{ top?: number; bottom?: number; left: number; room: number } | null>(null);
 	const [suggestions, setSuggestions] = useState<TagSuggestion[]>([]);
 	const [key, setKey] = useState('');
 	const [value, setValue] = useState('');
@@ -88,7 +88,11 @@ function TagsPanel({ anchor, tags, setTags, running, onClose }: { anchor: React.
 	useEffect(() => void api.getTagSuggestions().then(setSuggestions, () => undefined), []);
 	useLayoutEffect(() => {
 		const r = anchor.current?.getBoundingClientRect();
-		if (r) setPlace({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 392)) });
+		if (!r) return;
+		// below the #, unless there is more room above it (a recording widget at the bottom of the page): then it grows upwards
+		const left = Math.max(8, Math.min(r.left, window.innerWidth - 392));
+		const below = window.innerHeight - r.bottom - 14, above = r.top - 14;
+		setPlace(below >= 320 || below >= above ? { top: r.bottom + 6, left, room: below } : { bottom: window.innerHeight - r.top + 6, left, room: above });
 	}, [anchor]);
 	useEffect(() => {
 		const away = (e: Event) => { if (e.target instanceof Node && !panel.current?.contains(e.target) && !anchor.current?.contains(e.target)) onClose(); };
@@ -110,7 +114,7 @@ function TagsPanel({ anchor, tags, setTags, running, onClose }: { anchor: React.
 	};
 	if (!place) return null;
 	return createPortal(
-		<div ref={panel} data-testid="tags-panel" style={{ position: 'fixed', top: place.top, left: place.left }} className="z-50 flex w-96 flex-col gap-2 rounded-lg border border-line bg-panel p-3 shadow-lg">
+		<div ref={panel} data-testid="tags-panel" style={{ position: 'fixed', top: place.top, bottom: place.bottom, left: place.left, maxHeight: place.room }} className="z-50 flex w-96 overflow-y-auto flex-col gap-2 rounded-lg border border-line bg-panel p-3 shadow-lg">
 			<p className="text-xs text-muted">{running ? 'Tags of this recording' : 'Tags of the next recordings. They stay until you remove them.'}</p>
 			{running ? (
 				Object.keys(running).length === 0 ? <p className="text-sm text-faint">None</p> : (
