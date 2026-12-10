@@ -39,11 +39,50 @@ internal sealed class GenTlException(int code, string message) : IOException(mes
 /// what a consumer needs is used: transport layer, interface, device, data stream, buffers, new-buffer events and the port that reads the camera's registers.
 /// <b>Untested on hardware</b>: the layout of the functions follows the standard, and the camera driver around it is tested with an in-memory camera, not with a producer.
 /// </summary>
-internal sealed unsafe class GenTlProducer : IDisposable
+internal sealed unsafe class GenTlProducer
 {
-	private const int Success = 0, Timeout = -1011, NoData = -1008;
+	private const int Success = 0, Timeout = -1011, NoData = -1008, ResourceInUse = -1004;
 	private readonly IntPtr _library;
 	private readonly IntPtr _tl;
+	private readonly string _path;
+	private readonly Lock _lock = new();
+	private readonly Dictionary<string, IntPtr> _interfaces = [];
+	private int _users;
+
+	// A producer allows one GCInitLib and one TLOpen per process ("multiple open attempt" otherwise), and GCCloseLib ends it for everybody in the process. So every
+	// .cti is opened once and shared by the option list and all devices that use it; it is closed when the last of them lets go. Its interfaces are opened once too
+	// (a second TLOpenInterface of the same one may be refused while a camera on it is open).
+	private static readonly Lock Shared = new();
+	private static readonly Dictionary<string, GenTlProducer> Opened = new(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>The producer of this <c>.cti</c>, opened if nobody in this process has it open yet. Give it back with <see cref="Release"/>.</summary>
+	public static GenTlProducer Acquire(string path)
+	{
+		var full = Path.GetFullPath(path);
+		lock (Shared)
+		{
+			if (!Opened.TryGetValue(full, out var producer)) Opened[full] = producer = new GenTlProducer(full);
+			producer._users++;
+			return producer;
+		}
+	}
+
+	/// <summary>Lets go of a producer from <see cref="Acquire"/>; the last user closes it.</summary>
+	public void Release()
+	{
+		lock (Shared)
+		{
+			if (--_users > 0) return;
+			Opened.Remove(_path);
+			lock (_lock)
+			{
+				foreach (var handle in _interfaces.Values) try { _ifClose(handle); } catch { }
+				_interfaces.Clear();
+				try { _tlClose(_tl); _gcCloseLib(); } catch { }
+			}
+			NativeLibrary.Free(_library);
+		}
+	}
 
 	// the exported functions (cdecl on every 64 bit system)
 	private readonly delegate* unmanaged[Cdecl]<int> _gcInitLib, _gcCloseLib;
@@ -70,9 +109,10 @@ internal sealed unsafe class GenTlProducer : IDisposable
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, byte*, nuint*, ulong, int> _eventGetData;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, int> _eventKill;
 
-	public GenTlProducer(string path)
+	private GenTlProducer(string path)
 	{
-		_library = NativeLibrary.Load(Path.GetFullPath(path));
+		_path = path;
+		_library = NativeLibrary.Load(path);
 		nint Export(string name) => NativeLibrary.TryGetExport(_library, name, out var p) ? p : throw new GenTlException(-1003, $"The producer {Path.GetFileName(path)} does not offer {name}");
 		_gcInitLib = (delegate* unmanaged[Cdecl]<int>)Export("GCInitLib");
 		_gcCloseLib = (delegate* unmanaged[Cdecl]<int>)Export("GCCloseLib");
@@ -108,10 +148,41 @@ internal sealed unsafe class GenTlProducer : IDisposable
 		_gcUnregisterEvent = (delegate* unmanaged[Cdecl]<IntPtr, int, int>)Export("GCUnregisterEvent");
 		_eventGetData = (delegate* unmanaged[Cdecl]<IntPtr, byte*, nuint*, ulong, int>)Export("EventGetData");
 		_eventKill = (delegate* unmanaged[Cdecl]<IntPtr, int>)Export("EventKill");
-		Check(_gcInitLib());
-		IntPtr tl;
-		Check(_tlOpen(&tl));
-		_tl = tl;
+		try
+		{
+			var init = _gcInitLib();
+			if (init != ResourceInUse) Check(init); // already initialised in this process (by a host before us): use it
+			IntPtr tl;
+			Check(_tlOpen(&tl));
+			_tl = tl;
+		}
+		catch
+		{
+			NativeLibrary.Free(_library);
+			throw;
+		}
+	}
+
+	/// <summary>A text the producer wrote into a buffer: up to the first NUL, within the size it reported and the buffer's length (some producers report the
+	/// buffer's size, not the text's).</summary>
+	private static string Text(byte* buffer, nuint size, int capacity)
+	{
+		var length = (int)Math.Min((ulong)size, (ulong)capacity);
+		var span = new ReadOnlySpan<byte>(buffer, length);
+		var end = span.IndexOf((byte)0);
+		return Encoding.UTF8.GetString(end < 0 ? span : span[..end]).Trim();
+	}
+
+	/// <summary>An interface, opened the first time it is asked for and kept open until the producer closes.</summary>
+	private IntPtr Interface(string interfaceId)
+	{
+		lock (_lock)
+		{
+			if (_interfaces.TryGetValue(interfaceId, out var handle)) return handle;
+			IntPtr opened;
+			fixed (byte* id = Encoding.UTF8.GetBytes(interfaceId + "\0")) Check(_tlOpenInterface(_tl, id, &opened));
+			return _interfaces[interfaceId] = opened;
+		}
 	}
 
 	private void Check(int code)
@@ -123,7 +194,7 @@ internal sealed unsafe class GenTlProducer : IDisposable
 			int last;
 			var buffer = stackalloc byte[512];
 			var size = (nuint)512;
-			if (_gcGetLastError(&last, buffer, &size) == Success) message = Encoding.UTF8.GetString(buffer, (int)Math.Max(0, (long)size - 1));
+			if (_gcGetLastError(&last, buffer, &size) == Success && Text(buffer, size, 512) is { Length: > 0 } text) message = $"{text} (error {code})";
 		}
 		catch { }
 		throw new GenTlException(code, $"The GenTL producer reported: {message}");
@@ -137,57 +208,48 @@ internal sealed unsafe class GenTlProducer : IDisposable
 		var size = (nuint)512;
 		var code = get(index, buffer, &size);
 		if (code != Success) throw new GenTlException(code, $"The GenTL producer could not name entry {index} (error {code})");
-		return Encoding.UTF8.GetString(buffer, (int)Math.Max(0, (long)size - 1));
+		return Text(buffer, size, 512);
 	}
 
 	/// <summary>All cameras the producer sees: <c>interface id</c> and <c>device id</c>.</summary>
 	public List<(string Interface, string Device)> Devices()
 	{
-		var found = new List<(string, string)>();
-		byte changed;
-		Check(_tlUpdateInterfaceList(_tl, &changed, 1000));
-		uint interfaces;
-		Check(_tlGetNumInterfaces(_tl, &interfaces));
-		for (uint i = 0; i < interfaces; i++)
+		lock (_lock)
 		{
-			var interfaceId = Name((idx, b, s) => _tlGetInterfaceId(_tl, idx, b, s), i);
-			IntPtr opened;
-			fixed (byte* id = Encoding.UTF8.GetBytes(interfaceId + "\0"))
-				if (_tlOpenInterface(_tl, id, &opened) != Success) continue;
-			var hInterface = opened;
-			try
+			var found = new List<(string, string)>();
+			byte changed;
+			Check(_tlUpdateInterfaceList(_tl, &changed, 1000));
+			uint interfaces;
+			Check(_tlGetNumInterfaces(_tl, &interfaces));
+			for (uint i = 0; i < interfaces; i++)
 			{
+				var interfaceId = Name((idx, b, s) => _tlGetInterfaceId(_tl, idx, b, s), i);
+				IntPtr hInterface;
+				try { hInterface = Interface(interfaceId); }
+				catch (GenTlException) { continue; }
 				if (_ifUpdateDeviceList(hInterface, &changed, 1000) != Success) continue;
 				uint devices;
 				if (_ifGetNumDevices(hInterface, &devices) != Success) continue;
 				for (uint d = 0; d < devices; d++) found.Add((interfaceId, Name((idx, b, s) => _ifGetDeviceId(hInterface, idx, b, s), d)));
 			}
-			finally { _ifClose(hInterface); }
+			return found;
 		}
-		return found;
 	}
 
 	public IGenTlSource Open(string interfaceId, string deviceId) => new Source(this, interfaceId, deviceId);
 
-	public void Dispose()
-	{
-		try { _tlClose(_tl); _gcCloseLib(); } catch { }
-		NativeLibrary.Free(_library);
-	}
-
 	private sealed class Source : IGenTlSource, IPort
 	{
 		private readonly GenTlProducer _p;
-		private readonly IntPtr _interface, _device, _port;
+		private readonly IntPtr _device, _port;
 		private readonly string _id;
 
 		public Source(GenTlProducer producer, string interfaceId, string deviceId)
 		{
 			_p = producer;
 			_id = deviceId;
-			IntPtr hInterface, hDevice, hPort;
-			fixed (byte* id = Encoding.UTF8.GetBytes(interfaceId + "\0")) producer.Check(producer._tlOpenInterface(producer._tl, id, &hInterface));
-			_interface = hInterface;
+			IntPtr hDevice, hPort;
+			var hInterface = producer.Interface(interfaceId);
 			fixed (byte* id = Encoding.UTF8.GetBytes(deviceId + "\0")) producer.Check(producer._ifOpenDevice(hInterface, id, 3 /* control access */, &hDevice));
 			_device = hDevice;
 			producer.Check(producer._devGetPort(hDevice, &hPort));
@@ -215,7 +277,7 @@ internal sealed unsafe class GenTlProducer : IDisposable
 			var buffer = stackalloc byte[2048];
 			var size = (nuint)2048;
 			_p.Check(_p._gcGetPortUrl(_port, buffer, &size));
-			var url = Encoding.UTF8.GetString(buffer, (int)Math.Max(0, (long)size - 1)).Trim();
+			var url = Text(buffer, size, 2048);
 			byte[] content;
 			if (url.StartsWith("local:", StringComparison.OrdinalIgnoreCase))
 			{
@@ -256,7 +318,6 @@ internal sealed unsafe class GenTlProducer : IDisposable
 		public void Dispose()
 		{
 			_p._devClose(_device);
-			_p._ifClose(_interface);
 		}
 	}
 

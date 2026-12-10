@@ -225,23 +225,32 @@ public sealed class GenTlCamera : GenTlCameraBase<GenTlProducerOptions>
 		if (!options.TryGetValue("producer", out var path) || string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("Choose the producer first");
 		if (!File.Exists(path)) throw new InvalidOperationException($"The producer file '{path}' does not exist");
 		GenTlProducer producer;
-		try { producer = new GenTlProducer(path); }
+		try { producer = GenTlProducer.Acquire(path); }
 		catch (Exception e) { throw new InvalidOperationException($"The producer '{path}' could not be loaded: {e.Message}", e); }
-		using var _ = producer;
-		return producer.Devices().Select(d => new Choice(d.Device, d.Interface == "" ? d.Device : $"{d.Device} ({d.Interface})")).ToList();
+		try { return producer.Devices().Select(d => new Choice(d.Device, d.Interface == "" ? d.Device : $"{d.Device} ({d.Interface})")).ToList(); }
+		finally { producer.Release(); }
 	}
 
 	internal override IGenTlSource OpenSource()
 	{
 		if (!File.Exists(Options.Producer)) throw new InvalidOperationException($"The producer file '{Options.Producer}' does not exist: set `producer` to the .cti file of your camera's vendor");
-		try { _producer = new GenTlProducer(Options.Producer); }
+		CloseProducer();
+		try { _producer = GenTlProducer.Acquire(Options.Producer); }
 		catch (Exception e) when (e is not GenTlException) { throw new InvalidOperationException($"The producer '{Options.Producer}' could not be loaded: {e.Message}", e); }
-		var devices = _producer.Devices();
-		var chosen = devices.FirstOrDefault(d => Options.Device is null || d.Device.Contains(Options.Device, StringComparison.OrdinalIgnoreCase));
-		if (chosen == default)
-			throw new ConnectionLostException(devices.Count == 0 ? "The producer sees no camera (is it connected and powered?)" : $"No camera matches '{Options.Device}'; the producer sees: {string.Join(", ", devices.Select(d => d.Device))}");
-		return _producer.Open(chosen.Interface, chosen.Device);
+		try
+		{
+			var devices = _producer.Devices();
+			var chosen = devices.FirstOrDefault(d => Options.Device is null || d.Device.Contains(Options.Device, StringComparison.OrdinalIgnoreCase));
+			if (chosen == default)
+				throw new ConnectionLostException(devices.Count == 0 ? "The producer sees no camera (is it connected and powered?)" : $"No camera matches '{Options.Device}'; the producer sees: {string.Join(", ", devices.Select(d => d.Device))}");
+			return _producer.Open(chosen.Interface, chosen.Device);
+		}
+		catch
+		{
+			CloseProducer();
+			throw;
+		}
 	}
 
-	internal override void CloseProducer() { _producer?.Dispose(); _producer = null; }
+	internal override void CloseProducer() { _producer?.Release(); _producer = null; }
 }
