@@ -235,10 +235,36 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 				["start_time"] = Field("start_time") ?? Field("time"),
 				["end_time"] = Field("end_time"),
 				["interrupted"] = Field("interrupted") == "true",
+				["tags"] = Block(text, "tags"),
+				["tag_units"] = Block(text, "tag_units"),
 			});
 		}
 		return result;
 	}
+
+	/// <summary>A small top-level mapping of a header (tags, tag_units), read without parsing the whole file, which holds every device's state.</summary>
+	private static Dictionary<string, object?>? Block(string text, string key)
+	{
+		var m = Regex.Match(text, $@"^{key}:[^\n]*\n?((?:[ \t]+[^\n]*\n?)*)", RegexOptions.Multiline);
+		if (!m.Success) return null;
+		try
+		{
+			var parsed = new DeserializerBuilder().Build().Deserialize<Dictionary<string, object?>>(m.Value);
+			if (parsed?.GetValueOrDefault(key) is not Dictionary<object, object?> map) return new();
+			return map.ToDictionary(e => e.Key.ToString() ?? "", e => Scalar(e.Value));
+		}
+		catch (YamlException) { return null; }
+	}
+
+	private static object? Scalar(object? value) => value switch
+	{
+		"true" => true,
+		"false" => false,
+		"null" or "~" => null,
+		string s when long.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var l) => l,
+		string s when double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) => d,
+		_ => value,
+	};
 
 	/// <summary>Recordings that were open when the server died: close their events file and mark them as interrupted.</summary>
 	public void RepairInterrupted()

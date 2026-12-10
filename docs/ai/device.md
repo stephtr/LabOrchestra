@@ -71,9 +71,45 @@ For an option that names a serial port, add `option_choices = {"port": "serial_p
 - **Stop a move:** actions run in parallel threads, so `stop` can run while `set_position` moves. Keep a `threading.Event` per channel, move in small steps, check the event between them and raise `InterruptedError("move stopped")` in the move that was stopped (the caller sees it; the log needs no traceback). Set the channel's target to where it stopped.
 - **Remember the wanted position, do not move at restart:** `persist = ["saved_targets"]` keeps a key of your own; in `connect()` copy it into the channels' `target_position`, and do not send any move. `actual_position` stays `None` until the instrument has been read.
 - **A lost connection makes the device offline, not each value invalid.** Raise `ConnectionError` or `TimeoutError` in `run` **or in `connect`** (an instrument that is off when the device starts is offline, not an error; any other exception in `connect` is a startup error) (`laborchestra.transport` raises `ConnectionLost` / `TransportTimeout`, which are those): the framework shows the status `offline` with the reason, keeps the last values, refuses actions with it, and calls `close()`, `connect()` and `run()` again with backoff (1 s up to 30 s). `self.offline(reason)` / `self.online()` do it by hand. Profile values stay non-null (a generator has no `None` frequency); a per-channel `status` is only for one channel that fails while the instrument answers.
-- **Sockets, serial, VISA:** `from laborchestra.transport import Tcp, Serial, Visa, Scpi`. `Scpi(Tcp(host, 5025)).open()`, then `idn()`, `query_float("FREQ?")`, `write("FREQ 1e9")`, `check_errors()` (raises `ValueError` with the instrument's error queue). One message is in flight at a time; use `with self.lock:` around a write plus `check_errors`. For `simulate`, `laborchestra.testing.FakeScpiServer(handler)` is a fake instrument on a real socket (see `drivers/scpi_frequency_generator.py`). Channel numbers are zero-based.
+- **Sockets, serial, VISA:** `from laborchestra.transport import Tcp, Serial, Visa, Scpi`. `Scpi(Tcp(host, 5025)).open()`, then `idn()`, `query_float("FREQ?")`, `write("FREQ 1e9")`, `check_errors()` (raises `ValueError` with the instrument's error queue). One message is in flight at a time; use `with self.lock:` around a write plus `check_errors`. Keyword arguments of every transport: `timeout` (s, default 2), `termination` (default `"\n"`; many instruments want `"\r\n"`), `read_termination` (defaults to `termination`), `encoding`.
+- **Simulate over a real socket:** `laborchestra.testing.FakeScpiServer(handler, idn=..., termination=...)` is a fake instrument on a free loopback port (`.host`, `.port`). It answers `*IDN?`, `*OPC?`, `*CLS`, `SYST:ERR?` itself and passes every other command (without its termination) to `handler`, which returns the reply or `None` for a command without one. Give it the instrument's termination, so the driver uses one setting for both. `drop()` (lost link), `refuse_for(s)`, `silent_for(s)`, `push_error(code, text)`, `stop()`. Keep the fake on the class if its values should survive a restart of the device (a fresh one starts from its defaults):
+
+  ```python
+  from laborchestra import Device
+  from laborchestra.testing import FakeScpiServer
+  from laborchestra.transport import Scpi, Tcp
+
+  class Heater(Device):
+      host: str = ""
+      port: int = 7777
+      simulate: bool = True
+      _fake = None  # shared by restarts of the device in the same worker
+
+      def _sim(self, command: str):
+          if command == "SETP? 1":
+              return "+20.000"
+          return None  # set commands have no reply
+
+      def connect(self):
+          host, port = self.host, self.port
+          if self.simulate:
+              if Heater._fake is None:
+                  Heater._fake = FakeScpiServer(self._sim, idn="LSCI,MODEL336,0,1.0", termination="\r\n")
+              host, port = Heater._fake.host, Heater._fake.port
+          elif not host:
+              raise ValueError("Set host (or simulate) in devices.json")
+          self._scpi = Scpi(Tcp(host, port, termination="\r\n")).open()
+          self.log.info("Connected to %s", self._scpi.idn())
+
+      def close(self):
+          self._scpi.close()
+  ```
+- **A timeout right after you changed the file is usually a wrong command, not a lost instrument:** many instruments (and the fake) ignore a query they do not know, so a typo like `HTRR?` times out and the device goes `offline` naming the command. Check the command against the manual before the cable.
+- **Numbering:** channels (the `channels` list) are zero-based, like the state. For other numbered things of an instrument (outputs, loops), take the number on the instrument's front panel and say so in the action's docstring (`output: 1 or 2, as on the front panel`).
+- **Units of fields that no profile names:** `units = {"channels.*.temperature": "K", "heater_power": "W"}` on the class (paths of the state, `*` for every list element). The dashboard and `describe_device` show them. Names carry no unit (`temperature`, not `temperature_k`); the unit of an action's argument goes into its docstring.
+- **Your own `status` field and `offline`:** the framework shows `offline` with the reason; a driver need not set its own fields for it (they keep their last values). A per-channel `status` is for a channel that fails while the instrument answers.
 - **A channel that cannot be read:** `actual_position = None` and `status = "error: <why>"`, once per change in the log; the device itself keeps running (`get_problems` lists the channel).
-- **Restart after editing the file:** call `restart_device` (MCP) or press Restart on the Devices page; a change of an option in `devices.json` restarts it by itself.
+- **Restart after editing the file:** call `restart_device` (MCP; it returns when the device is ready, offline or failed, with its status) or press Restart on the Devices page; a change of an option in `devices.json` restarts it by itself. Check values after that, not before: until then `get_state` shows the old worker's values.
 
 ## Register and try
 

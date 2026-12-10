@@ -304,3 +304,37 @@ def test_devices_json_is_versioned_and_a_newer_format_is_refused(tmp_path):
         except subprocess.TimeoutExpired:
             server.kill()
         log.close()
+
+
+def test_a_value_error_raised_by_the_action_itself_is_a_refusal_and_one_from_deeper_down_is_not():
+    from laborchestra import Device, action
+    from laborchestra.worker import _is_refusal
+
+    class Heater(Device):
+        @action
+        def set_setpoint(self, kelvin: float):
+            if not 0 <= kelvin <= 400:
+                raise ValueError("The set point must be 0 to 400 K")
+
+        @action
+        def parse(self, text: str):
+            return float(text)  # a bug's ValueError, raised in float()
+
+        @action
+        def read(self):
+            return self._reply()
+
+        def _reply(self):
+            raise ValueError("unexpected reply")
+
+    def error_of(fn, *args):
+        try:
+            fn(Heater.__new__(Heater), *args)
+        except ValueError as e:
+            return e
+        raise AssertionError("no error")
+
+    assert _is_refusal(error_of(Heater.set_setpoint, 500), Heater.set_setpoint)
+    assert _is_refusal(error_of(Heater.parse, "abc"), Heater.parse)  # float() is C code: the last Python frame is the action
+    assert not _is_refusal(error_of(Heater.read), Heater.read)  # from a helper: may be a bug, keeps its traceback
+    assert not _is_refusal(OSError("bus"), Heater.set_setpoint)

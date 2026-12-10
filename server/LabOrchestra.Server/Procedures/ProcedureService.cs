@@ -323,7 +323,10 @@ public sealed class ProcedureService(
 			{
 				if (string.IsNullOrWhiteSpace(line)) return;
 				lock (run.Tail) { run.Tail.Enqueue(line); while (run.Tail.Count > 15) run.Tail.Dequeue(); }
-				logs.Add(source, LevelOf(line), "procedure", line);
+				// the runner writes "LEVEL logger: message"; the entry has level and logger fields of its own, so they are not repeated in the text
+				var m = System.Text.RegularExpressions.Regex.Match(line, @"^(DEBUG|INFO|WARNING|ERROR|CRITICAL) ([\w.\-]+): (.*)$");
+				if (m.Success) logs.Add(source, m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value);
+				else logs.Add(source, LevelOf(line), "procedure", line);
 			}
 			process.OutputDataReceived += (_, e) => Line(e.Data);
 			process.ErrorDataReceived += (_, e) => Line(e.Data);

@@ -641,6 +641,8 @@ class Worker:
         except Exception as e:
             if isinstance(e, InterruptedError):  # a stop that was asked for: the caller hears about it, the log needs no traceback
                 self.device.log.info("Action %s was stopped: %s", name, e)
+            elif _is_refusal(e, fn):  # a value the action refuses on purpose: the caller hears why, the log needs no traceback
+                self.device.log.info("Action %s refused: %s", name, e)
             else:
                 self.device.log.warning("Action %s failed: %s: %s", name, type(e).__name__, e, exc_info=True)
             await self._flush()  # what the action changed before it failed
@@ -724,5 +726,17 @@ def main(argv: list[str] | None = None) -> None:
     sys.exit(code)
 
 
+def _is_refusal(error: BaseException, fn) -> bool:
+    """A ``ValueError`` raised in the action's own code (``raise ValueError("0 to 400 K")``), not one from deeper down, which may be a bug."""
+    if not isinstance(error, ValueError):
+        return False
+    tb = error.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    code = getattr(inspect.unwrap(fn), "__code__", None)
+    return tb is not None and code is not None and tb.tb_frame.f_code is code
+
+
 if __name__ == "__main__":
     main()
+

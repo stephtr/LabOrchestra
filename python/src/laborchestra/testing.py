@@ -15,12 +15,18 @@ class FakeScpiServer:
     (the command without its termination; return the reply, or ``None`` for a command that has none). Instrument errors:
     ``push_error(-113, "Undefined header")`` shows up in ``SYST:ERR?``.
 
+    It listens on ``self.host``, ``self.port`` (a free port unless one is given): connect the driver's transport there, for example
+    ``Scpi(Tcp(fake.host, fake.port, termination="\\r\\n"))``. Commands may end with LF or CR LF; replies end with ``termination`` (LF unless
+    given), so give it the termination of the real instrument and the driver uses the same setting for both.
+
     ``drop()`` closes the current connection (a lost link), ``refuse_for(seconds)`` makes it refuse new ones, ``silent_for(seconds)`` makes it
     stop answering (a timeout), ``stop()`` ends it."""
 
-    def __init__(self, handler: Callable[[str], str | None] | None = None, idn: str = "LabOrchestra,Simulated,0,1.0", port: int = 0, host: str = "127.0.0.1"):
+    def __init__(self, handler: Callable[[str], str | None] | None = None, idn: str = "LabOrchestra,Simulated,0,1.0", port: int = 0, host: str = "127.0.0.1",
+                 termination: str = "\n"):
         self.handler = handler or (lambda command: None)
         self.idn = idn
+        self.termination = termination
         self.errors: list[str] = []
         self.commands: list[str] = []
         self._refuse_until = 0.0
@@ -83,7 +89,7 @@ class FakeScpiServer:
                     self.commands.append(command)
                     reply = self._answer(command)
                     if reply is not None and time.monotonic() >= self._silent_until:
-                        c.sendall((reply + "\n").encode("ascii"))
+                        c.sendall((reply + self.termination).encode("ascii"))
         except OSError:
             pass
         finally:

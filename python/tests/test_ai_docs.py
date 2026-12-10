@@ -1,6 +1,7 @@
 """The guides for AI assistants (docs/ai): their examples must be real, and the server must hand them out (MCP get_docs, skills)."""
 import ast
 import re
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -9,7 +10,8 @@ NOTES = sorted((ROOT / "docs" / "ai" / "improvements").glob("*.md"))  # what eac
 
 
 def blocks(text: str, lang: str):
-    return re.findall(rf"```{lang}\n(.*?)```", text, re.S)
+    """The code blocks of a language; a block inside a list item is indented, and loses that indent here."""
+    return [textwrap.dedent(b) for b in re.findall(rf"```{lang}\n(.*?)^[ \t]*```", text, re.S | re.M)]
 
 
 def test_every_topic_has_a_description():

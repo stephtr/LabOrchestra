@@ -148,6 +148,9 @@ def test_wait_for_and_a_procedure_run(server):
     assert not result["isError"], text
     result, text = call(url, token, "stop_recording")
     assert json.loads(text)["name"] == "from_mcp"
+    _, text = call(url, token, "list_recordings", limit=5)
+    listed = next(r for r in json.loads(text)["recordings"] if r["name"] == "from_mcp")
+    assert listed["tags"] == {"who": "claude"}, listed
     _, text = call(url, token, "get_logs", level="INFO", limit=5)
     assert json.loads(text)["cursor"] > 0
 
@@ -347,7 +350,9 @@ def test_get_problems_lists_bad_channels_and_devices_that_run_old_code_and_resta
             assert not found["ok"] and found["channels"] == [{"device": "gauge", "channel": 0, "name": "Channel 0", "status": "error: no answer"}], found  # the device runs, a channel does not read
             device.write_text(code.format(status="ok"))
             wait_for(lambda: problems()["needs_restart"] == ["gauge"], 30, "the changed file is listed")
-            call(url, token, "restart_device", device="gauge")
+            _, text = call(url, token, "restart_device", device="gauge")
+            assert json.loads(text)["status"] == "ready", text  # it waits for the new worker, so the state read next is the new one
+            assert json.loads(call(url, token, "get_state", device="gauge", path="channels.0.status")[1])["value"] == "ok"
             wait_for(lambda: problems()["ok"], 30, "the new code runs and nothing fails")
             assert problems()["needs_restart"] == []
             result, text = call(url, token, "restart_device", device="nobody")

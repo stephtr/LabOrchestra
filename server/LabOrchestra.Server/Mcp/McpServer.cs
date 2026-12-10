@@ -339,12 +339,20 @@ public sealed class McpServer(
 
 			new("call_action", "Calls an action of a device (see describe_device for names and parameters; args is a list in that order). This acts on real hardware. Returns the result when the effect is in the state.", Schema(Device + ",\"action\":{\"type\":\"string\"},\"args\":{\"type\":\"array\",\"items\":{},\"description\":\"positional arguments\"}", "\"device\",\"action\""), true, async (a, caller, cancel) =>
 				new Dictionary<string, object?> { ["result"] = Plain.From(await invoker.ActionAsync(a.Str("device"), a.Str("action"), a.List("args"), caller, cancel)) }),
-			new("restart_device", "Stops a device or service and starts it again, so that it runs the file as it is now (use it after editing a device file; get_problems lists devices with needs_restart). Refused while a recording goes on. Returns when the new worker has been started; then look at get_problems and get_logs.", Schema(Device, "\"device\""), true, async (a, _, _) =>
+			new("restart_device", "Stops a device or service and starts it again, so that it runs the file as it is now (use it after editing a device file; get_problems lists devices with needs_restart). Refused while a recording goes on. Waits (up to 60 s) until the device is ready, offline or in error and returns its status and error, so that get_state afterwards shows the new worker's values; if it is still starting (a first environment can take minutes), status says so: wait_for or get_problems later.", Schema(Device, "\"device\""), true, async (a, _, cancel) =>
 			{
 				var device = a.Str("device");
 				if (recordings.Status().ContainsKey("name") && registry.Get(device) is not null) throw new InvalidOperationException($"A recording is going on: restarting '{device}' would cut it. Stop the recording first.");
 				if (!await supervisor.RestartAsync(device)) throw new KeyNotFoundException($"Device '{device}' does not exist (devices: {string.Join(", ", registry.All().Keys.Order())})");
-				return new Dictionary<string, object?> { ["device"] = device, ["restarted"] = true };
+				var until = DateTime.UtcNow.AddSeconds(60);
+				DeviceEntry? entry;
+				while (true)
+				{
+					entry = registry.Get(device);
+					if (entry?.Status is "ready" or "offline" or "error" or "waiting" || DateTime.UtcNow > until) break;
+					await Task.Delay(100, cancel);
+				}
+				return new Dictionary<string, object?> { ["device"] = device, ["restarted"] = true, ["status"] = entry?.Status, ["error"] = entry?.Error };
 			}),
 			new("run_procedure", "Starts a measurement procedure (see list_procedures) with parameters, and returns the run at once; follow it with wait_for_run or get_run. Refused when a device it uses is reserved by another run.", Schema("\"name\":{\"type\":\"string\"},\"params\":{\"type\":\"object\"}", "\"name\""), true, async (a, caller, cancel) =>
 				new Dictionary<string, object?> { ["run"] = await procedures.StartAsync(a.Str("name"), a.Plain("params") as Dictionary<string, object?> ?? new(), caller, cancel) }),
