@@ -188,18 +188,6 @@ class Recording:
                           stacklevel=2)
         return np.arange(n) / self.frame_rate(device)
 
-    def frame_sums(self, device: str):
-        """The sum of all pixels of each frame of a camera (its brightness: for normalising to the power of the light), as int64. Computed
-        from the frames, read in blocks (a recording of any size fits; it reads the whole file once)."""
-        import numpy as np
-
-        frames = self.frames(device)
-        block = max(1, (64 << 20) // max(1, frames[0].nbytes if len(frames) else 1))
-        sums = np.empty(len(frames), dtype=np.int64)
-        for i in range(0, len(frames), block):
-            sums[i : i + block] = frames[i : i + block].sum(axis=(1, 2), dtype=np.int64)
-        return sums
-
     def tag(self, key: str, unit: str | None = None):
         """The value of a tag; with ``unit``, a number converted into it from the unit it was typed with.
 

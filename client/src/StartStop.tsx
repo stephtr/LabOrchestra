@@ -10,7 +10,8 @@ type Note = 'off' | 'on' | 'locked';
  * recordings take the device's data, a crossed-out circle (amber) for a device that is only watched (its state is still recorded). A click
  * switches it and says beside the button what that means (with Undo); while a recording runs the server refuses a change, and the note says
  * why. Without `record_data` in the state it is the plain button. */
-export function StartStop({ state, ready, call, testId, recordTestId }: { state: Record<string, any>; ready: boolean; call: (action: string, ...args: unknown[]) => unknown; testId: string; recordTestId: string }) {
+export function StartStop({ state, ready, call, testId, recordTestId, narrow = false }: { state: Record<string, any>; ready: boolean; call: (action: string, ...args: unknown[]) => unknown; testId: string; recordTestId: string;
+	/** a collapsed column: only the icon, the switch below it */ narrow?: boolean }) {
 	const { recording } = useStoreFields('recording');
 	const switchRef = useRef<HTMLButtonElement>(null);
 	const [note, setNote] = useState<{ kind: Note; anchor: DOMRect } | null>(null);
@@ -33,14 +34,15 @@ export function StartStop({ state, ready, call, testId, recordTestId }: { state:
 		setNote({ kind: on ? 'off' : 'on', anchor });
 	};
 	return (
-		<div className="flex w-full flex-none gap-px">
-			<Button data-testid={testId} variant={running ? 'default' : 'primary'} icon={running ? 'stop' : 'play'} className={`!h-10 min-w-0 !flex-1 !rounded-lg ${has ? '!rounded-r-none' : ''}`} disabled={!ready} onClick={() => void call(running ? 'stop' : 'start')}>
-				{running ? 'Stop' : 'Start'}
+		<div className={`flex w-full flex-none gap-px ${narrow ? 'flex-col' : ''}`}>
+			<Button data-testid={testId} variant={running ? 'default' : 'primary'} icon={running ? 'stop' : 'play'} aria-label={running ? 'Stop' : 'Start'} title={narrow ? (running ? 'Stop' : 'Start') : undefined}
+				className={`!h-10 min-w-0 !rounded-lg ${narrow ? 'w-full !px-0' : '!flex-1'} ${has ? (narrow ? '!rounded-b-none' : '!rounded-r-none') : ''}`} disabled={!ready} onClick={() => void call(running ? 'stop' : 'start')}>
+				{!narrow && (running ? 'Stop' : 'Start')}
 			</Button>
 			{has && (
 				<button ref={switchRef} type="button" role="switch" aria-checked={on} aria-label={on ? 'In recordings' : 'Not recorded'} data-testid={recordTestId} data-record-switch
 					disabled={!ready} aria-disabled={locked} data-just-set={justSet || undefined} onClick={press} onPointerLeave={() => setJustSet(false)}
-					className={`flex h-10 w-9 flex-none items-center justify-center rounded-r-lg transition-colors disabled:opacity-40 ${on ? 'bg-raised text-bad hover:bg-hover' : 'bg-warn/15 text-warn hover:bg-warn/25'} ${locked ? 'opacity-60' : ''}`}>
+					className={`flex flex-none items-center justify-center transition-colors ${narrow ? 'h-8 w-full rounded-b-lg' : 'h-10 w-9 rounded-r-lg'} disabled:opacity-40 ${on ? 'bg-raised text-bad hover:bg-hover' : 'bg-warn/15 text-warn hover:bg-warn/25'} ${locked ? 'opacity-60' : ''}`}>
 					<svg className="lo-rec-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
 						<circle cx="8" cy="8" r="4.75" stroke="currentColor" strokeWidth="1.5" />
 						<path d="M2.5 13.5l11-11" pathLength={1} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

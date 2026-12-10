@@ -739,15 +739,6 @@ The time of each frame of a camera in seconds from the start of its recording. F
 one (the file `<device>_t.npy`), else frame n is at n / `frame_rate(device)`, like the samples of an oscilloscope (the arrival on
 the computer jitters). Frames the recording lost (`recording_dropped`) shift the later ones: a warning says so.
 
-### `rec.frame_sums()`
-
-```python
-rec.frame_sums(device: str)
-```
-
-The sum of all pixels of each frame of a camera (its brightness: for normalising to the power of the light), as int64. Computed
-from the frames, read in blocks (a recording of any size fits; it reads the whole file once).
-
 ### `rec.tag()`
 
 ```python

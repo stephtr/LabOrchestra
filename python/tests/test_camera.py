@@ -136,10 +136,9 @@ def test_a_recording_has_every_frame_and_their_times_follow_from_the_frame_rate(
     folder = cam_server[1] / "recordings" / "frames"
     assert sorted(p.name for p in folder.iterdir() if p.name.startswith("cam")) == ["cam.npy"]  # no times (no clock of its own), no sums
     rec = laborchestra.load_recording(folder)
-    frames, times, sums = rec.frames("cam"), rec.frame_times("cam"), rec.frame_sums("cam")
-    assert frames.dtype == np.uint16 and frames.shape == (len(times), 240, 320) and len(sums) == len(times) == state["recording_frames"]
+    frames, times = rec.frames("cam"), rec.frame_times("cam")
+    assert frames.dtype == np.uint16 and frames.shape == (len(times), 240, 320) and len(times) == state["recording_frames"]
     assert rec.frame_rate("cam") == 200 and np.allclose(times, np.arange(len(times)) / 200)  # like the samples of an oscilloscope
-    assert (frames.sum(axis=(1, 2), dtype=np.int64) == sums).all()
     assert frames.max() <= 4095 and frames.max() > 100
 
 
@@ -220,8 +219,8 @@ def test_after_a_crash_the_frame_files_are_repaired(tmp_path):
     try:
         rec = laborchestra.load_recording(data / "recordings" / "crash")
         assert rec.interrupted
-        frames, times, sums = rec.frames("cam"), rec.frame_times("cam"), rec.frame_sums("cam")  # 200 a second, set: no end needed for the times
-        assert len(frames) == len(times) == len(sums) >= 50 and frames.shape[1:] == (48, 64) and times[1] == 1 / 200
+        frames, times = rec.frames("cam"), rec.frame_times("cam")  # 200 a second, set: no end needed for the times
+        assert len(frames) == len(times) >= 50 and frames.shape[1:] == (48, 64) and times[1] == 1 / 200
     finally:
         second.terminate()
         second.wait(20)

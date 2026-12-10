@@ -1,7 +1,7 @@
 import { THEME_EVENT } from './theme';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { DockContext } from './dock';
+import { DockContext, useOwnProp } from './dock';
 import { StartStop } from './StartStop';
 import { callAction, DeviceInfo } from './store';
 import { Button, Icon, IconButton, Segmented, Select, StatusBadge } from './ui';
@@ -172,7 +172,9 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 }
 
 /** The oscilloscope: spectrum or time trace from the display stream, with the controls of the instrument. */
-export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }: { id: string; /** the device */ instanceId?: string; info: DeviceInfo; /** Hz subtracted from the frequencies of the spectrum (for example the frequency of a local oscillator): f' = f - offset */ frequencyOffset?: number }) {
+export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, props = {} }: { id: string; /** the device */ instanceId?: string; info: DeviceInfo; /** Hz subtracted from the frequencies of the spectrum (for example the frequency of a local oscillator): f' = f - offset */ frequencyOffset?: number; /** the instance's props (its own settings are kept there) */ props?: Record<string, unknown> }) {
+	// the column can be folded to a strip (Start/Stop, the record switch, the channels with their level meters), kept in the view
+	const [columnShut, setColumnShut] = useOwnProp(instanceId, props, 'column_collapsed', false);
 	const dock = useContext(DockContext);
 	const state = (info.state ?? {}) as Record<string, any>;
 	const ready = info.status === 'ready' || info.status === 'degraded';
@@ -417,7 +419,27 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 	const volts = (mV: number) => (mV >= 1000 ? `${mV / 1000} V` : `${mV} mV`);
 	return (
 		<section data-testid={`device-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
-			<div className={`flex flex-none flex-col gap-2 overflow-y-auto ${instanceId && dock?.count(instanceId) ? 'w-40' : 'w-32'}`}>
+			{columnShut ? (
+				<div data-testid="osc-column-collapsed" className="flex w-10 flex-none flex-col gap-2 overflow-y-auto">
+					<StartStop narrow state={state} ready={ready} call={call} testId="osc-run" recordTestId="osc-record-data" />
+					{channels.map((ch, i) => {
+						const color = COLORS[i % COLORS.length];
+						return (
+							<button key={i} data-testid={`osc-channel-${i}`} aria-pressed={ch.channel_active} disabled={!ready} onClick={() => void call('set_channel_active', i, !ch.channel_active)}
+								className={`relative h-10 w-full flex-none overflow-hidden rounded-lg border-l-[5px] bg-raised text-xs font-medium transition-colors hover:bg-hover disabled:opacity-40 ${ch.channel_active ? 'text-ink' : 'text-faint'}`}
+								style={{ borderLeftColor: ch.channel_active ? color : `${color}40` }}
+								title={`C${i + 1}, ±${volts(ch.range_in_millivolts)}: ${ch.channel_active ? 'switch off' : 'switch on'}`}>
+								C{i + 1}
+								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.channel_active && state.running ? '' : 'opacity-0'}`}>
+									<span ref={(el) => { meters.current[i] = el; }} className="lo-meter absolute inset-y-0 left-0" style={{ width: 0 }} />
+									<span ref={(el) => { holds.current[i] = el; }} className="absolute inset-y-0 w-[2px] -translate-x-full bg-muted" style={{ left: 0, opacity: 0 }} />
+								</span>
+							</button>
+						);
+					})}
+				</div>
+			) : (
+			<div data-testid="osc-column" className={`flex flex-none flex-col gap-2 overflow-y-auto ${instanceId && dock?.count(instanceId) ? 'w-40' : 'w-32'}`}>
 				{/* as in the old version: Start at the top of the column, as tall as a channel's button and as the toolbar beside it */}
 				<StartStop state={state} ready={ready} call={call} testId="osc-run" recordTestId="osc-record-data" />
 				{channels.map((ch, i) => {
@@ -454,8 +476,16 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 				)}
 				{instanceId && dock?.render(instanceId)}
 			</div>
+			)}
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
 				<div className="flex min-h-10 flex-none flex-wrap items-center gap-1.5 pr-8">{/* (room for the widget's settings button in the corner) */}
+					{/* on the plot's side of the column, never on the outer edge, where the dashboard's gutter is */}
+					<button type="button" data-testid="osc-column-toggle" aria-expanded={!columnShut} aria-label={columnShut ? 'Show the channels' : 'Fold the channels to a strip'}
+						title={columnShut ? 'Show the channels and their settings' : 'Fold the channels to a strip (switching them on and off, and the level meters, stay)'}
+						className={`flex size-10 flex-none items-center justify-center rounded-lg transition-colors hover:bg-hover hover:text-ink ${columnShut ? 'bg-raised text-ink' : 'text-muted'}`}
+						onClick={() => setColumnShut(!columnShut)}>
+						<Icon name="sidebar" size={18} />
+					</button>
 					<span className="relative inline-flex items-center gap-1">
 						<Segmented tall label="Display" disabled={!ready} value={state.display_mode}
 							// FFT once more starts the averaging anew (as in the old version)

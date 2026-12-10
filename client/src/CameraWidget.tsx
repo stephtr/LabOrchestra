@@ -1,5 +1,5 @@
 import { ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { OwnPropsContext } from './dock';
+import { OwnPropsContext, useOwnProp } from './dock';
 import { StartStop } from './StartStop';
 import { RoiLimits, snapRoi } from './roi';
 import { StepSlider } from './StepSlider';
@@ -27,6 +27,9 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 	const saveProps = useContext(OwnPropsContext);
 	// pinning needs a place to keep the list: the widget's own settings in a view
 	const pinning = saveProps && instanceId ? (next: string[]) => saveProps(instanceId, { ...props, pinned: next }) : null;
+	// the column and the levels bar can be folded away (a camera that is only watched), kept in the view
+	const [columnShut, setColumnShut] = useOwnProp(instanceId, props, 'column_collapsed', false);
+	const [levelsShut, setLevelsShut] = useOwnProp(instanceId, props, 'levels_collapsed', false);
 	const state = (info.state ?? {}) as Record<string, any>;
 	const processing = (state.processing ?? {}) as { mode?: string; frames?: number; normalize_power?: boolean; skipped?: number };
 	const ready = info.status === 'ready' || info.status === 'degraded';
@@ -238,7 +241,12 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 	return (
 		<section data-testid={`camera-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
 			{/* the column: the camera itself (run, exposure, frame rate, sensor) */}
-			<div className="flex w-40 flex-none flex-col gap-2 overflow-y-auto">
+			{columnShut ? (
+				<div data-testid="camera-column-collapsed" className="flex w-10 flex-none flex-col gap-2">
+					<StartStop narrow state={state} ready={ready} call={call} testId="camera-start" recordTestId="camera-record-data" />
+				</div>
+			) : (
+			<div data-testid="camera-column" className="flex w-40 flex-none flex-col gap-2 overflow-y-auto">
 				<StartStop state={state} ready={ready} call={call} testId="camera-start" recordTestId="camera-record-data" />
 				<Setting testId="camera-exposure" label="Exposure" unit="ms" value={state.exposure} disabled={!ready}
 					range={Number(state.exposure_max) > Number(state.exposure_min) ? [Math.max(1e-6, Number(state.exposure_min)), Number(state.exposure_max)] : undefined}
@@ -263,10 +271,18 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 				<span className="flex-1" />
 				<Button variant="ghost" data-testid="camera-features" icon="settings" className="w-full flex-none justify-start" disabled={!ready} onClick={() => setFeatures(true)}>All features…</Button>
 			</div>
+			)}
 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
 				{/* what the picture shows (as the oscilloscope's Time trace | FFT), and the status at the right end */}
 				<div className="flex min-h-10 flex-none flex-wrap items-center gap-x-3 gap-y-1 pr-8">{/* (room for the widget's settings button in the corner) */}
+					{/* on the picture's side of the column, never on the outer edge, where the dashboard's gutter is */}
+					<button type="button" data-testid="camera-column-toggle" aria-expanded={!columnShut} aria-label={columnShut ? 'Show the camera settings' : 'Hide the camera settings'}
+						title={columnShut ? 'Show the camera settings' : 'Hide the camera settings (exposure, frame rate, sensor)'}
+						className={`-mr-1.5 flex size-10 flex-none items-center justify-center rounded-lg transition-colors hover:bg-hover hover:text-ink ${columnShut ? 'bg-raised text-ink' : 'text-muted'}`}
+						onClick={() => setColumnShut(!columnShut)}>
+						<Icon name="sidebar" size={18} />
+					</button>
 					<span className="relative inline-flex items-center">
 						<Segmented tall label="Image" disabled={!ready || busy} value={segment} onChange={(v) => { if (v !== segment) setPanel(false); void choose(v); }}
 							options={VIEWS.map((v) => ({
@@ -300,6 +316,17 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 						{(processing.skipped ?? 0) > 0 && processedSegment && <span className="text-warn" title="The processing could not keep up with the frames">processing skips {processing.skipped} %</span>}
 						{state.recording === true && (
 							<span className="inline-flex items-center gap-1 text-bad"><Icon name="record" size={10} />{state.recording_frames} frames · {state.recording_rate} MB/s{state.recording_dropped > 0 ? ` · ${state.recording_dropped} lost!` : ''}</span>
+						)}
+						{/* the levels, folded: one chip here instead of the bar below the picture */}
+						{levelsShut && (
+							<button type="button" data-testid="camera-levels-expand" aria-expanded={false} title="Show the histogram and the levels"
+								className="flex h-7 flex-none items-center gap-1.5 rounded-md bg-raised pl-1.5 pr-2.5 text-xs tabular-nums text-muted transition-colors hover:bg-hover hover:text-ink"
+								onClick={() => setLevelsShut(false)}>
+								<Icon name="chevron-down" size={14} />
+								Levels
+								<span ref={levelText} data-testid="camera-levels" className="text-ink" />
+								<span className={auto ? 'text-accent' : 'text-faint'}>{auto ? 'auto' : 'set by hand'}</span>
+							</button>
 						)}
 						{region && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole picture (or double click it)" onClick={() => setRegion(null)}>{zoom}× · Reset zoom</Button>}
 					</span>
@@ -359,7 +386,8 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 					{!ready && <div className="absolute inset-0 grid place-items-center text-sm text-white/70">The camera is {info.status}</div>}
 				</div>
 
-				{/* the levels: on the histogram of the picture, with the grey ramp they give below it */}
+				{/* the levels: on the histogram of the picture, with the grey ramp they give below it; folded, one line with the levels */}
+				{!levelsShut && (
 				<div className="flex h-12 flex-none items-center gap-2">
 					<button type="button" data-testid="camera-auto-levels" aria-pressed={auto} title={auto ? 'The levels follow the picture. Drag a mark on the histogram to set them yourself' : 'Let the levels follow the picture again'}
 						className={`h-full w-12 flex-none rounded-lg text-xs font-medium transition-colors ${auto ? 'bg-accent/15 text-accent' : 'bg-raised text-muted hover:bg-hover hover:text-ink'}`}
@@ -377,7 +405,13 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 						onDoubleClick={() => setAuto(true)}
 					/>
 					<span className="flex w-28 flex-none flex-col items-end gap-0.5 whitespace-nowrap text-xs tabular-nums">
-						<span ref={levelText} data-testid="camera-levels" className="text-ink" title="Black and white" />
+						<span className="flex items-center gap-1">
+							<span ref={levelText} data-testid="camera-levels" className="text-ink" title="Black and white" />
+							<button type="button" data-testid="camera-levels-collapse" aria-label="Fold the levels away" title="Fold the histogram away (one line with the levels stays)"
+								className="-mr-1 rounded p-0.5 text-faint transition-colors hover:bg-hover hover:text-ink" onClick={() => setLevelsShut(true)}>
+								<Icon name="chevron-down" size={14} />
+							</button>
+						</span>
 						{view === 'raw' && (
 							<label className="flex items-center gap-1 text-faint" title="Pixels at the largest value the camera can give are shown in red">
 								<input type="checkbox" checked={marked} onChange={(e) => setMarked(e.target.checked)} />
@@ -386,6 +420,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: 
 						)}
 					</span>
 				</div>
+				)}
 				{error && <p role="alert" className="flex-none text-sm text-bad">{error}</p>}
 			</div>
 			{features && <FeaturesDialog id={id} pinned={pinned} onPin={pinning ? (name) => pinning(pinned.includes(name) ? pinned.filter((p) => p !== name) : [...pinned, name]) : null} onClose={() => setFeatures(false)} />}
