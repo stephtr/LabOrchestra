@@ -292,6 +292,7 @@ const ICONS = {
 	timer: 'M8 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM8 6.6V9l1.6 1.1M6.5 2h3',
 	layers: 'M8 2.5l6 3-6 3-6-3zM2 8.5l6 3 6-3M2 11l6 3 6-3',
 	more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
+	pin: 'M5.5 2.5h5M6.5 2.5v4L4 9.5h8L9.5 6.5v-4M8 9.5V14',
 	hash: 'M6.5 2.5L5 13.5M11 2.5L9.5 13.5M3 6h10.5M2.5 10h10.5',
 } as const;
 const FILLED = { play: 'M4.5 3v10l8-5z', stop: 'M4 4h8v8H4z', record: 'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z' } as const;

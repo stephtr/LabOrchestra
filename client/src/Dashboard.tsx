@@ -34,7 +34,7 @@ import { Button, Dialog, DialogBody, DialogFooter, FormRow, Icon, IconButton, In
 import { api } from './api';
 import { NewWidgetDialog } from './NewWidgetDialog';
 import { WidgetSettingsDialog } from './WidgetSettingsDialog';
-import { DockContext } from './dock';
+import { DockContext, OwnPropsContext } from './dock';
 import { navigate, navigateSliding, usePath } from './router';
 import { useProcedures } from './presets';
 import { DeviceInfo, deleteView, getStore, isService, saveView, useDeviceInfo, useStoreFields, useStoreSelect } from './store';
@@ -1235,6 +1235,7 @@ export function Dashboard() {
 	const empty = !shown.root;
 	return (
 		<DockContext.Provider value={dockApi}>
+		<OwnPropsContext.Provider value={(instanceId, props) => apply((v) => setProps(v, instanceId, props))}>
 		<DashboardContext.Provider value={ctx}>
 			<Header
 				// the recording bar is always at hand, except while the layout is edited, or when the view has a recording widget of its own
@@ -1438,6 +1439,7 @@ export function Dashboard() {
 				</div>
 			</div>
 		</DashboardContext.Provider>
+		</OwnPropsContext.Provider>
 		</DockContext.Provider>
 	);
 }

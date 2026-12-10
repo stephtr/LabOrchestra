@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import { OwnPropsContext } from './dock';
 import { StepSlider } from './StepSlider';
 import { useCloseOnOutside } from './OscilloscopeWidget';
 import { callAction, DeviceInfo } from './store';
@@ -20,7 +21,10 @@ const short = (v: number) => (Number.isFinite(v) ? String(Number(v.toPrecision(4
 
 /** The picture of a camera: raw or processed (average, difference, contrast against a reference), zoomed by the wheel and moved by dragging (the server sends only the region
  *  and the resolution that is shown). The column on the left has what is set on the camera and what the image is; the bar below the picture has the levels on the histogram. */
-export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
+export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: { id: string; /** the widget in the view (for pinning) */ instanceId?: string; info: DeviceInfo; /** features shown in the column */ pinned?: string[]; props?: Record<string, unknown> }) {
+	const saveProps = useContext(OwnPropsContext);
+	// pinning needs a place to keep the list: the widget's own settings in a view
+	const pinning = saveProps && instanceId ? (next: string[]) => saveProps(instanceId, { ...props, pinned: next }) : null;
 	const state = (info.state ?? {}) as Record<string, any>;
 	const processing = (state.processing ?? {}) as { mode?: string; frames?: number; normalize_power?: boolean; skipped?: number };
 	const ready = info.status === 'ready' || info.status === 'degraded';
@@ -38,14 +42,25 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 	const count = useRef({ n: 0, at: performance.now() });
 	const [view, setView] = useState<View>('raw');
 	const [region, setRegion] = useState<Region | null>(null);
-	const [auto, setAuto] = useState(true);
-	const [levels, setLevels] = useState<[number, number]>([0, 4095]);
+	// levels set by hand, per view: a raw image (0 to 4095) and a difference (around 0) have nothing in common; a view without its own levels has automatic ones
+	const [manual, setManual] = useState<Partial<Record<View, [number, number]>>>({});
+	const auto = !manual[view];
+	const levels = manual[view] ?? [0, 4095];
+	const setLevels = (next: [number, number]) => setManual((m) => ({ ...m, [view]: next }));
+	const setAuto = (on: boolean) => setManual((m) => {
+		const { [view]: _, ...rest } = m;
+		return on ? rest : { ...m, [view]: current() };
+	});
 	const [marked, setMarked] = useState(true);
 	const [size, setSize] = useState({ w: 640, h: 480 });
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [features, setFeatures] = useState(false);
 	const [panel, setPanel] = useState(false);
+	// choosing the camera's ROI: a rectangle dragged on the picture (in pixels of the image the camera delivers now), applied with a button
+	const [roiMode, setRoiMode] = useState(false);
+	const [roiRect, setRoiRect] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+	const roiDragging = useRef(false);
 	const call = (action: string, ...args: unknown[]) => callAction(id, action, args).then(() => setError(null), (e: Error) => setError(e.message));
 	const frameRegion = region ?? { x: 0, y: 0, w: sensor.w, h: sensor.h };
 	const processed = view === 'average' || view === 'differential' || view === 'referenced';
@@ -90,7 +105,7 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		});
 		return () => stream.current?.close();
 	}, [id, ready]);
-	useEffect(() => { stream.current?.update(params()); }, [view, region, auto, levels, marked, size]); // eslint-disable-line react-hooks/exhaustive-deps
+	useEffect(() => { stream.current?.update(params()); }, [view, region, manual, marked, size]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// a changed readout region of the camera changes the image's coordinates: show everything again
 	useEffect(() => setRegion(null), [state.roi?.width, state.roi?.height]);
@@ -124,6 +139,35 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		const low = Number(m.low ?? 0), high = Number(m.high ?? 255);
 		return { x: Math.floor(r[0]! + (ix + 0.5) * (m.binning ?? 1)), y: Math.floor(r[1]! + (iy + 0.5) * (m.binning ?? 1)), value: low + (grey / 255) * (high - low), fx, fy };
 	}
+
+	/** A point of the image under the pointer, kept inside the picture (for the ROI rectangle). */
+	function imagePoint(event: { clientX: number; clientY: number }) {
+		const el = canvas.current, frame = last.current;
+		if (!el || !frame) return null;
+		const rect = el.getBoundingClientRect(), m = frame.meta, r = (m.region as number[]) ?? [0, 0, m.width, m.height];
+		const fx = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)), fy = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+		return { x: r[0]! + fx * r[2]!, y: r[1]! + fy * r[3]! };
+	}
+	/** Where a rectangle of image pixels is on the screen, relative to the picture's box. */
+	function onScreen(rr: { x0: number; y0: number; x1: number; y1: number }) {
+		const el = canvas.current, room = box.current, frame = last.current;
+		if (!el || !room || !frame) return null;
+		const rect = el.getBoundingClientRect(), outer = room.getBoundingClientRect(), m = frame.meta, r = (m.region as number[]) ?? [0, 0, m.width, m.height];
+		const sx = rect.width / r[2]!, sy = rect.height / r[3]!;
+		const x = Math.min(rr.x0, rr.x1), y = Math.min(rr.y0, rr.y1);
+		return { left: rect.left - outer.left + (x - r[0]!) * sx, top: rect.top - outer.top + (y - r[1]!) * sy, width: Math.abs(rr.x1 - rr.x0) * sx, height: Math.abs(rr.y1 - rr.y0) * sy };
+	}
+	const roiOf = (rr: { x0: number; y0: number; x1: number; y1: number }) => {
+		const base = state.roi ?? { x: 0, y: 0 };
+		const x = Math.round(Math.min(rr.x0, rr.x1)), y = Math.round(Math.min(rr.y0, rr.y1));
+		return { x: Number(base.x) + x, y: Number(base.y) + y, w: Math.round(Math.max(rr.x0, rr.x1)) - x, h: Math.round(Math.max(rr.y0, rr.y1)) - y };
+	};
+	const applyRoi = (x: number, y: number, w: number, h: number) => {
+		setBusy(true);
+		void call('set_roi', x, y, w, h).finally(() => { setBusy(false); setRegion(null); setRoiMode(false); setRoiRect(null); });
+	};
+	const recording = state.recording === true;
+	const fullSensor = !state.roi || (state.roi.width === state.sensor_width && state.roi.height === state.sensor_height);
 
 	/** The region of the sensor around a point at a scale (sensor pixels per screen pixel), in the shape of the widget's area, so that a zoomed picture fills it;
 	 *  null when it would hold the whole sensor. (Only what is sent to this widget: the camera's ROI stays as it is.) */
@@ -169,16 +213,18 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 		return a.from + Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * (a.to - a.from);
 	};
 	const current = (): [number, number] => (auto && last.current ? [Number(last.current.meta.low ?? levels[0]), Number(last.current.meta.high ?? levels[1])] : levels);
+	// the mark nearest on the screen, where it is drawn (a level outside the axis is drawn at its end)
 	const nearest = (event: { clientX: number }): 0 | 1 => {
-		const v = lineValue(event) ?? 0, [low, high] = current();
-		return Math.abs(v - low) <= Math.abs(v - high) ? 0 : 1;
+		const v = lineValue(event) ?? 0, a = axis.current, [low, high] = current();
+		const clamp = (x: number) => (a ? Math.min(a.to, Math.max(a.from, x)) : x);
+		const dl = Math.abs(v - clamp(low)), dh = Math.abs(v - clamp(high));
+		return dl < dh ? 0 : dh < dl ? 1 : v >= clamp(high) ? 1 : 0;
 	};
 	const setLevel = (which: 0 | 1, event: { clientX: number }) => {
 		const v = lineValue(event);
 		if (v === null) return;
 		const [low, high] = current();
 		const next: [number, number] = which === 0 ? [Math.min(v, high - 1e-9), high] : [low, Math.max(v, low + 1e-9)];
-		setAuto(false);
 		setLevels([Number(next[0].toPrecision(6)), Number(next[1].toPrecision(6))]);
 	};
 
@@ -194,14 +240,28 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 				</Button>
 				<Setting testId="camera-exposure" label="Exposure" unit="ms" value={state.exposure} disabled={!ready}
 					range={Number(state.exposure_max) > Number(state.exposure_min) ? [Math.max(1e-6, Number(state.exposure_min)), Number(state.exposure_max)] : undefined}
-					onCommit={(v) => void call('set_exposure', v)} />
+					onCommit={(v) => call('set_exposure', v)} />
 				{state.can_set_frame_rate === true ? (
-					<Setting testId="camera-frame-rate" label="Frame rate" unit="Hz" value={state.frame_rate} disabled={!ready} onCommit={(v) => void call('set_frame_rate', v)} />
+					<Setting testId="camera-frame-rate" label="Frame rate" unit="Hz" value={state.frame_rate} disabled={!ready} onCommit={(v) => call('set_frame_rate', v)} />
 				) : (
 					<Reading label="Frame rate" value={running ? short(Number(state.frame_rate ?? 0)) : '–'} unit="Hz" />
 				)}
-				<Reading label="Sensor" small value={state.sensor_width ? `${state.sensor_width} × ${state.sensor_height}` : '–'}
-					hint={[state.bit_depth ? `${state.bit_depth} bit` : '', state.roi && (state.roi.width !== state.sensor_width || state.roi.height !== state.sensor_height) ? `ROI ${state.roi.width} × ${state.roi.height} at ${state.roi.x}, ${state.roi.y}` : ''].filter(Boolean).join(' · ') || undefined} />
+				<div data-testid="camera-sensor" className="flex flex-none flex-col gap-1.5 rounded-lg bg-raised px-3 py-2">
+					<span className="text-xs text-muted">Sensor</span>
+					<span className="-mt-1 whitespace-nowrap text-base font-medium tabular-nums text-ink">{state.sensor_width ? `${state.sensor_width} × ${state.sensor_height}` : '–'}{state.bit_depth ? <span className="ml-1.5 text-xs font-normal text-faint">{state.bit_depth} bit</span> : null}</span>
+					{!fullSensor && <span data-testid="camera-roi" className="-mt-1 whitespace-nowrap text-xs tabular-nums text-muted" title={`The camera reads ${state.roi.width} × ${state.roi.height} pixels from ${state.roi.x}, ${state.roi.y}`}>ROI {state.roi.width} × {state.roi.height}<span className="text-faint"> at {state.roi.x},{state.roi.y}</span></span>}
+					<span className="flex gap-1">
+						<button type="button" data-testid="camera-roi-draw" aria-pressed={roiMode} disabled={!ready || recording || busy} title={recording ? 'Not while recording: all frames of a recording have the same size' : 'Drag a rectangle on the picture: the camera reads only that part (faster, smaller files)'}
+							className={`h-7 flex-1 rounded-md text-xs font-medium transition-colors disabled:opacity-40 ${roiMode ? 'bg-accent/15 text-accent' : 'bg-panel text-muted hover:text-ink dark:bg-hover/60'}`}
+							onClick={() => { setRoiMode(!roiMode); setRoiRect(null); }}>Draw ROI</button>
+						{!fullSensor && (
+							<button type="button" data-testid="camera-roi-full" disabled={!ready || recording || busy} title={recording ? 'Not while recording' : 'Read the whole sensor again'}
+								className="h-7 flex-1 rounded-md bg-panel text-xs font-medium text-muted transition-colors hover:text-ink disabled:opacity-40 dark:bg-hover/60"
+								onClick={() => applyRoi(0, 0, Number(state.sensor_width), Number(state.sensor_height))}>Full sensor</button>
+						)}
+					</span>
+				</div>
+				{pinned.length > 0 && <PinnedFeatures id={id} names={pinned} ready={ready} unpin={pinning ? (name) => pinning(pinned.filter((p) => p !== name)) : null} />}
 				<span className="flex-1" />
 				<Button variant="ghost" data-testid="camera-features" icon="settings" className="w-full flex-none justify-start" disabled={!ready} onClick={() => setFeatures(true)}>All features…</Button>
 			</div>
@@ -251,15 +311,41 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 					<canvas
 						ref={canvas}
 						data-testid="camera-canvas"
-						className={`absolute inset-0 m-auto ${region ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
+						className={`absolute inset-0 m-auto ${roiMode ? 'cursor-crosshair' : region ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
 						style={{ imageRendering: 'pixelated' }}
 						onWheel={wheel}
-						onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, region: frameRegion }; (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
-						onPointerUp={() => { drag.current = null; }}
-						onPointerMove={move}
+						onPointerDown={(e) => {
+							(e.target as HTMLElement).setPointerCapture(e.pointerId);
+							if (roiMode) { const p = imagePoint(e); if (p) { roiDragging.current = true; setRoiRect({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); } return; }
+							drag.current = { x: e.clientX, y: e.clientY, region: frameRegion };
+						}}
+						onPointerUp={() => { drag.current = null; roiDragging.current = false; }}
+						onPointerMove={(e) => {
+							if (roiMode && roiDragging.current) { const p = imagePoint(e); if (p) setRoiRect((r) => r && { ...r, x1: p.x, y1: p.y }); }
+							move(e);
+						}}
 						onPointerLeave={() => { if (readout.current) readout.current.hidden = true; }}
 						onDoubleClick={() => setRegion(null)}
 					/>
+					{roiMode && (() => {
+						const at = roiRect && onScreen(roiRect), chosen = roiRect && roiOf(roiRect), usable = chosen && chosen.w >= 8 && chosen.h >= 8;
+						return (
+							<>
+								{at && (
+									<div data-testid="camera-roi-rect" className="pointer-events-none absolute border-2 border-accent bg-accent/10" style={at}>
+										{usable && <span className="absolute left-0 top-full mt-1 whitespace-nowrap rounded bg-black/70 px-1.5 py-0.5 text-xs tabular-nums text-white">{chosen.w} × {chosen.h} at {chosen.x}, {chosen.y}</span>}
+									</div>
+								)}
+								<div className="absolute inset-x-0 top-2 flex justify-center">
+									<span className="flex items-center gap-2 rounded-full bg-black/70 py-1 pl-3 pr-1 text-xs text-white shadow">
+										{usable ? 'The camera will read only this rectangle' : 'Drag a rectangle: the camera will read only that part of the sensor'}
+										<button type="button" data-testid="camera-roi-apply" disabled={!usable || busy} className="rounded-full bg-accent px-2.5 py-0.5 font-medium text-white disabled:opacity-40" onClick={() => chosen && applyRoi(chosen.x, chosen.y, chosen.w, chosen.h)}>Apply</button>
+										<button type="button" data-testid="camera-roi-cancel" className="rounded-full bg-white/15 px-2.5 py-0.5 hover:bg-white/25" onClick={() => { setRoiMode(false); setRoiRect(null); }}>Cancel</button>
+									</span>
+								</div>
+							</>
+						);
+					})()}
 					<span ref={readout} data-testid="camera-readout" hidden className="pointer-events-none absolute left-2 top-2 whitespace-pre rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white" />
 					{view === 'reference' && (
 						<span className="absolute left-2 bottom-2 flex items-center gap-2 rounded-full bg-black/60 py-0.5 pl-3 pr-1 text-xs text-white">
@@ -304,7 +390,7 @@ export function CameraWidget({ id, info }: { id: string; info: DeviceInfo }) {
 				</div>
 				{error && <p role="alert" className="flex-none text-sm text-bad">{error}</p>}
 			</div>
-			{features && <FeaturesDialog id={id} onClose={() => setFeatures(false)} />}
+			{features && <FeaturesDialog id={id} pinned={pinned} onPin={pinning ? (name) => pinning(pinned.includes(name) ? pinned.filter((p) => p !== name) : [...pinned, name]) : null} onClose={() => setFeatures(false)} />}
 		</section>
 	);
 }
@@ -342,41 +428,154 @@ function ProcessingSettings({ title, segment, processing, mode, running, busy, h
 	);
 }
 
+/** The features pinned to the column, each as a tile that fits its type; read once a second while the page is visible (features are not in the state). */
+function PinnedFeatures({ id, names, ready, unpin }: { id: string; names: string[]; ready: boolean; unpin: ((name: string) => void) | null }) {
+	const [values, setValues] = useState<Record<string, Feature | string>>({});
+	// what the camera said to a change it refused: stays until the next change of that feature (the next read would replace it)
+	const [errors, setErrors] = useState<Record<string, string>>({});
+	const key = names.join('\n');
+	const read = (name: string) => callAction(id, 'get_feature', [name]).then(
+		(f) => setValues((v) => ({ ...v, [name]: f as Feature })),
+		(e: Error) => setValues((v) => ({ ...v, [name]: /has no feature|not (found|known)|unknown feature/i.test(e.message) ? 'not on this camera' : e.message })),
+	);
+	useEffect(() => {
+		if (!ready) return;
+		const all = () => { if (!document.hidden) for (const n of names) void read(n); };
+		all();
+		const timer = setInterval(all, 1000);
+		return () => clearInterval(timer);
+	}, [id, key, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+	// the new value is shown at once (no flash of the old one), then what the camera made of it; a refusal reads the old one back
+	const set = (name: string, value: unknown) => {
+		setValues((v) => { const f = v[name]; return typeof f === 'object' && f.type !== 'command' ? { ...v, [name]: { ...f, value } } : v; });
+		return callAction(id, 'set_feature', [name, value]).then(
+			(f) => { setErrors(({ [name]: _, ...rest }) => rest); setValues((v) => ({ ...v, [name]: f as Feature })); for (const n of names) if (n !== name) void read(n); }, // others may change with it
+			(e: Error) => { setErrors((x) => ({ ...x, [name]: e.message.replace(/^\w+(Error|Exception): /, '') })); return read(name); },
+		);
+	};
+	return <>{names.map((name) => <FeatureTile key={name} name={name} feature={values[name]} error={errors[name]} ready={ready} onSet={(v) => set(name, v)} unpin={unpin && (() => unpin(name))} />)}</>;
+}
+
+function FeatureTile(p: Parameters<typeof FeatureBody>[0]) {
+	return (
+		<div className="flex flex-none flex-col gap-0.5">
+			<FeatureBody {...p} />
+			{p.error && <span role="alert" className="px-1 text-xs text-bad">{p.error}</span>}
+		</div>
+	);
+}
+
+/** One pinned feature: a number as the exposure (typed, with a slider when it has limits), a choice as a list or buttons, a switch, a command, or a reading. */
+function FeatureBody({ name, feature, ready, onSet, unpin }: { name: string; feature: Feature | string | undefined; error?: string; ready: boolean; onSet: (value: unknown) => unknown; unpin: (() => void) | null }) {
+	const testId = `camera-feature-${name}`;
+	const corner = unpin && (
+		<button type="button" data-testid={`${testId}-unpin`} aria-label={`Unpin ${name}`} title="Take it out of the column"
+			className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded text-faint opacity-0 transition-opacity hover:bg-hover hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+			onClick={unpin}>
+			<Icon name="close" size={12} />
+		</button>
+	);
+	const shell = (body: ReactNode, title?: string) => (
+		<div data-testid={testId} className="group relative flex flex-none flex-col gap-1 rounded-lg bg-raised px-3 py-2" title={title}>
+			<span className="truncate pr-4 text-xs text-muted">{name}</span>
+			{corner}
+			{body}
+		</div>
+	);
+	if (feature === undefined) return shell(<span className="text-sm text-faint">…</span>);
+	if (typeof feature === 'string') return shell(<span className="text-xs text-warn">{feature}</span>, feature);
+	const f = feature, writable = ready && f.access.includes('w'), title = f.description ?? undefined;
+	if (!f.access.includes('w') && f.type !== 'command') {
+		const text = typeof f.value === 'number' ? short(f.value) : typeof f.value === 'boolean' ? (f.value ? 'on' : 'off') : String(f.value ?? '–');
+		return shell(<span className="flex items-baseline gap-1.5 whitespace-nowrap"><span className={`truncate font-medium tabular-nums text-ink ${typeof f.value === 'number' ? 'text-xl' : 'text-sm'}`} title={text}>{text}</span>{f.unit && <span className="text-sm text-faint">{f.unit}</span>}</span>, title);
+	}
+	if (f.type === 'int' || f.type === 'float') {
+		const lo = f.min ?? null, hi = f.max ?? null;
+		const range: [number, number] | undefined = lo !== null && hi !== null && hi > lo ? [lo, hi] : undefined;
+		const log = !!range && range[0] > 0 && range[1] / range[0] >= 100;
+		const inc = f.type === 'int' ? Math.max(1, f.increment ?? 1) : null;
+		const snap = inc ? (v: number) => { const base = lo ?? 0, x = base + Math.round((v - base) / inc) * inc; return range ? Math.min(range[1], Math.max(range[0], x)) : x; } : undefined;
+		return <div data-testid={testId}><Setting testId={`${testId}-value`} label={name} unit={f.unit ?? undefined} value={f.value} range={range} log={log} snap={snap} disabled={!writable} onCommit={onSet} corner={corner} title={title} /></div>;
+	}
+	if (f.type === 'enum' && f.choices) {
+		const value = String(f.value);
+		return shell(f.choices.length <= 3 && f.choices.join('').length <= 18 ? (
+			<span role="group" aria-label={name} className="flex rounded-md bg-ground/60 p-0.5">
+				{f.choices.map((c) => (
+					<button key={c} type="button" aria-pressed={value === c} disabled={!writable} onClick={() => onSet(c)}
+						className={`h-7 min-w-0 flex-1 truncate rounded px-1.5 text-xs transition-colors disabled:opacity-40 ${value === c ? 'bg-panel text-ink shadow-sm dark:bg-hover' : 'text-muted hover:text-ink'}`}>{c}</button>
+				))}
+			</span>
+		) : (
+			<Select aria-label={name} disabled={!writable} value={value} onChange={(e) => onSet(e.target.value)} className="w-full">{f.choices.map((c) => <option key={c}>{c}</option>)}</Select>
+		), title);
+	}
+	if (f.type === 'bool') {
+		const on = f.value === true;
+		return shell(
+			<button type="button" role="switch" aria-checked={on} aria-label={name} disabled={!writable} onClick={() => onSet(!on)}
+				className={`flex h-7 items-center gap-2 self-start rounded-md px-2.5 text-xs font-medium transition-colors disabled:opacity-40 ${on ? 'bg-accent/15 text-accent' : 'bg-panel text-muted hover:text-ink dark:bg-hover/60'}`}>
+				<span className={`size-2 rounded-full ${on ? 'bg-accent' : 'bg-faint/50'}`} />{on ? 'On' : 'Off'}
+			</button>, title);
+	}
+	if (f.type === 'command') return shell(<Button className="!h-7 w-full text-xs" disabled={!writable} onClick={() => onSet(true)}>Run</Button>, title);
+	return shell(<StringValue value={String(f.value ?? '')} disabled={!writable} label={name} onSet={onSet} />, title);
+}
+
+function StringValue({ value, disabled, label, onSet }: { value: string; disabled: boolean; label: string; onSet: (v: string) => void }) {
+	const [draft, setDraft] = useState<string | null>(null);
+	const commit = () => { if (draft !== null && draft !== value) onSet(draft); setDraft(null); };
+	return <Input aria-label={label} className="!h-7 w-full text-sm" disabled={disabled} value={draft ?? value} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />;
+}
+
 /** A setting of the camera as a tile: its name, the value large (typed), and for a range a slider on a log scale below. The slider sends when it is let go. */
-function Setting({ label, unit, value, range, onCommit, disabled, testId }: { label: string; unit: string; value: unknown; range?: [number, number]; onCommit: (v: number) => void; disabled?: boolean; testId: string }) {
+function Setting({ label, unit, value, range, log = true, snap, onCommit, disabled, testId, corner, title }: {
+	label: string; unit?: string; value: unknown; range?: [number, number]; /** the slider on a log scale (default) or a linear one */ log?: boolean; /** rounds a value of the slider (an integer's increment) */ snap?: (v: number) => number;
+	/** may return a promise: the value set stays shown until it settles (the new state has arrived by then), so the old one does not flash */
+	onCommit: (v: number) => unknown; disabled?: boolean; testId: string; /** shown in the upper right corner while the pointer is over the tile (unpin) */ corner?: ReactNode; title?: string;
+}) {
 	const [slide, setSlide] = useState<number | null>(null);
 	const current = typeof value === 'number' ? value : null;
-	const toPos = (v: number) => (range ? Math.log(v / range[0]) / Math.log(range[1] / range[0]) : 0);
-	const fromPos = (p: number) => (range ? Number((range[0] * Math.pow(range[1] / range[0], p)).toPrecision(3)) : 0);
+	const toPos = (v: number) => (!range ? 0 : log ? Math.log(v / range[0]) / Math.log(range[1] / range[0]) : (v - range[0]) / (range[1] - range[0]));
+	const fromPos = (p: number) => {
+		if (!range) return 0;
+		const v = log ? range[0] * Math.pow(range[1] / range[0], p) : range[0] + p * (range[1] - range[0]);
+		return snap ? snap(v) : Number(v.toPrecision(log ? 3 : 4));
+	};
 	const pos = slide ?? (current !== null ? Math.min(1, Math.max(0, toPos(current))) : 0);
-	const release = () => { if (slide !== null) { onCommit(fromPos(slide)); setSlide(null); } };
+	const release = () => { if (slide !== null) void Promise.resolve(onCommit(fromPos(slide))).finally(() => setSlide(null)); };
 	return (
-		<div className="flex flex-none flex-col rounded-lg bg-raised px-3 pb-1.5 pt-2">
-			<span className="text-xs text-muted">{label}</span>
+		<div className="group relative flex flex-none flex-col rounded-lg bg-raised px-3 pb-1.5 pt-2" title={title}>
+			<span className="truncate pr-4 text-xs text-muted">{label}</span>
+			{corner}
 			<label className="flex items-baseline gap-0.5">
-				<BigField testId={testId} label={`${label} in ${unit}`} value={slide !== null ? fromPos(slide) : current} disabled={disabled} onCommit={onCommit} />
-				<span className="flex-none text-sm text-faint">{unit}</span>
+				<BigField testId={testId} label={unit ? `${label} in ${unit}` : label} value={slide !== null ? fromPos(slide) : current} disabled={disabled} onCommit={(v) => onCommit(snap ? snap(v) : v)} />
+				{unit && <span className="flex-none text-sm text-faint">{unit}</span>}
 			</label>
 			{range && (
 				<input type="range" aria-label={`${label} (slider)`} data-testid={`${testId}-slider`} min={0} max={1000} step={1} value={Math.round(pos * 1000)} disabled={disabled}
 					className="lo-range lo-range-small -mx-0.5 mt-0.5 w-[calc(100%+4px)] disabled:opacity-40" style={{ '--fill': `${pos * 100}%` } as React.CSSProperties}
 					onChange={(e) => setSlide(Number(e.target.value) / 1000)} onPointerUp={release} onKeyUp={release} onBlur={release}
-					title={`${short(range[0])} to ${short(range[1])} ${unit}`} />
+					title={`${short(range[0])} to ${short(range[1])}${unit ? ` ${unit}` : ''}`} />
 			)}
 		</div>
 	);
 }
 
 /** The value of a tile, typed in place: large, without a frame until it is hovered or focused. */
-function BigField({ value, onCommit, label, testId, disabled }: { value: number | null; onCommit: (v: number) => void; label: string; testId: string; disabled?: boolean }) {
+function BigField({ value, onCommit, label, testId, disabled }: { value: number | null; onCommit: (v: number) => unknown; label: string; testId: string; disabled?: boolean }) {
 	const [draft, setDraft] = useState<string | null>(null);
+	// a value sent and not yet answered: shown instead of the old one
+	const [pending, setPending] = useState<number | null>(null);
 	const commit = () => {
 		if (draft === null) return;
 		const v = parseFloat(draft.replace(',', '.'));
 		setDraft(null);
-		if (Number.isFinite(v) && v !== value) onCommit(v);
+		if (!Number.isFinite(v) || v === value) return;
+		setPending(v);
+		void Promise.resolve(onCommit(v)).finally(() => setPending(null));
 	};
-	const text = draft ?? (value !== null ? short(value) : '–');
+	const text = draft ?? (pending !== null ? short(pending) : value !== null ? short(value) : '–');
 	return (
 		<input data-testid={testId} aria-label={label} disabled={disabled} value={text} style={{ width: `calc(${Math.max(1, text.length)}ch + 0.6rem)` }}
 			className="-ml-1 min-w-0 max-w-full rounded bg-transparent px-1 text-xl font-medium tabular-nums text-ink outline-none transition-colors hover:bg-hover focus:bg-field focus:ring-1 focus:ring-accent disabled:opacity-40"
@@ -476,13 +675,16 @@ function draw(el: HTMLCanvasElement | null, room: HTMLElement | null, frame: Str
 }
 
 /** Every setting of the camera by name (the GenICam features, or what the vendor's driver offers), to read and to change. */
-function FeaturesDialog({ id, onClose }: { id: string; onClose: () => void }) {
+function FeaturesDialog({ id, pinned, onPin, onClose }: { id: string; pinned: string[]; /** null: the widget is not in a view, nothing can be pinned */ onPin: ((name: string) => void) | null; onClose: () => void }) {
 	const [features, setFeatures] = useState<Feature[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [filter, setFilter] = useState('');
 	const load = () => callAction(id, 'list_features', []).then((r) => setFeatures(r as Feature[]), (e: Error) => setError(e.message));
 	useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-	const set = (name: string, value: unknown) => callAction(id, 'set_feature', [name, value]).then(() => { setError(null); return load(); }, (e: Error) => setError(e.message));
+	const set = (name: string, value: unknown) => {
+		setFeatures((fs) => fs && fs.map((f) => (f.name === name && f.type !== 'command' ? { ...f, value } : f))); // shown at once, then read back with what changed with it
+		return callAction(id, 'set_feature', [name, value]).then(() => { setError(null); return load(); }, (e: Error) => { setError(e.message); return load(); });
+	};
 	const shown = (features ?? []).filter((f) => `${f.name} ${f.category ?? ''}`.toLowerCase().includes(filter.toLowerCase()));
 	return (
 		<Dialog title="All features" testId="camera-features-dialog" onClose={onClose} width="max-w-3xl">
@@ -495,6 +697,15 @@ function FeaturesDialog({ id, onClose }: { id: string; onClose: () => void }) {
 						<tbody>
 							{shown.map((f) => (
 								<tr key={f.name} className="border-b border-line align-top">
+									{onPin && (
+										<td className="py-1 pr-1">
+											<button type="button" data-testid={`camera-pin-${f.name}`} aria-pressed={pinned.includes(f.name)} title={pinned.includes(f.name) ? 'Take it out of the column' : 'Show it in the column of the widget'}
+												className={`flex size-7 items-center justify-center rounded-md transition-colors ${pinned.includes(f.name) ? 'bg-accent/15 text-accent' : 'text-faint hover:bg-hover hover:text-ink'}`}
+												onClick={() => onPin(f.name)}>
+												<Icon name="pin" size={14} />
+											</button>
+										</td>
+									)}
 									<td className="py-1 pr-3"><div className="font-medium">{f.name}</div><div className="text-xs text-faint" title={f.description ?? undefined}>{f.category ?? ''}</div></td>
 									<td className="py-1"><FeatureValue feature={f} onSet={(v) => void set(f.name, v)} /></td>
 									<td className="py-1 pl-2 text-xs text-faint">{f.unit ?? ''}{f.min != null && f.max != null ? ` ${f.min} … ${f.max}` : ''}</td>
