@@ -671,12 +671,19 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	// the gutter moves with the mouse and the size is stored
 	const sizeBefore = readView().root.sizes[0];
 	const gutter = page.getByRole('separator').first();
-	const box = await gutter.boundingBox();
+	// the gutter moves while the layout settles (the area below measures its content, the picker closes): drag it only once it has stood still
+	let box = await gutter.boundingBox();
+	for (let still = 0; still < 4; ) {
+		await page.waitForTimeout(100);
+		const now = await gutter.boundingBox();
+		still = now && box && now.x === box.x && now.y === box.y && now.width === box.width && now.height === box.height ? still + 1 : 0;
+		box = now;
+	}
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
 	await page.mouse.move(box.x + box.width / 2, box.y - 150, { steps: 8 });
 	await page.mouse.up();
-	view = await waitView((v) => Math.abs(v.root.sizes[0] - sizeBefore) > 5, 'resized panes');
+	view = await waitView((v) => Math.abs(v.root.sizes[0] - sizeBefore) > 5, `resized panes (the gutter was at ${JSON.stringify(box)}, the upper pane had ${sizeBefore} %)`);
 	assert.ok(view.root.sizes[0] < sizeBefore, `the upper pane got smaller: ${view.root.sizes}`);
 	assert.ok(Math.abs(view.root.sizes.reduce((a, b) => a + b, 0) - 100) < 0.01);
 	assert.ok(!('sizes' in JSON.parse(fs.readFileSync(viewFile, 'utf8')).root), 'the file of the view has no sizes: they are not for version control');
