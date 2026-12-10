@@ -18,7 +18,9 @@ public interface IPort
 /// standard features (SFNC) of GigE Vision and USB3 Vision cameras. Nodes of the kinds Integer, Float, Boolean, Enumeration, Command, String, IntReg, MaskedIntReg,
 /// FloatReg, StringReg, Register, SwissKnife, IntSwissKnife, Converter, IntConverter and Category are understood, with their value, limits, access, availability and lock
 /// references (<c>pValue</c>, <c>pMin</c>, <c>pIsAvailable</c>, ...). Nothing is cached: a read goes to the camera, so features that depend on each other are always consistent.
-/// Not supported (a node using them is reported when it is read, the rest works): StructReg, Port nodes other than the one port, Group, selectors beyond their effect through <c>pIndex</c>,
+/// Nodes inside a <c>Group</c> count as any others (descriptions use groups only to sort their nodes), and each <c>StructEntry</c> of a <c>StructReg</c> is a MaskedIntReg of
+/// its own (the register's address, length, port and endianness, its own bits and access).
+/// Not supported (a node using them is reported when it is read, the rest works): Port nodes other than the one port, selectors beyond their effect through <c>pIndex</c>,
 /// event and chunk features, the Cachable and PollingTime attributes (ignored).
 /// </summary>
 public sealed class NodeMap
@@ -35,15 +37,38 @@ public sealed class NodeMap
 	{
 		_port = port;
 		var document = XDocument.Parse(xml);
-		foreach (var element in document.Root!.Elements())
+		Add(document.Root!.Elements());
+		foreach (var category in _nodes.Values.Where(e => e.Name.LocalName == "Category"))
+			foreach (var feature in category.Elements().Where(e => e.Name.LocalName == "pFeature"))
+				_categoryOf.TryAdd(feature.Value.Trim(), category.Attribute("Name")!.Value);
+	}
+
+	private void Add(IEnumerable<XElement> elements)
+	{
+		foreach (var element in elements)
 		{
+			switch (element.Name.LocalName)
+			{
+				case "Group": Add(element.Elements()); continue;
+				case "StructReg": Add(Entries(element)); continue;
+			}
 			var name = element.Attribute("Name")?.Value;
 			if (name is null) continue;
 			_nodes[name] = element;
 		}
-		foreach (var category in _nodes.Values.Where(e => e.Name.LocalName == "Category"))
-			foreach (var feature in category.Elements().Where(e => e.Name.LocalName == "pFeature"))
-				_categoryOf.TryAdd(feature.Value.Trim(), category.Attribute("Name")!.Value);
+	}
+
+	/// <summary>The entries of a StructReg as MaskedIntRegs: the entry's own elements (bits, access, tool tip, ...) first, so that they win over the register's.</summary>
+	private static IEnumerable<XElement> Entries(XElement register)
+	{
+		var shared = register.Elements().Where(c => c.Name.LocalName != "StructEntry").ToList();
+		foreach (var entry in register.Elements().Where(c => c.Name.LocalName == "StructEntry"))
+		{
+			var own = entry.Elements().ToList();
+			var names = own.Select(c => c.Name.LocalName).ToHashSet();
+			yield return new XElement(register.Name.Namespace + "MaskedIntReg", entry.Attributes(),
+				own.Select(c => new XElement(c)), shared.Where(c => !names.Contains(c.Name.LocalName)).Select(c => new XElement(c)));
+		}
 	}
 
 	public bool Has(string name) => _nodes.TryGetValue(name, out var e) && ValueKinds.Contains(e.Name.LocalName);

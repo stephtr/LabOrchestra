@@ -28,6 +28,17 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 
 	protected override Task<CameraInfo> OpenAsync(CancellationToken cancel)
 	{
+		try { return Task.FromResult(Open()); }
+		catch
+		{
+			// a camera that is left open refuses the next attempt ("resource in use")
+			Close();
+			throw;
+		}
+	}
+
+	private CameraInfo Open()
+	{
 		_source = OpenSource();
 		_map = new NodeMap(_source.Xml, _source.Port);
 		var map = _map;
@@ -42,7 +53,7 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 		var exposure = map.Describe(exposureName);
 		var width = map.Describe("Width");
 		var height = map.Describe("Height");
-		return Task.FromResult(new CameraInfo
+		return new CameraInfo
 		{
 			SensorWidth = sensorWidth, SensorHeight = sensorHeight, BitDepth = PixelFormats.BitDepth(_pixelFormat),
 			Exposure = Microseconds(exposure.Value) / 1000, ExposureMin = (exposure.Min ?? 1) / 1000, ExposureMax = (exposure.Max ?? 1e6) / 1000,
@@ -53,7 +64,7 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 			// free running = AcquisitionFrameRateEnable off; a camera without that switch always runs at AcquisitionFrameRate
 			CanSetFrameRate = map.Has("AcquisitionFrameRate"), CanRunFree = map.Has("AcquisitionFrameRateEnable"),
 			FrameRate = map.Has("AcquisitionFrameRateEnable") && map.Read("AcquisitionFrameRateEnable") == 0 ? 0 : Try("AcquisitionFrameRate") ?? 0,
-		});
+		};
 	}
 
 	private static int Step(FeatureInfo f) => (int)Math.Max(1, f.Increment ?? 1);
@@ -162,11 +173,17 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 
 	protected override Task CloseHardwareAsync()
 	{
-		_source?.Dispose();
+		Close();
+		return Task.CompletedTask;
+	}
+
+	private void Close()
+	{
+		try { _source?.Dispose(); }
+		catch (Exception e) { Log.LogDebug(e, "Closing the camera failed"); }
 		_source = null;
 		_map = null;
 		CloseProducer();
-		return Task.CompletedTask;
 	}
 }
 

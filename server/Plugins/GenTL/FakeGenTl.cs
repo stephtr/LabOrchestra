@@ -5,7 +5,7 @@ using LabOrchestra.Plugins.GenTL.GenApi;
 namespace LabOrchestra.Plugins.GenTL;
 
 /// <summary>A camera that exists only in memory, with registers and a description like a GigE Vision camera's (standard feature names, a command to start, a converter for the
-/// exposure): it makes the GenApi code and the driver testable without a producer and without hardware. The frames are a gradient that moves with the frame number.</summary>
+/// exposure; nodes in groups and bits of a StructReg, as Baumer's cameras have them): it makes the GenApi code and the driver testable without a producer and without hardware. The frames are a gradient that moves with the frame number.</summary>
 internal sealed class FakeGenTlSource : IGenTlSource, IPort
 {
 	public const string DescriptionXml = """
@@ -18,6 +18,7 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
   <Category Name="AnalogControl"><pFeature>Gain</pFeature></Category>
   <Category Name="TransportLayerControl"><pFeature>PayloadSize</pFeature><pFeature>TLParamsLocked</pFeature></Category>
 
+  <Group Comment="Features">
   <StringReg Name="DeviceModelName"><Address>0x100</Address><Length>32</Length><AccessMode>RO</AccessMode></StringReg>
   <Integer Name="WidthMax"><pValue>WidthMaxReg</pValue><ImposedAccessMode>RO</ImposedAccessMode></Integer>
   <Integer Name="HeightMax"><pValue>HeightMaxReg</pValue><ImposedAccessMode>RO</ImposedAccessMode></Integer>
@@ -29,7 +30,9 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
   <IntSwissKnife Name="HeightLimit"><pVariable Name="M">HeightMaxReg</pVariable><pVariable Name="O">OffsetYReg</pVariable><Formula>M - O</Formula></IntSwissKnife>
   <IntSwissKnife Name="OffsetXLimit"><pVariable Name="M">WidthMaxReg</pVariable><pVariable Name="W">WidthReg</pVariable><Formula>M - W</Formula></IntSwissKnife>
   <IntSwissKnife Name="OffsetYLimit"><pVariable Name="M">HeightMaxReg</pVariable><pVariable Name="H">HeightReg</pVariable><Formula>M - H</Formula></IntSwissKnife>
+  <Group Comment="Image format">
   <Enumeration Name="PixelFormat"><EnumEntry Name="Mono8"><Value>0x01080001</Value></EnumEntry><EnumEntry Name="Mono12"><Value>0x01100005</Value></EnumEntry><EnumEntry Name="Mono16"><Value>0x01100007</Value></EnumEntry><pValue>PixelFormatReg</pValue><pIsLocked>TLParamsLocked</pIsLocked></Enumeration>
+  </Group>
   <Command Name="AcquisitionStart"><pValue>AcquisitionStartReg</pValue><CommandValue>1</CommandValue></Command>
   <Command Name="AcquisitionStop"><pValue>AcquisitionStopReg</pValue><CommandValue>1</CommandValue></Command>
   <Float Name="ExposureTime"><pValue>ExposureConverter</pValue><Min>10</Min><Max>1000000</Max><Unit>us</Unit></Float>
@@ -40,6 +43,7 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
   <Float Name="Gain"><pValue>GainReg</pValue><Min>0</Min><Max>24</Max><Unit>dB</Unit></Float>
   <IntSwissKnife Name="PayloadSize"><pVariable Name="W">WidthReg</pVariable><pVariable Name="H">HeightReg</pVariable><pVariable Name="F">PixelFormatReg</pVariable><Formula>W * H * (F == 0x01080001 ? 1 : 2)</Formula></IntSwissKnife>
   <Boolean Name="TLParamsLocked"><pValue>LockedReg</pValue></Boolean>
+  </Group>
 
   <IntReg Name="WidthReg"><Address>0x00</Address><Length>4</Length><AccessMode>RW</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
   <IntReg Name="HeightReg"><Address>0x04</Address><Length>4</Length><AccessMode>RW</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
@@ -51,8 +55,15 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
   <FloatReg Name="FrameRateReg"><Address>0x28</Address><Length>8</Length><AccessMode>RW</AccessMode><pPort>Device</pPort><Endianess>LittleEndian</Endianess></FloatReg>
   <IntReg Name="AcquisitionStartReg"><Address>0x30</Address><Length>4</Length><AccessMode>WO</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
   <IntReg Name="AcquisitionStopReg"><Address>0x34</Address><Length>4</Length><AccessMode>WO</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
-  <MaskedIntReg Name="LockedReg"><Address>0x38</Address><Length>4</Length><AccessMode>RW</AccessMode><pPort>Device</pPort><Bit>0</Bit><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></MaskedIntReg>
-  <MaskedIntReg Name="FrameRateEnableReg"><Address>0x44</Address><Length>4</Length><AccessMode>RW</AccessMode><pPort>Device</pPort><Bit>0</Bit><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></MaskedIntReg>
+  <Group Comment="Bit registers">
+  <StructReg Comment="Locks"><Address>0x38</Address><Length>4</Length><AccessMode>RO</AccessMode><pPort>Device</pPort><Endianess>LittleEndian</Endianess>
+    <StructEntry Name="LockedReg"><AccessMode>RW</AccessMode><Sign>Unsigned</Sign><Bit>0</Bit></StructEntry>
+    <StructEntry Name="LockedSpareReg"><Bit>1</Bit></StructEntry>
+  </StructReg>
+  <StructReg Comment="Frame rate"><Address>0x44</Address><Length>4</Length><AccessMode>RW</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess>
+    <StructEntry Name="FrameRateEnableReg"><Bit>0</Bit></StructEntry>
+  </StructReg>
+  </Group>
   <IntReg Name="WidthMaxReg"><Address>0x3C</Address><Length>4</Length><AccessMode>RO</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
   <IntReg Name="HeightMaxReg"><Address>0x40</Address><Length>4</Length><AccessMode>RO</AccessMode><pPort>Device</pPort><Sign>Unsigned</Sign><Endianess>LittleEndian</Endianess></IntReg>
 </RegisterDescription>
