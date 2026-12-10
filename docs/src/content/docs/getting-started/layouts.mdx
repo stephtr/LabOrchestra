@@ -44,7 +44,7 @@ While you edit:
 - **Drag it onto the edge of the whole layout** to put it along that entire side.
 - **Drag the gutters** between panes to resize them.
 - **Drop a widget on another tab** to move it to that view (hold **Alt** to copy it). Hold it over a tab for a moment to open that view and place it there.
-- When the pointer is over a widget, buttons appear in its corner: its settings (for example the time range of a trace, or the **Frequency offset** of an oscilloscope, which is subtracted from the frequencies of its spectrum, for example for a heterodyne detection), and remove.
+- When the pointer is over a widget, two buttons appear in its corner: **settings** (for example the time range of a trace, or an oscilloscope's **Frequency offset**, which is subtracted from the frequencies of its spectrum, e.g. for heterodyne detection) and **remove**.
 
 Click **Done** when you are finished. Editing also ends by itself after three minutes without activity.
 
@@ -60,6 +60,6 @@ Views are saved on the server, as one file per view in the `views/` folder of th
 
 ## Widgets of your own
 
-When the built-in widgets are not enough, you can write your own in TypeScript and React. **New widget…** at the end of the **Add widget** panel creates one in the `widgets/` folder of your workspace. LabOrchestra builds it as soon as you save the file and shows it without a reload. See the [widget SDK reference](/docs/reference/widget-sdk/).
+When the built-in widgets are not enough, you can write your own in TypeScript and React. **New widget…** at the end of the **Add widget** panel creates one in the `widgets/` folder of your workspace. LabOrchestra builds it as soon as you save the file and shows it without a reload. See [Write a widget](/docs/guides/widgets/).
 
 Next: [record data](/docs/getting-started/recording/).

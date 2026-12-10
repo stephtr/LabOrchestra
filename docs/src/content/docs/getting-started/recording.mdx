@@ -36,9 +36,13 @@ The arrow next to **Record** starts a recording of a fixed length: 30 seconds, 1
 
 ### Tags
 
-The **#** button at the end of the name field gives the next recordings **tags**: a name and a value each, such as `measurement` = `ground_state` and `expected_peak` = `42.5 kHz`. A value that reads as a number is stored as a number, `true` and `false` as yes or no, anything else as text. A number with a unit, such as `833 kHz` or `3e-7 mbar`, is stored as the number (`833`) with its unit kept beside it as typed (`kHz`, no conversion); the next time you add that tag, a plain number gets the same unit. The button is lit while tags are set, and they **stay** for the following recordings (also those of fixed length, and snapshots) until you remove them, so a series of measurements is tagged once and only the changing value is typed again. While a recording runs, the button shows its tags.
+The **#** button at the end of the name field gives the next recordings **tags**: a name and a value each, such as `measurement` = `ground_state` and `expected_peak` = `42.5 kHz`. Tags say what a recording is, so that you do not have to put it into the file name.
 
-The panel suggests the tags that recordings had before, and for a tag with text values the values used most. Tags are in the recording's `.yaml` file (units in `tag_units` beside `tags`), a script reads them as `rec.tags` and `rec.tag_units`, and an [analysis that starts after a recording](/docs/guides/procedures/#start-a-procedure-when-something-happens) can run only for recordings with a certain tag.
+- **They stay** for the following recordings, snapshots and recordings of fixed length, until you remove them. A series is tagged once, and only the value that changes is typed again. The button is lit while tags are set; during a recording it shows that recording's tags.
+- **Values keep their kind.** A number is stored as a number, `true` and `false` as yes or no, anything else as text. A number with a unit, such as `833 kHz` or `3e-7 mbar`, is stored as the number (`833`) with its unit beside it, as typed. The next time you add that tag, a plain number gets the same unit.
+- **The panel suggests** the tags that recordings had before and, for text tags, the values used most.
+
+Tags are in the recording's `.yaml` file (units in `tag_units`), a script reads them as `rec.tags` and `rec.tag_units`, and an [analysis that runs after a recording](/docs/guides/procedures/#only-for-some-recordings-when) can run only for recordings with a certain tag.
 
 Names are **numbered**: the next recording in a folder gets the next number (`41 alignment`, then `42 alignment`). A recording that you delete gives its number back.
 
@@ -58,7 +62,10 @@ The folder can contain placeholders, so that every day gets a folder of its own:
 
 A change applies from the next recording on.
 
-Recordings are never deleted by LabOrchestra. The same tab has a section **Event log and log files**, with two blocks. **Event log** (what happened to devices, and the history behind the traces) shows how much space it takes and has the **Size limit** (1 GB by default; type it like `512 MB` or `2 GB`; `0` is no limit) and how long the history behind the traces is kept (30 days by default, 1 to 3650). Both are set there; actions and status changes are deleted after 90 days. **Log files** (one per day) shows what they take; they are deleted after 30 days and have no setting. When the event log is over its limit, its oldest rows go earlier, and the log says so.
+Recordings are never deleted by LabOrchestra. What it does delete by itself is set in the same tab:
+
+- **Event log**: what happened to the devices, and the history behind the traces. It has a **Size limit** (1 GB by default; type it like `512 MB` or `2 GB`; `0` is no limit) and keeps the history for 30 days by default (1 to 3650). Actions and status changes are kept for 90 days. When it is over its limit, the oldest rows go first, and the log says so.
+- **Log files**: one per day, deleted after 30 days.
 
 ## What a recording contains
 

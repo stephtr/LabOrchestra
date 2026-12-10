@@ -19,9 +19,9 @@ In this step you add a pressure gauge that runs on **simulated values**. It need
 
 <Steps>
 
-1. Open the **Devices** page and scroll to **Drivers** and click **New Python driver…**.
+1. Open the **Devices** page, scroll down to **Drivers** and click **New Python driver…**.
 
-2. Choose **Pressure gauge**, name it `vacuum_gauge`, and set **Connection** to how your instrument is connected (here: serial port; the choices are Serial port, Network (TCP), VISA and Other). For a serial port, TCP or VISA the new file already has the code that opens it (with `laborchestra.transport`) and its dependencies; it runs on simulated values until you switch `simulate` off: either in the file (the line `simulate = True`) or, without touching the file, as an option of the device (the menu **⋯** of the device on the Devices page, **Change…**). The option wins over the file.
+2. Choose **Pressure gauge**, name it `vacuum_gauge`, and set **Connection** to how your instrument is connected: **Serial port**, **Network (TCP)**, **VISA** or **Other**. Here, choose the serial port. For the first three, the new file already has the code that opens the connection.
 
    <Shot name="new-device" alt="The dialog New device with four kinds (Blank device, RF / signal generator, Motorized stage, Pressure gauge), the name vacuum_gauge and the connection Serial port." />
 
@@ -36,6 +36,8 @@ In this step you add a pressure gauge that runs on **simulated values**. It need
    <Shot name="devices-first" alt="The Devices page with one device, vacuum_gauge, with the status ready." />
 
 </Steps>
+
+The new device runs on simulated values until you switch `simulate` off. You can do that in the file (the line `simulate = True`), or without touching the file: in the menu **⋯** of the device on the Devices page, **Change…**. What you set there wins over the file.
 
 Go back to the **Dashboard**: the gauge is there, with its two pressures changing slowly. The two channels are numbered **0** and **1**: channels (and everything else in LabOrchestra that is a list) are counted from zero, in the dashboard, in scripts and in recordings.
 
@@ -84,6 +86,8 @@ A device that cannot find its instrument shows an **error** with the reason, rat
 - a **Python driver that comes with LabOrchestra**, such as Elliptec or the SCPI generator. It is used where it is and updated with LabOrchestra. If you need to change one, choose **Change…** on the device and then **Make my own copy to change it…**,
 - a **C# driver** built into LabOrchestra, such as the PicoScope oscilloscopes, or one from a plugin.
 
-To add a second one like an existing device (a second gauge on another port), choose **Duplicate…** in the device's menu: the dialog is filled in from it under a free name, and nothing starts until you press **Add device**. The form for the options is generated from the device itself. For a Python package (for example from PyPI) or a device on another computer, choose the kind **Package** or **Remote** at the top of the dialog. The dialog also has a link to write a new Python driver instead.
+The form for the options is made from the device itself. For a Python package (for example from PyPI) or a device on another computer, choose the kind **Package** or **Remote** at the top of the dialog.
+
+For a second device like one you have (a second gauge on another port), choose **Duplicate…** in that device's menu. The dialog is filled in from it under a free name, and nothing starts until you press **Add device**, so you can change the port first.
 
 Next: [arrange a dashboard](/docs/getting-started/layouts/).

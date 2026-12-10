@@ -54,20 +54,39 @@ It appears on the **Procedures** page as soon as you save the file.
 
 <Shot name="procedures" alt="The Procedures page with the detuning scan in the list of procedures, with the device rf it uses and a Run button." />
 
-- **The first parameter is the `lab`.** It gives you the devices (`lab.rf`), and what a run adds: `lab.progress(items)`, `lab.sleep(seconds)`, `lab.status("text")`, `lab.recording(name, tags)`. Every call of a device waits until the device is done.
+- **The first parameter is the `lab`.** It gives you the devices (`lab.rf`) and what a run adds: `lab.progress(items)` for the progress bar, `lab.sleep(seconds)`, `lab.status("text")` for what it is doing, `lab.recording(name, tags)`. Every call of a device waits until the device is done, and `await lab.cryostat.wait_for(lambda s: s["temperature"] < 10, timeout=120)` waits for a state.
 - **The other parameters make the form.** Their type hints decide the field: `bool`, `int`, `float`, `str`, `list[float]` and so on; a default makes a field optional. The `Args:` section of the docstring becomes the hints under the fields.
 - **`devices=[...]` lists every device the procedure uses.** The procedure may call no others, and while it runs, these devices are reserved against other *procedures*. People and scripts can still use them: manual input stays possible at all times.
 - **A recording block ends the recording**, however the block ends. If a procedure dies with a recording open, the server stops it and notes in its header that it was interrupted.
 - **What the function returns** is shown as the result of the run.
-- **Report what it found:** `lab.report("T₁ = 3.2 ms")` sends a message, `lab.report(fig, title="Overview")` a matplotlib figure (or the bytes of a PNG, JPEG or SVG picture). Each report is kept with the run under **Report** on the Procedures page, and pops up at the lower right of the dashboard for everyone who has it open, until it is closed; **Open** shows the run. For an analysis that starts by itself after a recording this is how you hear about it. A run reports at most 50 times, a picture is at most 5 MB.
-- **Check it without running it:** `laborchestra check procedures/detuning_scan.py` reports a device that is used but not in `devices=[...]`, a parameter type the form cannot show, and `asyncio.sleep` (use `lab.sleep`, which a pause stops).
-- **Types in your editor:** LabOrchestra writes the devices of your lab into `typings/laborchestra_lab.pyi`. Add `if TYPE_CHECKING: from laborchestra_lab import ProcedureLab` and write `lab: "ProcedureLab"`; the editor then knows `lab.rf.set_frequency`, its parameters and the keys of `lab.rf.state`.
 
 <Aside type="tip" title="Always restore what you changed">
-To wait for a device, `await lab.cryostat.wait_for(lambda s: s["temperature"] < 10, timeout=120)` works in a procedure like in a script, and a pause stops its clock. The log keeps a `lab.status` text only when it changes.
+Put the cleanup into `finally`. An abort cancels the function at its next `await`, and its `finally` blocks run, so devices go back to a safe state.
 
-Put the cleanup into `finally`. An abort cancels the function at its next `await`, and its `finally` blocks run, so devices go back to a safe state. A procedure whose goal is to leave a device in a new state should restore the old state only when it did not get there (keep a flag and set it after the last step), or a run that succeeds would undo its own work.
+A procedure whose goal is to leave a device in a new state should restore the old state only when it did not get there (keep a flag and set it after the last step), or a run that succeeds would undo its own work.
 </Aside>
+
+### Check it before it runs
+
+`laborchestra check procedures/detuning_scan.py` needs neither the server nor the instruments. It reports a device that is used but not in `devices=[...]`, a parameter type the form cannot show, and `asyncio.sleep` (use `lab.sleep`, which a pause stops).
+
+Your editor can know the devices of your lab too. LabOrchestra writes them into `typings/laborchestra_lab.pyi` of the workspace. Import it for the type checker only, and annotate the `lab`:
+
+```python
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from laborchestra_lab import ProcedureLab
+
+@procedure(devices=["rf"])
+async def detuning_scan(lab: "ProcedureLab", offsets_khz: list[float], duration_s: float = 60):
+    ...
+```
+
+The editor then completes `lab.rf.set_frequency` with its parameters and the keys of `lab.rf.state`, and marks a misspelled action.
+
+### Report what it found
+
+`lab.report("T₁ = 3.2 ms")` sends a message, `lab.report(fig, title="Overview")` a matplotlib figure (or the bytes of a PNG, JPEG or SVG picture). Each report is kept with the run under **Report** on the Procedures page, and pops up at the lower right of every open dashboard until it is closed; **Open** shows the run. For an analysis that starts by itself after a recording, this is how you hear about it. A run reports at most 50 times, and a picture is at most 5 MB.
 
 ## Run it
 
@@ -123,7 +142,14 @@ async def analyse(lab, event: dict | None = None):
 | `snapshot.saved` | a snapshot was saved |
 | `device.error` | a device went into an error |
 
-A parameter named `event` receives what the server knows about it: `name`, `path`, `header`, `tags`, `tag_units` (the units of tags typed with one, such as `kHz` of `42.5 kHz`), `started_by`, `run` (the procedure and preset that made the recording), `end_reason`, `time`, and for `device.error` the `device` and the `error`. The procedure is its own process and starts after the files are closed, so it never delays or fails a recording. It starts with the name `event:<name>` as its caller.
+A parameter named `event` receives what the server knows about the event:
+
+- `name` and `path` of the recording, `header` (the path of its `.yaml`), `time`;
+- `tags` and `tag_units` (the units of tags typed with one, such as `kHz` of `42.5 kHz`);
+- `started_by`, `run` (the procedure and preset that made the recording) and `end_reason`;
+- for `device.error`, the `device` and the `error`.
+
+The procedure runs in a process of its own and starts after the files are closed, so it never delays or fails a recording. Its caller is `event:<name>`.
 
 ### Only for some recordings: `when`
 
@@ -134,7 +160,7 @@ Not every recording is the measurement an analysis is for. `when=` says which on
 | `{"tags": {"measurement": "ground_state"}}` | with that tag and value (set with the **#** of the record bar, or by a script or procedure) |
 | `{"name": "gs*"}` | whose name fits (`*` and `?` as wildcards, case ignored) |
 | `{"procedure": "detuning_scan"}` | made by a run of that procedure |
-| `{"preset": "record_5min"}` | made by a run of that preset |
+| `{"preset": "record_5_min"}` | made by a run of that preset |
 | `{"device": "pressure"}` | (for `device.error`) of that device |
 
 An analysis of ground-state measurements, which are made as timed recordings tagged with `#measurement=ground_state` and `#expected_peak=42.5 kHz`:

@@ -15,31 +15,6 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 A device is a Python class. LabOrchestra runs it in a process of its own, shows it on the dashboard, and makes it available to scripts. You write what is specific to your instrument: how to open it, how to read it, and what it can do. This page takes the file that [**New Python driver…**](/docs/getting-started/first-device/) made and turns it into a real driver. The rules in short form are in the [device contract](/docs/concepts/device-contract/).
 
-## Show it in the Add device list
-
-A driver that others may use can say what it is. Two comment lines right after the `# /// script` block of the file give the name a person looks for and a short category:
-
-```python
-# title: Thorlabs Elliptec stages
-# category: motion
-```
-
-| `category` | Shown as |
-| --- | --- |
-| `oscilloscope` | Oscilloscopes and digitizers |
-| `source` | Signal sources (RF, function, pulse generators) |
-| `optics` | Lasers and optics |
-| `imaging` | Cameras and spectrometers |
-| `motion` | Positioners and motion |
-| `vacuum` | Vacuum |
-| `environment` | Temperature and environment |
-| `electrical` | Electrical measurement (multimeters, source-measure units, lock-ins, counters) |
-| `power` | Power supplies and magnets |
-| `io` | Digital I/O and infrastructure |
-| `other` | Other |
-
-Another word works too and gets a group of its own, but a word from the table keeps the list tidy for everyone.
-
 ## The four parts
 
 ```python title="devices/power_meter.py"
@@ -100,11 +75,16 @@ Put into it what a person or a script wants to see or follow: readings, setpoint
 
 - **Read errors are not hidden.** If a reading fails, put `None` into the state and say why in a `status` field. Never write `0` for "no value": a recording of zeros looks like a measurement.
 - **Actions run at the same time** (in parallel threads), so that a `stop` can reach a device in the middle of a long move. When two accesses to the instrument must not overlap, use `with self.lock:`. Keep the lock for the access, not for a long wait.
-- **A serial port is picked from a list.** Add `option_choices = {"port": "serial_ports"}` to the class: the dialog for adding the device then shows the serial ports of the computer in a drop-down (with **Refresh**), or a text field when there are none. The table is not an option itself. For instruments that a vendor's library finds, such as a Thorlabs stage with its serial number, give the name of a `@staticmethod` instead: `option_choices = {"serial": "find_units"}`, and `find_units()` returns the choices (strings, `(value, label)` pairs, or dicts with `value` and `label`). It runs in the device's own environment, so it can use the vendor's library, and the dialog shows its error if it fails. A file written before `option_choices` existed is not changed: its text option `port` (or `serial_port`, `com_port`) has a link **pick a serial port** in the dialog.
 - **Simulation is an option, never a silent fallback.** Offer `simulate`, put `simulated: True` into the state when it is on, and raise an error that says what to set when the port is missing. People should never record simulated data by accident.
 - **Write the limits of the instrument down.** A bus that times out when it is asked too often gets its polling interval, its retries and its timeouts in the docstring.
 - **Do not crash to survive.** An error in `run` is logged, shown on the dashboard, and the device restarts with growing pauses. You need no `try/except` for that, only where you can do something useful about the error.
 - **Stop quickly.** Use short timeouts on reads, so that `self.running` is checked often.
+
+## Pick a port from a list
+
+With `option_choices = {"port": "serial_ports"}` in the class, the dialog for adding the device shows the serial ports of the computer in a drop-down (with **Refresh**), or a text field when there are none.
+
+For instruments that a vendor's library finds, such as a Thorlabs stage with its serial number, name a `@staticmethod` instead: `option_choices = {"serial": "find_units"}`. `find_units()` returns the choices: strings, `(value, label)` pairs, or dicts with `value` and `label`. It runs in the device's own environment, so it can use the vendor's library, and the dialog shows its error if it fails.
 
 ## Talk to the instrument: sockets, serial, VISA
 
@@ -128,7 +108,13 @@ def set_frequency(self, channel: int, frequency: float):
 
 ## When the instrument goes away
 
-A cable pulled or an instrument switched off is a property of the **device**, not of each value. Raise `ConnectionError` or `TimeoutError` (the transport does) in `run()` or in `connect()` (an instrument that is off when the device starts is offline too; any other exception in `connect()` is a startup error): the device is shown as **offline** with the reason, its values keep what they were, actions are refused with "Device is offline: ...", and LabOrchestra calls `close()` and `connect()` again with growing pauses (1 s up to 30 s) and then `run()` again. You may also call `self.offline("reason")` and `self.online()` yourself. Profile values stay numbers, so you do not need `None` for a lost connection; a per-channel `status` is for instruments that report a failure of one channel (a gauge with one unplugged sensor).
+A pulled cable or a switched-off instrument concerns the whole **device**, not each value. Raise `ConnectionError` or `TimeoutError` (the transport does) in `run()`, or in `connect()` for an instrument that is off when the device starts. Then:
+
+- the device is shown as **offline** with the reason, and its values keep what they were;
+- actions are refused with "Device is offline: ...";
+- LabOrchestra calls `close()` and `connect()` again with growing pauses (1 s up to 30 s), and then `run()`.
+
+Any other exception in `connect()` is a startup error. You may also call `self.offline("reason")` and `self.online()` yourself. Values stay numbers, so a lost connection needs no `None`; a per-channel `status` is for instruments that report a failure of one channel (a gauge with one unplugged sensor).
 
 ## Use other devices
 
@@ -175,11 +161,11 @@ If your device is a pressure gauge, a stage, a generator, a pump or a polarimete
 
 1. Check it before it runs: `laborchestra check devices/power_meter.py` loads the file as the server would and reports mistakes with their line: a name that is not `snake_case`, a missing action of a profile, a key in `persist` that is not in the state, a library the file needs but does not name in its `# /// script` header. It needs neither the instrument nor the server; `laborchestra check` alone checks every file of the workspace.
 
-1. Save the file. The Devices page shows **file changed**; **Restart** runs the new code.
+2. Save the file. The Devices page shows **file changed**; **Restart** runs the new code.
 
-2. Look at the log of the device (Devices page, or the **Log** of its card on the dashboard) for errors.
+3. Look at the log of the device (Devices page, or the **Log** of its card on the dashboard) for errors. **Copy for AI** next to an error copies it with its context for an AI assistant.
 
-3. To stop at breakpoints, run the device in your own editor:
+4. To stop at breakpoints, run the device in your own editor:
 
    ```sh
    laborchestra dev devices/power_meter.py
@@ -192,8 +178,33 @@ If your device is a pressure gauge, a stage, a generator, a pump or a polarimete
 </Steps>
 
 <Aside>
-**Writing a driver with an AI assistant?** Give it this page and the [device contract](/docs/concepts/device-contract/), let it work on a simulated device first, and have it run `laborchestra dev` to see errors at once. See [AI assistants](/docs/guides/ai-access/).
+**Writing a driver with an AI assistant?** Claude Code in the workspace folder already has these rules: LabOrchestra writes its guides into `.claude/skills/` and runs `laborchestra check` after every file it edits. Let it work on a simulated device first. See [Working with an AI](/docs/guides/ai-workflow/).
 </Aside>
+
+## Show it in the Add device list
+
+A driver that others may use can say what it is. Two comment lines right after the `# /// script` block of the file give the name a person looks for and a short category:
+
+```python
+# title: Thorlabs Elliptec stages
+# category: motion
+```
+
+| `category` | Shown as |
+| --- | --- |
+| `oscilloscope` | Oscilloscopes and digitizers |
+| `source` | Signal sources (RF, function, pulse generators) |
+| `optics` | Lasers and optics |
+| `imaging` | Cameras and spectrometers |
+| `motion` | Positioners and motion |
+| `vacuum` | Vacuum |
+| `environment` | Temperature and environment |
+| `electrical` | Electrical measurement (multimeters, source-measure units, lock-ins, counters) |
+| `power` | Power supplies and magnets |
+| `io` | Digital I/O and infrastructure |
+| `other` | Other |
+
+Another word works too and gets a group of its own, but a word from the table keeps the list tidy for everyone.
 
 ## Share it
 
