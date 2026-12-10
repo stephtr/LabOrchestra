@@ -552,6 +552,46 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]')?.dataset.yZoomed === '');
 	ok('the wheel over the vertical axis zooms it, a double click on the axis resets it');
 
+	// dragging moves the traces up and down, without a limit (as in the old version); on one axis it moves just that axis
+	const yZoomed = () => page.evaluate(() => document.querySelector('[data-testid="osc-canvas"]').dataset.yZoomed);
+	let scopeBox = await canvas.boundingBox(); // measured again: the page may have moved since plotBox
+	const centre = () => ({ x: scopeBox.x + scopeBox.width / 2, y: scopeBox.y + scopeBox.height / 2 });
+	let { x: centreX, y: centreY } = centre();
+	await page.mouse.move(centreX, centreY);
+	await page.mouse.down();
+	await page.mouse.move(centreX, centreY + 120, { steps: 6 });
+	await page.mouse.up();
+	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]').dataset.yZoomed !== '');
+	assert.ok((await yZoomed()).length > 0, 'a drag in the plot moves the vertical axes (the spectrum has one)');
+	assert.equal(await page.getByTestId('osc-range').textContent(), full, 'and does not touch the time axis when that is not zoomed');
+	await page.mouse.move(centreX, centreY);
+	await page.mouse.down();
+	await page.mouse.move(centreX, centreY - 900, { steps: 6 }); // far beyond the range: it is not stopped
+	await page.mouse.up();
+	await page.getByRole('button', { name: 'Reset zoom' }).click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]').dataset.yZoomed === '');
+	await page.mouse.move(scopeBox.x + 30, centreY);
+	await page.mouse.down();
+	await page.mouse.move(scopeBox.x + 30, centreY + 80, { steps: 4 });
+	await page.mouse.up();
+	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]').dataset.yZoomed !== '');
+	assert.equal((await yZoomed()), 'fft', 'a drag on the axis moves that axis');
+	await page.mouse.dblclick(centreX, centreY);
+	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]').dataset.yZoomed === '');
+	// a double click on the frequency axis (along the bottom) resets only the horizontal zoom, not the vertical one
+	await page.mouse.move(centreX, centreY);
+	await page.mouse.down();
+	await page.mouse.move(centreX, centreY + 60, { steps: 4 });
+	await page.mouse.up();
+	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]').dataset.yZoomed !== '');
+	scopeBox = await canvas.boundingBox();
+	await page.mouse.dblclick(centreX, scopeBox.y + scopeBox.height - 8);
+	await page.waitForTimeout(300);
+	assert.ok((await yZoomed()).length > 0, 'a double click on the frequency axis leaves the vertical zoom alone');
+	await page.mouse.dblclick(centreX, centreY);
+	await page.waitForFunction(() => document.querySelector('[data-testid="osc-canvas"]').dataset.yZoomed === '');
+	ok('dragging the plot or an axis moves the traces up and down, a double click puts them back (on the frequency axis: only the horizontal zoom)');
+
 	await page.getByTestId('osc-run').click();
 	await page.getByRole('button', { name: 'Start' }).waitFor();
 	await page.waitForTimeout(700);

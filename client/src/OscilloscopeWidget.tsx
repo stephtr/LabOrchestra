@@ -320,6 +320,12 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 		const full = rangesRef.current[channel] || 1;
 		return { key: String(channel), row: k, full: [-full, full] };
 	}
+	/** Stores the visible part of an axis; the whole range, unshifted, is no view at all. */
+	function setYView(key: string, full: [number, number], lo: number, hi: number) {
+		const eps = (full[1] - full[0]) * 1e-9;
+		if (Math.abs(lo - full[0]) < eps && Math.abs(hi - full[1]) < eps) delete yViews.current[key];
+		else yViews.current[key] = { min: lo, max: hi };
+	}
 	function zoomAxis(event: React.WheelEvent<HTMLCanvasElement>, axis: { key: string; full: [number, number] }) {
 		const rect = event.currentTarget.getBoundingClientRect();
 		const { top, plotH } = plotLayout(rect.width, rect.height, lastFrame.current!.meta.mode === 'fft', lastFrame.current!.meta.channels.length);
@@ -327,9 +333,10 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 		const [lo, hi] = yViews.current[axis.key] ? [yViews.current[axis.key]!.min, yViews.current[axis.key]!.max] : axis.full;
 		const at = lo + fraction * (hi - lo);
 		const factor = event.deltaY < 0 ? 0.7 : 1 / 0.7;
-		const next = { min: Math.max(axis.full[0], at - (at - lo) * factor), max: Math.min(axis.full[1], at + (hi - at) * factor) };
-		if (next.max - next.min >= axis.full[1] - axis.full[0]) delete yViews.current[axis.key];
-		else yViews.current[axis.key] = next;
+		const fullSpan = axis.full[1] - axis.full[0];
+		const span = Math.min(fullSpan, (hi - lo) * factor); // zooming out stops at the whole range; where it sits is up to the panning
+		const next = { min: at - fraction * span, max: at + (1 - fraction) * span };
+		setYView(axis.key, axis.full, next.min, next.max);
 		setZoomedY(Object.keys(yViews.current).length > 0);
 		redraw();
 	}
@@ -354,20 +361,52 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 		setView(next.max - next.min >= frame.meta.x_max - frame.meta.x_min ? null : next);
 	}
 
-	const drag = useRef<{ x: number; min: number; max: number } | null>(null);
+	/** A double click puts back what the axis under it shows: a vertical axis its own range, the frequency (time) axis along the bottom only the horizontal zoom, the plot itself everything. */
+	function doubleClick(event: React.MouseEvent<HTMLCanvasElement>) {
+		const frame = lastFrame.current;
+		const axis = axisAt(event);
+		if (axis) return resetY(axis.key);
+		if (frame) {
+			const rect = event.currentTarget.getBoundingClientRect();
+			const { top, plotH } = plotLayout(rect.width, rect.height, frame.meta.mode === 'fft', frame.meta.channels.length);
+			if (event.clientY - rect.top > top + plotH) return setView(null); // below the plot: the horizontal axis
+		}
+		setView(null);
+		resetY();
+	}
+
+	/** Dragging the plot moves the traces: sideways when the time axis is zoomed, and up or down on every vertical axis (as in the old version,
+	 * without a limit: like the position knob of an oscilloscope; "Reset zoom" or a double click brings them back). Dragging on one vertical axis moves just that axis. */
+	const drag = useRef<{ x: number; y: number; min: number; max: number; sideways: boolean; axes: { key: string; full: [number, number]; lo: number; hi: number }[] } | null>(null);
 	function startDrag(event: React.MouseEvent<HTMLCanvasElement>) {
 		const frame = lastFrame.current;
-		if (!frame || !view) return;
-		drag.current = { x: event.clientX, min: view.min, max: view.max };
+		if (!frame || event.button !== 0) return;
+		const axis = axisAt(event);
+		const isFft = frame.meta.mode === 'fft';
+		const all: { key: string; full: [number, number] }[] = isFft
+			? [{ key: 'fft', full: FFT_DB }]
+			: frame.meta.channels.map((c: number) => ({ key: String(c), full: [-(rangesRef.current[c] || 1), rangesRef.current[c] || 1] as [number, number] }));
+		const moved = (axis ? all.filter((a) => a.key === axis.key) : all).map((a) => {
+			const current = yViews.current[a.key];
+			return { ...a, lo: current?.min ?? a.full[0], hi: current?.max ?? a.full[1] };
+		});
+		drag.current = { x: event.clientX, y: event.clientY, min: view?.min ?? 0, max: view?.max ?? 0, sideways: !!view && !axis, axes: moved };
 	}
 	function moveDrag(event: React.MouseEvent<HTMLCanvasElement>) {
 		const frame = lastFrame.current;
-		if (!drag.current || !frame) return;
-		const span = drag.current.max - drag.current.min;
+		const start = drag.current;
+		if (!start || !frame) return;
 		const layout = plotLayout(event.currentTarget.clientWidth, event.currentTarget.clientHeight, frame.meta.mode === 'fft', frame.meta.channels.length);
-		let shift = -((event.clientX - drag.current.x) / layout.plotW) * span;
-		shift = Math.min(frame.meta.x_max - drag.current.max, Math.max(frame.meta.x_min - drag.current.min, shift));
-		setView({ min: drag.current.min + shift, max: drag.current.max + shift });
+		if (start.sideways) {
+			const span = start.max - start.min;
+			let shift = -((event.clientX - start.x) / layout.plotW) * span;
+			shift = Math.min(frame.meta.x_max - start.max, Math.max(frame.meta.x_min - start.min, shift));
+			setView({ min: start.min + shift, max: start.max + shift });
+		}
+		const dy = (event.clientY - start.y) / layout.plotH; // down: the window onto the values moves up
+		for (const a of start.axes) setYView(a.key, a.full, a.lo + dy * (a.hi - a.lo), a.hi + dy * (a.hi - a.lo));
+		setZoomedY(Object.keys(yViews.current).length > 0);
+		redraw();
 	}
 
 	const channels: { channel_active: boolean; range_in_millivolts: number; coupling?: string }[] = state.channels ?? [];
@@ -443,7 +482,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 					{state.overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-warn" title="The FFT cannot keep up: some samples are left out of the spectrum"><Icon name="warning" size={12} /> {state.overruns} overruns</span>}
 					{state.recording_overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="warning" size={12} /> {state.recording_overruns} overruns in the recording: samples lost!</span>}
 					{state.recording && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="record" size={10} /> recording</span>}
-					{(view || zoomedY) && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole range (or double click the plot; double click an axis to reset just that one)" onClick={() => { setView(null); resetY(); }}>Reset zoom</Button>}
+					{(view || zoomedY) && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole range and put the traces back (or double click the plot; double click an axis to reset just that one)" onClick={() => { setView(null); resetY(); }}>Reset zoom</Button>}
 					<span className="pr-1 text-xs tabular-nums text-faint">
 						<span ref={range} data-testid="osc-range" className={view ? '' : 'sr-only'} />
 						<span ref={counter} data-testid="osc-frames" className="hidden">0</span>
@@ -455,13 +494,13 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0 }
 					<canvas
 						ref={canvas}
 						data-testid="osc-canvas"
-						className={`absolute inset-0 h-full w-full cursor-crosshair rounded-lg border-line text-muted`}
+						className={`absolute inset-0 h-full w-full cursor-grab active:cursor-grabbing rounded-lg border-line text-muted`}
 						onWheel={zoom}
 						onMouseDown={startDrag}
 						onMouseMove={moveDrag}
 						onMouseUp={() => (drag.current = null)}
 						onMouseLeave={() => (drag.current = null)}
-						onDoubleClick={(e) => { const axis = axisAt(e); if (axis) resetY(axis.key); else setView(null); }}
+						onDoubleClick={doubleClick}
 					/>
 					{ready && (!state.running || active === 0) && (
 						<span className="pointer-events-none absolute inset-0 flex items-center justify-center">
