@@ -605,3 +605,26 @@ def test_an_instrument_that_is_off_at_start_is_offline_not_an_error_and_starts_w
     (tmp_path_factory.getbasetemp() / "switch_on").write_text("on")
     wait_for(lambda: device.status == "ready", 30, "ready once the instrument is on")
     assert device.get_value() == 1.0
+
+
+def test_the_elliptec_driver_builds_each_kind_of_axis_against_the_library(tmp_path):
+    """The simulation never builds the real axes. Each class of the `elliptec` library has only the methods of its kind (a Rotator has no
+    get_distance), as in elliptec 0.1.0; a driver that asked for all of them failed with every real stage."""
+    import types
+
+    from laborchestra._load import load_file
+
+    def motor(quantity):
+        class Motor:
+            def __init__(self, controller, address, debug):
+                self.where = 0
+
+        setattr(Motor, f"get_{quantity}", lambda self: self.where)
+        setattr(Motor, f"set_{quantity}", lambda self, value: setattr(self, "where", value) or value)
+        return Motor
+
+    library = types.SimpleNamespace(Rotator=motor("angle"), Linear=motor("distance"), Slider=motor("slot"))
+    driver = load_file(ROOT / "drivers" / "elliptec.py", "lab_test_elliptec")
+    for kind in ("rotation", "linear", "slider"):
+        axis = driver._Axis(library, None, kind, "0")
+        assert axis.move(3) == 3 and axis.read() == 3, kind

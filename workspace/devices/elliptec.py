@@ -49,9 +49,11 @@ class _Axis:
     """One axis of the real controller."""
 
     def __init__(self, library, controller, kind, address):
-        motor = {"rotation": library.Rotator, "linear": library.Linear, "slider": library.Slider}[kind](controller, address, False)
-        self._read = {"rotation": motor.get_angle, "linear": motor.get_distance, "slider": motor.get_slot}[kind]
-        self._move = {"rotation": motor.set_angle, "linear": motor.set_distance, "slider": motor.set_slot}[kind]
+        cls, quantity = {"rotation": (library.Rotator, "angle"), "linear": (library.Linear, "distance"), "slider": (library.Slider, "slot")}[kind]
+        motor = cls(controller, address, False)
+        # only the methods of this kind: a Rotator has no get_distance
+        self._read = getattr(motor, f"get_{quantity}")
+        self._move = getattr(motor, f"set_{quantity}")
 
     def read(self):
         return self._position(self._read())

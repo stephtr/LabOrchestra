@@ -313,6 +313,7 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 	private static string Hash(string text) => Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text)))[..12].ToLowerInvariant();
 
 	/// <summary>The esbuild executable: the configured one, the release's own, or the one of the client's node_modules (a checkout).</summary>
-	private static string? FindEsbuild(string? configured) =>
+	/// <summary>The esbuild of the option <c>esbuild</c>, else the release's, else a checkout's; null when there is none.</summary>
+	public static string? FindEsbuild(string? configured) =>
 		!string.IsNullOrWhiteSpace(configured) ? (File.Exists(configured) ? configured : null) : Install.Current.BundledTool("esbuild") ?? Install.Current.CheckoutEsbuild;
 }

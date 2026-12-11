@@ -44,7 +44,7 @@ export default function BigPressure({ device }: { device: string }) {
 	const pressure = d?.state.channels?.[0]?.pressure;
 	return (
 		<Tile label={device} testId="big-pressure">
-			<span className="text-3xl font-bold text-accent">{pressure == null ? '–' : pressure.toExponential(1)}</span>
+			<span className="text-lg tabular-nums">{pressure == null ? '–' : pressure.toExponential(2)}<span className="ml-1 text-sm text-faint">mbar</span></span>
 		</Tile>
 	);
 }
@@ -89,6 +89,8 @@ export default function PumpDetails({ id, device }: { id: string; device: string
 ```
 
 `resizable={false}` makes the window as high as what is in it (a panel of controls); without it the window can be resized, for a picture or a plot. What is inside is only there while the window is open, so a stream in it costs nothing when it is closed.
+
+Code that several widgets share goes into `widgets/_shared/` (a name that starts with `_` is not a widget) and is imported with a relative path; saving any file in `widgets/` rebuilds every widget, and Tailwind classes in shared files work too. A small widget can change between `'S'` and `'M'` in place; to change it to `'main'` or back, remove it from the dashboard and add it again.
 
 A widget can also be a folder, `widgets/big_pressure/index.tsx`, with more files in it.
 

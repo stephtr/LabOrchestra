@@ -5,7 +5,7 @@ namespace LabOrchestra.Server.Supervision;
 /// lab's own is never changed.</summary>
 public static class WorkspaceSkeleton
 {
-	public static readonly string[] Folders = ["devices", "services", "procedures", "widgets", "views", "plugins"];
+	public static readonly string[] Folders = ["devices", "services", "procedures", "widgets", "views", "plugins", "vendor"];
 
 	public const string GitIgnore = """
 		# Written by LabOrchestra when the workspace had no .gitignore. It is yours now: LabOrchestra does not change it again.

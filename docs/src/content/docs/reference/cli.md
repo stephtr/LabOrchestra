@@ -172,7 +172,9 @@ options:
 ### `laborchestra check`
 
 ```text
-usage: laborchestra check [-h] [--workspace WORKSPACE] [--json] [--uv UV] [--hook] [files ...]
+usage: laborchestra check [-h] [--workspace WORKSPACE] [--json] [--uv UV] [--esbuild ESBUILD]
+                          [--hook]
+                          [files ...]
 
 ``laborchestra check``: finds the mistakes in a device, service, procedure or widget file without hardware and without a running server.
 
@@ -203,6 +205,8 @@ options:
   --json                the result as JSON
   --uv UV               the uv that makes the environment of a file with its own dependencies (or
                         LABORCHESTRA_UV; default: on the PATH)
+  --esbuild ESBUILD     the esbuild that builds widgets (or LABORCHESTRA_ESBUILD; default: the
+                        server's, on the PATH)
   --hook                for a Claude Code hook (PostToolUse): the file comes from the hook's input
                         on stdin; files that are not of a workspace are left alone; mistakes go to
                         stderr with exit code 2

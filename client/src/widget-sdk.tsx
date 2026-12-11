@@ -16,6 +16,9 @@ import type { PropSpec } from './settings';
 
 export type { DeviceInfo, FlyoutHandle, PropSpec, RecordingStatus, StreamFrame };
 
+/** The status of a device (see the type file for what each means); later versions may add values. */
+export type DeviceStatus = 'ready' | 'degraded' | 'starting' | 'reconnecting' | 'offline' | 'error' | 'stopped' | 'waiting' | (string & {});
+
 /** What a widget gets from the host as props: the widget instance's id, the device it is placed for, that device's current info, and its props. */
 export type WidgetProps = { id: string; device: string; info: DeviceInfo; props: Record<string, unknown> };
 
@@ -86,7 +89,7 @@ export function useStream(device: string, stream: string, params: Record<string,
 	return frame;
 }
 
-/** Runs actions of a device and remembers the last failure: `const { run, error } = useAction("rf")`. */
+/** Runs actions of a device and remembers the last failure: `const { run, error } = useAction("rf")`. `run` never rejects: a failure goes to `error`. */
 export function useAction(device: string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null } {
 	return useRun(device);
 }

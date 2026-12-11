@@ -10,6 +10,9 @@ Positions depend on the mode of the channel: **closed-loop** µm (or degrees for
 range, **open-loop** steps (`move_steps`; `target_position` counts the steps taken since the mode was set). Velocities are in
 the unit of the position per second.
 
+`smaract.ctl` is not on PyPI: it comes with SmarAct's MCS2 software. Put its wheel (or source archive) into the workspace's `vendor/` folder
+(see "Vendor libraries" in the guide on Python environments); without it the device works only with `simulate`.
+
 A move lasts a while, so `set_position` and `move_steps` return when the stage has arrived. `stop` ends a move in progress
 (from any other thread, that is what actions running in parallel are for); the interrupted call then fails with "stopped"."""
 

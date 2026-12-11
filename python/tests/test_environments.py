@@ -71,7 +71,29 @@ def uv_server(tmp_path_factory):
         (workspace / "devices" / f"{name}.py").write_bytes((text.replace("\n", "\r\n") if name == "six_a" else text).encode())
     # a header that names laborchestra itself must not make uv look for it on PyPI
     (workspace / "devices" / "names_itself.py").write_text(TEMPLATE.format(deps='"six", "laborchestra>=0"'))
-    devices = {n: {"file": f"devices/{n}.py"} for n in ("plain", "six_a", "six_b", "six_idna", "wrong", "names_itself")}
+    # a vendor library that is not on PyPI: its wheel in vendor/, and a driver named like it (lab_vendor_lib.py imports lab_vendor_lib)
+    source = tmp_path_factory.mktemp("vendor_source")
+    (source / "pyproject.toml").write_text('[build-system]\nrequires = ["setuptools>=61"]\nbuild-backend = "setuptools.build_meta"\n'
+                                           '[project]\nname = "lab-vendor-lib"\nversion = "1.0"\n[tool.setuptools]\npy-modules = ["lab_vendor_lib"]\n')
+    (source / "lab_vendor_lib.py").write_text('ANSWER = "from the vendor"\n')
+    import subprocess
+
+    subprocess.run([uv_path(), "build", "--wheel", "--quiet", "--out-dir", str(workspace / "vendor"), str(source)], check=True)
+    (workspace / "devices" / "lab_vendor_lib.py").write_text('''# /// script
+# dependencies = ["lab-vendor-lib"]
+# ///
+from laborchestra import Device
+
+
+class Vendored(Device):
+    state = {"answer": ""}
+
+    def connect(self):
+        import lab_vendor_lib  # the library, not this file
+
+        self.state["answer"] = lab_vendor_lib.ANSWER
+''')
+    devices = {n: {"file": f"devices/{n}.py"} for n in ("plain", "six_a", "six_b", "six_idna", "wrong", "names_itself", "lab_vendor_lib")}
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url, python=None, env={"LABORCHESTRA_UV": uv_path()})
@@ -96,7 +118,9 @@ def test_each_device_gets_the_environment_its_file_asks_for(uv_server, lab):
     assert python["six_idna"] != python["six_a"]  # other dependencies: another one
     assert lab.six_a.state["six"] and all(str(data / "envs") in p for p in python.values())
 
-    assert len(finished(data)) == 3, finished(data)  # plain (nothing extra), six, six + idna
+    until(lab, "lab_vendor_lib", lambda: lab.lab_vendor_lib.status == "ready", 120, "the device with a library from vendor/")
+    assert lab.lab_vendor_lib.state["answer"] == "from the vendor"
+    assert len(finished(data)) == 4, finished(data)  # plain (nothing extra), six, six + idna, the vendor's library
 
     prepared = [d for d in ("six_a", "six_b", "names_itself") if any("Preparing the Python environment" in e["message"] for e in lab[d].logs())]
     assert len(prepared) == 1  # the others found it ready or waited for it

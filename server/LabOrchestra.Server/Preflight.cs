@@ -78,7 +78,7 @@ public static class Preflight
 			.. (config["plugin_dirs"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(d => new PluginFolder(Path.GetFullPath(d, folder), false))], new Logger<DriverCatalog>(warnings));
 		problems.AddRange(drivers.Failed.Select(f => new Problem($"plugin:{f.Plugin}", f.Message)));
 
-		var environments = new EnvironmentManager(config, dataDir, logs, new Logger<EnvironmentManager>(warnings));
+		var environments = new EnvironmentManager(config, dataDir, logs, new Logger<EnvironmentManager>(warnings), folder);
 		async Task TryAsync(string what, Func<Task> work)
 		{
 			try { await work(); }

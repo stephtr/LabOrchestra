@@ -8,7 +8,7 @@ namespace LabOrchestra.Server.Supervision;
 /// each, which runs <c>laborchestra dev</c> in the Python environment that the device runs in (that is what makes its imports the same). Only the
 /// entries with that prefix are touched; the rest of the file stays. A file that is not plain JSON (VS Code allows comments in it) is
 /// <b>not changed</b>: the entries are returned to be added by hand.</summary>
-public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, EnvironmentManager environments, ILogger<VsCodeSetup> log)
+public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, EnvironmentManager environments, IConfiguration config, ILogger<VsCodeSetup> log)
 {
 	private const string Prefix = "LabOrchestra: debug ";
 	private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, IndentCharacter = '\t', IndentSize = 1 };
@@ -96,6 +96,20 @@ public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, Envi
 		return true;
 	}
 
+	/// <summary>The tools of this server for <c>laborchestra check</c> run by hand in the workspace: <c>.laborchestra/tools.json</c> (<c>uv</c>, <c>esbuild</c>),
+	/// in the folder of this computer that git leaves out.</summary>
+	private void WriteTools(string? uv, string? esbuild)
+	{
+		var folder = Path.Combine(workspace.Path, ".laborchestra");
+		var file = Path.Combine(folder, "tools.json");
+		var text = new JsonObject { ["uv"] = uv, ["esbuild"] = esbuild }.ToJsonString(Indented) + "\n";
+		if (File.Exists(file) && File.ReadAllText(file) == text) return;
+		Directory.CreateDirectory(folder);
+		var ignore = Path.Combine(folder, ".gitignore");
+		if (!File.Exists(ignore)) File.WriteAllText(ignore, "# made by LabOrchestra from what runs; not part of the lab's history\n*\n");
+		File.WriteAllText(file, text);
+	}
+
 	/// <summary>The command of the Claude Code hook that checks a file after the assistant wrote it (see <c>laborchestra check --hook</c>).</summary>
 	public const string HookMarker = "laborchestra.cli check --hook";
 
@@ -108,7 +122,10 @@ public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, Envi
 		if (workspace.Devices.Count == 0 && !Directory.Exists(Path.Combine(workspace.Path, "procedures"))) return false;
 		var python = await environments.GetEditingPythonAsync(cancel);
 		if (!File.Exists(python)) return false;
-		var command = $"\"{python}\" -m {HookMarker}" + (environments.UvPath is { } uv ? $" --uv \"{(Path.IsPathRooted(uv) ? uv : FindOnPath(uv) ?? uv)}\"" : "");
+		var uv = environments.UvPath is { } u ? (Path.IsPathRooted(u) ? u : FindOnPath(u) ?? u) : null;
+		var esbuild = LabOrchestra.Server.Widgets.WidgetService.FindEsbuild(config["esbuild"]);
+		WriteTools(uv, esbuild);
+		var command = $"\"{python}\" -m {HookMarker}" + (uv is not null ? $" --uv \"{uv}\"" : "") + (esbuild is not null ? $" --esbuild \"{esbuild}\"" : "");
 		var file = Path.Combine(workspace.Path, ".claude", "settings.local.json");
 		JsonObject root;
 		if (File.Exists(file))

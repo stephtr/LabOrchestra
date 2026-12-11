@@ -149,7 +149,7 @@ A file may name what it needs in a header; devices with the same needs share an 
 # ///
 ```
 
-See [Python environments and secrets](/docs/guides/environments-and-secrets/).
+A library that comes with the vendor's installer instead of PyPI goes into the workspace's `vendor/` folder: see [Vendor libraries](/docs/guides/environments-and-secrets/#vendor-libraries).
 
 ## Make it fit a profile
 
@@ -159,7 +159,7 @@ If your device is a pressure gauge, a stage, a generator, a pump or a polarimete
 
 <Steps>
 
-1. Check it before it runs: `laborchestra check devices/power_meter.py` loads the file as the server would and reports mistakes with their line: a name that is not `snake_case`, a missing action of a profile, a key in `persist` that is not in the state, a library the file needs but does not name in its `# /// script` header. It needs neither the instrument nor the server; `laborchestra check` alone checks every file of the workspace.
+1. Check it before it runs: `laborchestra check devices/power_meter.py` loads the file as the server would and reports mistakes with their line: a name that is not `snake_case`, a missing action of a profile, a key in `persist` that is not in the state, a library the file needs but does not name in its `# /// script` header (also one imported only inside `connect`, which would fail only with the real instrument). It needs neither the instrument nor the server; `laborchestra check` alone checks every file of the workspace.
 
 2. Save the file. The Devices page shows **file changed**; **Restart** runs the new code.
 

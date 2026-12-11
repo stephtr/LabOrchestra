@@ -2,8 +2,13 @@
 declare module '@laborchestra/widget' {
 	import type { ReactNode } from 'react';
 
+	/** The status of a device: `ready` (its values are current), `degraded` (running, with a problem), `starting`, `reconnecting` (the worker lost the server
+	 * for a moment), `offline` (the instrument cannot be reached: the last values are kept, actions are refused; it tries again by itself), `error` (it failed
+	 * and starts again after a pause; `error` says why), `stopped`, `waiting` (for the editor: `laborchestra dev`). Later versions may add values. */
+	export type DeviceStatus = 'ready' | 'degraded' | 'starting' | 'reconnecting' | 'offline' | 'error' | 'stopped' | 'waiting' | (string & {});
+
 	export type DeviceInfo = {
-		status: string;
+		status: DeviceStatus;
 		error: string | null;
 		schema: { id: string; class: string; units?: Record<string, string>; actions: { name: string; doc: string | null; params: { name: string; type: string; default: unknown; required: boolean }[] }[] } | null;
 		state: Record<string, unknown> | null;
@@ -36,7 +41,7 @@ declare module '@laborchestra/widget' {
 	type Arguments<F> = F extends (...args: infer P) => unknown ? P : unknown[];
 	export type Device<K extends string = string> = {
 		id: K;
-		status: string;
+		status: DeviceStatus;
 		error: string | null;
 		state: KnownState<K>;
 		units: Record<string, string>;
@@ -51,6 +56,8 @@ declare module '@laborchestra/widget' {
 	export function callAction(device: string, name: string, ...args: unknown[]): Promise<unknown>;
 	export function useRecording(): RecordingStatus;
 	export function useStream(device: string, stream: string, params?: Record<string, unknown>): StreamFrame | null;
+	/** Runs actions of a device for a button: `run` never rejects; a failure is kept in `error` (the device's message, null after the next success),
+	 * so show `error`. Use `useDevice(id).action(...)` (which rejects) when you need the result or handle the failure yourself. */
 	export function useAction(device: string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null };
 
 	/** Start/Stop of a device with the actions `start`/`stop` and the state field `running` (oscilloscopes, cameras); a device with `record_data`

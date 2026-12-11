@@ -14,7 +14,7 @@ namespace LabOrchestra.Server.Supervision;
 /// Environments are immutable and named by what is in them: other dependencies, another Python or another laborchestra
 /// make another environment, and devices with the same needs share one.
 /// </summary>
-public sealed partial class EnvironmentManager(IConfiguration config, string dataDir, LogStore logs, ILogger<EnvironmentManager> log)
+public sealed partial class EnvironmentManager(IConfiguration config, string dataDir, LogStore logs, ILogger<EnvironmentManager> log, string? workspacePath = null)
 {
 	/// <summary>What laborchestra needs (requires-python of python/pyproject.toml).</summary>
 	private const string MinimumPython = ">=3.11";
@@ -108,8 +108,12 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 			?? throw new InvalidOperationException("The laborchestra package was not found: set 'laborchestra_package' to its folder (or wheel)");
 		var wanted = explicitPython ?? requires; // a version such as "3.12", or the requirement of the file; null: uv chooses
 		var identity = Directory.Exists(package) ? Path.GetFullPath(package) : $"{Path.GetFileName(package)}:{Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(package)))}";
+		dependencies = dependencies.Select(InWorkspace).ToList(); // "./drivers/x" or "vendor/x.whl" is the workspace's, not the server's working folder
 		var identities = dependencies.Select(DependencyIdentity).Order().ToList(); // a folder or wheel is identified by where it is / what is in it
-		var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', wanted ?? "", identity, string.Join('\n', identities)))))[..16].ToLowerInvariant();
+		var vendor = VendorFolder();
+		// a new or changed file in vendor/ is a new environment: the one before may have been built without it
+		var vendorIdentity = vendor is null ? "" : string.Join('\n', Directory.EnumerateFiles(vendor).Where(f => !Path.GetFileName(f).StartsWith('.')).Order(StringComparer.Ordinal).Select(f => $"{Path.GetFileName(f)}:{new FileInfo(f).Length}:{File.GetLastWriteTimeUtc(f).Ticks}"));
+		var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', wanted ?? "", identity, string.Join('\n', identities)) + (vendorIdentity.Length > 0 ? "\nvendor\n" + vendorIdentity : ""))))[..16].ToLowerInvariant();
 		var directory = Path.Combine(dataDir, "envs", key);
 		var python = Path.Combine(directory, OperatingSystem.IsWindows() ? "Scripts" : "bin", OperatingSystem.IsWindows() ? "python.exe" : "python");
 		var marker = Path.Combine(directory, ".ready");
@@ -140,6 +144,7 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 				throw new InvalidOperationException(NoPythonHelp);
 			}
 			var install = new List<string> { "pip", "install", "--quiet", "--python", python };
+			if (vendor is not null) install.AddRange(["--find-links", vendor]); // vendor libraries that are not on PyPI: their wheels or source archives
 			if (Directory.Exists(package)) install.AddRange(["--editable", package]); else install.Add(package);
 			foreach (var dependency in dependencies)
 			{
@@ -198,6 +203,23 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 	{
 		try { return File.ReadLines(Path.Combine(directory, "pyvenv.cfg")).Select(l => l.Split('=', 2)).FirstOrDefault(p => p.Length == 2 && p[0].Trim() == "home")?[1].Trim(); }
 		catch (IOException) { return null; }
+	}
+
+	/// <summary><c>vendor/</c> of the workspace, where a lab puts the wheels (or source archives) of libraries that come with a vendor's installer
+	/// instead of PyPI: every environment looks there first (<c>uv pip install --find-links</c>). Null when there is none.</summary>
+	private string? VendorFolder()
+	{
+		if (workspacePath is null) return null;
+		var folder = Path.Combine(workspacePath, "vendor");
+		return Directory.Exists(folder) ? folder : null;
+	}
+
+	/// <summary>A dependency written as a relative path (<c>./drivers/my_lib</c>, <c>vendor/x.whl</c>) is a path in the workspace.</summary>
+	private string InWorkspace(string dependency)
+	{
+		var d = dependency.Trim();
+		if (workspacePath is null || Path.IsPathRooted(d) || d.Contains("://") || d.Contains('@') || !(d.StartsWith('.') || d.Contains('/') || d.Contains('\\'))) return d;
+		return Path.GetFullPath(d, workspacePath);
 	}
 
 	private static string DependencyIdentity(string dependency) =>

@@ -53,6 +53,7 @@ class Result:
     kind: str = "unknown"  # device, service, procedure, widget
     summary: str = ""
     problems: list[Problem] = field(default_factory=list)
+    checked: bool = True  # False: it could not be checked (a widget without esbuild), so it is not "ok" either
 
     @property
     def ok(self) -> bool:
@@ -62,7 +63,7 @@ class Result:
         self.problems.append(Problem(level, message, line))
 
     def as_dict(self) -> dict:
-        return {"file": self.file, "kind": self.kind, "ok": self.ok, "summary": self.summary, "problems": [p.as_dict() for p in self.problems]}
+        return {"file": self.file, "kind": self.kind, "ok": self.ok, "checked": self.checked, "summary": self.summary, "problems": [p.as_dict() for p in self.problems]}
 
 
 # --- the workspace ---------------------------------------------------------------------------------------------------------------------------
@@ -113,7 +114,7 @@ def script_metadata(text: str) -> dict:
         return {}
 
 
-def dependency_folder(dependencies: list[str]) -> Path:
+def dependency_folder(dependencies: list[str], workspace: Path | None = None) -> Path:
     """A folder with the file's dependencies for this Python, installed once by uv (``uv pip install --target``) and kept in the temporary folder;
     the check puts it on ``sys.path``. Raises RuntimeError with uv's reason when they cannot be installed, or when there is no uv."""
     import hashlib
@@ -122,12 +123,16 @@ def dependency_folder(dependencies: list[str]) -> Path:
     uv = os.environ.get("LABORCHESTRA_UV") or shutil.which("uv")
     if not uv:
         raise RuntimeError("uv was not found (--uv, LABORCHESTRA_UV, or on the PATH)")
-    key = hashlib.sha256(json.dumps([sys.executable, sys.version, sorted(dependencies)]).encode()).hexdigest()[:16]
+    vendor = workspace / "vendor" if workspace and (workspace / "vendor").is_dir() else None  # as the server: libraries that are not on PyPI
+    if workspace:  # a relative path is one of the workspace, as for the server
+        dependencies = [str((workspace / d).resolve()) if not Path(d).is_absolute() and "://" not in d and "@" not in d and (d.startswith(".") or "/" in d or "\\" in d) else d for d in dependencies]
+    listing = sorted(f"{f.name}:{f.stat().st_size}:{f.stat().st_mtime_ns}" for f in vendor.iterdir() if f.is_file()) if vendor else []
+    key = hashlib.sha256(json.dumps([sys.executable, sys.version, sorted(dependencies), listing]).encode()).hexdigest()[:16]
     folder = Path(tempfile.gettempdir()) / "laborchestra-check" / key
     if (folder / ".complete").is_file():
         return folder
     shutil.rmtree(folder, ignore_errors=True)
-    done = subprocess.run([uv, "pip", "install", "--quiet", "--python", sys.executable, "--target", str(folder), *dependencies], capture_output=True, text=True)
+    done = subprocess.run([uv, "pip", "install", "--quiet", "--python", sys.executable, "--target", str(folder), *(["--find-links", str(vendor)] if vendor else []), *dependencies], capture_output=True, text=True)
     if done.returncode != 0:
         lines = [line for line in (done.stderr or done.stdout).strip().splitlines() if line.strip()]
         raise RuntimeError(lines[-1].strip() if lines else f"uv failed ({done.returncode})")
@@ -193,6 +198,41 @@ def check_python(path: Path, result: Result, workspace: Path | None) -> None:
             _check_device(cls, result)
     if not procedures and not classes:
         result.add("error", "The file has no Device class and no @procedure function")
+    _check_later_imports(tree, path, result)
+
+
+def _check_later_imports(tree: ast.AST, path: Path, result: Result) -> None:
+    """Imports inside functions (a driver imports its library in connect, which only runs on real hardware): loading the file does not run
+    them, so a library that is missing would only show on the lab computer."""
+    import importlib.util
+
+    top = {id(n) for n in getattr(tree, "body", [])}
+    # an import that is allowed to fail (try: import x / except ImportError) is the file's own choice
+    for t in ast.walk(tree):
+        if isinstance(t, ast.Try) and any(h.type is None or "Error" in ast.unparse(h.type) or "Exception" in ast.unparse(h.type) for h in t.handlers):
+            top.update(id(n) for b in t.body for n in ast.walk(b))
+    seen: set[str] = set()
+    for node in ast.walk(tree):
+        if id(node) in top:
+            continue
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names = [node.module]
+        else:
+            continue
+        for name in names:
+            root = name.split(".")[0]
+            if root in seen or root in sys.stdlib_module_names or root == "laborchestra":
+                continue
+            seen.add(root)
+            try:
+                found = importlib.util.find_spec(root) is not None
+            except (ImportError, ValueError):
+                found = False
+            if not found:
+                result.add("warning", f"It imports {root} (inside a function, so only when that runs, e.g. on real hardware), which is not installed. "
+                           "Name it in the file's header (# dependencies = [...]); a vendor library that is not on PyPI goes into the workspace's vendor/ folder", node.lineno)
 
 
 def _check_device(cls, result: Result) -> None:
@@ -286,7 +326,9 @@ def check_widget(path: Path, result: Result) -> None:
     result.kind = "widget"
     esbuild = find_esbuild()
     if not esbuild:
-        result.add("note", "Not built: esbuild was not found (LABORCHESTRA_ESBUILD, or on the PATH). The server builds it and shows a mistake in the widget's place")
+        result.checked = False
+        result.add("note", "Not built, so not checked: esbuild was not found (--esbuild, LABORCHESTRA_ESBUILD, the server's tools in .laborchestra/tools.json, "
+                   "or on the PATH). The server builds it and shows a mistake in the widget's place")
         return
     command = [esbuild, str(path), "--bundle", "--format=esm", "--jsx=automatic", "--target=es2022", "--log-level=error", "--color=false", *[f"--external:{e}" for e in _EXTERNALS]]
     done = subprocess.run(command, capture_output=True, text=True)
@@ -305,7 +347,21 @@ def check_widget(path: Path, result: Result) -> None:
 
 
 # --- one file --------------------------------------------------------------------------------------------------------------------------------
+def use_workspace_tools(workspace: Path | None) -> None:
+    """The uv and esbuild of the server that runs this workspace (it writes .laborchestra/tools.json), unless given otherwise."""
+    if workspace is None:
+        return
+    try:
+        tools = json.loads((workspace / ".laborchestra" / "tools.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return
+    for name, variable in (("uv", "LABORCHESTRA_UV"), ("esbuild", "LABORCHESTRA_ESBUILD")):
+        if isinstance(tools.get(name), str) and Path(tools[name]).is_file():
+            os.environ.setdefault(variable, tools[name])
+
+
 def check_file(path: Path, workspace: Path | None) -> Result:
+    use_workspace_tools(workspace)
     shown = os.path.relpath(path, workspace) if workspace and path.resolve().is_relative_to(workspace.resolve()) else str(path)
     result = Result(shown.replace(os.sep, "/"))
     if not path.is_file():
@@ -321,7 +377,7 @@ def check_file(path: Path, workspace: Path | None) -> Result:
     missing = [d for d in metadata.get("dependencies") or [] if not _installed(d)]
     if missing:
         try:
-            folder = str(dependency_folder(missing))
+            folder = str(dependency_folder(missing, workspace))
             if folder not in sys.path:
                 sys.path.insert(0, folder)
                 import importlib
@@ -329,7 +385,7 @@ def check_file(path: Path, workspace: Path | None) -> Result:
                 importlib.invalidate_caches()
         except RuntimeError as e:
             result.add("note", f"Its dependencies could not be installed ({', '.join(missing)}: {e}), so it is checked without them. A vendor library that is "
-                       "not on PyPI is installed by its own installer; the server needs it the same way")
+                       "not on PyPI goes into the workspace's vendor/ folder (its wheel, or its source folder or archive), where the server and this check find it")
     check_python(path, result, workspace)
     return result
 
@@ -349,7 +405,7 @@ def _installed(requirement: str) -> bool:
 def render(results: list[Result]) -> str:
     lines = []
     for r in results:
-        lines.append(f"{r.file}: {'ok' if r.ok else 'MISTAKES'}" + (f" ({r.summary})" if r.summary else ""))
+        lines.append(f"{r.file}: {('ok' if r.checked else 'NOT CHECKED') if r.ok else 'MISTAKES'}" + (f" ({r.summary})" if r.summary else ""))
         for p in r.problems:
             lines.append(f"  {r.file}{f':{p.line}' if p.line else ''}: {p.level}: {p.message}")
     return "\n".join(lines)
@@ -361,6 +417,7 @@ def build_parser(prog: str = "laborchestra check") -> argparse.ArgumentParser:
     parser.add_argument("--workspace", help="the workspace (default: the folder with devices.json at or above the file, or here)")
     parser.add_argument("--json", action="store_true", help="the result as JSON")
     parser.add_argument("--uv", help="the uv that makes the environment of a file with its own dependencies (or LABORCHESTRA_UV; default: on the PATH)")
+    parser.add_argument("--esbuild", help="the esbuild that builds widgets (or LABORCHESTRA_ESBUILD; default: the server's, on the PATH)")
     parser.add_argument("--hook", action="store_true", help="for a Claude Code hook (PostToolUse): the file comes from the hook's input on stdin; "
                         "files that are not of a workspace are left alone; mistakes go to stderr with exit code 2")
     return parser
@@ -370,6 +427,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.uv:
         os.environ["LABORCHESTRA_UV"] = args.uv
+    if args.esbuild:
+        os.environ["LABORCHESTRA_ESBUILD"] = args.esbuild
     if args.hook:
         return hook(sys.stdin.read())
     workspace = Path(args.workspace).resolve() if args.workspace else None

@@ -52,6 +52,8 @@ def test_the_workspace_gets_its_debug_configurations_and_ai_guides_and_keeps_the
             # Claude Code checks every file it writes: a hook in the file of this computer, next to what the user had there
             local = workspace / ".claude" / "settings.local.json"
             wait_for(lambda: "check --hook" in local.read_text(), 60, "the hook for Claude Code")
+            tools = json.loads((workspace / ".laborchestra" / "tools.json").read_text())  # laborchestra check run by hand finds the server's tools
+            assert tools["esbuild"] and "--esbuild" in local.read_text()
             hooks = json.loads(local.read_text())
             assert hooks["permissions"] == own["permissions"] and hooks["hooks"]["PostToolUse"][0] == own["hooks"]["PostToolUse"][0]
             ours = hooks["hooks"]["PostToolUse"][1]
