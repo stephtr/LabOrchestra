@@ -105,7 +105,7 @@ public sealed class App : Application
 			await CheckWindowAsync(settings, Path.Combine(folder, "network.png"), settings.Close);
 			var install = new InstallAppWindow(null, _ => Task.CompletedTask, "a-passphrase");
 			await CheckWindowAsync(install, Path.Combine(folder, "install.png"), install.Close);
-			var newer = new UpdateResult(UpdateState.Available, "0.1.0", "0.2.0", "- cameras\n- fixes", new("https://example.org/LabOrchestra.zip", 1, new string('0', 64)));
+			var newer = new UpdateResult(UpdateState.Available, "0.1.0", "0.2.0", "## Cameras\n\n- **GenICam cameras** through the vendor's `.cti`\n- a camera window\n\n## Fixes\n\n- a page left open across a restart", new("https://example.org/LabOrchestra.zip", 1, new string('0', 64)));
 			var update = new UpdateWindow(UpdateOffer.Newer(newer, (_, _) => Task.FromResult(new Prepared("update", "0.1.0", "0.2.0", "", new([new("device:pressure", "an example")], []))), _ => Task.FromResult<string?>("A recording is going on."), null), _ => { });
 			await CheckWindowAsync(update, Path.Combine(folder, "update.png"), update.Close);
 			// the same, clicked through: prepare, the warning of what would stop working, and a refusal at the last step

@@ -75,8 +75,8 @@ public sealed class UpdateWindow : Window
 		Grid.SetColumn(heading, 1);
 
 		var content = new StackPanel { Margin = new Thickness(24, 12, 24, 20), Spacing = 14, Children = { header } };
-		// plain text: whatever the notes contain is shown, never run or loaded
-		if (offer.Notes is { } notes) content.Children.Add(Ui.Card(Ui.Scroll(new SelectableTextBlock { Text = notes, FontSize = 13, TextWrapping = TextWrapping.Wrap, LineHeight = 19 }, 220, inCard: true)));
+		// text runs only: whatever the notes contain is shown, never run or loaded
+		if (offer.Notes is { } notes) content.Children.Add(Ui.Card(Ui.Scroll(ReleaseNotes.View(notes), 220, inCard: true)));
 		content.Children.AddRange([_note, Ui.Scroll(_warning, 200), _busy, _buttons]);
 		Ui.Dress(this, content);
 

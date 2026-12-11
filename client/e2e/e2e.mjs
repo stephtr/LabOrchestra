@@ -1752,7 +1752,8 @@ async def occupation(lab):
 	await page.getByTestId('update-notice').waitFor();
 	assert.equal(await text('update-notice'), 'Version 9.8.7 available');
 	await page.getByTestId('update-notice').click();
-	assert.equal(await page.getByTestId('update-notes').textContent(), '- cameras\n- <img src=x onerror=alert(1)>'); // shown as written
+	assert.equal(await page.getByTestId('update-notes').textContent(), 'cameras<img src=x onerror=alert(1)>'); // two items, the markup as text
+	assert.equal(await page.getByTestId('update-notes').locator('img').count(), 0);
 	await page.getByTestId('update-dialog').getByRole('button', { name: 'Close', exact: true }).click();
 	await page.reload();
 	await page.getByTestId('update-notice').waitFor(); // asked for, not only announced
