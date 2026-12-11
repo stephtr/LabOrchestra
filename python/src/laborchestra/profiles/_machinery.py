@@ -40,6 +40,8 @@ class Profile:
     version: typing.ClassVar[int] = 1
     #: The key of the state under which this profile's fields live; None: at the top. See ``at``.
     mount: typing.ClassVar[str | None] = None
+    #: State fields that a driver may leave out (a capability: ``can_run_free``, ``frame_rate_target``): if it has one, it must fit. The UI hides what is missing.
+    optional_fields: typing.ClassVar[tuple[str, ...]] = ()
 
     @classmethod
     def at(cls, key: str) -> "type[Profile]":
@@ -64,13 +66,16 @@ class Profile:
         fields = state_fields(cls)
         for field in fields:
             check_name(field, f"State field of the profile {cls.name}")
+        for field in cls.optional_fields:
+            if field not in fields:
+                raise SchemaError(f"The profile {cls.name} lists {field} as optional, but has no such state field")
         _check_type_names(cls.name, fields)
 
 
 # --- reading the declaration ---------------------------------------------------------------------------------------
 def state_fields(profile: type[Profile]) -> dict[str, Any]:
     hints = typing.get_type_hints(profile, include_extras=True)
-    return {k: v for k, v in hints.items() if get_origin(v) is not typing.ClassVar and k not in ("name", "version", "mount")}
+    return {k: v for k, v in hints.items() if get_origin(v) is not typing.ClassVar and k not in ("name", "version", "mount", "optional_fields")}
 
 
 def profile_actions(profile: type[Profile]) -> dict[str, Callable]:
@@ -103,9 +108,10 @@ def _check_type_names(owner: str, fields: dict[str, Any]) -> None:
 def _strip(annotation: Any) -> tuple[Any, list[Unit]]:
     """Annotated[T, Unit(..)] -> (T, [Unit(..)])."""
     units: list[Unit] = []
-    while get_origin(annotation) is Annotated:
+    # NotRequired[...] marks a key of an object (that it may be missing: __required_keys__ has that); here only the type matters
+    while get_origin(annotation) in (Annotated, typing.NotRequired, typing.Required):
         args = get_args(annotation)
-        units += [m for m in args[1:] if isinstance(m, Unit)]
+        units += [m for m in args[1:] if isinstance(m, Unit)] if get_origin(annotation) is Annotated else []
         annotation = args[0]
     return annotation, units
 
@@ -175,7 +181,7 @@ def describe(profile: type[Profile]) -> dict:
         "version": profile.version,
         **({"at": profile.mount} if profile.mount else {}),
         "doc": inspect.getdoc(profile),
-        "state": {k: _type_schema(v) for k, v in state_fields(profile).items()},
+        "state": {k: {**_type_schema(v), **({"optional": True} if k in profile.optional_fields else {})} for k, v in state_fields(profile).items()},
         "units": units(profile),
         "actions": actions,
     }
@@ -230,7 +236,8 @@ def check_state(profile: type[Profile], state: dict) -> list[str]:
     problems = []
     for field, annotation in state_fields(profile).items():
         if field not in state:
-            problems.append(f"{prefix}{field} is missing")
+            if field not in profile.optional_fields:
+                problems.append(f"{prefix}{field} is missing")
         else:
             problems += check_value(state[field], annotation, prefix + field)
     return problems if problems else profile.validate(state)

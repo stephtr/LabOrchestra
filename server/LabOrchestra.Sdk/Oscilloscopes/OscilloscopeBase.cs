@@ -14,9 +14,9 @@ public class OscilloscopeOptions
 
 public sealed class ChannelState
 {
-	public bool ChannelActive { get; set; }
+	public bool IsActive { get; set; }
 	[Unit("mV")]
-	public int RangeInMillivolts { get; set; } = 1000;
+	public int Range { get; set; } = 1000;
 	public string Coupling { get; set; } = "AC";
 }
 
@@ -37,7 +37,7 @@ public sealed class GeneratorState
 
 public sealed class OscilloscopeState
 {
-	public bool Running { get; set; }
+	public bool IsRunning { get; set; }
 	public string DisplayMode { get; set; } = "fft";
 	/// <summary>The top of the spectrum in Hz (half the sample rate).</summary>
 	[Unit("Hz")]
@@ -52,7 +52,7 @@ public sealed class OscilloscopeState
 	public GeneratorState? Generator { get; set; }
 	[Unit("Hz")]
 	public double SampleRate { get; set; }
-	public bool Recording { get; set; }
+	public bool IsRecording { get; set; }
 	/// <summary>Whether a recording takes this device's data (raw files); false for a device that is only watched. Its state is recorded either way.
 	/// Changed with <c>set_record_data</c>, kept across restarts, not while a recording runs.</summary>
 	public bool RecordData { get; set; } = true;
@@ -206,7 +206,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		RebuildFft(Read(s => s.FftLength), Read(s => s.FftWindowFunction));
 		_preferDisplay = Read(s => s.FftAveragingMode) == "prefer-display";
 		_averagingMs = Read(s => s.FftAveragingDurationMs);
-		for (var c = 0; c < ChannelCount; c++) (_active[c], _rangeVolts[c]) = Read(s => (s.Channels[c].ChannelActive, s.Channels[c].RangeInMillivolts / 1000f));
+		for (var c = 0; c < ChannelCount; c++) (_active[c], _rangeVolts[c]) = Read(s => (s.Channels[c].IsActive, s.Channels[c].Range / 1000f));
 		Streams.Register("display", new DisplaySource(this));
 	}
 
@@ -230,7 +230,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 				clock.Restart();
 				var failed = _acquisition is { IsFaulted: true } ? _acquisition.Exception!.InnerException : null;
 				if (failed is not null) throw new InvalidOperationException($"The acquisition failed: {failed.Message}", failed);
-				Update(s => s.FftsPerSecond = s.Running ? rate : 0);
+				Update(s => s.FftsPerSecond = s.IsRunning ? rate : 0);
 			}
 		}
 		catch (OperationCanceledException) { }
@@ -253,7 +253,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		int FftAveragingDurationMs, SavedChannel[] Channels, SavedGeneratorChannel[]? Generator, bool RecordData = true);
 
 	public override object? SaveSettings() => Read(s => new SavedSettings(s.DisplayMode, s.FftFrequency, s.FftLength, s.FftWindowFunction, s.FftAveragingMode,
-		s.FftAveragingDurationMs, [.. s.Channels.Select(c => new SavedChannel(c.ChannelActive, c.RangeInMillivolts, c.Coupling))],
+		s.FftAveragingDurationMs, [.. s.Channels.Select(c => new SavedChannel(c.IsActive, c.Range, c.Coupling))],
 		s.Generator?.Channels.Select(c => new SavedGeneratorChannel(c.Frequency, c.Power)).ToArray(), s.RecordData));
 
 	/// <summary>Through the same setters as the actions, which check the values and program the hardware; one that is refused (say, a range that
@@ -288,7 +288,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 				var c = channel++;
 				Restore("coupling", item, v => SetCoupling(c, v.GetString()!));
 				Restore("range_in_millivolts", item, v => SetRange(c, v.GetInt32()));
-				Restore("channel_active", item, v => SetChannelActive(c, v.GetBoolean()));
+				Restore("channel_active", item, v => SetActive(c, v.GetBoolean())); // the names of the saved settings are the old ones: they stay, so that a lab's settings are read
 			}
 		});
 		Restore("generator", saved, list =>
@@ -324,7 +324,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			throw new InvalidOperationException(_acquisition!.IsFaulted ? $"The acquisition could not start: {_acquisition.Exception!.InnerException!.Message}" : "The acquisition did not start within 15 s");
 		}
 		lock (_runLock) _fftTask = Task.Run(() => FftLoop(_run!.Token), CancellationToken.None);
-		Update(s => s.Running = true);
+		Update(s => s.IsRunning = true);
 	}
 
 	[Action]
@@ -342,7 +342,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		}
 		foreach (var task in tasks)
 			try { if (task is not null) await task; } catch (OperationCanceledException) { } catch (Exception e) { Log.LogWarning("Stopping: {Message}", e.Message); }
-		if (!Restarting) Update(s => { s.Running = false; s.FftsPerSecond = 0; });
+		if (!Restarting) Update(s => { s.IsRunning = false; s.FftsPerSecond = 0; });
 	}
 
 	/// <summary>Whether at least one channel is switched on (without one there is nothing to acquire).</summary>
@@ -353,23 +353,23 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	protected volatile bool Restarting;
 
 	[Action]
-	public void SetRange(int channel, int rangeInMillivolts)
+	public void SetRange(int channel, int range)
 	{
-		if (rangeInMillivolts <= 0) throw new ArgumentException("The range must be positive");
-		Update(s => s.Channels[CheckChannel(channel)].RangeInMillivolts = rangeInMillivolts);
-		_rangeVolts[channel] = rangeInMillivolts / 1000f;
+		if (range <= 0) throw new ArgumentException("The range must be positive");
+		Update(s => s.Channels[CheckChannel(channel)].Range = range);
+		_rangeVolts[channel] = range / 1000f;
 		_clippedAt[channel] = 0; // a new range: what clipped before says nothing about it
 		ApplyChannel(channel);
 	}
 
 	[Action]
-	public void SetChannelActive(int channel, bool active)
+	public void SetActive(int channel, bool isActive)
 	{
 		_clippedAt[CheckChannel(channel)] = 0; // switched off (or on): the meter starts afresh
 		CheckChannel(channel);
-		Update(s => s.Channels[channel].ChannelActive = active);
-		_active[channel] = active;
-		if (active) { _rings[channel].Clear(); ResetStore(channel); }
+		Update(s => s.Channels[channel].IsActive = isActive);
+		_active[channel] = isActive;
+		if (isActive) { _rings[channel].Clear(); ResetStore(channel); }
 		ApplyChannel(channel);
 	}
 
@@ -385,7 +385,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	public async Task SetFftFrequency(double frequency)
 	{
 		if (frequency <= 0) throw new ArgumentException("The frequency must be positive");
-		var wasRunning = Read(s => s.Running);
+		var wasRunning = Read(s => s.IsRunning);
 		if (wasRunning) await StopInternal();
 		Update(s => s.FftFrequency = frequency);
 		if (wasRunning) await Start();
@@ -701,7 +701,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		{
 			["mode"] = mode, ["x_min"] = xMin, ["x_max"] = xMax, ["x_min_decimated"] = decimatedMin, ["x_max_decimated"] = decimatedMax,
 			["length"] = columns[0].Length, ["channels"] = channels.Cast<object?>().ToList(), ["envelope"] = envelope,
-			["sample_rate"] = 1 / _dt, ["fft_length"] = _n, ["running"] = Read(s => s.Running),
+			["sample_rate"] = 1 / _dt, ["fft_length"] = _n, ["running"] = Read(s => s.IsRunning),
 			// the largest |sample| of the last 0.1 to 0.2 s per channel (volts), for the level meter beside the channel buttons
 			["peaks"] = channels.Select(c => (object?)(double)Math.Max(_peakNow[c], _peakLast[c])).ToList(),
 			// seconds since the signal last reached the range (null: not since the start or the last change of the range)
@@ -738,7 +738,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		_recording = true;
 		var stop = _writersStop.Token;
 		_writerTasks = channels.Select(c => Task.Factory.StartNew(() => WriterLoop(c, stop), TaskCreationOptions.LongRunning)).ToArray();
-		Update(s => s.Recording = true);
+		Update(s => s.IsRecording = true);
 		return Task.CompletedTask;
 	}
 
@@ -782,6 +782,6 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		}
 		if (lengths.Distinct().Count() > 1) Log.LogDebug("The channel writers ended at different samples ({Lengths}); all were cut to {Common}", string.Join(", ", lengths), common);
 		using (var axis = new NpyWriter<float>(session.CreateFile($"{Id}_f.npy"))) axis.Write(Spectrum(0).Frequencies); // frequencies of the spectra
-		Update(s => s.Recording = false);
+		Update(s => s.IsRecording = false);
 	}
 }

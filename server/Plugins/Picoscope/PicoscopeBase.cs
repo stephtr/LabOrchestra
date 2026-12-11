@@ -76,7 +76,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 
 	protected override void ApplyChannel(int channel)
 	{
-		var (active, range, coupling) = Read(s => (s.Channels[channel].ChannelActive, s.Channels[channel].RangeInMillivolts, s.Channels[channel].Coupling));
+		var (active, range, coupling) = Read(s => (s.Channels[channel].IsActive, s.Channels[channel].Range, s.Channels[channel].Coupling));
 		bool wasStreaming;
 		lock (_device)
 		{
@@ -92,7 +92,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 			var status = Api.SetChannel(_handle, channel, active, coupling == "DC", range);
 			if (status != PicoOk) throw new InvalidOperationException(Describe($"set channel {channel}", status));
 		}
-		if (wasStreaming || Read(s => s.Running)) _ = RestartAsync();
+		if (wasStreaming || Read(s => s.IsRunning)) _ = RestartAsync();
 	}
 
 	private int _restarting, _again;
@@ -112,12 +112,12 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 					Restarting = true; // the button keeps saying "running": this is a change of channels, not a stop
 					await Stop();
 					if (AnyChannelActive) await Start();
-					else Update(s => { s.Running = false; s.FftsPerSecond = 0; }); // the last channel was switched off: nothing to acquire
+					else Update(s => { s.IsRunning = false; s.FftsPerSecond = 0; }); // the last channel was switched off: nothing to acquire
 				}
 				catch (Exception e)
 				{
 					Log.LogError(e, "The acquisition could not be restarted after a channel changed");
-					Update(s => { s.Running = false; s.FftsPerSecond = 0; });
+					Update(s => { s.IsRunning = false; s.FftsPerSecond = 0; });
 				}
 				finally { Restarting = false; }
 			} while (Volatile.Read(ref _again) == 1);
@@ -168,7 +168,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 				buffersInUse = buffers;
 				// Read inside the lock: a channel change that was applied before is in the state, one that comes later waits for the lock
 				// and then stops this stream.
-				var (fftFrequency, a, r) = Read(s => (s.FftFrequency, s.Channels.Select(c => c.ChannelActive).ToArray(), s.Channels.Select(c => c.RangeInMillivolts).ToArray()));
+				var (fftFrequency, a, r) = Read(s => (s.FftFrequency, s.Channels.Select(c => c.IsActive).ToArray(), s.Channels.Select(c => c.Range).ToArray()));
 				active = a;
 				ranges = r;
 				interval = (uint)Math.Max(1, 1e9 / 2 / fftFrequency);

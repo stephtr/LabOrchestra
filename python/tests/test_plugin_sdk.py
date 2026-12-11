@@ -163,7 +163,7 @@ public sealed class Scope : OscilloscopeBase<OscilloscopeOptions>
 
 	protected override Task OpenHardwareAsync(CancellationToken cancel)
 	{
-		Update(s => s.Channels[0].ChannelActive = true);
+		Update(s => s.Channels[0].IsActive = true);
 		return Task.CompletedTask;
 	}
 
@@ -215,7 +215,7 @@ def test_an_oscilloscope_of_its_own_builds_against_the_sdk_alone_and_shares_the_
         with laborchestra.connect(url, PASSPHRASE) as lab:
             wait_for(lambda: lab.scope.status in ("ready", "error"), 60, "the scope to start")
             assert lab.scope.status == "ready", lab.scope.error
-            wait_for(lambda: lab.scope.state["running"], 20, "the scope to acquire")
+            wait_for(lambda: lab.scope.state["is_running"], 20, "the scope to acquire")
             assert lab.scope.state["fft_engine"] == ("managed" if os.environ.get("LABORCHESTRA_MANAGED_FFT") else "pffft")
             wait_for(lambda: lab.scope.get_fft(0, 40e3, 60e3)[0].size, 15, "a spectrum")
             f, psd = lab.scope.get_fft(0, 40e3, 60e3)

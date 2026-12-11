@@ -14,7 +14,7 @@ export function StartStop({ state, ready, call, recording, testId, recordTestId,
 	const switchRef = useRef<HTMLButtonElement>(null);
 	const [note, setNote] = useState<{ kind: Note; anchor: DOMRect } | null>(null);
 	const [justSet, setJustSet] = useState(false); // no hover preview until the pointer has left: it would show the opposite of what was just chosen
-	const running = state.running === true;
+	const running = state.is_running === true;
 	const has = typeof state.record_data === 'boolean';
 	// shown at once, before the device's state says so (else the old icon would flash back until it does)
 	const [pending, setPending] = useState<boolean | null>(null);

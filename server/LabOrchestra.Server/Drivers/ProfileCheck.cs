@@ -38,7 +38,11 @@ public static class ProfileCheck
 			if (part is not null)
 				foreach (var field in profile.GetProperty("state").EnumerateObject())
 				{
-					if (!part.TryGetValue(field.Name, out var value)) problems.Add($"{attribute.Name}: {prefix}{field.Name} is missing");
+					if (!part.TryGetValue(field.Name, out var value))
+					{
+						// a capability the driver may leave out (the schema says "optional")
+						if (!(field.Value.TryGetProperty("optional", out var optionalField) && optionalField.GetBoolean())) problems.Add($"{attribute.Name}: {prefix}{field.Name} is missing");
+					}
 					else foreach (var problem in CheckValue(value, field.Value, prefix + field.Name)) problems.Add($"{attribute.Name}: {problem}");
 				}
 			foreach (var action in profile.GetProperty("actions").EnumerateArray())

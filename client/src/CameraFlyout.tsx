@@ -14,11 +14,11 @@ export function CameraFlyoutWidget(p: WidgetProps) {
 	const open = flyout.open;
 	const state = (p.info.state ?? {}) as Record<string, any>;
 	const ready = p.info.status === 'ready' || p.info.status === 'degraded';
-	const running = ready && state.running === true;
+	const running = ready && state.is_running === true;
 	// the camera's own flag is set once it has started writing; a recording of the server that takes this camera's data counts from its start
 	const { recording: server } = useStoreFields('recording');
 	const inRecordings = state.record_data !== false;
-	const recording = ready && (state.recording === true || (server.active === true && state.record_data !== false));
+	const recording = ready && (state.is_recording === true || (server.active === true && state.record_data !== false));
 	return (
 		<>
 			<div

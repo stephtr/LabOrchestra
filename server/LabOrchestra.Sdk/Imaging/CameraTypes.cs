@@ -124,15 +124,15 @@ public sealed class ProcessingState
 	/// <summary>The number of frames of the average (<c>average</c>) or of each of the two groups (<c>differential</c>).</summary>
 	public int Frames { get; set; } = 20;
 	public bool NormalizePower { get; set; }
-	/// <summary>The part of the frames the stage could not take because it was busy, in percent.</summary>
-	public double Skipped { get; set; }
+	/// <summary>The part of the frames the stage could not take because it was busy, 0 to 1.</summary>
+	[Unit("1")] public double Skipped { get; set; }
 }
 
 /// <summary>The state of every camera (the profile <c>camera</c>).</summary>
 public sealed class CameraState
 {
-	public bool Running { get; set; }
-	public bool Recording { get; set; }
+	public bool IsRunning { get; set; }
+	public bool IsRecording { get; set; }
 	/// <summary>Whether a recording takes this device's data (raw files); false for a device that is only watched. Its state is recorded either way.
 	/// Changed with <c>set_record_data</c>, kept across restarts, not while a recording runs.</summary>
 	public bool RecordData { get; set; } = true;

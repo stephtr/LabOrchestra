@@ -27,17 +27,17 @@ def test_a_watched_camera_is_left_out_of_the_recording_of_the_oscilloscope(tmp_p
             assert lab.cam.state["record_data"] is True and lab.osc.state["record_data"] is True
             lab.osc.start()
             lab.cam.start()
-            wait_for(lambda: lab.osc.state["running"] and lab.cam.state["running"], 10)
+            wait_for(lambda: lab.osc.state["is_running"] and lab.cam.state["is_running"], 10)
             lab.cam.set_record_data(False)
             lab.start_recording("scope only")
-            wait_for(lambda: lab.osc.state["recording"], 5)
+            wait_for(lambda: lab.osc.state["is_recording"], 5)
             with pytest.raises(laborchestra.RemoteError, match="Not while recording"):
                 lab.cam.set_record_data(True)
             lab.cam.set_exposure(5.0)  # its state is recorded all the same
             time.sleep(0.5)
-            assert not lab.cam.state["recording"]
+            assert not lab.cam.state["is_recording"]
             lab.stop_recording()
-            wait_for(lambda: not lab.osc.state["recording"], 5)
+            wait_for(lambda: not lab.osc.state["is_recording"], 5)
             lab.cam.stop()
             lab.osc.stop()
     finally:

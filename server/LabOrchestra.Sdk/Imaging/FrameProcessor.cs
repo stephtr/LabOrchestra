@@ -63,7 +63,7 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 	public string Mode { get; }
 	public int Width { get; }
 	public int Height { get; }
-	public double SkippedPercent => Interlocked.Read(ref _offered) is var o and > 0 ? 100.0 * Interlocked.Read(ref _skipped) / o : 0;
+	public double SkippedShare => Interlocked.Read(ref _offered) is var o and > 0 ? (double)Interlocked.Read(ref _skipped) / o : 0;
 
 	/// <summary>The memory a stage with these settings needs, in bytes (the window, the sums and the images).</summary>
 	public static long MemoryNeeded(string mode, int frames, int width, int height)

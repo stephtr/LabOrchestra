@@ -288,7 +288,7 @@ def test_smaract_returns_when_the_stage_has_arrived_and_the_state_says_so(lab):
     lab.stage.set_position(0, 400)  # 0.2 s at 2000 um/s
     assert 0.15 < time.monotonic() - started < 3
     channel = lab.stage.state["channels"][0]
-    assert channel["actual_position"] == pytest.approx(400, abs=1) and channel["target_position"] == 400 and channel["moving"] is False
+    assert channel["actual_position"] == pytest.approx(400, abs=1) and channel["target_position"] == 400 and channel["is_moving"] is False
     lab.stage.set_position(0, 0)
 
 
@@ -298,13 +298,13 @@ def test_stop_ends_a_move_in_progress_and_the_move_fails_with_stopped(lab):
     lab.stage.set_position(1, 0)
     with ThreadPoolExecutor(1) as pool:
         move = pool.submit(lab.stage.set_position, 1, 1000)  # 100 s at 10 um/s
-        wait_for(lambda: lab.stage.state["channels"][1]["moving"], 5, "the move to start")
+        wait_for(lambda: lab.stage.state["channels"][1]["is_moving"], 5, "the move to start")
         time.sleep(0.3)
         lab.stage.stop(1)
         with pytest.raises(RemoteError, match="stopped"):
             move.result(10)
     channel = lab.stage.state["channels"][1]
-    assert channel["moving"] is False and 0 < channel["actual_position"] < 20
+    assert channel["is_moving"] is False and 0 < channel["actual_position"] < 20
     time.sleep(0.4)
     assert lab.stage.state["channels"][1]["actual_position"] == pytest.approx(channel["actual_position"], abs=0.01)  # it stays where it stopped
     lab.stage.set_velocity(1, 1000)

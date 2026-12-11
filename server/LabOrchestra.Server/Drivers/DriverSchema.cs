@@ -34,7 +34,7 @@ public static class DriverSchema
 			.Where(m => m.GetCustomAttribute<ActionAttribute>() is not null)
 			.ToDictionary(m => Wire.Name(m.Name), m => new ActionInfo(Wire.Name(m.Name), m, m.GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).ToArray()));
 
-	/// <summary>The units of the state fields by path ("channels.*.range_in_millivolts": "mV"); a list stands for any index with a star.</summary>
+	/// <summary>The units of the state fields by path ("channels.*.range": "mV"); a list stands for any index with a star.</summary>
 	public static Dictionary<string, object?> Units(Type state)
 	{
 		var found = new Dictionary<string, object?>();

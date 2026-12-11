@@ -546,8 +546,8 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await page.getByTestId('osc-settings').click();
 	await page.getByTestId('osc-fft-settings').getByLabel('Window function').selectOption('hann');
 	await page.waitForFunction(() => true);
-	for (let i = 0; i < 50 && script("print(lab.scope.state['channels'][0]['range_in_millivolts'], lab.scope.state['fft_window_function'])") !== '2000 hann'; i++) await new Promise((r) => setTimeout(r, 100));
-	assert.equal(script("print(lab.scope.state['channels'][0]['range_in_millivolts'], lab.scope.state['fft_window_function'])"), '2000 hann');
+	for (let i = 0; i < 50 && script("print(lab.scope.state['channels'][0]['range'], lab.scope.state['fft_window_function'])") !== '2000 hann'; i++) await new Promise((r) => setTimeout(r, 100));
+	assert.equal(script("print(lab.scope.state['channels'][0]['range'], lab.scope.state['fft_window_function'])"), '2000 hann');
 	ok('channel range (under the arrow) and FFT settings (the arrow next to FFT)');
 	ok('oscilloscope controls: time trace / FFT, FFT length, channels');
 

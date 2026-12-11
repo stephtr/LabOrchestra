@@ -54,13 +54,13 @@ def next_frame(frames, test=lambda f: True, tries=200):
 
 def test_the_camera_runs_and_counts_its_frames(lab):
     state = lab.cam.state
-    assert (state["sensor_width"], state["sensor_height"], state["bit_depth"]) == (320, 240, 12) and not state["running"]
+    assert (state["sensor_width"], state["sensor_height"], state["bit_depth"]) == (320, 240, 12) and not state["is_running"]
     lab.cam.start()
     wait_for(lambda: lab.cam.state["frames_acquired"] > 100, 10, "frames arrive")
     wait_for(lambda: 100 < lab.cam.state["frame_rate"] < 300, 10, "the measured rate is about the set one")
-    assert lab.cam.state["frames_dropped"] == 0 and lab.cam.state["running"]
+    assert lab.cam.state["frames_dropped"] == 0 and lab.cam.state["is_running"]
     lab.cam.stop()
-    assert not lab.cam.state["running"]
+    assert not lab.cam.state["is_running"]
 
 
 def test_the_image_stream_scales_to_eight_bits_and_marks_saturation(lab):
@@ -103,7 +103,7 @@ def test_exposure_and_the_readout_region(lab):
     lab.cam.start()
     lab.cam.set_roi(10, 20, 100, 60)  # stops, applies and starts again by itself
     roi = lab.cam.state["roi"]
-    assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (10, 20, 100, 60) and lab.cam.state["running"]
+    assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (10, 20, 100, 60) and lab.cam.state["is_running"]
     with lab._stream("cam", "image", {"max_width": 100, "max_height": 60}) as frames:
         frame = next_frame(frames, lambda f: f.meta["width"] == 100)
     assert frame.meta["height"] == 60
@@ -123,13 +123,13 @@ def test_the_generic_features(lab):
 def test_a_recording_has_every_frame_and_their_times_follow_from_the_frame_rate(cam_server, lab):
     lab.cam.set_exposure(4.0)
     lab.cam.start()
-    wait_for(lambda: lab.cam.state["running"], 5)
+    wait_for(lambda: lab.cam.state["is_running"], 5)
     lab.start_recording("frames")
     wait_for(lambda: lab.cam.state["recording_frames"] > 150, 10, "frames are written")
     with pytest.raises(laborchestra.RemoteError):
         lab.cam.set_roi(0, 0, 100, 100)  # the frames of a recording have one size
     lab.stop_recording()
-    wait_for(lambda: not lab.cam.state["recording"], 5, "the recording ends")
+    wait_for(lambda: not lab.cam.state["is_recording"], 5, "the recording ends")
     state = lab.cam.state
     assert state["recording_dropped"] == 0 and state["recording_frames"] > 150
     assert 150 < state["recording_frame_rate"] < 250  # measured: about the set 200 frames a second
@@ -157,12 +157,12 @@ def test_a_camera_with_a_clock_of_its_own_records_the_times_and_a_free_running_o
             lab.free.set_exposure(5.0)  # free running: one frame per exposure, about 200 a second
             lab.clocked.start()
             lab.free.start()
-            wait_for(lambda: lab.clocked.state["running"] and lab.free.state["running"], 5)
+            wait_for(lambda: lab.clocked.state["is_running"] and lab.free.state["is_running"], 5)
             time.sleep(0.3)
             lab.start_recording("clocks")
             wait_for(lambda: lab.clocked.state["recording_frames"] > 100 and lab.free.state["recording_frames"] > 100, 10)
             lab.stop_recording()
-            wait_for(lambda: not lab.clocked.state["recording"] and not lab.free.state["recording"], 5)
+            wait_for(lambda: not lab.clocked.state["is_recording"] and not lab.free.state["is_recording"], 5)
             free_rate = lab.free.state["recording_frame_rate"]
     finally:
         stop_server(process, log, workspace, url)
@@ -186,7 +186,7 @@ def test_a_fast_recording_keeps_count_of_what_it_could_not_write(cam_server):
         time.sleep(2.0)
         acquired = lab.fast.state["frames_acquired"] - before  # up to the stop (frames that arrive while the stop is on its way, on a slow computer many, are not owed to the file)
         lab.stop_recording()
-        wait_for(lambda: not lab.fast.state["recording"], 10, "the recording ends")
+        wait_for(lambda: not lab.fast.state["is_recording"], 10, "the recording ends")
         state = lab.fast.state
         lab.fast.stop()
     rec = laborchestra.load_recording(cam_server[1] / "recordings" / "fast")
@@ -242,7 +242,7 @@ def window_result(name, mode, n, normalize, cam_server):
             frame = next_frame(frames, lambda f: f.meta["view"] == mode)
         device.stop()
         lab.stop_recording()
-        wait_for(lambda: not device.state["recording"], 10)
+        wait_for(lambda: not device.state["is_recording"], 10)
         state = device.state
     rec = laborchestra.load_recording(cam_server[1] / "recordings" / name)
     return frame, state, rec.frames(name).astype(np.int64)
@@ -407,7 +407,7 @@ def test_the_genicam_camera_streams_frames_and_takes_a_region(gen):
     gen.gen.set_roi(10, 20, 100, 60)
     roi = gen.gen.state["roi"]
     assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (8, 20, 104, 60) and gen.gen.get_feature("Width")["value"] == 104
-    wait_for(lambda: gen.gen.state["running"] and gen.gen.state["frames_acquired"] > 5, 10)
+    wait_for(lambda: gen.gen.state["is_running"] and gen.gen.state["frames_acquired"] > 5, 10)
     with gen._stream("gen", "image", {"max_width": 104, "max_height": 60}) as frames:
         frame = next_frame(frames, lambda f: f.meta["width"] == 104)
     assert frame.meta["height"] == 60

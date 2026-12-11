@@ -55,6 +55,18 @@
      ]
     },
     {
+     "doc": "Whether recordings take this device's frames; refused while a recording runs.",
+     "name": "set_record_data",
+     "optional": true,
+     "params": [
+      {
+       "name": "record",
+       "required": true,
+       "type": "bool"
+      }
+     ]
+    },
+    {
      "doc": "The region of the sensor that is read out, in sensor pixels; the camera may round it to its steps (the state has what it made of it).",
      "name": "set_roi",
      "optional": false,
@@ -116,6 +128,14 @@
      "type": "float",
      "unit": "1"
     },
+    "can_run_free": {
+     "optional": true,
+     "type": "bool"
+    },
+    "can_set_frame_rate": {
+     "optional": true,
+     "type": "bool"
+    },
     "exposure": {
      "type": "float",
      "unit": "ms"
@@ -132,6 +152,11 @@
      "type": "float",
      "unit": "Hz"
     },
+    "frame_rate_target": {
+     "optional": true,
+     "type": "float",
+     "unit": "Hz"
+    },
     "frames_acquired": {
      "type": "int"
     },
@@ -139,6 +164,12 @@
      "type": "int"
     },
     "has_reference": {
+     "type": "bool"
+    },
+    "is_recording": {
+     "type": "bool"
+    },
+    "is_running": {
      "type": "bool"
     },
     "processing": {
@@ -164,16 +195,22 @@
       "skipped": {
        "required": true,
        "type": "float",
-       "unit": "%"
+       "unit": "1"
       }
      },
      "type": "object"
     },
-    "recording": {
+    "record_data": {
+     "optional": true,
      "type": "bool"
     },
     "recording_dropped": {
      "type": "int"
+    },
+    "recording_frame_rate": {
+     "optional": true,
+     "type": "float",
+     "unit": "Hz"
     },
     "recording_frames": {
      "type": "int"
@@ -203,8 +240,35 @@
      },
      "type": "object"
     },
-    "running": {
-     "type": "bool"
+    "roi_limits": {
+     "fields": {
+      "height_step": {
+       "required": true,
+       "type": "int"
+      },
+      "min_height": {
+       "required": true,
+       "type": "int"
+      },
+      "min_width": {
+       "required": true,
+       "type": "int"
+      },
+      "width_step": {
+       "required": true,
+       "type": "int"
+      },
+      "x_step": {
+       "required": true,
+       "type": "int"
+      },
+      "y_step": {
+       "required": true,
+       "type": "int"
+      }
+     },
+     "optional": true,
+     "type": "object"
     },
     "sensor_height": {
      "type": "int"
@@ -219,7 +283,9 @@
     "exposure_max": "ms",
     "exposure_min": "ms",
     "frame_rate": "Hz",
-    "processing.skipped": "%",
+    "frame_rate_target": "Hz",
+    "processing.skipped": "1",
+    "recording_frame_rate": "Hz",
     "recording_rate": "MB/s"
    },
    "version": 1
@@ -318,7 +384,7 @@
    "actions": [
     {
      "doc": "Switches an input on or off.",
-     "name": "set_channel_active",
+     "name": "set_active",
      "optional": false,
      "params": [
       {
@@ -327,7 +393,7 @@
        "type": "int"
       },
       {
-       "name": "active",
+       "name": "is_active",
        "required": true,
        "type": "bool"
       }
@@ -373,9 +439,21 @@
        "type": "int"
       },
       {
-       "name": "range_in_millivolts",
+       "name": "range",
        "required": true,
        "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "Whether recordings take this device's raw data; refused while a recording runs.",
+     "name": "set_record_data",
+     "optional": true,
+     "params": [
+      {
+       "name": "record",
+       "required": true,
+       "type": "bool"
       }
      ]
     },
@@ -398,10 +476,6 @@
     "channels": {
      "items": {
       "fields": {
-       "channel_active": {
-        "required": true,
-        "type": "bool"
-       },
        "coupling": {
         "required": true,
         "type": "enum",
@@ -410,7 +484,11 @@
          "DC"
         ]
        },
-       "range_in_millivolts": {
+       "is_active": {
+        "required": true,
+        "type": "bool"
+       },
+       "range": {
         "required": true,
         "type": "int",
         "unit": "mV"
@@ -427,10 +505,14 @@
     "fft_length": {
      "type": "int"
     },
-    "recording": {
+    "is_recording": {
      "type": "bool"
     },
-    "running": {
+    "is_running": {
+     "type": "bool"
+    },
+    "record_data": {
+     "optional": true,
      "type": "bool"
     },
     "sample_rate": {
@@ -439,7 +521,7 @@
     }
    },
    "units": {
-    "channels.*.range_in_millivolts": "mV",
+    "channels.*.range": "mV",
     "fft_frequency": "Hz",
     "sample_rate": "Hz"
    },
@@ -524,6 +606,10 @@
         "nullable": true,
         "required": true,
         "type": "float"
+       },
+       "is_moving": {
+        "required": false,
+        "type": "bool"
        },
        "name": {
         "required": true,

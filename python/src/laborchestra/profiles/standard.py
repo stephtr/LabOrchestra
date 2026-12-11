@@ -1,6 +1,6 @@
 """The profiles that ship with LabOrchestra. Version 1 of each: additions are allowed within a version, changes need version 2."""
 
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from ._machinery import Profile, Unit, optional
 
@@ -37,6 +37,7 @@ class PositionerChannel(TypedDict):
     target_position: float | None
     actual_position: float | None
     status: str  # "ok", or why the position is not known
+    is_moving: NotRequired[bool]  # a stage that knows whether it is under way (the SmarAct does); the others leave it out
 
 
 class Positioner(Profile):
@@ -125,8 +126,8 @@ class TurboPump(Profile):
 
 
 class OscilloscopeChannel(TypedDict):
-    channel_active: bool
-    range_in_millivolts: Annotated[int, Unit("mV")]  # the full range of the input
+    is_active: bool
+    range: Annotated[int, Unit("mV")]  # the full range of the input
     coupling: Literal["AC", "DC"]
 
 
@@ -137,8 +138,10 @@ class Oscilloscope(Profile):
 
     name = "oscilloscope"
     version = 1
-    running: bool
-    recording: bool
+    optional_fields = ("record_data",)
+    is_running: bool
+    is_recording: bool
+    record_data: bool  # whether a recording takes this device's raw data (false: it is only watched); set_record_data, not while a recording runs
     sample_rate: Annotated[float, Unit("Hz")]
     fft_frequency: Annotated[float, Unit("Hz")]  # the top of the spectrum, half the sample rate
     fft_length: int
@@ -150,10 +153,10 @@ class Oscilloscope(Profile):
     def stop(self):
         """Stops it."""
 
-    def set_range(self, channel: int, range_in_millivolts: int):
+    def set_range(self, channel: int, range: int):
         """The full range of an input, in millivolts."""
 
-    def set_channel_active(self, channel: int, active: bool):
+    def set_active(self, channel: int, is_active: bool):
         """Switches an input on or off."""
 
     def set_coupling(self, channel: int, coupling: str):
@@ -161,6 +164,10 @@ class Oscilloscope(Profile):
 
     def set_fft_frequency(self, frequency: float):
         """The top of the spectrum in Hz; the sample rate is twice that."""
+
+    @optional
+    def set_record_data(self, record: bool):
+        """Whether recordings take this device's raw data; refused while a recording runs."""
 
 
 class CameraRoi(TypedDict):
@@ -174,7 +181,16 @@ class CameraProcessing(TypedDict):
     mode: Literal["none", "average", "differential", "referenced"]
     frames: int  # the average, or each of the two groups of the differential
     normalize_power: bool
-    skipped: Annotated[float, Unit("%")]  # the share of the frames the stage could not take because it was busy
+    skipped: Annotated[float, Unit("1")]  # the share of the frames the stage could not take because it was busy, 0 to 1
+
+
+class CameraRoiLimits(TypedDict):
+    x_step: int  # the steps in which the region is set (it snaps to them, outward), and its smallest size
+    y_step: int
+    width_step: int
+    height_step: int
+    min_width: int
+    min_height: int
 
 
 class Camera(Profile):
@@ -187,22 +203,29 @@ class Camera(Profile):
 
     name = "camera"
     version = 1
-    running: bool
-    recording: bool
+    optional_fields = ("record_data", "roi_limits", "frame_rate_target", "can_set_frame_rate", "can_run_free", "recording_frame_rate")
+    is_running: bool
+    is_recording: bool
+    record_data: bool  # whether a recording takes this device's frames (false: it is only watched); set_record_data, not while a recording runs
     sensor_width: int
     sensor_height: int
     bit_depth: int  # the significant bits of a pixel value; frames are 16 bit containers
     roi: CameraRoi
+    roi_limits: CameraRoiLimits
     exposure: Annotated[float, Unit("ms")]
     exposure_min: Annotated[float, Unit("ms")]
     exposure_max: Annotated[float, Unit("ms")]
     frame_rate: Annotated[float, Unit("Hz")]  # measured; 0 while not acquiring
+    frame_rate_target: Annotated[float, Unit("Hz")]  # what set_frame_rate set; 0: free running (as fast as the exposure allows)
+    can_set_frame_rate: bool
+    can_run_free: bool  # whether set_frame_rate(0) lets the camera run freely
     frames_acquired: int
     frames_dropped: int  # lost because the buffer was full, or reported lost by the camera
     buffer_usage: Annotated[float, Unit("1")]  # 0 to 1
     recording_frames: int
     recording_dropped: int
     recording_rate: Annotated[float, Unit("MB/s")]
+    recording_frame_rate: Annotated[float, Unit("Hz")]  # the mean rate during the last recording, set when it ends (frame n is at n / this when the camera has no clock of its own)
     processing: CameraProcessing
     has_reference: bool
 
@@ -226,6 +249,10 @@ class Camera(Profile):
 
     def clear_reference(self):
         """Forgets the reference."""
+
+    @optional
+    def set_record_data(self, record: bool):
+        """Whether recordings take this device's frames; refused while a recording runs."""
 
     @optional
     def set_frame_rate(self, frame_rate: float):

@@ -106,6 +106,27 @@ def test_a_driver_may_add_actions_and_leave_out_a_capability():
     assert check_driver(Positioner, BadStop) == ["stop: parameter 1 must be called 'channel'"]  # a capability that is there must fit
 
 
+def test_optional_state_fields_are_a_capability_that_may_be_left_out_but_must_fit_when_there():
+    from laborchestra.profiles import Camera, Oscilloscope
+
+    base = {"channels": [{"is_active": True, "range": 1000, "coupling": "AC"}], "is_running": False, "is_recording": False, "sample_rate": 1e6, "fft_frequency": 5e5, "fft_length": 8192}
+    assert check_state(Oscilloscope, base) == []  # record_data is a capability
+    assert check_state(Oscilloscope, {**base, "record_data": True}) == []
+    assert check_state(Oscilloscope, {**base, "record_data": "yes"}) == ["record_data must be bool, got str"]
+    assert check_state(Oscilloscope, {k: v for k, v in base.items() if k != "sample_rate"}) == ["sample_rate is missing"]  # a required one is not
+    assert describe(Camera)["state"]["can_run_free"]["optional"] is True and "optional" not in describe(Camera)["state"]["is_running"]
+    # a stage that knows whether it is under way says so per channel; the others leave it out
+    stage = {"channels": [{"name": "A", "type": "linear", "unit": "um", "target_position": 1.0, "actual_position": 1.0, "status": "ok"}]}
+    assert check_state(Positioner, stage) == []
+    stage["channels"][0]["is_moving"] = 1
+    assert check_state(Positioner, stage) == ["channels[0].is_moving must be bool, got int"]
+    with pytest.raises(SchemaError, match="no such state field"):
+        class Bad(Profile):
+            name = "bad"
+            optional_fields = ("nothing",)
+            value: int
+
+
 def test_new_profiles_are_plain_classes_with_checked_names():
     class Thermometer(Profile):
         """Temperature."""
@@ -143,7 +164,7 @@ def test_a_profile_can_be_mounted_under_a_key_so_that_two_profiles_with_the_same
     assert units(generator) == {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}
     assert describe(generator)["at"] == "generator" and "at" not in describe(FrequencyGenerator)
     assert {a["name"] for a in describe(generator)["actions"]} == {"set_frequency", "set_power", "set_on"}  # the actions are inherited
-    good = {"generator": {"channels": [{"name": "RF", "frequency": 1e5, "power": 0.0, "is_on": True}]}, "channels": [{"channel_active": True}]}
+    good = {"generator": {"channels": [{"name": "RF", "frequency": 1e5, "power": 0.0, "is_on": True}]}, "channels": [{"is_active": True}]}
     assert check_state(generator, good) == []
     assert check_state(generator, {"channels": []}) == ["generator is missing"]
     bad = {"generator": {"channels": [{"name": "RF", "frequency": "fast", "power": 0.0, "is_on": True}]}}

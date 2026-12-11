@@ -193,7 +193,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 	const holds = useRef<(HTMLSpanElement | null)[]>([]);
 	const held = useRef<{ level: number; at: number }[]>([]);
 	const rangesRef = useRef<number[]>([]);
-	rangesRef.current = ((state.channels ?? []) as { range_in_millivolts: number }[]).map((c) => c.range_in_millivolts / 1000);
+	rangesRef.current = ((state.channels ?? []) as { range: number }[]).map((c) => c.range / 1000);
 	const call = (action: string, ...args: unknown[]) => callAction(id, action, args).then(() => setError(null), (e: Error) => setError(e.message));
 
 	/** The peak of each channel against its range, linear (400 mV in a 500 mV range fills 80 %); the highest level of the
@@ -405,10 +405,10 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		redraw();
 	}
 
-	const channels: { channel_active: boolean; range_in_millivolts: number; coupling?: string }[] = state.channels ?? [];
+	const channels: { is_active: boolean; range: number; coupling?: string }[] = state.channels ?? [];
 	const [channelPanel, setChannelPanel] = useState<{ channel: number; anchor: DOMRect } | null>(null);
 	const [settings, setSettings] = useState(false);
-	const active = channels.filter((c) => c.channel_active).length;
+	const active = channels.filter((c) => c.is_active).length;
 	const volts = (mV: number) => (mV >= 1000 ? `${mV / 1000} V` : `${mV} mV`);
 	return (
 		<section data-testid={`device-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
@@ -418,12 +418,12 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					{channels.map((ch, i) => {
 						const color = COLORS[i % COLORS.length];
 						return (
-							<button key={i} data-testid={`osc-channel-${i}`} aria-pressed={ch.channel_active} disabled={!ready} onClick={() => void call('set_channel_active', i, !ch.channel_active)}
-								className={`relative h-10 w-full flex-none overflow-hidden rounded-lg border-l-[5px] bg-raised text-xs font-medium transition-colors hover:bg-hover disabled:opacity-40 ${ch.channel_active ? 'text-ink' : 'text-faint'}`}
-								style={{ borderLeftColor: ch.channel_active ? color : `${color}40` }}
-								title={`C${i + 1}, ±${volts(ch.range_in_millivolts)}: ${ch.channel_active ? 'switch off' : 'switch on'}`}>
+							<button key={i} data-testid={`osc-channel-${i}`} aria-pressed={ch.is_active} disabled={!ready} onClick={() => void call('set_active', i, !ch.is_active)}
+								className={`relative h-10 w-full flex-none overflow-hidden rounded-lg border-l-[5px] bg-raised text-xs font-medium transition-colors hover:bg-hover disabled:opacity-40 ${ch.is_active ? 'text-ink' : 'text-faint'}`}
+								style={{ borderLeftColor: ch.is_active ? color : `${color}40` }}
+								title={`C${i + 1}, ±${volts(ch.range)}: ${ch.is_active ? 'switch off' : 'switch on'}`}>
 								C{i + 1}
-								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.channel_active && state.running ? '' : 'opacity-0'}`}>
+								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.is_active && state.is_running ? '' : 'opacity-0'}`}>
 									<span ref={(el) => { meters.current[i] = el; }} className="lo-meter absolute inset-y-0 left-0" style={{ width: 0 }} />
 									<span ref={(el) => { holds.current[i] = el; }} className="absolute inset-y-0 w-[2px] -translate-x-full bg-muted" style={{ left: 0, opacity: 0 }} />
 								</span>
@@ -446,17 +446,17 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					return (
 						// as in the old version: a button per channel with its colour along the left edge (faint when off), and an arrow to its settings
 						<div key={i} className="flex flex-none gap-px">
-							<button data-testid={`osc-channel-${i}`} aria-pressed={ch.channel_active} disabled={!ready} onClick={() => void call('set_channel_active', i, !ch.channel_active)}
-								className={`relative h-10 min-w-0 flex-1 overflow-hidden rounded-l-lg border-l-[6px] bg-raised text-sm transition-colors hover:bg-hover disabled:opacity-40 ${ch.channel_active ? 'text-ink' : 'text-faint'}`}
-								style={{ borderLeftColor: ch.channel_active ? color : `${color}40` }}
-								title={`${ch.channel_active ? 'Switch channel off' : 'Switch channel on'}${ch.coupling ? ` (${ch.coupling} coupling)` : ''}`}>
+							<button data-testid={`osc-channel-${i}`} aria-pressed={ch.is_active} disabled={!ready} onClick={() => void call('set_active', i, !ch.is_active)}
+								className={`relative h-10 min-w-0 flex-1 overflow-hidden rounded-l-lg border-l-[6px] bg-raised text-sm transition-colors hover:bg-hover disabled:opacity-40 ${ch.is_active ? 'text-ink' : 'text-faint'}`}
+								style={{ borderLeftColor: ch.is_active ? color : `${color}40` }}
+								title={`${ch.is_active ? 'Switch channel off' : 'Switch channel on'}${ch.coupling ? ` (${ch.coupling} coupling)` : ''}`}>
 								{/* one line: the channel, and its range at the right end (without the ±, which the panel shows: so that 500 mV fits) */}
 								<span className="flex w-full items-baseline justify-between gap-1 px-2">
 									<span className="font-medium">C{i + 1}</span>
-									<span className={`truncate text-xs tabular-nums ${ch.channel_active ? 'text-muted' : 'text-faint'}`} title={`Range ±${volts(ch.range_in_millivolts)}`}>{volts(ch.range_in_millivolts)}</span>
+									<span className={`truncate text-xs tabular-nums ${ch.is_active ? 'text-muted' : 'text-faint'}`} title={`Range ±${volts(ch.range)}`}>{volts(ch.range)}</span>
 								</span>
 								{/* the level meter along the bottom: how much of the range the signal uses */}
-								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.channel_active && state.running ? '' : 'opacity-0'}`}>
+								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.is_active && state.is_running ? '' : 'opacity-0'}`}>
 									<span ref={(el) => { meters.current[i] = el; }} className="lo-meter absolute inset-y-0 left-0" style={{ width: 0 }} />
 									<span ref={(el) => { holds.current[i] = el; }} className="absolute inset-y-0 w-[2px] -translate-x-full bg-muted" style={{ left: 0, opacity: 0 }} />
 								</span>
@@ -510,7 +510,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					<span className="flex-1" />
 					{state.overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-warn" title="The FFT cannot keep up: some samples are left out of the spectrum"><Icon name="warning" size={12} /> {state.overruns} overruns</span>}
 					{state.recording_overruns > 0 && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="warning" size={12} /> {state.recording_overruns} overruns in the recording: samples lost!</span>}
-					{state.recording && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="record" size={10} /> recording</span>}
+					{state.is_recording && <span className="inline-flex items-center gap-1 text-xs text-bad"><Icon name="record" size={10} /> recording</span>}
 					{(view || zoomedY) && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole range and put the traces back (or double click the plot; double click an axis to reset just that one)" onClick={() => { setView(null); resetY(); }}>Reset zoom</Button>}
 					<span className="pr-1 text-xs tabular-nums text-faint">
 						<span ref={range} data-testid="osc-range" className={view ? '' : 'sr-only'} />
@@ -531,7 +531,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 						onMouseLeave={() => (drag.current = null)}
 						onDoubleClick={doubleClick}
 					/>
-					{ready && (!state.running || active === 0) && (
+					{ready && (!state.is_running || active === 0) && (
 						<span className="pointer-events-none absolute inset-0 flex items-center justify-center">
 							<span data-testid="osc-state" className="rounded-full border border-line bg-panel/80 px-3 py-1 text-sm text-muted shadow-sm">
 								{active === 0 ? 'Switch on a channel to start' : 'Stopped · press Start'}
@@ -568,16 +568,16 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 
 
 /** The settings of one channel, beside its button (as in the old version): range and coupling. On the page's body, so the channel column does not clip it. */
-function ChannelSettings({ channel, ch, anchor, ready, call, volts, onClose }: { channel: number; ch: { range_in_millivolts: number; coupling?: string }; anchor: DOMRect; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; volts: (mV: number) => string; onClose: () => void }) {
+function ChannelSettings({ channel, ch, anchor, ready, call, volts, onClose }: { channel: number; ch: { range: number; coupling?: string }; anchor: DOMRect; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; volts: (mV: number) => string; onClose: () => void }) {
 	const panel = useRef<HTMLDivElement>(null);
 	useCloseOnOutside(panel, '[data-channel-settings]', onClose);
-	const ranges = RANGES.includes(ch.range_in_millivolts) ? RANGES : [...RANGES, ch.range_in_millivolts].sort((a, b) => a - b);
+	const ranges = RANGES.includes(ch.range) ? RANGES : [...RANGES, ch.range].sort((a, b) => a - b);
 	return createPortal(
 		<div ref={panel} role="dialog" aria-label={`Settings of channel ${channel + 1}`} data-testid={`osc-channel-settings-${channel}`}
 			style={{ position: 'fixed', left: anchor.right + 6, top: Math.min(anchor.top, window.innerHeight - 190) }}
 			className="z-50 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
 			<div className="text-sm font-semibold">C{channel + 1} settings</div>
-			<Slider showLabel label="Range" testId={`osc-range-${channel}`} disabled={!ready} values={ranges} value={ch.range_in_millivolts} format={(mV) => `± ${volts(mV)}`} marks={[100, 1000, 10000]} markFormat={volts} onCommit={(mV) => call('set_range', channel, mV)} />
+			<Slider showLabel label="Range" testId={`osc-range-${channel}`} disabled={!ready} values={ranges} value={ch.range} format={(mV) => `± ${volts(mV)}`} marks={[100, 1000, 10000]} markFormat={volts} onCommit={(mV) => call('set_range', channel, mV)} />
 			{ch.coupling && (
 				<div className="flex flex-col gap-1 text-sm">
 					Coupling

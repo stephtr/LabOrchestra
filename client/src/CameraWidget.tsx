@@ -32,7 +32,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 	const state = (info.state ?? {}) as Record<string, any>;
 	const processing = (state.processing ?? {}) as { mode?: string; frames?: number; normalize_power?: boolean; skipped?: number };
 	const ready = info.status === 'ready' || info.status === 'degraded';
-	const running = state.running === true;
+	const running = state.is_running === true;
 	const sensor = { w: Number(state.roi?.width ?? state.sensor_width ?? 0), h: Number(state.roi?.height ?? state.sensor_height ?? 0) };
 	const box = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
@@ -172,7 +172,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 		setBusy(true);
 		void call('set_roi', x, y, w, h).finally(() => { setBusy(false); setRegion(null); setRoiMode(false); setRoiRect(null); });
 	};
-	const recording = state.recording === true;
+	const recording = state.is_recording === true;
 	const fullSensor = !state.roi || (state.roi.width === state.sensor_width && state.roi.height === state.sensor_height);
 
 	/** The region of the sensor around a point at a scale (sensor pixels per screen pixel), in the shape of the widget's area, so that a zoomed picture fills it;
@@ -318,8 +318,8 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 								{state.buffer_usage > 0.5 && <span className={state.buffer_usage > 0.8 ? 'text-warn' : ''} title="How full the camera's buffer is">buffer {Math.round(state.buffer_usage * 100)} %</span>}
 							</>
 						)}
-						{(processing.skipped ?? 0) > 0 && processedSegment && <span className="text-warn" title="The processing could not keep up with the frames">processing skips {processing.skipped} %</span>}
-						{state.recording === true && (
+						{(processing.skipped ?? 0) > 0 && processedSegment && <span className="text-warn" title="The processing could not keep up with the frames">processing skips {Math.round((processing.skipped ?? 0) * 1000) / 10} %</span>}
+						{state.is_recording === true && (
 							<span className="inline-flex items-center gap-1 text-bad"><Icon name="record" size={10} />{state.recording_frames} frames · {state.recording_rate} MB/s{state.recording_dropped > 0 ? ` · ${state.recording_dropped} lost!` : ''}</span>
 						)}
 						{region && <Button variant="ghost" className="!h-7 !px-2 text-xs" title="Show the whole picture (or double click it)" onClick={() => setRegion(null)}>{zoom}× · Reset zoom</Button>}

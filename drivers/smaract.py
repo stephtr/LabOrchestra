@@ -171,7 +171,7 @@ class Smaract(Device):
             channels.append({
                 "type": info["type"], "unit": unit_of(info["type"], info["mode"]), "mode": info["mode"], "supported_modes": MODES if known else [],  # todo: ask the device
                 "target_position": info["target"] if known else None, "actual_position": info["position"] if known else None,
-                "velocity": info["velocity"], "moving": False, "status": "ok" if known else "unsupported",
+                "velocity": info["velocity"], "is_moving": False, "status": "ok" if known else "unsupported",
             })
         self.state["channels"] = channels
 
@@ -252,7 +252,7 @@ class Smaract(Device):
                 with self.lock:
                     moving = self._hardware.is_moving(channel)
                     state["actual_position"] = self._hardware.position(channel)
-                state["moving"] = moving
+                state["is_moving"] = moving
                 if self._stopped[channel].is_set():
                     raise InterruptedError(f"The move of channel {channel} was stopped")
                 if not moving:
@@ -266,7 +266,7 @@ class Smaract(Device):
                 self.sleep(0.02)
         finally:
             with self.lock:
-                state["moving"] = self._hardware.is_moving(channel)
+                state["is_moving"] = self._hardware.is_moving(channel)
 
     # --- background ------------------------------------------------------------------------------
     def run(self):
@@ -278,7 +278,7 @@ class Smaract(Device):
                         continue
                     with self.lock:
                         position, moving = self._hardware.position(i), self._hardware.is_moving(i)
-                    state["actual_position"], state["status"], state["moving"] = position, "ok", moving
+                    state["actual_position"], state["status"], state["is_moving"] = position, "ok", moving
                 failing = False
             except Exception as e:
                 if not failing:  # once, not ten times a second

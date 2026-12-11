@@ -190,7 +190,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		var rateRounded = Math.Round(_frameRate, _frameRate < 100 ? 1 : 0);
 		var usageRounded = Math.Round(usage, 2);
 		TickConsumers();
-		if (_processor is { } processor) { var skipped = Math.Round(processor.SkippedPercent, 1); Update(s => s.Processing.Skipped = skipped); }
+		if (_processor is { } processor) { var skipped = Math.Round(processor.SkippedShare, 3); Update(s => s.Processing.Skipped = skipped); }
 		Update(s => (s.FrameRate, s.FramesAcquired, s.FramesDropped, s.BufferUsage) = (rateRounded, acquired, dropped, usageRounded));
 	}
 
@@ -257,7 +257,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 	}
 
 	internal double FrameRateNow => _frameRate;
-	internal bool IsRunning => Read(s => s.Running);
+	internal bool IsRunning => Read(s => s.IsRunning);
 	/// <summary>What the driver said about the camera when it opened it.</summary>
 	protected CameraInfo Info => _info;
 	internal long NextSequence => Interlocked.Read(ref _sequence);
@@ -302,7 +302,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 				_acquisitionFault = e;
 			}
 		});
-		Update(s => s.Running = true);
+		Update(s => s.IsRunning = true);
 		Log.LogInformation("Acquiring {Roi} at {Bits} bit with a buffer of {Frames} frames ({Megabytes:F0} MB)", roi, _info.BitDepth, pool.Count, pool.Count * pool.BytesPerFrame / 1048576.0);
 	}
 
@@ -325,7 +325,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		RemoveProcessor();
 		_pool?.Dispose(); // frames that the display or a recording still holds are freed with their last release
 		_pool = null;
-		Update(s => (s.Running, s.FrameRate) = (false, 0));
+		Update(s => (s.IsRunning, s.FrameRate) = (false, 0));
 		_frameRate = 0;
 	}
 
@@ -373,7 +373,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 			_recordTickAt = Stopwatch.GetTimestamp();
 			_recorder = recorder;
 			AddConsumer(recorder);
-			Update(s => (s.Recording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate, s.RecordingFrameRate) = (true, 0, 0, 0, 0));
+			Update(s => (s.IsRecording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate, s.RecordingFrameRate) = (true, 0, 0, 0, 0));
 		}
 		finally { _gate.Release(); }
 	}
@@ -392,7 +392,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		await Task.Run(recorder.Dispose); // writes what is queued
 		if (dropped > 0) Log.LogWarning("The recording lost {Frames} frames: the disk could not keep up", dropped);
 		var frameRate = recorder.MeanFrameRate;
-		Update(s => (s.Recording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate, s.RecordingFrameRate) = (false, recorder.Written, dropped, 0, frameRate));
+		Update(s => (s.IsRecording, s.RecordingFrames, s.RecordingDropped, s.RecordingRate, s.RecordingFrameRate) = (false, recorder.Written, dropped, 0, frameRate));
 	}
 
 	// --- processing and the reference -------------------------------------------------------------------------------------

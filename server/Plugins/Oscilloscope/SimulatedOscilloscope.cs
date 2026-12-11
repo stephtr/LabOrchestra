@@ -37,7 +37,7 @@ public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscillosco
 		EnableGenerator(frequency: 100_000, power: 0, isOn: true);
 		Update(s =>
 		{
-			for (var c = 0; c < Math.Min(Options.ActiveChannels, s.Channels.Count); c++) s.Channels[c].ChannelActive = true;
+			for (var c = 0; c < Math.Min(Options.ActiveChannels, s.Channels.Count); c++) s.Channels[c].IsActive = true;
 		});
 		return Task.CompletedTask;
 	}
@@ -53,10 +53,10 @@ public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscillosco
 		long position = 0;
 		while (!cancel.IsCancellationRequested)
 		{
-			var (tone, volume, settings) = Read(s => (s.Generator!.Channels[0].IsOn ? s.Generator.Channels[0].Frequency : 0, Math.Pow(10, s.Generator.Channels[0].Power / 20), s.Channels.Select(c => (c.ChannelActive, Volts: c.RangeInMillivolts / 1000.0)).ToArray()));
+			var (tone, volume, settings) = Read(s => (s.Generator!.Channels[0].IsOn ? s.Generator.Channels[0].Frequency : 0, Math.Pow(10, s.Generator.Channels[0].Power / 20), s.Channels.Select(c => (c.IsActive, Volts: c.Range / 1000.0)).ToArray()));
 			for (var c = 0; c < channels; c++)
 			{
-				if (!settings[c].ChannelActive) continue;
+				if (!settings[c].IsActive) continue;
 				var frequency = Math.Min(tone * (c + 1), rate / 4);
 				// a real signal has its own voltage, whatever the range: 0 dBm into 50 ohm is 316 mV peak (sqrt(2 * 50 ohm * 1 mW)), and a range that
 				// is too small clips it, as the hardware does (so that the level meter and the range behave as with a real scope)

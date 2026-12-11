@@ -40,7 +40,7 @@ def test_a_tagged_measurement_is_analysed_from_its_spectrum(tmp_path):
     process, log = launch(workspace, data, url)
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
-            lab.scope.wait_for(lambda s: s["running"], 60)
+            lab.scope.wait_for(lambda s: s["is_running"], 60)
             for name, tags in (("background", {"measurement": "background", "expected_peak_khz": 100}), ("gs 100 kHz", {"measurement": "ground_state", "expected_peak_khz": 100})):
                 with lab.recording(name, tags):
                     time.sleep(0.25)

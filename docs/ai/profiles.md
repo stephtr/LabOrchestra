@@ -65,6 +65,7 @@ Each entry of `channels` (`PositionerChannel`):
 | `target_position` | `float \| None` |  |  |
 | `actual_position` | `float \| None` |  |  |
 | `status` | `str` |  | "ok", or why the position is not known |
+| `is_moving` | `NotRequired[bool]` |  | a stage that knows whether it is under way (the SmarAct does); the others leave it out |
 
 **Actions**
 
@@ -106,8 +107,9 @@ recordings). Its drivers are written in C# (the data rate does not allow a proce
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `running` | `bool` |  |  |
-| `recording` | `bool` |  |  |
+| `is_running` | `bool` |  |  |
+| `is_recording` | `bool` |  |  |
+| `record_data` | `bool` |  | whether a recording takes this device's raw data (false: it is only watched); set_record_data, not while a recording runs |
 | `sample_rate` | `float` | Hz |  |
 | `fft_frequency` | `float` | Hz | the top of the spectrum, half the sample rate |
 | `fft_length` | `int` |  |  |
@@ -117,18 +119,19 @@ Each entry of `channels` (`OscilloscopeChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `channel_active` | `bool` |  |  |
-| `range_in_millivolts` | `int` | mV | the full range of the input |
+| `is_active` | `bool` |  |  |
+| `range` | `int` | mV | the full range of the input |
 | `coupling` | `Literal['AC', 'DC']` |  |  |
 
 **Actions**
 
 - `start()`: Starts the acquisition.
 - `stop()`: Stops it.
-- `set_range(channel: int, range_in_millivolts: int)`: The full range of an input, in millivolts.
-- `set_channel_active(channel: int, active: bool)`: Switches an input on or off.
+- `set_range(channel: int, range: int)`: The full range of an input, in millivolts.
+- `set_active(channel: int, is_active: bool)`: Switches an input on or off.
 - `set_coupling(channel: int, coupling: str)`: AC or DC.
 - `set_fft_frequency(frequency: float)`: The top of the spectrum in Hz; the sample rate is twice that.
+- `set_record_data(record: bool)` *(optional)*: Whether recordings take this device's raw data; refused while a recording runs.
 
 ## TurboPump
 
@@ -176,22 +179,28 @@ are checked against. Every setting of the camera beyond these is reachable gener
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `running` | `bool` |  |  |
-| `recording` | `bool` |  |  |
+| `is_running` | `bool` |  |  |
+| `is_recording` | `bool` |  |  |
+| `record_data` | `bool` |  | whether a recording takes this device's frames (false: it is only watched); set_record_data, not while a recording runs |
 | `sensor_width` | `int` |  |  |
 | `sensor_height` | `int` |  |  |
 | `bit_depth` | `int` |  | the significant bits of a pixel value; frames are 16 bit containers |
 | `roi` | `CameraRoi` |  |  |
+| `roi_limits` | `CameraRoiLimits` |  |  |
 | `exposure` | `float` | ms |  |
 | `exposure_min` | `float` | ms |  |
 | `exposure_max` | `float` | ms |  |
 | `frame_rate` | `float` | Hz | measured; 0 while not acquiring |
+| `frame_rate_target` | `float` | Hz | what set_frame_rate set; 0: free running (as fast as the exposure allows) |
+| `can_set_frame_rate` | `bool` |  |  |
+| `can_run_free` | `bool` |  | whether set_frame_rate(0) lets the camera run freely |
 | `frames_acquired` | `int` |  |  |
 | `frames_dropped` | `int` |  | lost because the buffer was full, or reported lost by the camera |
 | `buffer_usage` | `float` | 1 | 0 to 1 |
 | `recording_frames` | `int` |  |  |
 | `recording_dropped` | `int` |  |  |
 | `recording_rate` | `float` | MB/s |  |
+| `recording_frame_rate` | `float` | Hz | the mean rate during the last recording, set when it ends (frame n is at n / this when the camera has no clock of its own) |
 | `processing` | `CameraProcessing` |  |  |
 | `has_reference` | `bool` |  |  |
 
@@ -204,6 +213,7 @@ are checked against. Every setting of the camera beyond these is reachable gener
 - `set_processing(mode: str, frames: int = 20, normalize_power: bool = False)`: What the processing stage makes of the frames: none, average, differential or referenced.
 - `take_reference(frames: int = 100)`: Makes the reference image of the next frames (median per pixel, outliers left out).
 - `clear_reference()`: Forgets the reference.
+- `set_record_data(record: bool)` *(optional)*: Whether recordings take this device's frames; refused while a recording runs.
 - `set_frame_rate(frame_rate: float)` *(optional)*: The frame rate in hertz, for cameras that can set it; 0: run freely, as fast as the exposure allows (if the state has `can_run_free`).
 A camera that has it says what it is set to in `frame_rate_target` (0: free running); `frame_rate` is always the measured rate.
 

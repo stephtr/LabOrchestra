@@ -104,7 +104,7 @@ def test_the_server_is_started_once_outlives_the_app_and_is_stopped_in_an_orderl
         (tray.folder / "ws" / "procedures" / "waiting.py").write_text(
             "from laborchestra import procedure\n\n\n@procedure(devices=['acq'])\nasync def waiting(lab):\n"
             "    try:\n        await lab.sleep(600)\n    finally:\n        await lab.acq.stop()\n"
-            f"        open({str(marker)!r}, 'w').write(str(lab.acq.state['running']))\n")
+            f"        open({str(marker)!r}, 'w').write(str(lab.acq.state['is_running']))\n")
         wait_for(lambda: any(p.get("name") == "waiting" for p in lab.list_procedures()), 60, "the procedure to be found")
         run = lab.start_procedure("waiting")
         wait_for(lambda: lab.get_run(run["id"])["status"] == "running", 90, "the run")
