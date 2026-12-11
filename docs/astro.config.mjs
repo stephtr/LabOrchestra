@@ -42,6 +42,7 @@ export default defineConfig({
 					label: 'Guides',
 					items: [
 						'guides/supported-instruments',
+						'guides/ai-workflow', // before the guides for writing code: they point to it
 						'guides/write-a-device',
 						'guides/procedures',
 						'guides/widgets',
@@ -52,7 +53,6 @@ export default defineConfig({
 						'guides/remote-workers',
 						'guides/network-access',
 						'guides/ai-access',
-						'guides/ai-workflow',
 						'guides/updates',
 					],
 				},
