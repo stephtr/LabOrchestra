@@ -1155,6 +1155,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	view = await waitView((v) => v.strip[0].type === 'summary', 'the summary where it was dropped');
 	assert.equal(view.strip[0].device, 'rf');
 	await page.getByTestId('add-value').click();
+	if (process.env.CI) console.log('drag boxes', JSON.stringify([await page.getByTestId('drag-preview').boundingBox(), await page.getByTestId('area-' + view.strip[0].id).boundingBox(), page.viewportSize()]));
 	await page.getByTestId('drag-preview').dragTo(page.getByTestId('area-' + view.strip[0].id), { targetPosition: { x: 30, y: 20 } });
 	await waitView((v) => v.strip[0].type === 'value' && v.strip[0].device, 'the configured widget');
 	await page.locator('[data-testid^="pane-"]').first().getByLabel('Remove widget').click(); // the second oscilloscope again
@@ -2081,6 +2082,7 @@ async def occupation(lab):
 	console.log('OK');
 } catch (e) {
 	console.error(e);
+	if (process.env.E2E_FAIL_SHOT) await page.screenshot({ path: process.env.E2E_FAIL_SHOT }).catch(() => {});
 	console.error('--- server log ---\n' + server.log());
 } finally {
 	await browser?.close();

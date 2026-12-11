@@ -62,7 +62,14 @@ jobs:
         working-directory: client
         env:
           CI: 'true'
+          E2E_FAIL_SHOT: ${{ runner.temp }}/e2e-failure.png
         run: pnpm e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-failure-${{ runner.os }}
+          path: ${{ runner.temp }}/e2e-failure.png
+          if-no-files-found: ignore
 
   docs:
     # the documentation builds, and its generated reference says what the code says (python docs/gen/generate.py rewrites it)
