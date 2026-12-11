@@ -730,6 +730,14 @@ const PICTURE: Record<string, ReactNode> = {
 			<path d="M33 12.5h2" strokeWidth="1.8" />
 		</>
 	),
+	// a window with a title bar over a small camera
+	camera_window: (
+		<>
+			<path d="M5 4.5h30a2 2 0 0 1 2 2V21a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2zM3 9.5h34M31 7h3" />
+			<path d="M24 17.5h12l1.5-2h4l1.5 2h2v8h-21z" />
+			<circle cx="34.5" cy="21.5" r="2" />
+		</>
+	),
 	device_card: <path d="M4 6h14M36 6h8M4 13h10M20 13h16M4 19h8M20 19h20M4 26h10M34 23h10v5H34z" />,
 	summary: <path d="M4 10h12M36 10h8M4 20h9M19 20h9M34 20h9" />,
 	value: <path d="M4 9h14M4 21h22M31 21h6" strokeWidth="1.5" />,

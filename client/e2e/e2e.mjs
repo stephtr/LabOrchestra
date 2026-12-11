@@ -2018,6 +2018,64 @@ async def occupation(lab):
 	await page.setViewportSize(wasSize);
 	ok('the header has a recording bar in a view without a recording widget, not while editing');
 
+	// a camera as a small tile; its picture opens in a window that floats over the page (last, so that a camera device cannot disturb the steps before)
+	script("lab.add_device('cam', driver='simulated_camera', config={'width': 320, 'height': 240, 'frame_rate': 30}); lab.cam.wait_ready(60)");
+	await page.getByTestId('edit-toggle').click();
+	await addWidget('camera_window', 'cam');
+	await page.getByTestId('edit-toggle').click(); // Done
+	const camTile = page.getByTestId('camera-window-cam');
+	await camTile.waitFor();
+	const camPanel = page.getByTestId('camera-window-panel-cam');
+	await page.getByTestId('header-recording-name').fill('for the camera tile');
+	await page.getByTestId('header-record-start').click(); // a recording of the server shows on the tile
+	await page.waitForFunction(() => /recording/.test(document.querySelector('[data-testid="camera-window-cam"]')?.textContent ?? ''));
+	await page.getByTestId('header-record-stop').click();
+	await page.waitForFunction(() => !/recording/.test(document.querySelector('[data-testid="camera-window-cam"]')?.textContent ?? ''));
+	// the sign of the switch beside Start/Stop: in recordings, or only watched
+	const camRec = (v) => page.waitForFunction((v) => document.querySelector('[data-testid="camera-window-record-cam"]')?.getAttribute('data-in-recordings') === v, v);
+	await camRec('true');
+	script("lab.cam.set_record_data(False)");
+	await camRec('false');
+	script("lab.cam.set_record_data(True)");
+	await camRec('true');
+	assert.equal(await camPanel.count(), 0, 'closed until it is asked for: no picture is requested');
+	await camTile.click();
+	await camPanel.waitFor();
+	assert.equal(await camPanel.evaluate((el) => el.parentElement === document.body), true, 'the window is a child of the body');
+	await page.waitForFunction(() => (document.querySelector('[data-testid="camera-window-panel-cam"] canvas')?.width ?? 0) > 16);
+	// the resize grip works without the pin, and does not count as a click elsewhere
+	const camSize = await camPanel.boundingBox();
+	await page.mouse.move(camSize.x + camSize.width - 4, camSize.y + camSize.height - 4);
+	await page.mouse.down();
+	await page.mouse.move(camSize.x + camSize.width + 60, camSize.y + camSize.height + 40, { steps: 6 });
+	await page.mouse.up();
+	assert.equal(await camPanel.count(), 1, 'resizing a window that is not pinned does not close it');
+	assert.ok((await camPanel.boundingBox()).width > camSize.width + 30, 'and it is resized');
+	await page.mouse.click(5, 400); // elsewhere: not pinned, so it closes
+	await camPanel.waitFor({ state: 'detached' });
+	await camTile.click();
+	await camPanel.waitFor();
+	await page.getByTestId('camera-window-panel-cam-pin').click();
+	const camHead = await camPanel.locator('h2').boundingBox();
+	const camBefore = await camPanel.boundingBox();
+	await page.mouse.move(camHead.x + 4, camHead.y + 4);
+	await page.mouse.down();
+	await page.mouse.move(camHead.x + 124, camHead.y + 64, { steps: 6 });
+	await page.mouse.up();
+	await page.mouse.click(5, 400);
+	const camMoved = await camPanel.boundingBox(); // pinned: still there, and where it was left
+	assert.ok(Math.abs(camMoved.x - (camBefore.x + 120)) < 24 && Math.abs(camMoved.y - (camBefore.y + 60)) < 24, `the title moves the window: ${JSON.stringify([camBefore, camMoved])}`);
+	await page.getByTestId('camera-window-panel-cam-fold').click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="camera-window-panel-cam"]').offsetHeight < 60);
+	assert.equal(await camPanel.locator('canvas').count(), 0, 'folded: no picture is requested');
+	await page.getByTestId('camera-window-panel-cam-fold').click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="camera-window-panel-cam"] canvas'));
+	const camKept = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('laborchestra.flyout.')).map(([, v]) => JSON.parse(v)));
+	assert.ok(camKept.some((k) => k.pinned === true && k.open === true && typeof k.left === 'number' && typeof k.top === 'number'), `it is kept in this browser: ${JSON.stringify(camKept)}`);
+	await page.getByTestId('camera-window-panel-cam-close').click();
+	await camPanel.waitFor({ state: 'detached' });
+	ok('camera window: a small tile opens the picture in a window that is moved, folded and pinned, and kept in this browser');
+
 	assert.deepEqual(pageErrors.filter((m) => /Cannot send data|not in the 'Connected'/.test(m)), [], 'no page error about sending while disconnected');
 	failed = false;
 	console.log('OK');

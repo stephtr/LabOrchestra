@@ -4,6 +4,7 @@ import { StatusBadge } from './ui';
 import { formatNumber, unitFor } from './format';
 import { ButtonWidget, NumberWidget, ValueWidget } from './generic';
 import { FrequencyWidget, PolarimeterWidget, PositionerWidget, PressureWidget, RecordingWidget, TurboPumpWidget } from './compact';
+import { CameraFlyoutWidget } from './CameraFlyout';
 import { CameraWidget } from './CameraWidget';
 import { OscilloscopeWidget } from './OscilloscopeWidget';
 import { TraceWidget } from './TraceWidget';
@@ -85,6 +86,7 @@ const definitions: WidgetDef[] = [
 	{ type: 'camera', description: 'The picture of a camera: raw, average, differential or against a reference; start, exposure, zoom, all features', title: 'Camera', size: 'main', accepts: (i) => hasProfile(i, 'camera'), component: ({ id, device, info, props }) => <CameraWidget id={device} instanceId={id} info={info} pinned={Array.isArray(props.pinned) ? props.pinned.filter((p): p is string => typeof p === 'string') : []} props={props} /> },
 	{ type: 'device_card', description: 'Everything a device has: state, actions and log', generic: true, title: 'Device card', size: 'main', accepts: () => true, component: ({ device, info }) => <DeviceCard id={device} info={info} /> },
 	{ type: 'pressure', description: 'Pressure of one gauge', title: 'Pressure', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'pressure_sensor'), variants: perChannel('pressure_sensor'), component: PressureWidget },
+	{ type: 'camera_window', description: 'A camera as a small tile; a click shows its picture in a window that can be moved, folded, resized and pinned', title: 'Camera window', size: 'S', accepts: (i) => hasProfile(i, 'camera'), component: CameraFlyoutWidget },
 	{ type: 'turbo_pump', description: 'State and speed of a pump; click for the controls', title: 'Turbo pump', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'turbo_pump'), variants: perChannel('turbo_pump'), component: TurboPumpWidget },
 	{ type: 'positioner', description: 'Position of a stage, to type or to step', title: 'Stage', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }, { name: 'step', label: 'Step of the + and - buttons', type: 'number', min: 0.000001, help: 'Default: 1 degree, 10 micrometers' }], accepts: (i) => hasProfile(i, 'positioner'), variants: perChannel('positioner'), component: PositionerWidget },
 	{ type: 'frequency', description: 'Frequency of an output, and on/off', title: 'Frequency', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'frequency_generator'), variants: perChannel('frequency_generator'), component: FrequencyWidget },

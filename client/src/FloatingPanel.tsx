@@ -1,0 +1,198 @@
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon, IconButton } from './ui';
+
+/** The panel that is clicked last is in front. */
+let front = 50;
+
+type Place = { left: number; top: number };
+type Size = { width: number; height: number };
+
+/** A panel that floats over the page, next to what opened it (`anchor`, a rectangle, or `anchorEl`), and that can be moved by its title. It is a child of the page's body, not of
+ *  the widget that opened it: there it is not in the way of the strip, the panes and their drag handlers (a widget of the strip can be dragged while editing,
+ *  and a panel with fields in a draggable box does not get the mouse), and not clipped or moved by what the page puts around its content.
+ *
+ *  `position` and `size` (when `resizable`) are where it was left the last time; `onMoved` and `onResized` tell the owner so that it can keep them. The panel that is
+ *  clicked last is in front of the others. */
+export function FloatingPanel({ anchor, anchorEl, testId, label, className = 'w-[26rem]', position, onMoved, resizable = false, size, defaultSize, onResized, fitContent = false, children }: {
+	anchor?: DOMRect;
+	anchorEl?: RefObject<HTMLElement | null>;
+	testId: string;
+	label: string;
+	className?: string;
+	position?: Place | null;
+	onMoved?: (place: Place) => void;
+	/** The corner can be dragged to change the size (not while `fitContent`). */
+	resizable?: boolean;
+	size?: Size | null;
+	defaultSize?: Size;
+	onResized?: (size: Size) => void;
+	/** The height is that of the content (a folded panel). */
+	fitContent?: boolean;
+	children: (startMove: (e: React.PointerEvent) => void) => ReactNode;
+}) {
+	const box = useRef<HTMLDivElement>(null);
+	const [at, setAt] = useState<Place | null>(null);
+	const [z, setZ] = useState(() => ++front);
+	const wanted = resizable ? (size ?? defaultSize ?? null) : null;
+	const keep = (left: number, top: number) => {
+		const el = box.current!;
+		return { left: Math.min(Math.max(8, left), Math.max(8, innerWidth - el.offsetWidth - 8)), top: Math.min(Math.max(8, top), Math.max(8, innerHeight - el.offsetHeight - 8)) };
+	};
+	// where it was left, else first above what opened it (below it if there is no room above), level with it
+	useLayoutEffect(() => {
+		const el = box.current!;
+		if (position) return setAt(keep(position.left, position.top));
+		const rect = anchor ?? anchorEl?.current?.getBoundingClientRect();
+		if (!rect) return setAt(keep(innerWidth / 2 - el.offsetWidth / 2, innerHeight / 3));
+		setAt(keep(rect.left, rect.top - el.offsetHeight - 8 >= 8 ? rect.top - el.offsetHeight - 8 : rect.bottom + 8));
+	}, []); // eslint-disable-line react-hooks/exhaustive-deps
+	useEffect(() => {
+		const again = () => setAt((a) => (a ? keep(a.left, a.top) : a));
+		window.addEventListener('resize', again);
+		return () => window.removeEventListener('resize', again);
+	}, []); // eslint-disable-line react-hooks/exhaustive-deps
+	// the size the user drags it to
+	useEffect(() => {
+		const el = box.current;
+		if (!el || !resizable || fitContent || !onResized) return;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const observer = new ResizeObserver(() => {
+			clearTimeout(timer);
+			timer = setTimeout(() => onResized({ width: Math.round(el.offsetWidth), height: Math.round(el.offsetHeight) }), 250);
+		});
+		observer.observe(el);
+		return () => { clearTimeout(timer); observer.disconnect(); };
+	}, [resizable, fitContent]); // eslint-disable-line react-hooks/exhaustive-deps
+	const startMove = (e: React.PointerEvent) => {
+		if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, select, a')) return;
+		const from = { x: e.clientX, y: e.clientY, ...(at ?? { left: 0, top: 0 }) };
+		e.currentTarget.setPointerCapture(e.pointerId);
+		let last = at;
+		const move = (m: PointerEvent) => setAt((last = keep(from.left + m.clientX - from.x, from.top + m.clientY - from.y)));
+		const end = () => {
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', end);
+			window.removeEventListener('pointercancel', end);
+			if (last) onMoved?.(last);
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', end);
+		window.addEventListener('pointercancel', end);
+	};
+	return createPortal(
+		<div
+			ref={box}
+			data-testid={testId}
+			role="dialog"
+			aria-label={label}
+			onPointerDownCapture={() => setZ(++front)}
+			style={{
+				...(at ? { left: at.left, top: at.top } : { left: 0, top: 0, visibility: 'hidden' as const }),
+				zIndex: z,
+				...(wanted && !fitContent ? { width: wanted.width, height: wanted.height } : wanted ? { width: wanted.width } : {}),
+				...(resizable && !fitContent ? { resize: 'both' as const, minWidth: 260, minHeight: 160 } : {}),
+				...(resizable ? { maxWidth: 'calc(100vw - 1rem)', maxHeight: 'calc(100vh - 1rem)' } : {}),
+			}}
+			className={`fixed flex max-w-[calc(100vw-1rem)] flex-col rounded-xl border border-line bg-panel shadow-[0_12px_40px_-4px_rgb(0_0_0/0.35),0_2px_8px_rgb(0_0_0/0.25)] ${resizable ? 'overflow-hidden' : ''} ${resizable ? '' : className}`}
+		>
+			{children(startMove)}
+		</div>,
+		document.body,
+	);
+}
+
+/** What a flyout keeps in this browser (not in the view: screens differ): where it was left, how big it is, whether it is folded or pinned, and whether it was open. */
+export type FlyoutSaved = Partial<Place & Size> & { collapsed?: boolean; pinned?: boolean; open?: boolean };
+
+export function useFlyoutSaved(key: string): [FlyoutSaved, (patch: FlyoutSaved) => void] {
+	const storage = `laborchestra.flyout.${key}`;
+	const [saved, setSaved] = useState<FlyoutSaved>(() => {
+		try { return JSON.parse(localStorage.getItem(storage) ?? '{}') as FlyoutSaved; } catch { return {}; }
+	});
+	const patch = (next: FlyoutSaved) =>
+		setSaved((s) => {
+			const merged = { ...s, ...next };
+			try { localStorage.setItem(storage, JSON.stringify(merged)); } catch { /* storage full or off: it is only a convenience */ }
+			return merged;
+		});
+	return [saved, patch];
+}
+
+/**
+ * A window for a widget's content: movable by its title, folded to the title bar, resized by its corner, and pinned. Not pinned, it is a pop-up: a click outside it
+ * or Escape closes it. Pinned, it stays until it is closed with its own button, and comes back when the page is loaded again (the owner opens it again from `saved`).
+ * `opener` is the element that opens it (a click on that is not "outside"); `saved` and `patch` come from `useFlyoutSaved`.
+ */
+export function Flyout({ title, icon, extra, testId, opener, resizable = true, className, defaultSize = { width: 480, height: 380 }, saved, patch, onClose, children }: {
+	title: string;
+	icon?: 'camera';
+	/** shown after the title in the title bar (a status) */
+	extra?: ReactNode;
+	/** false: the window has the size of its content (`className` may give its width) and no resize grip */
+	resizable?: boolean;
+	className?: string;
+	testId: string;
+	opener: RefObject<HTMLElement | null>;
+	defaultSize?: Size;
+	saved: FlyoutSaved;
+	patch: (patch: FlyoutSaved) => void;
+	onClose: () => void;
+	children: ReactNode;
+}) {
+	const panel = useRef<HTMLDivElement | null>(null);
+	const pinned = saved.pinned === true;
+	const collapsed = saved.collapsed === true;
+	useEffect(() => {
+		if (pinned) return;
+		const outside = (e: PointerEvent) => {
+			const target = e.target as Node;
+			// the resize grip belongs to the outer element of the panel, so the whole panel counts as inside
+			if (panel.current?.contains(target) || (target as Element).closest?.(`[data-testid="${testId}"]`) || opener.current?.contains(target)) return;
+			onClose();
+		};
+		const escape = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+		document.addEventListener('pointerdown', outside, true);
+		window.addEventListener('keydown', escape);
+		return () => {
+			document.removeEventListener('pointerdown', outside, true);
+			window.removeEventListener('keydown', escape);
+		};
+	}, [pinned, onClose, opener, testId]);
+	const position = saved.left !== undefined && saved.top !== undefined ? { left: saved.left, top: saved.top } : null;
+	const size = saved.width !== undefined && saved.height !== undefined ? { width: saved.width, height: saved.height } : null;
+	return (
+		<FloatingPanel
+			anchorEl={opener}
+			testId={testId}
+			label={title}
+			position={position}
+			onMoved={(place) => patch(place)}
+			resizable={resizable}
+			className={className}
+			size={size}
+			defaultSize={defaultSize}
+			onResized={(next) => patch(next)}
+			fitContent={collapsed}
+		>
+			{(startMove) => (
+				<div ref={panel} className="flex min-h-0 flex-1 flex-col">
+					<div
+						onPointerDown={startMove}
+						onDoubleClick={(e) => !(e.target as HTMLElement).closest('button') && patch({ collapsed: !collapsed })}
+						title="Drag to move, double click to fold"
+						className="flex flex-none cursor-move touch-none select-none items-center gap-2 border-b border-line py-2 pl-4 pr-2"
+					>
+						{icon && <Icon name={icon} size={16} className="text-muted" />}
+						<h2 className="truncate font-semibold">{title}</h2>
+						<span className="min-w-0 flex-1 truncate text-sm">{extra}</span>
+						<IconButton small icon={collapsed ? 'chevron-right' : 'chevron-down'} label={collapsed ? 'Unfold' : 'Fold to the title'} data-testid={`${testId}-fold`} onClick={() => patch({ collapsed: !collapsed })} />
+						<IconButton small icon="pin" label={pinned ? 'Unpin (closes when you click elsewhere)' : 'Pin (stays open)'} aria-pressed={pinned} variant={pinned ? 'default' : 'ghost'} data-testid={`${testId}-pin`} onClick={() => patch({ pinned: !pinned })} />
+						<IconButton small icon="close" label="Close" data-testid={`${testId}-close`} onClick={onClose} />
+					</div>
+					{!collapsed && <div className="relative min-h-0 flex-1">{children}</div>}
+				</div>
+			)}
+		</FloatingPanel>
+	);
+}

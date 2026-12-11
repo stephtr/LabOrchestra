@@ -23,12 +23,12 @@ const short = (v: number) => (Number.isFinite(v) ? String(Number(v.toPrecision(4
 
 /** The picture of a camera: raw or processed (average, difference, contrast against a reference), zoomed by the wheel and moved by dragging (the server sends only the region
  *  and the resolution that is shown). The column on the left has what is set on the camera and what the image is; the bar below the picture has the levels on the histogram. */
-export function CameraWidget({ id, instanceId, info, pinned = [], props = {} }: { id: string; /** the widget in the view (for pinning) */ instanceId?: string; info: DeviceInfo; /** features shown in the column */ pinned?: string[]; props?: Record<string, unknown> }) {
+export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, columnDefault = false }: { id: string; /** whether the column starts folded (the window of a camera: the picture first) */ columnDefault?: boolean; /** the widget in the view (for pinning) */ instanceId?: string; info: DeviceInfo; /** features shown in the column */ pinned?: string[]; props?: Record<string, unknown> }) {
 	const saveProps = useContext(OwnPropsContext);
 	// pinning needs a place to keep the list: the widget's own settings in a view
 	const pinning = saveProps && instanceId ? (next: string[]) => saveProps(instanceId, { ...props, pinned: next }) : null;
 	// the column and the levels bar fold away together (a camera that is only watched: the picture takes the whole widget), kept in the view
-	const [columnShut, setColumnShut] = useOwnProp(instanceId, props, 'column_collapsed', false);
+	const [columnShut, setColumnShut] = useOwnProp(instanceId, props, 'column_collapsed', columnDefault);
 	const levelsShut = columnShut;
 	const state = (info.state ?? {}) as Record<string, any>;
 	const processing = (state.processing ?? {}) as { mode?: string; frames?: number; normalize_power?: boolean; skipped?: number };
