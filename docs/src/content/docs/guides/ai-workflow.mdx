@@ -19,6 +19,8 @@ A measurement has a few stages: you form a hypothesis, decide what to measure, w
 | **MCP** ([AI access](/docs/guides/ai-access/)) | Operate and inspect the **running lab**: read states, history, logs and recordings, and with the mode **Control** call actions, start procedures and recordings, take notes. It cannot create or change files. | Any client that supports MCP: Claude Desktop, Claude Code, others. On your laptop or on the lab PC. |
 | **Files of the workspace** | Write and change **code**: devices, procedures, widgets, scripts, analysis. | A coding assistant that can edit files in the workspace folder, such as Claude Code, or an editor with an assistant. |
 
+An assistant in a browser chat, with neither, can still write code: give it [llms-full.txt](/docs/llms-full.txt), all guides for assistants in one file ([llms.txt](/docs/llms.txt) lists them one by one), and save what it writes into the workspace yourself.
+
 MCP has no tool to write files on purpose: a token that may write code could run anything on the lab computer, which the mode **Control** does not allow. Code is written where files are, in the workspace folder.
 
 ## One conversation in the workspace

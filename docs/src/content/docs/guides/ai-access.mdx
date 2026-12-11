@@ -60,6 +60,8 @@ A new version of LabOrchestra brings newer skills the next time it starts. A ski
 
 **Through MCP.** The tool `get_docs` gives the same texts to a client that cannot see your files, such as Claude Desktop. Such a client can explain, inspect and operate, but not create or change files: MCP has no tool for that on purpose, because a token that may write code could run anything on the lab computer. A client with MCP only hands the code over for you to save.
 
+**Without LabOrchestra at hand.** The same guides are on this site: [llms-full.txt](/docs/llms-full.txt) has all of them in one file for a chat in Claude or ChatGPT, [llms.txt](/docs/llms.txt) lists them one by one for assistants that browse.
+
 **Seeing whether it works.** Connected through MCP, an assistant checks its own work: `get_problems` lists what is failing (devices, channels whose `status` is not ok, devices that still run old code), `get_logs` and `describe_device` show errors and the schema its code produced, `restart_device` runs the new code (mode Control), and `list_widgets` says whether a widget was built. Without MCP, `laborchestra dev` runs a device in your own terminal or debugger, and **Copy for AI** next to any error in the dashboard copies it with its context and log.
 
 New devices start simulated. Switching to real hardware is your decision.

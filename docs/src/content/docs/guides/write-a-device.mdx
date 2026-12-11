@@ -15,6 +15,15 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 A device is a Python class. LabOrchestra runs it in a process of its own, shows it on the dashboard, and makes it available to scripts. You write what is specific to your instrument: how to open it, how to read it, and what it can do. This page takes the file that [**New Python driver…**](/docs/getting-started/first-device/) made and turns it into a real driver. The rules in short form are in the [device contract](/docs/concepts/device-contract/).
 
+## Or let an AI write it
+
+Most drivers are quickest to write with an AI assistant, and LabOrchestra brings the rules it needs:
+
+- **Claude Code in the workspace folder** (the best way): it reads the guides LabOrchestra keeps in `.claude/skills/`, `laborchestra check` runs after every file it edits and reports mistakes back to it, and connected through [AI access](/docs/guides/ai-access/) it can start the device, read its log and call its actions. Give it the instrument's manual or its command list, and let it work on a simulated device first. See [Working with an AI](/docs/guides/ai-workflow/).
+- **A chat without your files** (Claude or ChatGPT in the browser): give it [laborchestra.com/docs/llms-full.txt](/docs/llms-full.txt), all of LabOrchestra's guides for assistants in one file, together with the manual. Save the file it writes in `devices/`, run `laborchestra check devices/<file>.py` on the lab PC, and paste what it reports back into the chat.
+
+The rest of this page is what such an assistant follows, written for people.
+
 ## The four parts
 
 ```python title="devices/power_meter.py"
@@ -190,9 +199,6 @@ If your device is a pressure gauge, a stage, a generator, a pump or a polarimete
 
 </Steps>
 
-<Aside>
-**Writing a driver with an AI assistant?** Claude Code in the workspace folder already has these rules: LabOrchestra writes its guides into `.claude/skills/` and runs `laborchestra check` after every file it edits. Let it work on a simulated device first. See [Working with an AI](/docs/guides/ai-workflow/).
-</Aside>
 
 ## Show it in the Add device list
 
