@@ -101,10 +101,12 @@ try {
 let server = startServer();
 let browser;
 let failed = true;
+let failurePage;
 try {
 	await waitForServer();
 	browser = await chromium.launch(process.env.CI ? { channel: 'chrome' } : {});
 	const page = await browser.newPage();
+	failurePage = page;
 	// Without motion by default (what a person who asked for less of it gets): nothing in the tests depends on the timing of an animation. The tests
 	// of the animations themselves switch it on again.
 	await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1156,7 +1158,17 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	assert.equal(view.strip[0].device, 'rf');
 	await page.getByTestId('add-value').click();
 	if (process.env.CI) console.log('drag boxes', JSON.stringify([await page.getByTestId('drag-preview').boundingBox(), await page.getByTestId('area-' + view.strip[0].id).boundingBox(), page.viewportSize()]));
-	await page.getByTestId('drag-preview').dragTo(page.getByTestId('area-' + view.strip[0].id), { targetPosition: { x: 30, y: 20 } });
+	{ // by hand with pauses: the page makes the drop places only after the browser has started the drag, and a fast drag can end before they are there
+		const from = await page.getByTestId('drag-preview').boundingBox();
+		const to = await page.getByTestId('area-' + view.strip[0].id).boundingBox();
+		await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(from.x + from.width / 2 - 10, from.y + from.height / 2 + 10, { steps: 4 });
+		await page.mouse.move(to.x + 30, to.y + 20, { steps: 12 });
+		await page.mouse.move(to.x + 32, to.y + 21, { steps: 4 });
+		await page.waitForFunction(() => document.querySelector('[data-testid=drop-indicator][data-visible=true]'));
+		await page.mouse.up();
+	}
 	await waitView((v) => v.strip[0].type === 'value' && v.strip[0].device, 'the configured widget');
 	await page.locator('[data-testid^="pane-"]').first().getByLabel('Remove widget').click(); // the second oscilloscope again
 	await closePicker();
@@ -2082,7 +2094,7 @@ async def occupation(lab):
 	console.log('OK');
 } catch (e) {
 	console.error(e);
-	if (process.env.E2E_FAIL_SHOT) await page.screenshot({ path: process.env.E2E_FAIL_SHOT }).catch(() => {});
+	if (process.env.E2E_FAIL_SHOT && failurePage) await failurePage.screenshot({ path: process.env.E2E_FAIL_SHOT }).catch(() => {});
 	console.error('--- server log ---\n' + server.log());
 } finally {
 	await browser?.close();
