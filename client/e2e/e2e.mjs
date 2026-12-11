@@ -2016,7 +2016,7 @@ async def occupation(lab):
 		const fold = await page.evaluate(() => {
 			const bar = document.querySelector('[data-testid="header-recording-widget"]');
 			const shown = (el) => !!el && el.getClientRects().length > 0; // also hidden when a box around it is
-			return { room: bar.parentElement.clientWidth, fits: bar.scrollWidth <= bar.parentElement.clientWidth + 1 && bar.offsetWidth <= bar.parentElement.clientWidth + 1, text: shown(bar.querySelector('[data-testid="header-snapshot"] span')), name: shown(bar.querySelector('[data-testid="header-recording-name"]')) };
+			return { room: bar.parentElement.getBoundingClientRect().width, fits: bar.scrollWidth <= bar.parentElement.clientWidth + 1 && bar.offsetWidth <= bar.parentElement.clientWidth + 1, text: shown(bar.querySelector('[data-testid="header-snapshot"] span')), name: shown(bar.querySelector('[data-testid="header-recording-name"]')) };
 		});
 		assert.equal(fold.text, fold.room >= 420, `texts at ${JSON.stringify(fold)}`);
 		assert.equal(fold.name, fold.room >= 340, `name field at ${JSON.stringify(fold)}`);

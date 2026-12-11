@@ -189,7 +189,7 @@ export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) 
 	// `hidden` would win over the container rule of the page's sheet (that was the bar folded up on a wide screen).
 	// While recording the stop button (time, time left) and the delete button take more room than Record, so the steps come earlier then.
 	// The widths are what the bar needs at each step (name field 176 px; Snapshot 106 or 40; Record ▾ 122 or 68; stop ~130, delete 32).
-	const label = (text: string) => (inHeader ? <span className={recording.active ? '@max-[479px]:hidden' : '@max-[419px]:hidden'}>{text}</span> : text);
+	const label = (text: string) => (inHeader ? <span className={recording.active ? '@max-[480px]:hidden' : '@max-[420px]:hidden'}>{text}</span> : text);
 	const call = async (method: string, ...args: unknown[]) => {
 		try {
 			await invokeHub(method, ...args);
@@ -216,7 +216,7 @@ export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) 
 			className={inHeader ? `flex items-center gap-1.5 rounded-lg ${error ? 'outline outline-1 outline-warn' : ''}` : `flex h-full items-center gap-1.5 rounded-lg border bg-panel px-1.5 ${error ? 'border-warn' : 'border-line'}`}
 		>
 			{/* the name and its tags are one control: the # is the right end of the name field */}
-			<span className={inHeader ? `inline-flex ${recording.active ? '@max-[399px]:hidden' : '@max-[339px]:hidden'}` : 'inline-flex min-w-24 flex-1'}>
+			<span className={inHeader ? `inline-flex ${recording.active ? '@max-[400px]:hidden' : '@max-[340px]:hidden'}` : 'inline-flex min-w-24 flex-1'}>
 				<Input
 					data-testid={id('recording-name')}
 					aria-label="Filename"
