@@ -47,6 +47,10 @@ public class Camera : Device<CameraOptions, CameraState>
 - **An oscilloscope or a camera:** derive from `OscilloscopeBase<TOptions>` (`LabOrchestra.Sdk.Oscilloscopes`) or `CameraBase<TOptions>` (`LabOrchestra.Sdk.Imaging`) instead of `Device`. They bring the FFT, the display and image streams, recording, processing and the controls of the built-in widgets; your driver only opens the hardware and delivers samples or frames.
 - **Creating the project** works only on the lab PC itself and needs the passphrase of the server: an MCP token is refused.
 
+<Aside>
+**Let an AI write it.** Claude Code in the workspace folder knows the plugin SDK, builds the project and sees the server load it. In a chat without your files, give it [the guide for C# plugins](/docs/ai/plugin.md) and build what it writes in the project that **New C# plugin…** made. See [Working with an AI](/docs/guides/ai-workflow/).
+</Aside>
+
 ## Build and load
 
 <Steps>
@@ -61,10 +65,6 @@ More folders can be watched with the setting `plugin_dirs` (separated by `;`, re
 
 <Aside type="caution">
 A plugin runs inside the server. If it crashes the process, the server stops. Native libraries stay loaded until the server ends, so a driver with a vendor DLL may need a restart instead of a reload. Reloading waits while a recording is running.
-</Aside>
-
-<Aside>
-**Let an AI write it.** Claude Code in the workspace folder knows the plugin SDK, builds the project and sees the server load it. In a chat without your files, give it [the guide for C# plugins](/docs/ai/plugin.md) and build what it writes in the project that **New C# plugin…** made. See [Working with an AI](/docs/guides/ai-workflow/).
 </Aside>
 
 ## Debugging

@@ -44,11 +44,14 @@ A service is written like any other [device](/docs/guides/write-a-device/), with
 
 Your own templates go into `templates/service/` of the workspace, as `<id>.py.tmpl`. The first line is `# template {"title": "...", "description": "..."}`; `{{class_name}}` is replaced by the class name made from the id. Copy a built-in one to start from.
 
+<Aside>
+**Let an AI write it.** Tell Claude Code in the workspace folder what the service should watch or do, and what the other side (Slack, a website) expects. In a chat without your files, give it [the guide for services](/docs/ai/service.md). See [Working with an AI](/docs/guides/ai-workflow/).
+</Aside>
+
 ## Write one
 
 ```python title="services/pressure_watch.py"
 from laborchestra import Service
-
 
 class PressureWatch(Service):
     """Logs a warning when the chamber pressure is above a limit."""
@@ -67,10 +70,6 @@ class PressureWatch(Service):
 ```
 
 A service reads other devices through `self.lab["name"].state` and acts through their actions (`self.lab["turbo"].stop(0)`). Put what the person looking at the Devices page should see into `state`, for example a `status` that says "not configured: set the URL" instead of failing quietly.
-
-<Aside>
-**Let an AI write it.** Tell Claude Code in the workspace folder what the service should watch or do, and what the other side (Slack, a website) expects. In a chat without your files, give it [the guide for services](/docs/ai/service.md). See [Working with an AI](/docs/guides/ai-workflow/).
-</Aside>
 
 ## Passwords and keys
 

@@ -32,6 +32,10 @@ The built-in widgets cover the standard kinds of devices. When you need one that
 
 </Steps>
 
+<Aside>
+**Let an AI write it.** Tell Claude Code in the workspace folder what the widget should show and for which device: it knows the widget SDK and sees whether the widget was built. In a chat without your files, give it [the guide for widgets](/docs/ai/widget.md). See [Working with an AI](/docs/guides/ai-workflow/).
+</Aside>
+
 ## What a widget looks like
 
 ```tsx title="widgets/big_pressure.tsx"
@@ -95,10 +99,6 @@ export default function PumpDetails({ device }: { device: string }) {
 Code that several widgets share goes into `widgets/_shared/` (a name that starts with `_` is not a widget) and is imported with a relative path; saving any file in `widgets/` rebuilds every widget, and Tailwind classes in shared files work too. A small widget can change between `'S'` and `'M'` in place; to change it to `'main'` or back, remove it from the dashboard and add it again.
 
 A widget can also be a folder, `widgets/big_pressure/index.tsx`, with more files in it.
-
-<Aside>
-**Let an AI write it.** Tell Claude Code in the workspace folder what the widget should show and for which device: it knows the widget SDK and sees whether the widget was built. In a chat without your files, give it [the guide for widgets](/docs/ai/widget.md). See [Working with an AI](/docs/guides/ai-workflow/).
-</Aside>
 
 ## Types of your devices
 

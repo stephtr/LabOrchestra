@@ -18,6 +18,10 @@ import Shot from '../../../components/Shot.astro';
 
 A procedure is a measurement that you can start from the dashboard: a scan over frequencies, a series of recordings at different angles, a pump-down. You write it as an `async` Python function. LabOrchestra makes a form for its parameters, runs it in a process of its own, shows its progress, and lets you pause it or abort it safely.
 
+<Aside>
+**Let an AI write it.** Describe the measurement step by step to Claude Code in the workspace folder: it knows the rules for procedures, checks the file, and connected through [AI access](/docs/guides/ai-access/) it can run it and read the result. In a chat without your files, give it [the guide for procedures](/docs/ai/procedure.md). See [Working with an AI](/docs/guides/ai-workflow/).
+</Aside>
+
 ## Write one
 
 The quickest start is **New procedure…** on the **Procedures** page (or `laborchestra new procedure <name>` on the command line). It offers three templates:
@@ -30,7 +34,6 @@ The file goes into the `procedures/` folder of the workspace; open it in your ed
 
 ```python title="procedures/detuning_scan.py"
 from laborchestra import procedure
-
 
 @procedure(devices=["rf"])
 async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60):
@@ -88,10 +91,6 @@ The editor then completes `lab.rf.set_frequency` with its parameters and the key
 ### Report what it found
 
 `lab.report("T₁ = 3.2 ms")` sends a message, `lab.report(fig, title="Overview")` a matplotlib figure (or the bytes of a PNG, JPEG or SVG picture). Each report is kept with the run under **Report** on the Procedures page, and pops up at the lower right of every open dashboard until it is closed; **Open** shows the run. For an analysis that starts by itself after a recording, this is how you hear about it. A run reports at most 50 times, and a picture is at most 5 MB.
-
-<Aside>
-**Let an AI write it.** Describe the measurement step by step to Claude Code in the workspace folder: it knows the rules for procedures, checks the file, and connected through [AI access](/docs/guides/ai-access/) it can run it and read the result. In a chat without your files, give it [the guide for procedures](/docs/ai/procedure.md). See [Working with an AI](/docs/guides/ai-workflow/).
-</Aside>
 
 ## Run it
 
@@ -181,7 +180,6 @@ import matplotlib
 matplotlib.use("Agg")                      # no window: the plot goes into the report
 import matplotlib.pyplot as plt
 from laborchestra import load_recording, procedure
-
 
 @procedure(on="recording.finished", when={"tags": {"measurement": "ground_state"}}, title="Ground-state analysis")
 async def ground_state_analysis(lab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 1, window_khz: float = 20):
