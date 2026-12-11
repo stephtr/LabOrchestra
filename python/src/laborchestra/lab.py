@@ -7,6 +7,7 @@ import os
 import threading
 from typing import Any
 
+from ._arrays import decode as decode_arrays
 from ._hub import Hub
 from ._local import resolve
 from ._patch import PatchError, apply_patch
@@ -232,7 +233,8 @@ class AsyncLab:
             self._resyncing.discard(device_id)
 
     async def _call(self, device_id: str, action: str, args: tuple) -> Any:
-        return await self._hub.invoke("action", device_id, action, list(args), timeout=None)
+        result = await self._hub.invoke("action", device_id, action, list(args), timeout=None)
+        return decode_arrays(result, f"The result of {device_id}.{action}")  # an array in it becomes a numpy array
 
     async def get_recording(self) -> dict:
         """{"active": False} or name, start_time, elapsed_s, events, tags, tag_units of the running recording."""

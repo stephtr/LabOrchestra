@@ -114,14 +114,11 @@ cam.start()
 cam.set_feature("Gain", 6)          # any feature of All features…, by its name
 ```
 
-`get_image` gives the newest frame as the camera delivered it, or a part of it (x, y, width, height in pixels of the frame; the region of interest starts at 0, 0):
+`get_image` gives the newest frame as the camera delivered it, or a part of it (x, y, width, height in pixels of the frame; the region of interest starts at 0, 0), as a numpy array of its raw values:
 
 ```python
-import numpy as np
-
-image = cam.get_image(300, 200, 64, 64)
-spot = np.frombuffer(image["data"], "<u2").reshape(image["height"], image["width"])   # the raw values, uint16
-print(spot.max(), image["sequence"], image["timestamp"])
+spot = cam.get_image(300, 200, 64, 64)   # numpy uint16, shape (64, 64)
+print(spot.max())
 ```
 
 It is the newest frame when you ask: for a picture now and then (an alignment, a check), not for every frame. For every frame, record and read the recording.

@@ -553,12 +553,11 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 
 	// --- one picture for scripts ----------------------------------------------------------------------------------------------
 
-	/// <summary>The newest frame as the camera delivered it (its raw values), or a part of it: <paramref name="x"/>, <paramref name="y"/>, <paramref name="width"/>
-	/// and <paramref name="height"/> in pixels of the frame (the region of interest starts at 0, 0; a width or height of 0 reaches to the edge). Returns
-	/// width, height, x, y, bit_depth, sequence, timestamp and data: the pixels row by row as unsigned 16-bit numbers (little endian), so in Python
-	/// <c>numpy.frombuffer(image["data"], "&lt;u2").reshape(image["height"], image["width"])</c>.</summary>
+	/// <summary>The newest frame as the camera delivered it (its raw values, unsigned 16 bit), or a part of it: <paramref name="x"/>, <paramref name="y"/>,
+	/// <paramref name="width"/> and <paramref name="height"/> in pixels of the frame (the region of interest starts at 0, 0; a width or height of 0 reaches
+	/// to the edge). A Python script gets a numpy array of shape (height, width).</summary>
 	[Action]
-	public Dictionary<string, object?> GetImage(int x = 0, int y = 0, int width = 0, int height = 0)
+	public NdArray GetImage(int x = 0, int y = 0, int width = 0, int height = 0)
 	{
 		var frame = LatestFrame() ?? throw new InvalidOperationException("There is no frame yet: start the camera");
 		try
@@ -575,11 +574,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 				for (var row = 0; row < h; row++)
 					new ReadOnlySpan<byte>(frame.Pointer + (long)(y + row) * frame.Width + x, w * sizeof(ushort)).CopyTo(data.AsSpan(row * w * sizeof(ushort)));
 			}
-			return new()
-			{
-				["width"] = w, ["height"] = h, ["x"] = x, ["y"] = y, ["bit_depth"] = frame.BitDepth, ["sequence"] = frame.Sequence, ["timestamp"] = frame.Timestamp,
-				["data"] = data,
-			};
+			return new NdArray("<u2", [h, w], data);
 		}
 		finally { frame.Release(); }
 	}

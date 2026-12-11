@@ -24,6 +24,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
+from ._arrays import encode as encode_arrays
 from ._stdin import wait_for_end_of_stdin
 from ._hub import Hub
 from ._improvements import find as find_improvements
@@ -648,7 +649,7 @@ class Worker:
             raise
         # the caller must find the effects of the action in the state when the answer arrives: send the changes first
         await self._flush()
-        return plain(result)
+        return encode_arrays(plain(result))  # a numpy array goes as {"ndarray": ...}: the caller gets a numpy array
 
 
 def _die_with_parent() -> None:

@@ -244,6 +244,10 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	{
 		null => null,
 		byte[] bytes => bytes,
+		NdArray array => new Dictionary<string, object?> // a numpy array for Python (laborchestra/_arrays.py)
+		{
+			["ndarray"] = new Dictionary<string, object?> { ["dtype"] = array.Dtype, ["shape"] = array.Shape.Select(n => (object?)n).ToList(), ["data"] = array.Data },
+		},
 		IDictionary<string, object?> map => map.ToDictionary(kv => kv.Key, kv => Result(kv.Value)),
 		_ => Plain.FromJson(JsonSerializer.SerializeToElement(value, value.GetType(), _json)),
 	};

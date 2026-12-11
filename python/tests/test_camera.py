@@ -382,9 +382,8 @@ def test_the_genicam_camera_streams_frames_and_takes_a_region(gen):
     wait_for(lambda: gen.gen.state["frames_acquired"] > 30, 10, "frames arrive")
     with pytest.raises(laborchestra.RemoteError, match="cannot be changed"):
         gen.gen.set_feature("Width", 100)  # the parameters are locked while it acquires
-    image = gen.gen.get_image(0, 0, 64, 4)  # the newest frame's raw values, a part of it
-    pixels = np.frombuffer(image["data"], "<u2").reshape(image["height"], image["width"])
-    assert pixels.shape == (4, 64) and image["bit_depth"] == gen.gen.state["bit_depth"]
+    pixels = gen.gen.get_image(0, 0, 64, 4)  # the newest frame's raw values, a part of it: a numpy array
+    assert pixels.shape == (4, 64) and pixels.dtype == np.uint16 and pixels.flags.writeable
     with pytest.raises(laborchestra.RemoteError, match="does not fit"):
         gen.gen.get_image(0, 0, 100000, 4)
     step = (pixels[0, 1:].astype(int) - pixels[0, :-1]) % 4096
