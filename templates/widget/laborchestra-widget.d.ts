@@ -109,8 +109,8 @@ declare module '@laborchestra/widget' {
 	/** A slider. `onCommit` when it is let go (not at every step: an action per step floods the device); return the action's promise and the value set stays
 	 * shown until it settles. `onChange` follows the thumb. `className` sets its width (default `w-full`). */
 	export const Slider: (props: { value: number; min: number; max: number; step?: number | 'any'; onCommit: (value: number) => unknown; onChange?: (value: number) => void; label: string; disabled?: boolean; small?: boolean; testId?: string; title?: string; className?: string }) => ReactNode;
-	/** A state as a dot and a word in its colour (as the turbo pump's tile): good (running, ok), warn, bad (error), accent (busy), muted, off. `small`: the size of a device's status. */
-	export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'accent' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
+	/** A state as a dot and a word in its colour (as the turbo pump's tile): good (running, ok), warn, bad (error), busy (under way: a run, ramping up), muted, off. `small`: the size of a device's status. */
+	export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'busy' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
 	/** A message in the colour of errors, e.g. `useAction`'s `error`. */
 	export const ErrorText: (props: { children: ReactNode; testId?: string }) => ReactNode;
 	/** The card of a small widget: a label, the content in one row below. A `problem` outlines it in amber and is its tooltip. The dashboard gives it the

@@ -1,8 +1,8 @@
 // The live examples of the widget SDK's components, on the reference page (docs/gen/generate.py shows the source of each function under its example).
 // Write them as a widget would: import from '@laborchestra/widget' (in the docs an alias of ./widget.ts, which the generator writes) and nothing else.
-// A device's action is stood in for by `pretend`, which settles after a moment.
+// A device's action is stood in for by `pretend`, which settles after a moment; StartStop's device is simulated (./standIns.tsx).
 import { useState } from 'react';
-import { Button, Checkbox, ErrorText, Flyout, formatSI, NumberField, parseFrequency, Segmented, Select, Slider, StatusDot, TextInput, Tile, useFlyout } from '@laborchestra/widget';
+import { Button, Checkbox, ErrorText, Flyout, formatSI, NumberField, parseFrequency, Segmented, Select, Slider, StartStop, StatusDot, TextInput, Tile, useFlyout } from '@laborchestra/widget';
 
 const pretend = (ms = 600) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -66,7 +66,7 @@ export function StatusDotExample() {
 	return (
 		<div className="flex flex-wrap gap-4">
 			<StatusDot tone="good" label="running" />
-			<StatusDot tone="accent" label="ramping up" pulse />
+			<StatusDot tone="busy" label="ramping up" pulse />
 			<StatusDot tone="warn" label="standby" />
 			<StatusDot tone="bad" label="error" />
 			<StatusDot tone="muted" label="stopped" />
@@ -111,5 +111,14 @@ export function FlyoutExample() {
 				</Flyout>
 			)}
 		</>
+	);
+}
+
+export function StartStopExample() {
+	// it fills its width: here a column as wide as the oscilloscope's
+	return (
+		<div className="w-40">
+			<StartStop device="camera" />
+		</div>
 	);
 }

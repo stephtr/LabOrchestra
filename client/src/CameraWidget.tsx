@@ -3,10 +3,9 @@ import { OwnPropsContext, useOwnProp } from './dock';
 import { StartStop } from './StartStop';
 import { RoiLimits, snapRoi } from './roi';
 import { StepSlider } from './StepSlider';
-import { useCloseOnOutside } from './OscilloscopeWidget';
-import { callAction, DeviceInfo } from './store';
+import { callAction, DeviceInfo, useStoreSelect } from './store';
 import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
-import { Button, Checkbox, Dialog, DialogBody, Icon, Input, Segmented, Select, Slider, StatusBadge } from './ui';
+import { Button, Checkbox, Dialog, DialogBody, Icon, Input, Segmented, Select, Slider, StatusBadge, useCloseOnOutside } from './ui';
 
 type Region = { x: number; y: number; w: number; h: number };
 type View = 'raw' | 'average' | 'differential' | 'referenced' | 'reference';
@@ -24,6 +23,7 @@ const short = (v: number) => (Number.isFinite(v) ? String(Number(v.toPrecision(4
 /** The picture of a camera: raw or processed (average, difference, contrast against a reference), zoomed by the wheel and moved by dragging (the server sends only the region
  *  and the resolution that is shown). The column on the left has what is set on the camera and what the image is; the bar below the picture has the levels on the histogram. */
 export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, columnDefault = false }: { id: string; /** whether the column starts folded (the window of a camera: the picture first) */ columnDefault?: boolean; /** the widget in the view (for pinning) */ instanceId?: string; info: DeviceInfo; /** features shown in the column */ pinned?: string[]; props?: Record<string, unknown> }) {
+	const serverRecording = useStoreSelect((s) => s.recording.active === true); // the record switch refuses a change while one runs
 	const saveProps = useContext(OwnPropsContext);
 	// pinning needs a place to keep the list: the widget's own settings in a view
 	const pinning = saveProps && instanceId ? (next: string[]) => saveProps(instanceId, { ...props, pinned: next }) : null;
@@ -243,7 +243,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 			{/* the column: the camera itself (run, exposure, frame rate, sensor) */}
 			{columnShut ? (
 				<div data-testid="camera-column-collapsed" className="flex w-10 flex-none flex-col gap-2">
-					<StartStop narrow state={state} ready={ready} call={call} testId="camera-start" recordTestId="camera-record-data" />
+					<StartStop narrow recording={serverRecording} state={state} ready={ready} call={call} testId="camera-start" recordTestId="camera-record-data" />
 					<button type="button" data-testid="camera-column-toggle" aria-expanded={false} aria-label="Show the camera settings, the views and the histogram" title="Show the camera settings, the views and the histogram"
 						className="flex h-10 w-full flex-none items-center justify-center rounded-lg bg-raised text-muted transition-colors hover:bg-hover hover:text-ink"
 						onClick={() => setColumnShut(false)}>
@@ -252,7 +252,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 				</div>
 			) : (
 			<div data-testid="camera-column" className="flex w-40 flex-none flex-col gap-2 overflow-y-auto">
-				<StartStop state={state} ready={ready} call={call} testId="camera-start" recordTestId="camera-record-data" />
+				<StartStop recording={serverRecording} state={state} ready={ready} call={call} testId="camera-start" recordTestId="camera-record-data" />
 				<Setting testId="camera-exposure" label="Exposure" unit="ms" value={state.exposure} disabled={!ready}
 					range={Number(state.exposure_max) > Number(state.exposure_min) ? [Math.max(1e-6, Number(state.exposure_min)), Number(state.exposure_max)] : undefined}
 					onCommit={(v) => call('set_exposure', v)} />

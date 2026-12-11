@@ -1,5 +1,5 @@
 /* The colours of the interface. Each has a light and a dark value, so that components (and widgets) need no dark: variants.
-   ground: the page. panel: cards, bars, dialogs. raised: buttons and what lies on a panel. field: inputs. plot: behind curves. line: borders. ink/muted/faint: text. */
+   ground: the page. panel: cards, bars, dialogs. raised: buttons and what lies on a panel. field: inputs. plot: behind curves. line: borders. ink/muted/faint: text. good/warn/bad/busy: states. */
 /* dark: as the theme chosen (data-theme on <html>: the dashboard's theme switch, Starlight in the docs), else as the system */
 @custom-variant dark {
 	&:where([data-theme='dark'], [data-theme='dark'] *) {
@@ -29,6 +29,8 @@
 	--color-good: light-dark(#0a7a4b, #41c98a);
 	--color-warn: light-dark(#a15c00, #f0b04a);
 	--color-bad: light-dark(#c02626, #ff7b72);
+	/* something under way (a run, a pump ramping up): not green, which says ready or done */
+	--color-busy: light-dark(#1d64c8, #6ea8fe);
 	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 

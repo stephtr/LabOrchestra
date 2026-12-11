@@ -4,8 +4,8 @@ import { createPortal } from 'react-dom';
 import { DockContext, useOwnProp } from './dock';
 import { formatSI } from './format';
 import { StartStop } from './StartStop';
-import { callAction, DeviceInfo } from './store';
-import { Button, Icon, IconButton, Segmented, Select, StatusBadge } from './ui';
+import { callAction, DeviceInfo, useStoreSelect } from './store';
+import { Button, Icon, IconButton, Segmented, Select, StatusBadge, useCloseOnOutside } from './ui';
 import { StepSlider } from './StepSlider';
 import { createGlTraces, GlTraces } from './GlTraces';
 import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
@@ -166,6 +166,7 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 
 /** The oscilloscope: spectrum or time trace from the display stream, with the controls of the instrument. */
 export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, props = {} }: { id: string; /** the device */ instanceId?: string; info: DeviceInfo; /** Hz subtracted from the frequencies of the spectrum (for example the frequency of a local oscillator): f' = f - offset */ frequencyOffset?: number; /** the instance's props (its own settings are kept there) */ props?: Record<string, unknown> }) {
+	const recording = useStoreSelect((s) => s.recording.active === true); // the record switch refuses a change while one runs
 	// the column can be folded to a strip (Start/Stop, the record switch, the channels with their level meters), kept in the view
 	const [columnShut, setColumnShut] = useOwnProp(instanceId, props, 'column_collapsed', false);
 	const dock = useContext(DockContext);
@@ -414,7 +415,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		<section data-testid={`device-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
 			{columnShut ? (
 				<div data-testid="osc-column-collapsed" className="flex w-10 flex-none flex-col gap-2 overflow-y-auto">
-					<StartStop narrow state={state} ready={ready} call={call} testId="osc-run" recordTestId="osc-record-data" />
+					<StartStop narrow recording={recording} state={state} ready={ready} call={call} testId="osc-run" recordTestId="osc-record-data" />
 					{channels.map((ch, i) => {
 						const color = COLORS[i % COLORS.length];
 						return (
@@ -439,7 +440,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 			) : (
 			<div data-testid="osc-column" className={`flex flex-none flex-col gap-2 overflow-y-auto ${instanceId && dock?.count(instanceId) ? 'w-40' : 'w-32'}`}>
 				{/* as in the old version: Start at the top of the column, as tall as a channel's button and as the toolbar beside it */}
-				<StartStop state={state} ready={ready} call={call} testId="osc-run" recordTestId="osc-record-data" />
+				<StartStop recording={recording} state={state} ready={ready} call={call} testId="osc-run" recordTestId="osc-record-data" />
 				{channels.map((ch, i) => {
 					const color = COLORS[i % COLORS.length];
 					const open = channelPanel?.channel === i;
@@ -566,18 +567,6 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 	);
 }
 
-/** Closes a floating panel on a click elsewhere (not on the button that opened it, which toggles it itself) and on Escape. */
-export function useCloseOnOutside(panel: React.RefObject<HTMLElement | null>, opener: string, onClose: () => void) {
-	const close = useRef(onClose);
-	close.current = onClose;
-	useEffect(() => {
-		const away = (e: PointerEvent) => { if (e.target instanceof Element && !panel.current?.contains(e.target) && !e.target.closest(opener)) close.current(); };
-		const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
-		document.addEventListener('pointerdown', away, true);
-		document.addEventListener('keydown', key);
-		return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key); };
-	}, [panel, opener]);
-}
 
 /** The settings of one channel, beside its button (as in the old version): range and coupling. On the page's body, so the channel column does not clip it. */
 function ChannelSettings({ channel, ch, anchor, ready, call, volts, onClose }: { channel: number; ch: { range_in_millivolts: number; coupling?: string }; anchor: DOMRect; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; volts: (mV: number) => string; onClose: () => void }) {

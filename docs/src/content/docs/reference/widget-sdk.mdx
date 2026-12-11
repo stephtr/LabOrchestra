@@ -35,7 +35,7 @@ export default function BigPressure({ device }: { device: string }) {
 
 ## Components
 
-The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples below are the real components, with the dashboard's colours; try them. A device's action is stood in for by `pretend`, which settles after a moment.
+The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples below are the real components, with the dashboard's colours; try them. A device's action is stood in for by `pretend`, which settles after a moment, and `StartStop` works on a simulated device.
 
 ### Button
 
@@ -200,7 +200,7 @@ export const NumberField: (props: {
 
 ### StatusDot
 
-A state as a dot and a word in its colour (as the turbo pump's tile): good (running, ok), warn, bad (error), accent (busy), muted, off. `small`: the size of a device's status.
+A state as a dot and a word in its colour (as the turbo pump's tile): good (running, ok), warn, bad (error), busy (under way: a run, ramping up), muted, off. `small`: the size of a device's status.
 
 <Example name="StatusDot" client:visible />
 
@@ -209,7 +209,7 @@ export function StatusDotExample() {
 	return (
 		<div className="flex flex-wrap gap-4">
 			<StatusDot tone="good" label="running" />
-			<StatusDot tone="accent" label="ramping up" pulse />
+			<StatusDot tone="busy" label="ramping up" pulse />
 			<StatusDot tone="warn" label="standby" />
 			<StatusDot tone="bad" label="error" />
 			<StatusDot tone="muted" label="stopped" />
@@ -220,7 +220,7 @@ export function StatusDotExample() {
 ```
 
 ```ts wrap
-export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'accent' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
+export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'busy' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
 ```
 
 ### ErrorText
@@ -303,7 +303,18 @@ export const Flyout: (props: {
 
 Start/Stop of a device with the actions `start`/`stop` and the state field `running` (oscilloscopes, cameras); a device with `record_data` in its state gets the switch beside it that leaves its data out of recordings. Fills its width.
 
-It needs a running device with `start`, `stop` and `running`, so it has no live example here.
+<Example name="StartStop" client:visible />
+
+```tsx wrap
+export function StartStopExample() {
+	// it fills its width: here a column as wide as the oscilloscope's
+	return (
+		<div className="w-40">
+			<StartStop device="camera" />
+		</div>
+	);
+}
+```
 
 ```ts wrap
 export function StartStop(props: { device: string; testId?: string }): ReactNode;
@@ -421,8 +432,8 @@ export const Checkbox: (props: { checked: boolean; onChange: (checked: boolean) 
 /** A slider. `onCommit` when it is let go (not at every step: an action per step floods the device); return the action's promise and the value set stays
  * shown until it settles. `onChange` follows the thumb. `className` sets its width (default `w-full`). */
 export const Slider: (props: { value: number; min: number; max: number; step?: number | 'any'; onCommit: (value: number) => unknown; onChange?: (value: number) => void; label: string; disabled?: boolean; small?: boolean; testId?: string; title?: string; className?: string }) => ReactNode;
-/** A state as a dot and a word in its colour (as the turbo pump's tile): good (running, ok), warn, bad (error), accent (busy), muted, off. `small`: the size of a device's status. */
-export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'accent' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
+/** A state as a dot and a word in its colour (as the turbo pump's tile): good (running, ok), warn, bad (error), busy (under way: a run, ramping up), muted, off. `small`: the size of a device's status. */
+export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'busy' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
 /** A message in the colour of errors, e.g. `useAction`'s `error`. */
 export const ErrorText: (props: { children: ReactNode; testId?: string }) => ReactNode;
 /** The card of a small widget: a label, the content in one row below. A `problem` outlines it in amber and is its tooltip. The dashboard gives it the

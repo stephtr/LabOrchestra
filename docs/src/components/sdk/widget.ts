@@ -7,6 +7,7 @@ export { Field as NumberField } from '../../../../client/src/ui';
 export { Segmented } from '../../../../client/src/ui';
 export { Select } from '../../../../client/src/ui';
 export { Slider } from '../../../../client/src/ui';
+export { StartStop } from './standIns'; // the real component with a simulated device
 export { StatusDot } from '../../../../client/src/ui';
 export { Input as TextInput } from '../../../../client/src/ui';
 export { Tile } from '../../../../client/src/ui';

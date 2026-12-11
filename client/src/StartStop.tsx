@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useCloseOnOutside } from './OscilloscopeWidget';
-import { useStoreFields } from './store';
-import { Button } from './ui';
+import { Button, useCloseOnOutside } from './ui';
 
 type Note = 'off' | 'on' | 'locked';
 
@@ -10,9 +8,9 @@ type Note = 'off' | 'on' | 'locked';
  * recordings take the device's data, a crossed-out circle (amber) for a device that is only watched (its state is still recorded). A click
  * switches it and says beside the button what that means (with Undo); while a recording runs the server refuses a change, and the note says
  * why. Without `record_data` in the state it is the plain button. */
-export function StartStop({ state, ready, call, testId, recordTestId, narrow = false }: { state: Record<string, any>; ready: boolean; call: (action: string, ...args: unknown[]) => unknown; testId: string; recordTestId: string;
+export function StartStop({ state, ready, call, recording, testId, recordTestId, narrow = false }: { state: Record<string, any>; ready: boolean; call: (action: string, ...args: unknown[]) => unknown;
+	/** a recording runs (the server refuses a change of the switch then) */ recording: boolean; testId: string; recordTestId: string;
 	/** a collapsed column: only the icon, the switch below it */ narrow?: boolean }) {
-	const { recording } = useStoreFields('recording');
 	const switchRef = useRef<HTMLButtonElement>(null);
 	const [note, setNote] = useState<{ kind: Note; anchor: DOMRect } | null>(null);
 	const [justSet, setJustSet] = useState(false); // no hover preview until the pointer has left: it would show the opposite of what was just chosen
@@ -21,7 +19,7 @@ export function StartStop({ state, ready, call, testId, recordTestId, narrow = f
 	// shown at once, before the device's state says so (else the old icon would flash back until it does)
 	const [pending, setPending] = useState<boolean | null>(null);
 	const on = pending ?? state.record_data !== false;
-	const locked = recording.active === true;
+	const locked = recording;
 	const set = (next: boolean) => {
 		setPending(next);
 		void Promise.resolve(call('set_record_data', next)).finally(() => setPending(null));
@@ -76,7 +74,7 @@ function RecordNote({ kind, anchor, testId, undo, onClose }: { kind: Note; ancho
 	return createPortal(
 		<div ref={panel} role="status" data-testid={testId} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}
 			style={{ position: 'fixed', left: anchor.right + 6, top: anchor.top }}
-			className="z-50 flex w-64 flex-col gap-1 rounded-lg border border-line bg-panel px-3 py-2.5 text-xs text-muted shadow-lg">
+			className="lo-ui z-50 flex w-64 flex-col gap-1 rounded-lg border border-line bg-panel px-3 py-2.5 text-xs text-muted shadow-lg">
 			<span className={`text-sm font-medium ${kind === 'off' ? 'text-warn' : 'text-ink'}`}>{title}</span>
 			<span>{body}</span>
 			{undo && <button type="button" data-testid={`${testId}-undo`} className="mt-1 self-start text-xs font-medium text-accent hover:underline" onClick={undo}>Undo</button>}

@@ -99,7 +99,8 @@ export function useAction(device: string): { run: (action: string, ...args: unkn
  * that has `record_data` in its state (they do) gets the switch beside it that leaves its data out of recordings. Fills its width. */
 export function StartStop({ device, testId }: { device: string; testId?: string }) {
 	const info = useDeviceInfo(device);
-	return <StartStopImpl state={(info?.state ?? {}) as Record<string, unknown>} ready={info?.status === 'ready' || info?.status === 'degraded'}
+	const recording = useStoreSelect((s) => s.recording.active === true);
+	return <StartStopImpl recording={recording} state={(info?.state ?? {}) as Record<string, unknown>} ready={info?.status === 'ready' || info?.status === 'degraded'}
 		call={(name, ...args) => callActionImpl(device, name, args)} testId={testId ?? `${device}-start`} recordTestId={`${testId ?? `${device}-start`}-record`} />;
 }
 
@@ -128,7 +129,7 @@ export const Segmented = SegmentedImpl;
 export const Checkbox = CheckboxImpl;
 /** A slider; `onCommit` when it is let go. */
 export const Slider = SliderImpl;
-/** A state as a dot: good, warn, bad, accent, off. */
+/** A state as a dot and a word: good, warn, bad, busy, muted, off. */
 export const StatusDot = StatusDotImpl;
 /** A message in the colour of errors (a failed action). */
 export const ErrorText = ErrorTextImpl;

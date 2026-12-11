@@ -1,4 +1,4 @@
-import { ButtonHTMLAttributes, forwardRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ButtonHTMLAttributes, forwardRef, RefObject, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 /** The building blocks of the interface: one look for buttons, fields, badges and dialogs. */
@@ -261,8 +261,8 @@ export function Slider({ value, min, max, step = 'any', onCommit, onChange, labe
 	);
 }
 
-export type Tone = 'good' | 'warn' | 'bad' | 'accent' | 'muted' | 'off';
-const TONE_TEXT: Record<Tone, string> = { good: 'text-good', warn: 'text-warn', bad: 'text-bad', accent: 'text-accent', muted: 'text-muted', off: 'text-faint' };
+export type Tone = 'good' | 'warn' | 'bad' | 'busy' | 'muted' | 'off';
+const TONE_TEXT: Record<Tone, string> = { good: 'text-good', warn: 'text-warn', bad: 'text-bad', busy: 'text-busy', muted: 'text-muted', off: 'text-faint' };
 
 /** A state as a dot and a word in its colour: good (running, ok), warn, bad (error), accent (busy), muted, off. `small`: the size of the device status. */
 export function StatusDot({ tone, label, pulse, small, testId, title, hidden }: { tone: Tone; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string; hidden?: boolean }) {
@@ -274,7 +274,7 @@ export function StatusDot({ tone, label, pulse, small, testId, title, hidden }: 
 	);
 }
 
-const STATUS_TONE: Record<string, Tone> = { running: 'accent', paused: 'warn', aborting: 'warn', finished: 'good', failed: 'bad', aborted: 'warn', crashed: 'bad', ready: 'good', waiting: 'muted', preparing: 'accent', starting: 'warn', reconnecting: 'warn', offline: 'warn', degraded: 'warn', error: 'bad', stopped: 'off' };
+const STATUS_TONE: Record<string, Tone> = { running: 'busy', paused: 'warn', aborting: 'warn', finished: 'good', failed: 'bad', aborted: 'warn', crashed: 'bad', ready: 'good', waiting: 'muted', preparing: 'busy', starting: 'warn', reconnecting: 'warn', offline: 'warn', degraded: 'warn', error: 'bad', stopped: 'off' };
 
 /** The status of a device or a run: a dot and the word. */
 export function StatusBadge({ status, testId, title, hidden }: { status: string; testId?: string; title?: string; hidden?: boolean }) {
@@ -450,4 +450,17 @@ export function Field({ value, format, parse, onCommit, testId, label, suffix, c
 			{suffix && <span className="flex-none pl-1 text-xs text-faint">{suffix}</span>}
 		</span>
 	);
+}
+
+/** Closes a floating panel on a click elsewhere (not on the button that opened it, which toggles it itself) and on Escape. */
+export function useCloseOnOutside(panel: RefObject<HTMLElement | null>, opener: string, onClose: () => void) {
+	const close = useRef(onClose);
+	close.current = onClose;
+	useEffect(() => {
+		const away = (e: PointerEvent) => { if (e.target instanceof Element && !panel.current?.contains(e.target) && !e.target.closest(opener)) close.current(); };
+		const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
+		document.addEventListener('pointerdown', away, true);
+		document.addEventListener('keydown', key);
+		return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key); };
+	}, [panel, opener]);
 }

@@ -324,7 +324,9 @@ def mcp_page() -> str:
 SDK_EXAMPLES = ROOT / "docs/src/components/sdk/examples.tsx"
 SDK_SHIM = ROOT / "docs/src/components/sdk/widget.ts"
 # components of the SDK without a live example, and why
-SDK_NO_EXAMPLE = {"StartStop": "It needs a running device with `start`, `stop` and `running`, so it has no live example here."}
+SDK_NO_EXAMPLE: dict[str, str] = {}
+# parts of the SDK that need a running device: in the docs, a stand-in with the same props (the real component, a simulated device)
+SDK_STAND_INS = {"StartStop": "./standIns"}
 # examples shown at the size of a small widget on a dashboard (S: 60 px high)
 SDK_TILE_FRAME = {"Tile", "NumberField"}
 
@@ -360,7 +362,7 @@ def sdk_declarations(types: str) -> dict[str, tuple[str, str]]:
 
 
 # the order on the page: the everyday controls first; components the list does not name follow, those without an example last
-SDK_ORDER = ["Button", "TextInput", "Select", "Segmented", "Checkbox", "Slider", "NumberField", "StatusDot", "ErrorText", "Tile", "Flyout"]
+SDK_ORDER = ["Button", "TextInput", "Select", "Segmented", "Checkbox", "Slider", "NumberField", "StatusDot", "ErrorText", "Tile", "Flyout", "StartStop"]
 
 
 def sdk_components(types: str) -> list[str]:
@@ -381,6 +383,13 @@ def sdk_shim() -> str:
     names = sorted(n.strip() for n in used.group(1).split(",")) if used else []
     lines = []
     for name in names:
+        if name in SDK_STAND_INS:
+            stand_in = (SDK_SHIM.parent / (SDK_STAND_INS[name][2:] + ".tsx")).read_text(encoding="utf-8")
+            signature = lambda text: (re.search(rf"^export function {name}\((.*?)\) \{{$", text, re.M) or [None, None])[1]  # noqa: E731
+            if not signature(sdk) or signature(sdk) != signature(stand_in):
+                raise SystemExit(f"the stand-in {name} in docs/src/components/sdk/{SDK_STAND_INS[name][2:]}.tsx must take the props of client/src/widget-sdk.tsx: {signature(sdk)}")
+            lines.append(f"export {{ {name} }} from '{SDK_STAND_INS[name]}'; // the real component with a simulated device")
+            continue
         impl = re.search(rf"^export const {name} = (\w+);", sdk, re.M) or re.search(rf"^export function {name}\b[^{{]*\{{\s*return (\w+)\(", sdk, re.M)
         if not impl or impl.group(1) not in modules:
             raise SystemExit(f"docs/src/components/sdk/examples.tsx uses {name}, which the generator cannot find in client/src/widget-sdk.tsx as `export const {name} = <name>Impl;`")
@@ -410,7 +419,7 @@ def widget_page() -> str:
     w("```tsx title=\"widgets/big_pressure.tsx\"\nimport { Tile, useDevice } from '@laborchestra/widget';\n\nexport const meta = { title: 'Big pressure', size: 'S', profile: 'pressure_sensor' };\n\nexport default function BigPressure({ device }: { device: string }) {\n\tconst d = useDevice(device);\n\treturn <Tile label={device} testId=\"big\"><span className=\"text-3xl font-bold\">{d?.state.channels?.[0]?.pressure}</span></Tile>;\n}\n```\n")
     w("- `default` is the component. It gets `{ id, device, info, props }`.\n- `meta` tells the **Add widget** panel what it is: `size` is `'main'` (fills a pane), `'S'` or `'M'` (a small tile); `profile` offers it for devices of that profile only; `props` lists settings that its ⚙ dialog edits.\n- Tailwind classes work; the server builds the stylesheet from your widgets. `react` and `@laborchestra/widget` come from the page; other npm packages are bundled in (install them next to the widget).\n- A build error is shown in place of the widget, and an error while it runs stays inside it.\n")
     w("## Components\n")
-    w("The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples below are the real components, with the dashboard's colours; try them. A device's action is stood in for by `pretend`, which settles after a moment.\n")
+    w("The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples below are the real components, with the dashboard's colours; try them. A device's action is stood in for by `pretend`, which settles after a moment, and `StartStop` works on a simulated device.\n")
     for name in components:
         comment, declaration = declarations[name]
         w(f"### {name}\n")
