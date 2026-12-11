@@ -12,10 +12,13 @@ ANALYSIS = '''from laborchestra import load_recording, procedure
 
 @procedure(on="recording.finished", when={"tags": {"measurement": "ground_state"}})
 async def ground_state_analysis(lab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 1, window_khz: float = 2):
+    import faulthandler, sys
+    faulthandler.dump_traceback_later(20, file=sys.stderr)  # where it hangs, if it does (into the run's log)
     lab.status("loading the recording")
     rec = load_recording((event or {}).get("path") or path)
     peak = rec.tags["expected_peak_khz"] * 1e3
     import time
+    lab.status("importing numpy")
     started = time.perf_counter()
     import numpy
     lab.status(f"numpy {numpy.__version__} imported in {time.perf_counter() - started:.1f} s; averaging the spectrum")
