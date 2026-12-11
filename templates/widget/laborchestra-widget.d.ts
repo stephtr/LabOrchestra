@@ -14,7 +14,9 @@ declare module '@laborchestra/widget' {
 		schema: { id: string; class: string; units?: Record<string, string>; actions: { name: string; doc: string | null; params: { name: string; type: string; default: unknown; required: boolean }[] }[] } | null;
 		state: Record<string, unknown> | null;
 	};
+	/** The recording of the whole server: whether one runs, its name, since when, who started it, its tags. */
 	export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number; /** who started it: ui, script, run:<id>, ... */ started_by?: string; tags?: Record<string, unknown>; /** units of tags typed with one: "833 kHz" is tags.x = 833, tag_units.x = "kHz" */ tag_units?: Record<string, string> };
+	/** One frame of a stream: `meta` says what it holds (its size, range, units, depending on the stream), `data` the numbers. */
 	export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array; /** the same bytes, for streams that are not float32 (the camera's 8-bit images) */ bytes: Uint8Array };
 
 	/** What a widget gets as props: `id` of the instance, the `device` it is placed for, and its settings (`props`, see `meta.props`). */
@@ -58,6 +60,7 @@ declare module '@laborchestra/widget' {
 	type KnownState<K> = K extends keyof Devices ? Devices[K] extends { state: infer S } ? S : Record<string, any> : Record<string, any>;
 	type KnownActions<K> = K extends keyof Devices ? Devices[K] extends { actions: infer A } ? A : Record<string, (...args: any[]) => unknown> : Record<string, (...args: any[]) => unknown>;
 	type Arguments<F> = F extends (...args: infer P) => unknown ? P : unknown[];
+	/** What `useDevice` and `useDevices` give for a device. */
 	export type Device<K extends string = string> = {
 		id: K;
 		status: DeviceStatus;
@@ -88,7 +91,11 @@ declare module '@laborchestra/widget' {
 	export function useDevices(): Record<string, Device>;
 	/** @deprecated `useDevice(id).action(name, ...args)`, or `useAction(id)` for a button */
 	export function callAction(device: string, name: string, ...args: unknown[]): Promise<unknown>;
+	/** The recording of the whole server; the component renders again when it starts, stops or changes. */
 	export function useRecording(): RecordingStatus;
+	/** The newest frame of a stream of a device (the oscilloscope's `display`, the camera's `image`), or null until the first arrives. `params` are the
+	 * stream's own (which part, how many points); a change of them subscribes again. The server sends the newest frame whenever the page can take one, so a
+	 * slow page gets fewer frames, not a growing backlog. */
 	export function useStream(device: string, stream: string, params?: Record<string, unknown>): StreamFrame | null;
 	/** Runs actions of a device for a button: `run` never rejects; a failure is kept in `error` (the device's message, null at the next run), so show
 	 * `error` (in `ErrorText`, or as a `Tile`'s `problem`). Use `useDevice(id).action(...)` (which rejects) when you need the result or handle the failure

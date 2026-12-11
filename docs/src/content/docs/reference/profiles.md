@@ -2,7 +2,7 @@
 title: "Profiles"
 description: "The standard device profiles: their state fields, units and actions."
 sidebar:
-  order: 2
+  order: 3
 sources:
   - python/src/laborchestra/profiles/
 ---

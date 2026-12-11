@@ -209,7 +209,7 @@ def profiles_body() -> str:
 
 
 def profiles_page() -> str:
-    return page("Profiles", "The standard device profiles: their state fields, units and actions.", ["python/src/laborchestra/profiles/"], 2, profiles_body())
+    return page("Profiles", "The standard device profiles: their state fields, units and actions.", ["python/src/laborchestra/profiles/"], 3, profiles_body())
 
 
 def ai_profiles() -> str:
@@ -257,7 +257,7 @@ def cli_page() -> str:
                 walk(child, path + [name], depth + 1)
 
     walk(parser, [], 1)
-    return page("Command line", "The laborchestra command: trust a server, connect AI clients, run a worker, debug devices, make and check files, start a plugin.", ["python/src/laborchestra/cli.py", "python/src/laborchestra/check.py", "python/src/laborchestra/dev.py", "python/src/laborchestra/trust.py"], 3, b.getvalue())
+    return page("Command line", "The laborchestra command: trust a server, connect AI clients, run a worker, debug devices, make and check files, start a plugin.", ["python/src/laborchestra/cli.py", "python/src/laborchestra/check.py", "python/src/laborchestra/dev.py", "python/src/laborchestra/trust.py"], 6, b.getvalue())
 
 
 # --- Server settings ----------------------------------------------------------------------------------------------------------------
@@ -316,15 +316,13 @@ def mcp_page() -> str:
             shown = ", ".join(f"`{p}`" if p in required else f"`{p}`?" for p in params) or "none"
             w(f"| `{name}` | {shown} | {description.encode().decode('unicode_escape')} |")
         w()
-    return page("MCP tools", "The tools that AI assistants get through LabOrchestra's MCP server.", ["server/LabOrchestra.Server/Mcp/McpServer.cs"], 6, b.getvalue())
+    return page("MCP tools", "The tools that AI assistants get through LabOrchestra's MCP server.", ["server/LabOrchestra.Server/Mcp/McpServer.cs"], 7, b.getvalue())
 
 
 # --- Widget SDK ---------------------------------------------------------------------------------------------------------------------
 
 SDK_EXAMPLES = ROOT / "docs/src/components/sdk/examples.tsx"
 SDK_SHIM = ROOT / "docs/src/components/sdk/widget.ts"
-# components of the SDK without a live example, and why
-SDK_NO_EXAMPLE: dict[str, str] = {}
 # parts of the SDK that need a running device: in the docs, a stand-in with the same props (the real component, a simulated device)
 SDK_STAND_INS = {"StartStop": "./standIns"}
 # examples shown at the size of a small widget on a dashboard (S: 60 px high)
@@ -345,7 +343,7 @@ def sdk_declarations(types: str) -> dict[str, tuple[str, str]]:
             while not comment[-1].rstrip().endswith("*/"):
                 i += 1
                 comment.append(lines[i])
-        elif m := re.match(r"export (?:const|function|type) (\w+)", line):
+        elif m := re.match(r"export (?:const|function|type|interface) (\w+)", line):
             decl = [line]
             depth = line.count("(") + line.count("{") - line.count(")") - line.count("}")
             while depth > 0:
@@ -353,6 +351,9 @@ def sdk_declarations(types: str) -> dict[str, tuple[str, str]]:
                 decl.append(lines[i])
                 depth += lines[i].count("(") + lines[i].count("{") - lines[i].count(")") - lines[i].count("}")
             text = " ".join(c.strip().removeprefix("/**").removesuffix("*/").removeprefix("*").strip() for c in comment).strip()
+            if m.group(1) in found:  # an overload: its comment is another paragraph, its declaration another line
+                before = found[m.group(1)]
+                text, decl = "\n\n".join(t for t in (before[0], text) if t), [before[1], *decl]
             found[m.group(1)] = (text, "\n".join(decl))
             comment = []
         elif not line.startswith("//") and line.strip():
@@ -361,13 +362,96 @@ def sdk_declarations(types: str) -> dict[str, tuple[str, str]]:
     return found
 
 
-# the order on the page: the everyday controls first; components the list does not name follow, those without an example last
-SDK_ORDER = ["Button", "Segmented", "Slider", "NumberField", "StatusDot", "ErrorText", "Tile", "Flyout", "StartStop"]
+# The page, in sections: (heading, what the section says, the exports it shows). Every export of the type file must be in one, so that nothing
+# the SDK offers is missing from the page. A section shows the comment and the declaration of each of its exports, and `<Name>Example` of
+# examples.tsx (live, with its source) when there is one; `SDK_SNIPPETS` are short uses of what cannot run on a page (it needs a device).
+SDK_SECTIONS: list[tuple[str, str, list[tuple[str, list[str]]]]] = [
+    ("The widget module", "A widget file exports its component as `default` and a `meta` object that tells the **Add widget** panel what it is.", [
+        ("WidgetProps", ["WidgetProps"]),
+        ("WidgetMeta", ["WidgetMeta"]),
+        ("PropSpec", ["PropSpec"]),
+    ]),
+    ("Devices", "", [
+        ("useDevice", ["useDevice", "Device"]),
+        ("DeviceStatus", ["DeviceStatus"]),
+        ("useDevices", ["useDevices"]),
+        ("useAction", ["useAction"]),
+        ("Devices (types of your devices)", ["Devices"]),
+    ]),
+    ("Data", "", [
+        ("useStream", ["useStream", "StreamFrame"]),
+        ("useRecording", ["useRecording", "RecordingStatus"]),
+    ]),
+    ("Settings of the instance", "Where a value belongs: what is about the instrument (a set point, a mode) is the device's state, changed through an action, so that scripts and recordings see it. A choice made once when the widget is placed (which channel) is one of `meta.props`. A value the user changes while working with the widget (the step of the +/− buttons) is `useWidgetSetting`. Nothing goes into the browser's storage: other computers would not see it.", [
+        ("useWidgetSetting", ["useWidgetSetting"]),
+    ]),
+    ("Components", "The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples are the real components with the dashboard's colours: try them. A device's action is stood in for by `pretend`, which settles after a moment, and `StartStop` works on a simulated device. Plain `<input>`, `<select>`, `<textarea>` and checkboxes need no component: inside a widget they already look like the dashboard's fields, and work as anywhere in React (`onChange` gets the event); the components below give the value itself.", [
+        ("Tile", ["Tile"]),
+        ("NumberField", ["NumberField"]),
+        ("Button", ["Button"]),
+        ("Segmented", ["Segmented"]),
+        ("Slider", ["Slider"]),
+        ("StatusDot", ["StatusDot"]),
+        ("ErrorText", ["ErrorText"]),
+        ("StartStop", ["StartStop"]),
+        ("Flyout", ["useFlyout", "Flyout", "FlyoutHandle"]),
+    ]),
+    ("Colours", "Tailwind classes work in widgets, with the dashboard's colours as names: `bg-panel`, `text-muted`, `border-line`, `text-bad`, `bg-bad/10` (a tenth of it, as a soft background). Each has a light and a dark value, so a widget needs no `dark:` classes. Write class names out: one assembled from pieces (`` `bg-${tone}` ``) is not found when the stylesheet is built.", []),
+    ("Helpers", "", [
+        ("formatSI", ["formatSI"]),
+        ("parseSI", ["parseSI"]),
+        ("formatNumber", ["formatNumber"]),
+        ("parseFrequency", ["parseFrequency"]),
+        ("unitFor", ["unitFor"]),
+    ]),
+    ("Deprecated", "Still there for widgets written before, but not to be used in new ones.", [
+        ("callAction", ["callAction"]),
+        ("DeviceInfo", ["DeviceInfo"]),
+    ]),
+]
+# short uses for exports that need a device (not run on the page; the declarations and the example widgets in the guides are checked elsewhere)
+SDK_SNIPPETS = {
+    "WidgetProps": """import { Tile, useDevice } from '@laborchestra/widget';
+import type { WidgetMeta, WidgetProps } from '@laborchestra/widget';
+
+export const meta: WidgetMeta = {
+	title: 'Big pressure',
+	size: 'S',
+	profile: 'pressure_sensor',
+	props: [{ name: 'channel', label: 'Gauge', type: 'integer', min: 0, default: 0 }],
+};
+
+export default function BigPressure({ device, props }: WidgetProps) {
+	const d = useDevice(device, 'pressure_sensor');
+	const gauge = d?.state.channels?.[Number(props.channel ?? 0)];
+	return <Tile label={gauge?.name ?? device}><span className="text-lg tabular-nums">{gauge?.pressure ?? '–'}</span></Tile>;
+}""",
+    "useDevice": """const d = useDevice(device);
+if (!d) return <Tile label={device}>–</Tile>;
+d.state.channels[0].pressure; // live
+d.ready; // its values are current and it takes actions
+await d.action('set_frequency', 0, 80e6); // rejects with the device's error""",
+    "useAction": """const { run, error } = useAction(device);
+return (
+	<Tile label={device} problem={error}>
+		<Button onClick={() => run('vent', 0.02)}>Vent</Button>
+	</Tile>
+);""",
+    "useStream": """// the oscilloscope's spectrum, at most 600 points
+const frame = useStream(device, 'display', { mode: 'fft', max_points: 600 });
+frame?.data; // Float32Array""",
+    "useWidgetSetting": """const [step, setStep] = useWidgetSetting('step', 1);""",
+}
+
+
+def sdk_section_names() -> list[str]:
+    return [n for _, _, entries in SDK_SECTIONS for _, names in entries for n in names]
 
 
 def sdk_components(types: str) -> list[str]:
-    names = [n for n, (_, d) in sdk_declarations(types).items() if n[0].isupper() and not d.startswith("export type")]
-    return sorted(names, key=lambda n: (n in SDK_NO_EXAMPLE, SDK_ORDER.index(n) if n in SDK_ORDER else len(SDK_ORDER)))
+    """The exports that are shown live (the components: names in capitals that are not types), in the page's order."""
+    declarations = sdk_declarations(types)
+    return [n for n in sdk_section_names() if n in declarations and n[0].isupper() and not re.match(r"export (type|interface)", declarations[n][1])]
 
 
 def sdk_shim() -> str:
@@ -399,42 +483,51 @@ def sdk_shim() -> str:
     return head + "\n".join(lines) + "\n"
 
 
+def colour_tokens() -> list[str]:
+    tokens = (ROOT / "client/src/tokens.css").read_text(encoding="utf-8")
+    return re.findall(r"^\s*--color-([\w-]+):", tokens, re.M)
+
+
 def widget_page() -> str:
     types = (ROOT / "templates/widget/laborchestra-widget.d.ts").read_text(encoding="utf-8")
-    body = types.split("declare module '@laborchestra/widget' {", 1)[1].rsplit("}", 1)[0]
-    body = inspect.cleandoc("\n" + body.replace("\t", "    "))
     declarations = sdk_declarations(types)
     examples = SDK_EXAMPLES.read_text(encoding="utf-8")
     sources = {m.group(1): m.group(0) for m in re.finditer(r"^export function (\w+)Example\(\) \{\n.*?^\}$", examples, re.M | re.S)}
-    components = sdk_components(types)
-    missing = [c for c in components if c not in sources and c not in SDK_NO_EXAMPLE]
-    if missing:
-        raise SystemExit(f"components of the widget SDK without an example in docs/src/components/sdk/examples.tsx: {', '.join(missing)} (or say why in SDK_NO_EXAMPLE)")
-    if extra := sorted(set(sources) - set(components)):
+    placed = sdk_section_names()
+    if missing := [n for n in declarations if n not in placed]:
+        raise SystemExit(f"exports of templates/widget/laborchestra-widget.d.ts that the widget SDK page does not show: {', '.join(missing)} (add them to SDK_SECTIONS in docs/gen/generate.py)")
+    if unknown := [n for n in placed if n not in declarations]:
+        raise SystemExit(f"SDK_SECTIONS names what the type file does not export: {', '.join(unknown)}")
+    if without := [c for c in sdk_components(types) if c not in sources]:
+        raise SystemExit(f"components of the widget SDK without an example in docs/src/components/sdk/examples.tsx: {', '.join(without)}")
+    if extra := sorted(set(sources) - set(sdk_components(types)) - {"Colours"}):
         raise SystemExit(f"examples in docs/src/components/sdk/examples.tsx for names the SDK does not export: {', '.join(extra)}")
+    if unswatched := [t for t in colour_tokens() if f"'bg-{t}'" not in examples]:
+        raise SystemExit(f"colours of client/src/tokens.css that ColoursExample in docs/src/components/sdk/examples.tsx does not show: {', '.join(unswatched)}")
     b = io.StringIO()
     w = lambda s="": b.write(s + "\n")  # noqa: E731
     w("import Example from '../../../components/sdk/Example.tsx';\n")
-    w("A widget is a React component in the `widgets/` folder of the workspace (`<name>.tsx`, or a folder `<name>/index.tsx`). The server builds it when the file is saved, and the dashboard loads the new version without a reload. **New widget…** in the dashboard's edit mode makes one from a template, and puts this type file (`laborchestra-widget.d.ts`) next to it for your editor.\n")
-    w("```tsx title=\"widgets/big_pressure.tsx\"\nimport { Tile, useDevice } from '@laborchestra/widget';\n\nexport const meta = { title: 'Big pressure', size: 'S', profile: 'pressure_sensor' };\n\nexport default function BigPressure({ device }: { device: string }) {\n\tconst d = useDevice(device, 'pressure_sensor');\n\treturn <Tile label={device}><span className=\"text-3xl font-bold\">{d?.state.channels?.[0]?.pressure}</span></Tile>;\n}\n```\n")
-    w("- `default` is the component. It gets `{ id, device, props }`: the instance's id, the device it is placed for (read it with `useDevice(device)`), and its settings.\n- `meta` tells the **Add widget** panel what it is: `size` is `'main'` (fills a pane), `'S'` or `'M'` (a small tile); `profile` offers it for devices of that profile only; `props` lists settings that its ⚙ dialog edits.\n- Tailwind classes work; the server builds the stylesheet from your widgets. `react` and `@laborchestra/widget` come from the page; other npm packages are bundled in (install them next to the widget).\n- A build error is shown in place of the widget, and an error while it runs stays inside it.\n")
-    w("## Components\n")
-    w("The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples below are the real components, with the dashboard's colours; try them. A device's action is stood in for by `pretend`, which settles after a moment, and `StartStop` works on a simulated device. Plain `<input>`, `<select>`, `<textarea>` and checkboxes need no component: inside a widget they already look like the dashboard's fields.\n")
-    for name in components:
-        comment, declaration = declarations[name]
-        w(f"### {name}\n")
-        if comment:
-            w(comment + "\n")
-        if name in sources:
-            frame = ' frame="tile"' if name in SDK_TILE_FRAME else ""
-            w(f'<Example name="{name}"{frame} client:visible />\n')
-            w("```tsx wrap\n" + sources[name] + "\n```\n")
-        else:
-            w(SDK_NO_EXAMPLE[name] + "\n")
-        w("```ts wrap\n" + declaration + "\n```\n")
-    w("## Everything in `@laborchestra/widget`\n")
-    w("```ts\n" + body + "\n```")
-    text = page("Widget SDK", "Write dashboard widgets of your own in TypeScript and React.", ["templates/widget/laborchestra-widget.d.ts", "client/src/widget-sdk.tsx", "client/src/ui.tsx", "client/src/FloatingPanel.tsx", "docs/src/components/sdk/examples.tsx"], 7, b.getvalue())
+    w("Everything that `@laborchestra/widget` exports: what a widget file exports itself, reading and calling devices, the dashboard's components (live, with their code) and colours, and small helpers. To write your first widget, start with [Widgets of your own](/docs/guides/widgets/). Your editor has the same types in `widgets/laborchestra-widget.d.ts`, which LabOrchestra keeps next to your widgets.\n")
+    for heading, intro, entries in SDK_SECTIONS:
+        w(f"## {heading}\n")
+        if intro:
+            w(intro + "\n")
+        if heading == "Colours":
+            w('<Example name="Colours" client:visible />\n')
+        for title, names in entries:
+            w(f"### {title}\n")
+            for name in names:
+                if comment := declarations[name][0]:
+                    w(comment.replace("@deprecated", "**Deprecated:**") + "\n")
+            if title in sources:
+                frame = ' frame="tile"' if title in SDK_TILE_FRAME else ""
+                w(f'<Example name="{title}"{frame} client:visible />\n')
+                w("```tsx wrap\n" + sources[title] + "\n```\n")
+            elif names[0] in SDK_SNIPPETS:
+                w("```tsx wrap\n" + SDK_SNIPPETS[names[0]] + "\n```\n")
+            code = "\n".join(declarations[n][1] for n in names).replace("ButtonAttributes", "ButtonHTMLAttributes<HTMLButtonElement>")
+            w("```ts wrap\n" + code + "\n```\n")
+    text = page("Widget SDK", "Everything @laborchestra/widget exports: the widget module, devices, components, colours and helpers.", ["templates/widget/laborchestra-widget.d.ts", "client/src/widget-sdk.tsx", "client/src/ui.tsx", "client/src/FloatingPanel.tsx", "client/src/tokens.css", "docs/src/components/sdk/examples.tsx"], 2, b.getvalue())
     return text.replace(NOTE, "{/* " + NOTE.strip().removeprefix("<!-- ").removesuffix(" -->") + " */}\n\n", 1)
 
 

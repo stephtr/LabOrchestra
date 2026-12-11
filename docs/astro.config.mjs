@@ -57,7 +57,15 @@ export default defineConfig({
 					],
 				},
 				{ label: 'Concepts', items: ['concepts/glossary', 'concepts/device-contract'] },
-				{ label: 'Reference', items: [{ autogenerate: { directory: 'reference' } }] },
+				{
+					label: 'Reference',
+					items: [
+						// by what one is doing: writing code, configuring, using a tool
+						{ label: 'Code', items: ['reference/python', 'reference/widget-sdk', 'reference/profiles'] },
+						{ label: 'Configuration', items: ['reference/devices-json', 'reference/server-settings'] },
+						{ label: 'Tools', items: ['reference/cli', 'reference/mcp-tools'] },
+					],
+				},
 			],
 		}),
 	],

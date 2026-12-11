@@ -108,3 +108,36 @@ export function StartStopExample() {
 		</div>
 	);
 }
+
+// the colours of client/src/tokens.css, light and dark side by side (the generator checks that every token is here; class names written out, so
+// that Tailwind finds them)
+const COLOURS: { group: string; tokens: [string, string][] }[] = [
+	{ group: 'Backgrounds', tokens: [['bg-ground', 'the page'], ['bg-panel', 'a card, a tile'], ['bg-raised', 'a control or block on a card'], ['bg-hover', 'under the pointer'], ['bg-field', 'an input'], ['bg-plot', 'behind a plot']] },
+	{ group: 'Lines and text', tokens: [['bg-line', 'borders: border-line'], ['bg-ink', 'text: text-ink'], ['bg-muted', 'labels: text-muted'], ['bg-faint', 'units, hints: text-faint']] },
+	{ group: 'States', tokens: [['bg-accent', 'the active thing, links'], ['bg-good', 'running, ok'], ['bg-warn', 'needs a look'], ['bg-bad', 'an error'], ['bg-busy', 'under way']] },
+	{ group: 'Brand', tokens: [['bg-brand', 'the primary button'], ['bg-gold', 'highlights of the logo']] },
+];
+
+export function ColoursExample() {
+	return (
+		<div className="grid gap-4 sm:grid-cols-2">
+			{(['lo-light', 'lo-dark'] as const).map((scheme) => (
+				<div key={scheme} className={`${scheme} flex flex-col gap-3 rounded-lg border border-line bg-ground p-3 text-ink`}>
+					<div className="text-xs font-semibold text-muted">{scheme === 'lo-light' ? 'Light' : 'Dark'}</div>
+					{COLOURS.map(({ group, tokens }) => (
+						<div key={group} className="flex flex-col gap-1">
+							<div className="text-xs text-faint">{group}</div>
+							{tokens.map(([cls, use]) => (
+								<div key={cls} className="flex items-center gap-2 text-sm">
+									<span className={`${cls} size-5 flex-none rounded border border-line`} />
+									<code className="w-20 flex-none text-xs">{cls.slice(3)}</code>
+									<span className="truncate text-xs text-muted">{use}</span>
+								</div>
+							))}
+						</div>
+					))}
+				</div>
+			))}
+		</div>
+	);
+}

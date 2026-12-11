@@ -2,7 +2,7 @@
 title: "MCP tools"
 description: "The tools that AI assistants get through LabOrchestra's MCP server."
 sidebar:
-  order: 6
+  order: 7
 sources:
   - server/LabOrchestra.Server/Mcp/McpServer.cs
 ---

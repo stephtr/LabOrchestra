@@ -2,7 +2,7 @@
 title: "Command line"
 description: "The laborchestra command: trust a server, connect AI clients, run a worker, debug devices, make and check files, start a plugin."
 sidebar:
-  order: 3
+  order: 6
 sources:
   - python/src/laborchestra/cli.py
   - python/src/laborchestra/check.py
