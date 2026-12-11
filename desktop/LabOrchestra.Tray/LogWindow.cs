@@ -33,8 +33,7 @@ public sealed class LogWindow : Window
 	];
 
 	private const int DefaultLevel = 0;
-	/// <summary>From this width of the content on, the toolbar is one row; below, two (the controls never overlap).</summary>
-	private const double OneRowWidth = 900;
+	private const double BarSpacing = 8;
 
 	private static readonly FontFamily Mono = new("Cascadia Mono, Menlo, Consolas, monospace");
 	private const double TimeFontSize = 12;
@@ -45,15 +44,16 @@ public sealed class LogWindow : Window
 
 	private readonly string _logsDir;
 	private readonly Func<string> _serverOutput;
-	private readonly ComboBox _kind = new() { Width = 206 };
-	private readonly ComboBox _level = new() { Width = 170 };
-	private readonly ComboBox _time = new() { Width = 150 };
+	private readonly ComboBox _kind = new();
+	private readonly ComboBox _level = new();
+	private readonly ComboBox _time = new();
 	private readonly TextBox _search = new() { PlaceholderText = "Search", MinWidth = 140, Classes = { "clearButton" } };
-	private readonly Button _copy = Ui.Secondary("Copy");
-	private readonly Button _folder = Ui.Secondary("Open Folder");
+	private readonly TextBlock _copyLabel;
+	private readonly Button _copy = IconButton("Copy", CopyIcon);
+	private readonly Button _folder = IconButton("Open Folder", FolderIcon);
 	private readonly StackPanel _bar = new() { Spacing = 8 };
-	private readonly Grid _top = new() { ColumnSpacing = 8 };
-	private readonly Grid _filters = new() { ColumnSpacing = 8 };
+	private readonly Grid _top = new() { ColumnSpacing = BarSpacing };
+	private readonly Grid _filters = new() { ColumnSpacing = BarSpacing };
 	private readonly TextBlock _count = Ui.Text("", 12, "LoMuted");
 	private readonly Button _latest = Ui.Secondary("Jump to latest");
 	private readonly ObservableCollection<LogLine> _items = [];
@@ -84,6 +84,9 @@ public sealed class LogWindow : Window
 		foreach (var (label, _) in Levels) _level.Items.Add(label);
 		_level.ItemTemplate = new FuncDataTemplate<string>((label, _) => label is null ? new Border() : LevelChoice(label), supportsRecycling: false);
 		_kind.ItemTemplate = new FuncDataTemplate<string>((label, _) => label is null ? new Border() : KindChoice(label), supportsRecycling: false);
+		FitWidth(_kind, Enum.GetValues<LogKind>().Select(k => KindChoice(LogReader.Title(k))));
+		FitWidth(_level, Levels.Select(l => LevelChoice(l.Label)));
+		FitWidth(_time, Times.Select(t => new TextBlock { Text = t.Label }));
 		foreach (var (label, _, _) in Times) _time.Items.Add(label);
 		_kind.SelectedIndex = (int)first;
 		_level.SelectedIndex = DefaultLevel;
@@ -98,13 +101,14 @@ public sealed class LogWindow : Window
 		_search.TextChanged += (_, _) => Refresh(follow: true);
 		_search.KeyDown += (_, e) => { if (e.Key == Key.Escape && !string.IsNullOrEmpty(_search.Text)) { _search.Text = ""; e.Handled = true; } };
 
-		_copy.MinWidth = 80;
+		_copyLabel = (TextBlock)((StackPanel)_copy.Content!).Children[1];
+		_copy.MinWidth = 96; // "Not copied" does not make it jump
 		ToolTip.SetTip(_copy, "Copies the selected entries, or all that are shown when none is selected (also Ctrl+C / ⌘C)");
 		_copy.Click += async (_, _) =>
 		{
-			_copy.Content = await Ui.CopyAsync(Clipboard, CopyText()) ? "Copied" : "Not copied";
+			_copyLabel.Text = await Ui.CopyAsync(Clipboard, CopyText()) ? "Copied" : "Not copied";
 			await Task.Delay(1500);
-			_copy.Content = "Copy";
+			_copyLabel.Text = "Copy";
 		};
 		ToolTip.SetTip(_folder, logsDir);
 		_folder.Click += (_, _) => Browser.OpenFolder(_logsDir);
@@ -184,7 +188,9 @@ public sealed class LogWindow : Window
 	/// and time. Each row is its own grid, so that a button never takes the width of a list below it.</summary>
 	private void ArrangeBar(double width)
 	{
-		var oneRow = width >= OneRowWidth;
+		static double Wide(Control c) { if (!double.IsNaN(c.Width)) return c.Width; c.Measure(Size.Infinity); return c.DesiredSize.Width; }
+		// one row when everything fits in it at its own width, with the search field at least at its smallest
+		var oneRow = width >= Wide(_kind) + _search.MinWidth + Wide(_level) + Wide(_time) + Wide(_copy) + Wide(_folder) + 5 * BarSpacing;
 		if (_oneRow == oneRow) return;
 		_oneRow = oneRow;
 		_top.Children.Clear();
@@ -241,15 +247,40 @@ public sealed class LogWindow : Window
 		_ => "M2,3 L14,3 L14,13 L2,13 Z M4.5,6.5 L6.75,8.5 L4.5,10.5 M8.5,10.5 L11.5,10.5", // a terminal
 	};
 
-	private static Control Glyph(string data, IBrush stroke, double size = 14) => new Viewbox
+	private const string CopyIcon = "M5.5,5.5 L13.5,5.5 L13.5,13.5 L5.5,13.5 Z M10.5,5.5 L10.5,2.5 L2.5,2.5 L2.5,10.5 L5.5,10.5";
+	private const string FolderIcon = "M1.75,3.5 L6.25,3.5 L7.75,5.25 L14.25,5.25 L14.25,12.75 L1.75,12.75 Z";
+
+	/// <summary>An outline icon in a colour of the theme (it follows a switch between light and dark).</summary>
+	private static Control Glyph(string data, string tone, double size = 14) => new Viewbox
 	{
 		Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center,
 		Child = new Canvas
 		{
 			Width = 16, Height = 16,
-			Children = { new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(data), Stroke = stroke, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round } },
+			Children = { new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(data), StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round }.Paint(Avalonia.Controls.Shapes.Shape.StrokeProperty, tone) },
 		},
 	};
+
+	/// <summary>A button with an icon before its text (the second child of its content, to change the text: "Copied").</summary>
+	private static Button IconButton(string text, string icon)
+	{
+		var label = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center };
+		var button = Ui.Secondary("");
+		button.MinWidth = 0;
+		button.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { Glyph(icon, "LoInk", 14), label } };
+		return button;
+	}
+
+	/// <summary>The width a list takes besides its choice: its padding, the arrow and the border.</summary>
+	private const double ListChrome = 60;
+
+	/// <summary>Makes a list as wide as its widest choice: none is cut off, and none leaves a gap.</summary>
+	private static void FitWidth(ComboBox box, IEnumerable<Control> choices)
+	{
+		var widest = 0.0;
+		foreach (var choice in choices) { choice.Measure(Size.Infinity); widest = Math.Max(widest, choice.DesiredSize.Width); }
+		box.Width = Math.Ceiling(widest + ListChrome);
+	}
 
 	private static (string Tone, string Label, string Icon) Look(LogSeverity level) => level switch
 	{
@@ -274,7 +305,7 @@ public sealed class LogWindow : Window
 	private Control KindChoice(string label)
 	{
 		var kind = Enum.GetValues<LogKind>().FirstOrDefault(k => LogReader.Title(k) == label);
-		return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Glyph(KindIcon(kind), Brush("LoMuted")), new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } } };
+		return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Glyph(KindIcon(kind), "LoMuted"), new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } } };
 	}
 
 	/// <summary>The time of an entry as short as it can be: the time of day for today, with the date before it for other days, nothing when it has none.</summary>
@@ -298,7 +329,7 @@ public sealed class LogWindow : Window
 		}
 		Cell(new TextBlock { Text = When(line), FontFamily = Mono, FontSize = TimeFontSize, LineHeight = 18, Foreground = Brush("LoMuted") }, 0);
 		var level = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Top, Height = 18 };
-		level.Children.Add(Glyph(icon, Brush(tone), 13));
+		level.Children.Add(Glyph(icon, tone, 13));
 		level.Children.Add(new TextBlock { Text = label, FontSize = 11.5, LineHeight = 18, FontWeight = FontWeight.SemiBold, Foreground = Brush(tone), VerticalAlignment = VerticalAlignment.Center });
 		Cell(level, 1);
 		var source = new TextBlock { Text = line.Source, FontSize = 12, LineHeight = 18, Foreground = Brush("LoMuted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0) };
