@@ -107,6 +107,23 @@ try {
 	browser = await chromium.launch(process.env.CI ? { channel: 'chrome' } : {});
 	const page = await browser.newPage();
 	failurePage = page;
+	// A drag by hand, with pauses: the page changes its layout once the browser has started a drag (the dragged widget is dimmed, a stand-in goes
+	// away), so the target is measured again after the start; Playwright's dragTo moves in one go and in real Chrome on Linux dropped beside it.
+	const drag = async (source, target, { targetPosition } = {}) => {
+		await target.scrollIntoViewIfNeeded();
+		await source.scrollIntoViewIfNeeded();
+		const from = await source.boundingBox();
+		await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(from.x + from.width / 2 - 10, from.y + from.height / 2 + 10, { steps: 4 });
+		await page.waitForTimeout(400);
+		const to = await target.boundingBox();
+		const x = to.x + (targetPosition?.x ?? to.width / 2), y = to.y + (targetPosition?.y ?? to.height / 2);
+		await page.mouse.move(x, y, { steps: 12 });
+		await page.mouse.move(x + 2, y + 1, { steps: 4 }); // a drag over a place that was just reached is only reported with more movement
+		await page.waitForTimeout(150);
+		await page.mouse.up();
+	};
 	// Without motion by default (what a person who asked for less of it gets): nothing in the tests depends on the timing of an animation. The tests
 	// of the animations themselves switch it on again.
 	await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -735,7 +752,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	const handles = page.locator('[data-testid^="handle-"]');
 	const target = page.locator('[data-testid^="pane-"]').first();
 	const targetBox = await target.boundingBox();
-	await handles.nth(1).dragTo(target, { targetPosition: { x: targetBox.width - 90, y: targetBox.height / 2 } });
+	await drag(handles.nth(1), target, { targetPosition: { x: targetBox.width - 90, y: targetBox.height / 2 } });
 	view = await waitView((v) => v.root?.kind === 'split' && v.root.children[0].kind === 'split' && v.root.children[0].dir === 'row', 'panes side by side');
 	assert.equal(view.root.children[0].children.length, 2);
 	ok('dropping on the right edge of a pane puts the dragged one next to it');
@@ -745,7 +762,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	view = await waitView((v) => v.strip.length === 2, 'two summaries');
 	const order = view.strip.map((w) => w.device);
 	const strip = page.locator('[data-testid^="area-"]');
-	await strip.nth(1).dragTo(strip.nth(0), { targetPosition: { x: 30, y: 10 } });
+	await drag(strip.nth(1), strip.nth(0), { targetPosition: { x: 30, y: 10 } });
 	view = await waitView((v) => v.strip[0].device === order[1], 'strip reordered');
 	ok('summaries can be reordered in the strip');
 
@@ -1139,16 +1156,16 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await openPicker();
 	const undragged = readView();
 	await openGroup('pressure');
-	await page.getByTestId('add-pressure-pressure-1').dragTo(page.getByTestId('area-' + undragged.strip[0].id), { targetPosition: { x: 30, y: 20 } });
+	await drag(page.getByTestId('add-pressure-pressure-1'), page.getByTestId('area-' + undragged.strip[0].id), { targetPosition: { x: 30, y: 20 } });
 	view = await waitView((v) => v.strip.length === undragged.strip.length + 1, 'the dragged preview');
 	assert.deepEqual([view.strip[0].type, view.strip[0].props], ['pressure', { channel: 1 }]);
 	const panes = page.locator('[data-testid^="pane-"]');
 	const paneCount = await panes.count();
 	const paneBox = await panes.first().boundingBox();
 	await openGroup('scope');
-	await page.getByTestId('add-oscilloscope-scope').dragTo(panes.first(), { targetPosition: { x: 80, y: paneBox.height / 2 } });
+	await drag(page.getByTestId('add-oscilloscope-scope'), panes.first(), { targetPosition: { x: 80, y: paneBox.height / 2 } });
 	await page.waitForFunction((n) => document.querySelectorAll('[data-testid^="pane-"]').length === n + 1, paneCount);
-	await page.getByTestId('add-summary').dragTo(page.getByTestId('area-' + view.strip[0].id), { targetPosition: { x: 30, y: 20 } });
+	await drag(page.getByTestId('add-summary'), page.getByTestId('area-' + view.strip[0].id), { targetPosition: { x: 30, y: 20 } });
 	// dropped: a stand-in is where the widget will be (in that strip), before the device is chosen
 	await page.locator('[data-testid="area"]').filter({ has: page.getByTestId('setup-placeholder') }).getByTestId('area-' + view.strip[0].id).waitFor();
 	assert.equal(await page.locator('[data-testid="setup-placeholder"]').count(), 1);
@@ -1157,19 +1174,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	view = await waitView((v) => v.strip[0].type === 'summary', 'the summary where it was dropped');
 	assert.equal(view.strip[0].device, 'rf');
 	await page.getByTestId('add-value').click();
-	if (false) console.log('drag boxes', JSON.stringify([await page.getByTestId('drag-preview').boundingBox(), await page.getByTestId('area-' + view.strip[0].id).boundingBox(), page.viewportSize()]));
-	{ // by hand with pauses: the page makes the drop places only after the browser has started the drag, and a fast drag can end before they are there
-		const from = await page.getByTestId('drag-preview').boundingBox();
-		await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-		await page.mouse.down();
-		await page.mouse.move(from.x + from.width / 2 - 10, from.y + from.height / 2 + 10, { steps: 4 });
-		await page.waitForTimeout(500); // the layout changes once the drag has started (the stand-in goes away): the target is where it is now
-		const to = await page.getByTestId('area-' + view.strip[0].id).boundingBox();
-		await page.mouse.move(to.x + 30, to.y + 20, { steps: 12 });
-		await page.mouse.move(to.x + 32, to.y + 21, { steps: 4 });
-		await page.waitForFunction(() => document.querySelector('[data-testid=drop-indicator][data-visible=true]'));
-		await page.mouse.up();
-	}
+	await drag(page.getByTestId('drag-preview'), page.getByTestId('area-' + view.strip[0].id), { targetPosition: { x: 30, y: 20 } });
 	await waitView((v) => v.strip[0].type === 'value' && v.strip[0].device, 'the configured widget');
 	await page.locator('[data-testid^="pane-"]').first().getByLabel('Remove widget').click(); // the second oscilloscope again
 	await closePicker();
@@ -1246,21 +1251,21 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	};
 	await openPicker();
 	await openGroup('pressure');
-	await page.getByTestId('add-pressure-pressure-1').dragTo(page.getByTestId(`dock-${oscPane.id}`), { targetPosition: { x: 20, y: 20 } });
+	await drag(page.getByTestId('add-pressure-pressure-1'), page.getByTestId(`dock-${oscPane.id}`), { targetPosition: { x: 20, y: 20 } });
 	for (let i = 0; i < 50 && dockOf().length === 0; i++) await new Promise((r) => setTimeout(r, 100));
 	assert.deepEqual(dockOf().map((w) => [w.type, w.props]), [['pressure', { channel: 1 }]]);
 	await page.getByTestId(`dock-item-${dockOf()[0].id}`).waitFor();
 	// the end of the dock can be reached when its widgets fill it: the lower half of the last one means "after it"
 	await openPicker();
 	await openGroup('pressure');
-	await page.getByTestId('add-pressure-pressure-0').dragTo(page.getByTestId(`dock-${oscPane.id}`), { targetPosition: { x: 20, y: 20 } });
+	await drag(page.getByTestId('add-pressure-pressure-0'), page.getByTestId(`dock-${oscPane.id}`), { targetPosition: { x: 20, y: 20 } });
 	for (let i = 0; i < 50 && dockOf().length < 2; i++) await new Promise((r) => setTimeout(r, 100));
 	const [first, second] = dockOf().map((w) => w.id);
-	await page.getByTestId(`dock-item-${first}`).dragTo(page.getByTestId(`dock-item-${second}`), { targetPosition: { x: 20, y: 50 } });
+	await drag(page.getByTestId(`dock-item-${first}`), page.getByTestId(`dock-item-${second}`), { targetPosition: { x: 20, y: 50 } });
 	for (let i = 0; i < 50 && dockOf()[0].id === first; i++) await new Promise((r) => setTimeout(r, 100));
 	assert.deepEqual(dockOf().map((w) => w.id), [second, first]);
 	await openPicker();
-	await page.getByTestId('add-trace').dragTo(page.getByTestId(`dock-${oscPane.id}`), { targetPosition: { x: 20, y: 20 } }).catch(() => {}); // M (a trace) is not accepted
+	await drag(page.getByTestId('add-trace'), page.getByTestId(`dock-${oscPane.id}`), { targetPosition: { x: 20, y: 20 } }).catch(() => {}); // M (a trace) is not accepted
 	await new Promise((r) => setTimeout(r, 500));
 	assert.equal(dockOf().length, 2, 'only S widgets go into the dock');
 	for (const id of dockOf().map((w) => w.id)) {
@@ -1356,11 +1361,11 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	const tabOrder = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="view-tab-"]')].map((e) => e.dataset.testid.replace('view-tab-', '')).join());
 	assert.equal(await tabOrder(), 'dashboard_copy,dashboard');
 	const copyTab = page.getByTestId('view-tab-dashboard_copy');
-	await page.getByTestId('view-tab-dashboard').dragTo(copyTab, { targetPosition: { x: 4, y: 10 } });
+	await drag(page.getByTestId('view-tab-dashboard'), copyTab, { targetPosition: { x: 4, y: 10 } });
 	await page.waitForFunction(() => document.querySelector('[data-testid^="view-tab-"]').dataset.testid === 'view-tab-dashboard');
 	const dragged = JSON.parse(fs.readFileSync(path.join(dir, 'workspace/views/dashboard.json'), 'utf8')).order;
 	assert.equal(dragged, 0, 'the new order is saved');
-	await copyTab.dragTo(page.getByTestId('view-tab-dashboard'), { targetPosition: { x: 4, y: 10 } }); // and back
+	await drag(copyTab, page.getByTestId('view-tab-dashboard'), { targetPosition: { x: 4, y: 10 } }); // and back
 	await page.waitForFunction(() => document.querySelector('[data-testid^="view-tab-"]').dataset.testid === 'view-tab-dashboard_copy');
 	ok('views: the tabs are reordered by dragging');
 	// the content slides when the view changes, from the side of the target (the browser's view transitions, so only where they exist)
@@ -1384,7 +1389,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.getByTestId('view-tab-empty_one').waitFor();
 	await openPicker();
 	await openGroup('scope');
-	await page.getByTestId('add-oscilloscope-scope').dragTo(page.getByTestId('no-devices'));
+	await drag(page.getByTestId('add-oscilloscope-scope'), page.getByTestId('no-devices'));
 	await page.locator('[data-testid^="pane-"]').waitFor();
 	// the edges of the layout exist only while a drag is going on, and a drag starts when the mouse has moved: by hand, not with dragTo
 	const dragToEdge = async (source, side) => {
@@ -1685,7 +1690,7 @@ async def occupation(lab):
 	await page.getByTestId('copy-ai-crashing').click();
 	await page.waitForFunction(() => document.querySelector('[data-testid="copy-ai-crashing"]')?.textContent?.includes('Copied'));
 	const forAi = await page.evaluate(() => navigator.clipboard.readText());
-	assert.match(forAi, /^The service crashing (is (error|failed|starting|restarting)| failed and is starting again)/);
+	assert.match(forAi, /^The service crashing (is (error|failed|starting|restarting)|failed and is starting again)/);
 	assert.match(forAi, /- file: services\/crashing\.py/);
 	assert.match(forAi, /RuntimeError: cannot start/);
 	assert.match(forAi, /`laborchestra check services\/crashing\.py`/);
