@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 from .errors import SchemaError
 from .lab import AsyncLab
+from ._stdin import wait_for_end_of_stdin
 from .procedures import Run, coerce_params, describe, load
 
 log = logging.getLogger("laborchestra.procedure")
@@ -36,16 +37,6 @@ def _plain(value: Any) -> Any:
         return value
     except (TypeError, ValueError):
         return json.loads(json.dumps(value, default=repr))
-
-
-def _wait_for_end_of_stdin() -> None:
-    """Returns when the server closes our stdin. Reads the file descriptor itself: a thread blocked in ``sys.stdin.read()`` holds the lock of
-    the stdin buffer for as long as it waits (on Windows an import such as numpy's that touches ``sys.stdin`` then hangs behind it)."""
-    try:
-        while os.read(0, 4096):
-            pass
-    except OSError:
-        pass
 
 
 async def _run(fn: Callable, params: dict, run_id: str) -> int:
@@ -88,7 +79,7 @@ async def _run(fn: Callable, params: dict, run_id: str) -> int:
 
     sending = asyncio.create_task(sender())
     if os.environ.get("LABORCHESTRA_WATCH_STDIN"):
-        threading.Thread(target=lambda: (_wait_for_end_of_stdin(), loop.call_soon_threadsafe(abort, "the server ended")), name="stdin-watch", daemon=True).start()
+        threading.Thread(target=lambda: (wait_for_end_of_stdin(), loop.call_soon_threadsafe(abort, "the server ended")), name="stdin-watch", daemon=True).start()
     final: dict
     code = EXIT_OK
     try:

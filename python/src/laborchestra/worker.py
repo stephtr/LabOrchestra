@@ -24,6 +24,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
+from ._stdin import wait_for_end_of_stdin
 from ._hub import Hub
 from ._improvements import find as find_improvements
 from ._load import load_file
@@ -357,11 +358,7 @@ class Worker:
 
     def _watch_stdin(self) -> None:
         """The server keeps our stdin open; end of input means: stop (also when the server dies)."""
-        try:
-            while os.read(0, 4096):
-                pass
-        except OSError:
-            pass
+        wait_for_end_of_stdin()
         self.loop.call_soon_threadsafe(self.stop.set)
 
     async def _watch_hub(self) -> None:

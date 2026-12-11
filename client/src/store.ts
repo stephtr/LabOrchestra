@@ -325,15 +325,17 @@ async function syncUntilItWorks(connection: HubConnection) {
 }
 
 async function sync(connection: HubConnection) {
-	const fetched = await connection.invoke<Record<string, DeviceInfo>>('get_devices');
-	let devices: Record<string, DeviceInfo> = {};
-	for (const [id, info] of Object.entries(fetched)) devices = take(devices, id, info);
-	for (const [id, known] of Object.entries(store.devices)) if (id in fetched) devices = take(devices, id, known); // events that came while we asked
-	const [info, views, recording] = await Promise.all([
+	const [fetched, info, views, recording] = await Promise.all([
+		connection.invoke<Record<string, DeviceInfo>>('get_devices'),
 		connection.invoke<ServerInfo>('get_info'),
 		connection.invoke<Record<string, string>>('get_views'),
 		connection.invoke<RecordingStatus>('get_recording'),
 	]);
+	// merged after the last await: an event that came while any of these were asked is in store.devices and must not be overwritten
+	// (it was, when the merge came before the other calls: after a server restart the page kept a device "starting" that was ready)
+	let devices: Record<string, DeviceInfo> = {};
+	for (const [id, info] of Object.entries(fetched)) devices = take(devices, id, info);
+	for (const [id, known] of Object.entries(store.devices)) if (id in fetched) devices = take(devices, id, known); // events that came while we asked
 	set({ connection: 'connected', devices, info, views, recording, epoch: store.epoch + 1 });
 	connection.invoke<UpdateNotice | null>('get_update').then((update) => set({ update }), () => undefined);
 	connection.invoke<RunInfo[]>('list_runs', 50).then((list) => set({ runs: Object.fromEntries(list.map((r) => [r.id, r])) }), () => undefined);

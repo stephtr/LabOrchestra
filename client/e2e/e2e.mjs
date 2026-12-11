@@ -43,6 +43,7 @@ const editor = path.join(dir, win ? 'editor.cmd' : 'editor.sh');
 fs.writeFileSync(editor, win ? `@echo %* > "${editorLog}"\r\n` : `#!/bin/sh\necho "$@" > "${editorLog}"\n`);
 fs.chmodSync(editor, 0o755);
 
+const servers = []; // every server this test started, for the logs of a failure
 function startServer() {
 	const process_ = spawn('dotnet', [dll, '--urls', url], {
 		env: {
@@ -66,6 +67,7 @@ function startServer() {
 	process_.stdout.on('data', add);
 	process_.stderr.on('data', add);
 	process_.log = () => log;
+	servers.push(process_);
 	return process_;
 }
 async function waitForServer() {
@@ -2101,7 +2103,7 @@ async def occupation(lab):
 } catch (e) {
 	console.error(e);
 	if (process.env.E2E_FAIL_SHOT && failurePage) await failurePage.screenshot({ path: process.env.E2E_FAIL_SHOT }).catch(() => {});
-	console.error('--- server log ---\n' + server.log());
+	servers.forEach((s, i) => console.error(`--- log of server ${i + 1} of ${servers.length} ---\n` + s.log()));
 } finally {
 	await browser?.close();
 	server.kill('SIGTERM');
