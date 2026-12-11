@@ -1,5 +1,5 @@
 import { CameraWidget } from './CameraWidget';
-import { Tile } from './compact';
+import { Tile } from './ui';
 import { Flyout, useFlyout } from './FloatingPanel';
 import { useStoreFields } from './store';
 import { Icon } from './ui';

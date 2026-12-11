@@ -1,0 +1,60 @@
+/* The live examples of the widget SDK (src/components/sdk/): the dashboard's own components with the dashboard's own colours (client/src/tokens.css).
+   Tailwind's page reset (preflight) would restyle the whole docs site, so a small reset applies only inside an example (.lo-demo) and to what the
+   components put on the page's body (menus, windows: .lo-ui). */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import '../../../client/src/tokens.css';
+@source '../../../client/src/ui.tsx';
+@source '../../../client/src/FloatingPanel.tsx';
+@source '../components/sdk';
+
+/* light-dark() in the tokens follows color-scheme; the docs switch it with data-theme (Starlight sets it too, but this stylesheet has to see it) */
+:root { color-scheme: dark; }
+:root[data-theme='light'] { color-scheme: light; }
+
+@layer base {
+	:where(.lo-demo, .lo-ui),
+	:where(.lo-demo, .lo-ui) *,
+	:where(.lo-demo, .lo-ui) ::before,
+	:where(.lo-demo, .lo-ui) ::after {
+		box-sizing: border-box;
+		margin: 0;
+		padding: 0;
+		border: 0 solid;
+	}
+	:where(.lo-demo, .lo-ui) {
+		font-family: var(--font-sans);
+		font-size: 1rem;
+		line-height: 1.5;
+		color: var(--color-ink);
+		-webkit-font-smoothing: antialiased;
+	}
+	:where(.lo-demo, .lo-ui) :where(h1, h2, h3, h4, h5, h6) {
+		font-size: inherit;
+		font-weight: inherit;
+		line-height: inherit;
+		color: inherit;
+	}
+	:where(.lo-demo, .lo-ui) :where(button, input, select, textarea) {
+		font: inherit;
+		color: inherit;
+		background: transparent;
+		border-radius: 0;
+		letter-spacing: inherit;
+	}
+	:where(.lo-demo, .lo-ui) :where(button, [role='button'], select):not(:disabled) {
+		cursor: pointer;
+	}
+	:where(.lo-demo, .lo-ui) :where(svg) {
+		display: block;
+		vertical-align: middle;
+	}
+	:where(.lo-demo, .lo-ui) :focus-visible {
+		outline: 2px solid var(--color-accent);
+		outline-offset: 1px;
+	}
+	:where(.lo-demo, .lo-ui) input[type='number'] {
+		appearance: textfield;
+	}
+}

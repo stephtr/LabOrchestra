@@ -1,6 +1,6 @@
 // Which documentation pages describe the code that changed?   node docs/gen/check-sources.mjs [base-ref]
 // Every page lists the code it describes in its front matter (`sources:`, paths or folders from the repository root). This prints the pages
-// whose sources differ from <base-ref> (default: origin/next, else HEAD~1) and from the working tree, so that they are checked together
+// whose sources differ from <base-ref> (default: origin/main, else HEAD~1) and from the working tree, so that they are checked together
 // with the code. It only reads; exit code 0. `--fail` makes it exit 1 when a page is touched but the page itself is not (for CI).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const docs = path.join(root, 'docs/src/content/docs');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
-const base = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? (() => { try { git('rev-parse', 'origin/next'); return 'origin/next'; } catch { return 'HEAD~1'; } })();
+const base = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? (() => { try { git('rev-parse', 'origin/main'); return 'origin/main'; } catch { return 'HEAD~1'; } })();
 const changed = new Set([...git('diff', '--name-only', `${base}...HEAD`), ...git('diff', '--name-only', 'HEAD'), ...git('ls-files', '--others', '--exclude-standard')]);
 
 const pages = [];

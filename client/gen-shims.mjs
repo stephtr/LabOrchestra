@@ -26,15 +26,19 @@ for (const [key, file] of [
 const sdk = fs.readFileSync('src/widget-sdk.tsx', 'utf8');
 fs.writeFileSync(`${out}/widget.js`, shim('@laborchestra/widget', [...sdk.matchAll(/^export (?:const|function|class) (\w+)/gm)].map((m) => m[1])));
 
-// the theme of the host (src/styles.css) goes into the compiler, so that widgets can use bg-brand and the like
-const theme = /@theme\s*\{([^}]*)\}/.exec(fs.readFileSync('src/styles.css', 'utf8'))?.[1] ?? '';
+// the theme of the host (src/tokens.css) goes into the compiler, so that widgets can use bg-brand and the like
+const tokens = fs.readFileSync('src/tokens.css', 'utf8');
+const theme = /@theme\s*\{([^}]*)\}/.exec(tokens)?.[1] ?? '';
+// and what dark: means (the theme chosen in the dashboard), or the host's dark: classes would follow the system in the server's stylesheet
+const variant = /@custom-variant dark \{[\s\S]*?\n\}\n/.exec(tokens)?.[0] ?? '';
+if (!variant) throw new Error('src/tokens.css has no @custom-variant dark');
 buildSync({
 	stdin: {
 		contents: `import { compile } from 'tailwindcss';
 import theme from 'tailwindcss/theme.css';
 import preflight from 'tailwindcss/preflight.css';
 import utilities from 'tailwindcss/utilities.css';
-globalThis.makeCompiler = () => compile(\`@layer theme, base, components, utilities;@layer theme{\${theme}}@layer base{\${preflight}}@layer utilities{\${utilities}}@theme{${theme.replace(/[`\\$]/g, '\\$&')}}\`);`,
+globalThis.makeCompiler = () => compile(\`@layer theme, base, components, utilities;@layer theme{\${theme}}@layer base{\${preflight}}@layer utilities{\${utilities}}@theme{${theme.replace(/[`\\$]/g, '\\$&')}}${variant.replace(/[`\\$]/g, '\\$&')}\`);`,
 		resolveDir: process.cwd(),
 	},
 	bundle: true,

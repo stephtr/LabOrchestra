@@ -1,10 +1,9 @@
 import { ReactNode, useState } from 'react';
-import { formatNumber, parseFrequency, unitFor } from './format';
+import { formatNumber, formatSI, parseFrequency, unitFor } from './format';
 import { widget, WidgetInstance } from './layout';
-import { formatSI } from './OscilloscopeWidget';
 import { ActionSchema, callAction, DeviceInfo } from './store';
-import { Field, Tile, useRun } from './compact';
-import { Button, FormRow, Input, Select } from './ui';
+import { useRun } from './compact';
+import { Button, Field, FormRow, Input, Select, Tile } from './ui';
 import type { WidgetProps } from './widgets';
 
 /**

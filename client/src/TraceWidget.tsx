@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
-import { formatNumber, unitFor } from './format';
+import { formatNumber, formatSI, unitFor } from './format';
 import { getPath } from './generic';
-import { formatSI } from './OscilloscopeWidget';
 import { ago, axisRange, logTicks, niceTicks, Point, RANGES, RangeName, drawSeries, summarize } from './trace';
 import { useStoreSelect } from './store';
 import type { WidgetProps } from './widgets';

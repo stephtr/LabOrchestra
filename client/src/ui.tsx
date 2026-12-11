@@ -83,7 +83,7 @@ function MenuList({ menu, state, testId }: { menu: MenuItem[]; state: ReturnType
 	const { open, setOpen, place, list } = state;
 	if (!open || !place) return null;
 	return createPortal(
-		<div ref={list} role="menu" data-testid={testId} style={{ position: 'fixed', right: place.right, top: place.top, bottom: place.bottom }} className="z-50 max-h-[70vh] min-w-48 overflow-auto rounded-lg border border-line bg-panel p-1 shadow-lg">
+		<div ref={list} role="menu" data-testid={testId} style={{ position: 'fixed', right: place.right, top: place.top, bottom: place.bottom }} className="lo-ui z-50 max-h-[70vh] min-w-48 overflow-auto rounded-lg border border-line bg-panel p-1 shadow-lg">
 			{menu.map((item) => (
 				<div key={item.key}>
 					{item.separatorBefore && <div className="my-1 border-t border-line" />}
@@ -403,5 +403,51 @@ export function Reveal({ show, children, className = '' }: { show: boolean; chil
 		>
 			<div ref={inner} className="flex w-max">{children}</div>
 		</div>
+	);
+}
+
+/** The small card every compact widget sits in: a label, the content in one row below. A problem outlines it and is its tooltip. */
+export function Tile({ label, testId, children, problem }: { label: string; testId: string; children: ReactNode; problem?: string | null }) {
+	return (
+		<div data-testid={testId} title={problem ?? undefined} className={`flex h-full flex-col justify-center gap-0.5 rounded-lg border bg-panel px-3 ${problem ? 'border-warn' : 'border-line'}`}>
+			<div className="flex items-center gap-1 text-xs leading-4 text-muted">
+				<span className="truncate">{label}</span>
+				{problem && <Icon name="warning" size={12} className="text-warn" />}
+			</div>
+			<div className="flex min-h-7 items-center">{children}</div>
+		</div>
+	);
+}
+
+/** A number the user can type: shows the device's value until the user starts editing, applies on Enter or when leaving the field. */
+export function Field({ value, format, parse, onCommit, testId, label, suffix, className = 'w-24 rounded-md' }: { value: number | null | undefined; format: (v: number) => string; parse: (text: string) => number; onCommit: (v: number) => void; testId: string; label: string; suffix?: string; className?: string }) {
+	const [draft, setDraft] = useState<string | null>(null);
+	const shown = draft ?? (typeof value === 'number' ? format(value) : '—');
+	const commit = () => {
+		if (draft === null) return;
+		const parsed = parse(draft);
+		setDraft(null);
+		if (Number.isFinite(parsed) && parsed !== value) onCommit(parsed);
+	};
+	return (
+		<span className={`inline-flex h-7 items-center border border-line bg-field px-2 focus-within:border-accent ${className}`}>
+			<input
+				data-testid={testId}
+				aria-label={label}
+				className="w-full min-w-0 bg-transparent text-right text-sm tabular-nums outline-none"
+				value={shown}
+				onChange={(e) => setDraft(e.target.value)}
+				onFocus={(e) => e.target.select()}
+				onBlur={commit}
+				onKeyDown={(e) => {
+					if (e.key === 'Enter') e.currentTarget.blur();
+					if (e.key === 'Escape') {
+						setDraft(null);
+						e.currentTarget.blur();
+					}
+				}}
+			/>
+			{suffix && <span className="flex-none pl-1 text-xs text-faint">{suffix}</span>}
+		</span>
 	);
 }

@@ -1,30 +1,17 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Flyout, type FlyoutHandle, useFlyout } from './FloatingPanel';
 import { TagsButton, tagsToSend, useDraftTags, withUnits } from './RecordingTags';
-import { formatNumber, parseFrequency } from './format';
+import { formatNumber, formatSI, parseFrequency } from './format';
 import { useRecordingTime } from './Header';
-import { formatSI } from './OscilloscopeWidget';
 import { RecordingFolderDialog } from './RecordingFolderDialog';
 import { timedPresets, usePresets } from './presets';
 import { api } from './api';
 import { callAction, invokeHub, useStoreFields } from './store';
-import { Button, Checkbox, Icon, IconButton, Input, SplitButton, StatusDot, type Tone } from './ui';
+import { Button, Checkbox, Field, Icon, IconButton, Input, SplitButton, StatusDot, Tile, type Tone } from './ui';
 import { profileState, type WidgetProps } from './widgets';
 
 /** The compact widgets: small, for the strip, bound to profiles (so any driver of the profile works) and to one channel each. */
 
-/** The small card every compact widget sits in: a label, the content in one row below. A problem outlines it and is its tooltip. */
-export function Tile({ label, testId, children, problem }: { label: string; testId: string; children: ReactNode; problem?: string | null }) {
-	return (
-		<div data-testid={testId} title={problem ?? undefined} className={`flex h-full flex-col justify-center gap-0.5 rounded-lg border bg-panel px-3 ${problem ? 'border-warn' : 'border-line'}`}>
-			<div className="flex items-center gap-1 text-xs leading-4 text-muted">
-				<span className="truncate">{label}</span>
-				{problem && <Icon name="warning" size={12} className="text-warn" />}
-			</div>
-			<div className="flex min-h-7 items-center">{children}</div>
-		</div>
-	);
-}
 
 /** Runs actions of a device and remembers the last failure (shown as a tooltip and a red outline). */
 export function useRun(device: string) {
@@ -40,38 +27,6 @@ export function useRun(device: string) {
 	return { run, error };
 }
 
-/** A number the user can type: shows the device's value until the user starts editing, applies on Enter or when leaving the field. */
-export function Field({ value, format, parse, onCommit, testId, label, suffix, className = 'w-24 rounded-md' }: { value: number | null | undefined; format: (v: number) => string; parse: (text: string) => number; onCommit: (v: number) => void; testId: string; label: string; suffix?: string; className?: string }) {
-	const [draft, setDraft] = useState<string | null>(null);
-	const shown = draft ?? (typeof value === 'number' ? format(value) : '—');
-	const commit = () => {
-		if (draft === null) return;
-		const parsed = parse(draft);
-		setDraft(null);
-		if (Number.isFinite(parsed) && parsed !== value) onCommit(parsed);
-	};
-	return (
-		<span className={`inline-flex h-7 items-center border border-line bg-field px-2 focus-within:border-accent ${className}`}>
-			<input
-				data-testid={testId}
-				aria-label={label}
-				className="w-full min-w-0 bg-transparent text-right text-sm tabular-nums outline-none"
-				value={shown}
-				onChange={(e) => setDraft(e.target.value)}
-				onFocus={(e) => e.target.select()}
-				onBlur={commit}
-				onKeyDown={(e) => {
-					if (e.key === 'Enter') e.currentTarget.blur();
-					if (e.key === 'Escape') {
-						setDraft(null);
-						e.currentTarget.blur();
-					}
-				}}
-			/>
-			{suffix && <span className="flex-none pl-1 text-xs text-faint">{suffix}</span>}
-		</span>
-	);
-}
 
 const channelOf = (props: WidgetProps) => (typeof props.props.channel === 'number' ? props.props.channel : 0);
 /** What a compact widget calls itself: a label of the instance if it has one (older views), else the name of the channel (the device's), else the device. */

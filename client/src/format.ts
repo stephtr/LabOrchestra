@@ -42,3 +42,12 @@ export function formatSizeMb(mb: number): string {
 	if (mb >= 1024 && Number.isInteger((mb / 1024) * 10)) return `${Number((mb / 1024).toFixed(1))} GB`;
 	return `${Number(mb.toFixed(2))} MB`;
 }
+
+/** 1.5e6 -> "1.5 MHz", 2e-4 -> "200 µs" */
+export function formatSI(value: number, unit: string): string {
+	if (value === 0 || !Number.isFinite(value)) return `${value} ${unit}`;
+	const prefixes = ['p', 'n', 'µ', 'm', '', 'k', 'M', 'G'];
+	const exponent = Math.max(-4, Math.min(3, Math.floor(Math.log10(Math.abs(value)) / 3)));
+	const scaled = value / 10 ** (exponent * 3);
+	return `${Number(scaled.toPrecision(4))} ${prefixes[exponent + 4]}${unit}`;
+}

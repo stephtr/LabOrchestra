@@ -13,9 +13,12 @@ export function getTheme(): Theme {
 	}
 }
 
-/** The colours are `light-dark(...)`, so the page's `color-scheme` decides: `light dark` follows the system, one of them forces it. */
+/** The colours are `light-dark(...)`, so the page's `color-scheme` decides: `light dark` follows the system, one of them forces it. `data-theme` is for
+ * Tailwind's `dark:` (tokens.css): without it, `dark:` follows the system. */
 export function applyTheme(theme: Theme = getTheme()) {
 	document.documentElement.style.colorScheme = theme === 'system' ? 'light dark' : theme;
+	if (theme === 'system') delete document.documentElement.dataset.theme;
+	else document.documentElement.dataset.theme = theme;
 	window.dispatchEvent(new Event(EVENT)); // what is drawn on a canvas must be painted again
 }
 

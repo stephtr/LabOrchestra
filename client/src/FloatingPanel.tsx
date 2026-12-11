@@ -95,7 +95,7 @@ export function FloatingPanel({ anchor, anchorEl, testId, label, width = 416, po
 				...(resizable && !fitContent ? { resize: 'both' as const, minWidth: 260, minHeight: 160 } : {}),
 				...(resizable ? { maxWidth: 'calc(100vw - 1rem)', maxHeight: 'calc(100vh - 1rem)' } : {}),
 			}}
-			className={`fixed flex max-w-[calc(100vw-1rem)] flex-col rounded-xl border border-line bg-panel shadow-[0_12px_40px_-4px_rgb(0_0_0/0.35),0_2px_8px_rgb(0_0_0/0.25)] ${resizable ? 'overflow-hidden' : ''}`}
+			className={`lo-ui fixed flex max-w-[calc(100vw-1rem)] flex-col rounded-xl border border-line bg-panel shadow-[0_12px_40px_-4px_rgb(0_0_0/0.35),0_2px_8px_rgb(0_0_0/0.25)] ${resizable ? 'overflow-hidden' : ''}`}
 		>
 			{children(startMove)}
 		</div>,

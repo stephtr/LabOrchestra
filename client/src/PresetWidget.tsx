@@ -1,4 +1,4 @@
-import { Tile } from './compact';
+import { Tile } from './ui';
 import { usePresets, useProcedures } from './presets';
 import { usePresetStart } from './PresetStart';
 import { runIsActive, useStoreFields } from './store';

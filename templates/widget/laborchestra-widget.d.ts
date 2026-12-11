@@ -97,7 +97,7 @@ declare module '@laborchestra/widget' {
 	// The dashboard's own controls: use them, so that a widget looks like the rest and follows the dashboard's updates.
 	type ButtonAttributes = import('react').ButtonHTMLAttributes<HTMLButtonElement>;
 	/** `variant`: "default" (most buttons), "primary" (the one main action), "ghost" (quiet, in a row of icons), "danger" (removes or stops something). 32 px high. */
-	export const Button: (props: ButtonAttributes & { variant?: 'default' | 'primary' | 'ghost' | 'danger' }) => ReactNode;
+	export const Button: (props: ButtonAttributes & { variant?: 'default' | 'primary' | 'ghost' | 'danger'; ref?: import('react').Ref<HTMLButtonElement> }) => ReactNode;
 	/** A text or number field: the attributes of an `<input>`. */
 	export const TextInput: (props: import('react').InputHTMLAttributes<HTMLInputElement>) => ReactNode;
 	/** A select: `<option>`s as children. */
@@ -113,7 +113,11 @@ declare module '@laborchestra/widget' {
 	export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'accent' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
 	/** A message in the colour of errors, e.g. `useAction`'s `error`. */
 	export const ErrorText: (props: { children: ReactNode; testId?: string }) => ReactNode;
+	/** The card of a small widget: a label, the content in one row below. A `problem` outlines it in amber and is its tooltip. The dashboard gives it the
+	 * height of the widget's size (S: 60 px, M: 128 px): give it no height, background or padding of its own. */
 	export const Tile: (props: { label: string; testId: string; children: ReactNode; problem?: string | null }) => ReactNode;
+	/** A number to type: shows `value` (through `format`) until the user starts typing, and calls `onCommit` with the parsed number on Enter or when
+	 * the field is left (Escape goes back). A value the user is typing is not overwritten by state updates. */
 	export const NumberField: (props: {
 		value: number | null | undefined;
 		format: (v: number) => string;
@@ -121,6 +125,10 @@ declare module '@laborchestra/widget' {
 		onCommit: (v: number) => void;
 		testId: string;
 		label: string;
+		/** a unit after the number */
+		suffix?: string;
+		/** sets the width (default `w-24 rounded-md`) */
+		className?: string;
 	}) => ReactNode;
 	export const formatSI: (value: number, unit: string) => string;
 	export const formatNumber: (value: number) => string;

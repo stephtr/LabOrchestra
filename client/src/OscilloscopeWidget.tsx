@@ -2,6 +2,7 @@ import { THEME_EVENT } from './theme';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DockContext, useOwnProp } from './dock';
+import { formatSI } from './format';
 import { StartStop } from './StartStop';
 import { callAction, DeviceInfo } from './store';
 import { Button, Icon, IconButton, Segmented, Select, StatusBadge } from './ui';
@@ -22,14 +23,6 @@ const CLIP_MEMORY_S = 30;
 const FFT_DB: [number, number] = [-90, 10];
 const RANGES = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 
-/** 1.5e6 -> "1.5 MHz", 2e-4 -> "200 µs" */
-export function formatSI(value: number, unit: string): string {
-	if (value === 0 || !Number.isFinite(value)) return `${value} ${unit}`;
-	const prefixes = ['p', 'n', 'µ', 'm', '', 'k', 'M', 'G'];
-	const exponent = Math.max(-4, Math.min(3, Math.floor(Math.log10(Math.abs(value)) / 3)));
-	const scaled = value / 10 ** (exponent * 3);
-	return `${Number(scaled.toPrecision(4))} ${prefixes[exponent + 4]}${unit}`;
-}
 
 /** Sets the text of an element that is updated at the frame rate: the text node is changed in place (and only when the text differs), where
  *  `textContent = ...` makes a new node every time, which the browser then has to collect (60 per second per readout). */

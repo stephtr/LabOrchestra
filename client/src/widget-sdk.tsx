@@ -4,12 +4,11 @@
  * (gen-shims.mjs reads the exported names from here: only `export const|function|class` at the start of a line.)
  */
 import { useEffect, useState } from 'react';
-import { Field as FieldImpl, Tile as TileImpl, useRun } from './compact';
+import { useRun } from './compact';
 import { useWidgetSetting as useWidgetSettingImpl } from './sdkControls';
-import { Button as ButtonImpl, Checkbox as CheckboxImpl, ErrorText as ErrorTextImpl, Input as InputImpl, Segmented as SegmentedImpl, Select as SelectImpl, Slider as SliderImpl, StatusDot as StatusDotImpl } from './ui';
+import { Button as ButtonImpl, Checkbox as CheckboxImpl, ErrorText as ErrorTextImpl, Field as FieldImpl, Input as InputImpl, Segmented as SegmentedImpl, Select as SelectImpl, Slider as SliderImpl, StatusDot as StatusDotImpl, Tile as TileImpl } from './ui';
 import { Flyout as FlyoutImpl, type FlyoutHandle, useFlyout as useFlyoutImpl } from './FloatingPanel';
-import { formatNumber as formatNumberImpl, parseFrequency as parseFrequencyImpl, unitFor as unitForImpl } from './format';
-import { formatSI as formatSIImpl } from './OscilloscopeWidget';
+import { formatNumber as formatNumberImpl, formatSI as formatSIImpl, parseFrequency as parseFrequencyImpl, unitFor as unitForImpl } from './format';
 import { StartStop as StartStopImpl } from './StartStop';
 import { callAction as callActionImpl, DeviceInfo, RecordingStatus, useDeviceInfo, useStoreSelect } from './store';
 import { StreamFrame, subscribeStream } from './stream';
