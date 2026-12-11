@@ -22,7 +22,7 @@ import websockets
 from websockets.exceptions import InvalidStatus, WebSocketException
 
 from . import _tls
-from .errors import AuthError, ConnectionLost, RemoteError
+from .errors import AuthError, RemoteError, ServerConnectionLost
 
 log = logging.getLogger("laborchestra.hub")
 _RS = b"\x1e"
@@ -214,7 +214,7 @@ class Hub:
             self._connected.clear()
             for future in self._pending.values():
                 if not future.done():
-                    future.set_exception(ConnectionLost("Connection lost"))
+                    future.set_exception(ServerConnectionLost("Connection to the server lost"))
             self._pending.clear()
             await asyncio.sleep(self._retry_delay)
 

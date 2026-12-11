@@ -10,6 +10,7 @@ from typing import Any
 from ._hub import Hub
 from ._local import resolve
 from ._patch import PatchError, apply_patch
+from ._versions import warn_if_outdated
 from .stream import AsyncStream, SyncStream
 from .errors import LabOrchestraError
 
@@ -111,12 +112,14 @@ class AsyncLab:
         try:
             await self._hub.wait_connected(timeout)
             await asyncio.wait_for(self._synced.wait(), timeout)
+            info = await self._hub.invoke("get_info")
         except asyncio.TimeoutError:
             await self._hub.close()
             raise LabOrchestraError(f"Could not connect to {self.url} within {timeout} s") from None
         except BaseException:
             await self._hub.close()
             raise
+        warn_if_outdated(info.get("version"))  # a notebook's pip install is not updated with the server
         return self
 
     async def _stream_hub(self) -> Hub:

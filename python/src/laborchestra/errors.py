@@ -9,8 +9,9 @@ class AuthError(LabOrchestraError):
     """The server rejected the token."""
 
 
-class ConnectionLost(LabOrchestraError):
-    """The connection was lost while a call was pending."""
+class ServerConnectionLost(LabOrchestraError):
+    """The connection to the LabOrchestra server was lost while a call was pending. (A lost instrument is
+    ``laborchestra.transport.ConnectionLost``.)"""
 
 
 class SchemaError(LabOrchestraError):

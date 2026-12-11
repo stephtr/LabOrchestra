@@ -44,7 +44,8 @@ from ._patch import diff
 from ._state import plain
 from . import __version__
 from .device import Device
-from .errors import ConnectionLost, RemoteError, SchemaError
+from ._versions import warn_if_outdated
+from .errors import RemoteError, SchemaError, ServerConnectionLost
 from .lab import DEFAULT_URL
 
 EXIT_OK, EXIT_ERROR, EXIT_CONFIG, EXIT_FORCED, EXIT_AUTH = 0, 1, 2, 3, 4
@@ -526,7 +527,8 @@ class Worker:
         snapshot = self._snapshot()
         self._check_profiles(snapshot)
         self._check_size(snapshot)
-        await self.hub.invoke("register", self.schema, snapshot)
+        server_version = await self.hub.invoke("register", self.schema, snapshot)  # an older server answers nothing
+        warn_if_outdated(server_version if isinstance(server_version, str) else None)  # a remote worker's package is not updated with the server
         reason = self.device.__dict__.get("_offline_reason")
         if reason is not None:
             await self.hub.invoke("set_offline", reason)  # a new connection starts as ready: say again that the instrument is away
@@ -585,7 +587,7 @@ class Worker:
                 await self._save_settings(state)
             except SchemaError as e:
                 log.error("Rejected state update: %s", e)
-            except (ConnectionLost, asyncio.TimeoutError):
+            except (ServerConnectionLost, asyncio.TimeoutError):
                 pass  # the full state is sent again after reconnecting
             except RemoteError as e:
                 log.warning("Server rejected the state update: %s", e)

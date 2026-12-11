@@ -12,13 +12,15 @@ public sealed class DeviceHub(DeviceRegistry registry, LogStore logs, SettingsSt
 {
 	private string DeviceId => Context.User!.FindFirst("device_id")!.Value;
 
+	/// <summary>Registers the worker's device. Returns the server's version, so that a worker with an older package can say so.</summary>
 	[HubMethodName("register")]
-	public void Register(object schema, object state)
+	public string Register(object schema, object state)
 	{
 		if (schema is not IDictionary<object, object> map || map.TryGetValue("id", out var id) is false || id as string != DeviceId)
 			throw new HubException(Errors.Json("ValueError", $"The schema must have the id '{DeviceId}'"));
 		registry.Registered(DeviceId, Context.ConnectionId, Plain.From(schema)!, (Dictionary<string, object?>)Plain.From(state)!);
 		log.LogInformation("Device {Device} registered", DeviceId);
+		return Install.VersionText;
 	}
 
 	/// <summary>The instrument cannot be reached: the status becomes "offline" with the reason (the driver tries again by itself).</summary>

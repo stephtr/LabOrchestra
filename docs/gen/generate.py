@@ -226,7 +226,7 @@ def python_page() -> str:
     w("## Errors\n")
     w("```python\nfrom laborchestra import RemoteError\n```\n")
     w("| Error | When |\n| --- | --- |")
-    for name in ["LabOrchestraError", "RemoteError", "AuthError", "ConnectionLost", "SchemaError"]:
+    for name in ["LabOrchestraError", "RemoteError", "AuthError", "ServerConnectionLost", "SchemaError"]:
         cls = getattr(laborchestra, name)
         w(f"| `{name}` | {cell(' '.join((clean(cls.__doc__) or '*(no description yet)*').split()))} |")
     w()

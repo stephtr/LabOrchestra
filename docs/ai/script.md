@@ -3,7 +3,7 @@ description: Control the lab from a Python script or notebook with the laborches
 ---
 # Scripts and notebooks
 
-`pip install laborchestra` (or without installing: `uv run --with laborchestra script.py`), then:
+`pip install laborchestra` (or without installing: `uv run --with laborchestra script.py`). If `connect()` warns that the package is older than the server, run the command it names. Then:
 
 ```python
 import time

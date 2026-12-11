@@ -887,5 +887,5 @@ from laborchestra import RemoteError
 | `LabOrchestraError` | Base class of the package's own errors (timeouts are `TimeoutError`, wrong arguments `ValueError` or `KeyError`). |
 | `RemoteError` | An error that happened on the other side of a call. `type` and `traceback` come from the remote exception, if the other side sent them. |
 | `AuthError` | The server rejected the token. |
-| `ConnectionLost` | The connection was lost while a call was pending. |
+| `ServerConnectionLost` | The connection to the LabOrchestra server was lost while a call was pending. (A lost instrument is `laborchestra.transport.ConnectionLost`.) |
 | `SchemaError` | A device does not follow the conventions (names, types). |
