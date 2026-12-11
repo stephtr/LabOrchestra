@@ -9,7 +9,6 @@ sources:
   - server/LabOrchestra.Server/Devices/Scaffolder.cs
 ---
 
-import AiHelp from '../../../components/AiHelp.astro';
 import { Steps, Aside } from '@astrojs/starlight/components';
 import Shot from '../../../components/Shot.astro';
 
@@ -69,11 +68,9 @@ class PressureWatch(Service):
 
 A service reads other devices through `self.lab["name"].state` and acts through their actions (`self.lab["turbo"].stop(0)`). Put what the person looking at the Devices page should see into `state`, for example a `status` that says "not configured: set the URL" instead of failing quietly.
 
-## Or let an AI write it
-
-A service is a small Python class, which LabOrchestra's guides describe for an assistant:
-
-<AiHelp topic="service" file="services/<name>.py" give="what it should watch or do, and what the other side (a website, Slack) expects" tries="restart the service and read its log and state" />
+<Aside>
+**Let an AI write it.** Tell Claude Code in the workspace folder what the service should watch or do, and what the other side (Slack, a website) expects. In a chat without your files, give it [the guide for services](/docs/ai/service.md). See [Working with an AI](/docs/guides/ai-workflow/).
+</Aside>
 
 ## Passwords and keys
 

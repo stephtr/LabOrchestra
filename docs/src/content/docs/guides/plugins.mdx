@@ -9,7 +9,6 @@ sources:
   - client/src/NewPluginDialog.tsx
 ---
 
-import AiHelp from '../../../components/AiHelp.astro';
 import { Steps, Aside } from '@astrojs/starlight/components';
 
 Python devices run in their own process, and a call costs about 0.1 ms. That is fine for nearly everything. For an instrument that streams hundreds of megabytes per second, such as an oscilloscope, the driver runs **inside the server** as a C# plugin. It looks like any other device from the outside: options, state, actions, logs, restart after errors.
@@ -48,8 +47,6 @@ public class Camera : Device<CameraOptions, CameraState>
 - **An oscilloscope or a camera:** derive from `OscilloscopeBase<TOptions>` (`LabOrchestra.Sdk.Oscilloscopes`) or `CameraBase<TOptions>` (`LabOrchestra.Sdk.Imaging`) instead of `Device`. They bring the FFT, the display and image streams, recording, processing and the controls of the built-in widgets; your driver only opens the hardware and delivers samples or frames.
 - **Creating the project** works only on the lab PC itself and needs the passphrase of the server: an MCP token is refused.
 
-The guide for AI assistants (`get_docs` topic `plugin`) has a complete example.
-
 ## Build and load
 
 <Steps>
@@ -66,11 +63,9 @@ More folders can be watched with the setting `plugin_dirs` (separated by `;`, re
 A plugin runs inside the server. If it crashes the process, the server stops. Native libraries stay loaded until the server ends, so a driver with a vendor DLL may need a restart instead of a reload. Reloading waits while a recording is running.
 </Aside>
 
-## Or let an AI write it
-
-A C# driver follows the same rules as a Python one, and the guide for assistants has a complete example:
-
-<AiHelp topic="plugin" file="plugin_src/<Name>/" give="the instrument's manual or the vendor's .NET library" tries="see the device start, read its log and call its actions" check="dotnet build" />
+<Aside>
+**Let an AI write it.** Claude Code in the workspace folder knows the plugin SDK, builds the project and sees the server load it. In a chat without your files, give it [the guide for C# plugins](/docs/ai/plugin.md) and build what it writes in the project that **New C# plugin…** made. See [Working with an AI](/docs/guides/ai-workflow/).
+</Aside>
 
 ## Debugging
 

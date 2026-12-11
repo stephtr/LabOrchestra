@@ -11,7 +11,6 @@ sources:
   - server/LabOrchestra.Server/Supervision/Stubs.cs
 ---
 
-import AiHelp from '../../../components/AiHelp.astro';
 import { Steps, Aside } from '@astrojs/starlight/components';
 import Shot from '../../../components/Shot.astro';
 
@@ -97,11 +96,9 @@ Code that several widgets share goes into `widgets/_shared/` (a name that starts
 
 A widget can also be a folder, `widgets/big_pressure/index.tsx`, with more files in it.
 
-## Or let an AI write it
-
-An assistant that knows the widget SDK writes a widget in a few minutes:
-
-<AiHelp topic="widget" file="widgets/<name>.tsx" give="what the widget should show and which device it is for" tries="see whether the widget was built (and in a browser it can open, how it looks)" />
+<Aside>
+**Let an AI write it.** Tell Claude Code in the workspace folder what the widget should show and for which device: it knows the widget SDK and sees whether the widget was built. In a chat without your files, give it [the guide for widgets](/docs/ai/widget.md). See [Working with an AI](/docs/guides/ai-workflow/).
+</Aside>
 
 ## Types of your devices
 
