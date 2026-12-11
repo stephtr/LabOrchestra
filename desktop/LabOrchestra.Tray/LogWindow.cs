@@ -70,6 +70,8 @@ public sealed class LogWindow : Window
 	private bool? _oneRow;
 	private DateTime _chosenAt;
 	private DateTime? _since;
+	/// <summary>Whether the files have older entries than the list holds (it holds at most 3000, and what fits in 3 MB).</summary>
+	private bool _older;
 
 	public LogWindow(string logsDir, Func<string> serverOutput, LogKind first = LogKind.Server)
 	{
@@ -225,7 +227,7 @@ public sealed class LogWindow : Window
 		if (signature != _signature)
 		{
 			_signature = signature;
-			_all = LogReader.Read(Kind, _logsDir, output);
+			_all = LogReader.Read(Kind, _logsDir, output, out _older);
 		}
 		var time = Times[Math.Max(0, _time.SelectedIndex)];
 		_since = time.From switch { From.LastStart => LogReader.LastStart(Kind, _all, _logsDir), From.Now => _chosenAt, _ => null };
@@ -381,8 +383,17 @@ public sealed class LogWindow : Window
 		var selected = _list.SelectedItems?.Count ?? 0;
 		var count = _shown.Count == _all.Count ? $"{_all.Count:N0} entries" : $"{_shown.Count:N0} of {_all.Count:N0} entries";
 		if (_since is { } since) count += $" since {since.ToString(since.Date == DateTime.Today ? "HH:mm:ss" : "MMM d HH:mm", CultureInfo.InvariantCulture)}";
+		// the list stops somewhere: say so, and from when it goes, or a search that finds nothing looks like "it never happened"
+		if (_older)
+			count += _all.FirstOrDefault(l => l.Time != default) is { } first
+				? $" · newest only, back to {first.Time.ToString(first.Time.Date == DateTime.Today ? "HH:mm:ss" : "MMM d HH:mm", CultureInfo.InvariantCulture)}"
+				: " · newest only";
 		_count.Text = selected > 0 ? $"{count} · {selected:N0} selected" : count;
+		ToolTip.SetTip(_count, _older ? "The window shows the newest 3,000 entries (at most 3 MB of the files); older ones are in the log files (Open Folder)" : null);
 	}
+
+	/// <summary>For the window test: the text of the footer.</summary>
+	internal string FooterText => _count.Text ?? "";
 
 	private void ScrollToEnd()
 	{

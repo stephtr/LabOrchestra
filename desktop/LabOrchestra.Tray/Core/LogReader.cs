@@ -42,29 +42,37 @@ public static class LogReader
 	};
 
 	/// <summary>The newest entries of a kind of log, oldest first. A missing file is an empty log.</summary>
-	public static List<LogLine> Read(LogKind kind, string logsDir, string serverOutput = "")
+	public static List<LogLine> Read(LogKind kind, string logsDir, string serverOutput = "") => Read(kind, logsDir, serverOutput, out _);
+
+	/// <param name="older">Whether there is more in the files than was read (older entries), so that the window can say it shows only the newest.</param>
+	public static List<LogLine> Read(LogKind kind, string logsDir, string serverOutput, out bool older)
 	{
+		older = false;
 		switch (kind)
 		{
 			case LogKind.Output:
 				return ParseOutput(serverOutput.Split('\n'));
 			case LogKind.Tray:
-				return ReadPlain(Path.Combine(logsDir, "tray.log.1"), Path.Combine(logsDir, "tray.log"));
+				return ReadPlain(out older, Path.Combine(logsDir, "tray.log.1"), Path.Combine(logsDir, "tray.log"));
 			case LogKind.Updates:
-				return ReadPlain(Path.Combine(logsDir, "update.log"));
+				return ReadPlain(out older, Path.Combine(logsDir, "update.log"));
 			default:
 				if (!Directory.Exists(logsDir)) return [];
 				// from today back, day by day, until there are enough entries; never past a file that was read only in part, so the list has no gap
 				var days = Directory.GetFiles(logsDir, "*.jsonl").OrderBy(f => f, StringComparer.Ordinal).ToList();
 				var all = new List<LogLine>();
 				var budget = ServerBytes;
-				for (var i = days.Count - 1; i >= 0 && all.Count < MostLines && budget > 0; i--)
+				var i = days.Count - 1;
+				var partly = false;
+				for (; i >= 0 && all.Count < MostLines && budget > 0; i--)
 				{
 					var lines = TailLines(days[i], budget, out var read, out var cut);
 					all.InsertRange(0, ParseServer(lines));
 					budget -= read;
-					if (cut) break;
+					if (cut) { partly = true; break; }
 				}
+				// days left unread (when the loop ended by itself, i is the next one) that have something in them
+				older = partly || all.Count > MostLines || days.Take(Math.Max(0, i + 1)).Any(f => { try { return new FileInfo(f).Length > 0; } catch (IOException) { return false; } });
 				return all.TakeLast(MostLines).ToList();
 		}
 	}
@@ -155,11 +163,17 @@ public static class LogReader
 		return entries;
 	}
 
-	private static List<LogLine> ReadPlain(params string[] files)
+	private static List<LogLine> ReadPlain(out bool older, params string[] files)
 	{
 		var source = Path.GetFileNameWithoutExtension(files[^1]);
 		var all = new List<LogLine>();
-		foreach (var file in files) all.AddRange(ParsePlain(TailLines(file), source));
+		older = false;
+		foreach (var file in files)
+		{
+			all.AddRange(ParsePlain(TailLines(file, TailBytes, out _, out var cut), source));
+			older |= cut;
+		}
+		older |= all.Count > MostLines;
 		return all.TakeLast(MostLines).ToList();
 	}
 

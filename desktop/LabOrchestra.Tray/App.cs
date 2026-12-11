@@ -242,8 +242,15 @@ public sealed class App : Application
 				await Task.Delay(2500);
 				Expect(window.ShownText, "Added while scrolled up");
 				if (window.IsAtEnd) throw new InvalidOperationException("The log window jumped to the end although it was scrolled up");
+				// more than the window holds: the footer says it shows the newest, and from when
+				if (window.FooterText.Contains("newest only")) throw new InvalidOperationException($"The footer says 'newest only' for a log that fits: {window.FooterText}");
+				File.AppendAllLines(big, Enumerable.Range(0, 300).Select(i => Entry(52, "INFO", "pressure", $"More {i}")));
+				await Task.Delay(2500);
+				if (!window.FooterText.Contains("newest only, back to")) throw new InvalidOperationException($"The footer does not say that older entries are left out: {window.FooterText}");
 				File.WriteAllLines(Path.Combine(logs, "2026-12-11.jsonl"), small);
 				window.Use(LogKind.Server, 0, "");
+				await Task.Delay(300);
+				if (window.FooterText.Contains("newest only")) throw new InvalidOperationException($"The footer still says 'newest only' after the log shrank: {window.FooterText}");
 			});
 		}
 		finally { try { Directory.Delete(logs, true); } catch (IOException) { } }
