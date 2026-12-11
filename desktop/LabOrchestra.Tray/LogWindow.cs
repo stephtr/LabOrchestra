@@ -191,6 +191,12 @@ public sealed class LogWindow : Window
 	/// <summary>For the window test: what is shown now, as text.</summary>
 	internal string ShownText => string.Join("\n", _shown.Select(LogReader.Format));
 
+	/// <summary>For the window test: whether the list shows its last entry (it follows the log while it does).</summary>
+	internal bool IsAtEnd => _list.Scroll is ScrollViewer scroll && scroll.Offset.Y + scroll.Viewport.Height >= scroll.Extent.Height - 6;
+
+	/// <summary>For the window test: scrolls to the top.</summary>
+	internal void ScrollToTop() => ((ScrollViewer)_list.Scroll!).Offset = default;
+
 	/// <summary>For the window test: how long it takes to scroll through the list in steps of a page, laid out every time (milliseconds).</summary>
 	internal async Task<long> ScrollThroughAsync()
 	{

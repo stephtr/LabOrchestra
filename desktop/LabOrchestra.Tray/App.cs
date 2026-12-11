@@ -187,6 +187,19 @@ public sealed class App : Application
 				var took = await window.ScrollThroughAsync();
 				Console.WriteLine($"scrolling through 2900 entries: {took} ms");
 				if (took > 3000) throw new InvalidOperationException($"Scrolling through the log took {took} ms: it must not lag");
+				// at the end it follows the log (the timer reads every second); scrolled up it stays where it is
+				var big = Path.Combine(logs, "2026-12-11.jsonl");
+				if (!window.IsAtEnd) throw new InvalidOperationException("The log window is not at its end after it was filled");
+				File.AppendAllLines(big, Enumerable.Range(0, 5).Select(i => Entry(50, "ERROR", "pressure", $"Added while watching {i}", "Traceback (most recent call last):\n  File \"x.py\", line 1\nError: example")));
+				await Task.Delay(2500);
+				Expect(window.ShownText, "Added while watching 4");
+				if (!window.IsAtEnd) throw new InvalidOperationException("The log window did not stay at its end when lines were added");
+				window.ScrollToTop();
+				await Task.Delay(300);
+				File.AppendAllLines(big, [Entry(51, "ERROR", "pressure", "Added while scrolled up")]);
+				await Task.Delay(2500);
+				Expect(window.ShownText, "Added while scrolled up");
+				if (window.IsAtEnd) throw new InvalidOperationException("The log window jumped to the end although it was scrolled up");
 				File.WriteAllLines(Path.Combine(logs, "2026-12-11.jsonl"), small);
 				window.Use(LogKind.Server, 1, "");
 			});
