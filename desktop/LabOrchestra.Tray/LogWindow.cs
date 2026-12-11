@@ -40,10 +40,12 @@ public sealed class LogWindow : Window
 	private const double TimeFontSize = 12;
 	/// <summary>Wide enough for the longest time shown (<c>Dec 31 23:59</c>, an entry of another day) and a gap; checked by the window test.</summary>
 	private const double TimeColumn = 108;
+	/// <summary>The icon and the name of a level (the longest: Critical).</summary>
+	private const double LevelColumn = 82;
 
 	private readonly string _logsDir;
 	private readonly Func<string> _serverOutput;
-	private readonly ComboBox _kind = new() { Width = 180 };
+	private readonly ComboBox _kind = new() { Width = 206 };
 	private readonly ComboBox _level = new() { Width = 170 };
 	private readonly ComboBox _time = new() { Width = 150 };
 	private readonly TextBox _search = new() { PlaceholderText = "Search", MinWidth = 140, Classes = { "clearButton" } };
@@ -80,6 +82,8 @@ public sealed class LogWindow : Window
 
 		foreach (var kind in Enum.GetValues<LogKind>()) _kind.Items.Add(LogReader.Title(kind));
 		foreach (var (label, _) in Levels) _level.Items.Add(label);
+		_level.ItemTemplate = new FuncDataTemplate<string>((label, _) => label is null ? new Border() : LevelChoice(label), supportsRecycling: false);
+		_kind.ItemTemplate = new FuncDataTemplate<string>((label, _) => label is null ? new Border() : KindChoice(label), supportsRecycling: false);
 		foreach (var (label, _, _) in Times) _time.Items.Add(label);
 		_kind.SelectedIndex = (int)first;
 		_level.SelectedIndex = DefaultLevel;
@@ -222,23 +226,81 @@ public sealed class LogWindow : Window
 
 	private IBrush Brush(string key) => this.TryFindResource(key, ActualThemeVariant, out var found) && found is IBrush brush ? brush : Brushes.Gray;
 
+	// outline icons on a 16 x 16 grid, drawn with a round 1.5 stroke (the dashboard's icons are outlines too)
+	private const string InfoIcon = "M8,1.75 A6.25,6.25 0 1 1 7.99,1.75 Z M8,7.25 L8,11.25 M8,4.75 L8,4.8";
+	private const string WarningIcon = "M8,1.9 L14.4,13.4 L1.6,13.4 Z M8,6.2 L8,9.2 M8,11.2 L8,11.25";
+	private const string ErrorIcon = "M8,1.75 A6.25,6.25 0 1 1 7.99,1.75 Z M5.7,5.7 L10.3,10.3 M10.3,5.7 L5.7,10.3";
+	private const string CriticalIcon = "M5.4,1.6 L10.6,1.6 L14.4,5.4 L14.4,10.6 L10.6,14.4 L5.4,14.4 L1.6,10.6 L1.6,5.4 Z M8,4.6 L8,8.8 M8,11.1 L8,11.15";
+	private const string DebugIcon = "M8,4.75 A3.25,3.25 0 1 1 7.99,4.75 Z";
+
+	private static string KindIcon(LogKind kind) => kind switch
+	{
+		LogKind.Server => "M2.25,2.5 L13.75,2.5 L13.75,7 L2.25,7 Z M2.25,9 L13.75,9 L13.75,13.5 L2.25,13.5 Z M4.75,4.75 L4.8,4.75 M4.75,11.25 L4.8,11.25", // a rack
+		LogKind.Tray => "M2,3 L14,3 L14,13 L2,13 Z M2,6 L14,6", // a window
+		LogKind.Updates => "M8,2.5 L8,10 M4.8,7 L8,10.2 L11.2,7 M3,13.5 L13,13.5", // a download
+		_ => "M2,3 L14,3 L14,13 L2,13 Z M4.5,6.5 L6.75,8.5 L4.5,10.5 M8.5,10.5 L11.5,10.5", // a terminal
+	};
+
+	private static Control Glyph(string data, IBrush stroke, double size = 14) => new Viewbox
+	{
+		Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center,
+		Child = new Canvas
+		{
+			Width = 16, Height = 16,
+			Children = { new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(data), Stroke = stroke, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round } },
+		},
+	};
+
+	private static (string Tone, string Label, string Icon) Look(LogSeverity level) => level switch
+	{
+		LogSeverity.Debug => ("LoMuted", "Debug", DebugIcon), LogSeverity.Warning => ("LoWarn", "Warning", WarningIcon), LogSeverity.Error => ("LoBad", "Error", ErrorIcon),
+		LogSeverity.Critical => ("LoBad", "Critical", CriticalIcon), _ => ("LoAccent", "Info", InfoIcon),
+	};
+
+	/// <summary>A colour of the theme, faint: the background of a warning or an error.</summary>
+	private IBrush Tint(string key, double opacity) => Brush(key) is ISolidColorBrush solid ? new SolidColorBrush(solid.Color, opacity) : Brushes.Transparent;
+
+	/// <summary>A choice of the level list: a stripe per level (info, warning, error), filled for those it shows, then its name.</summary>
+	private Control LevelChoice(string label)
+	{
+		var minimum = Levels.FirstOrDefault(l => l.Label == label).Level;
+		var stripes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+		foreach (var (level, tone) in new[] { (LogSeverity.Info, "LoAccent"), (LogSeverity.Warning, "LoWarn"), (LogSeverity.Error, "LoBad") })
+			stripes.Children.Add(new Border { Width = 4, Height = 14, CornerRadius = new CornerRadius(2), Background = level >= minimum ? Brush(tone) : Tint("LoMuted", 0.25) });
+		return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { stripes, new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } } };
+	}
+
+	/// <summary>A choice of the log list: its icon and its name.</summary>
+	private Control KindChoice(string label)
+	{
+		var kind = Enum.GetValues<LogKind>().FirstOrDefault(k => LogReader.Title(k) == label);
+		return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Glyph(KindIcon(kind), Brush("LoMuted")), new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } } };
+	}
+
 	/// <summary>The time of an entry as short as it can be: the time of day for today, with the date before it for other days, nothing when it has none.</summary>
 	private static string When(LogLine line) =>
 		line.Time == default ? "" : line.Time.ToString(line.Time.Date == DateTime.Today ? "HH:mm:ss" : "MMM d HH:mm", CultureInfo.InvariantCulture);
 
-	/// <summary>One entry in columns: time, level, source, message; a traceback under it, across the last three.</summary>
+	/// <summary>One entry in columns: time, level, source, message; a traceback under it, across the last three. A warning or an error has a stripe
+	/// in its colour along its left edge and a faint background of it, so that it stands out while scrolling.</summary>
 	private Control Entry(LogLine line)
 	{
-		var (tone, label) = line.Level switch
-		{
-			LogSeverity.Debug => ("LoMuted", "Debug"), LogSeverity.Warning => ("LoWarn", "Warning"), LogSeverity.Error => ("LoBad", "Error"),
-			LogSeverity.Critical => ("LoBad", "Critical"), _ => ("LoAccent", "Info"),
-		};
+		var (tone, label, icon) = Look(line.Level);
 		var serious = line.Level >= LogSeverity.Error;
-		var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{TimeColumn},62,112,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
-		void Cell(Control cell, int column, int row0 = 0, int span = 1) { Grid.SetColumn(cell, column); Grid.SetRow(cell, row0); Grid.SetColumnSpan(cell, span); row.Children.Add(cell); }
+		var marked = line.Level >= LogSeverity.Warning;
+		var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"11,{TimeColumn},{LevelColumn},112,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+		void Cell(Control cell, int column, int row0 = 0, int span = 1) { Grid.SetColumn(cell, column + 1); Grid.SetRow(cell, row0); Grid.SetColumnSpan(cell, span); row.Children.Add(cell); }
+		if (marked)
+		{
+			var stripe = new Border { Width = 3, CornerRadius = new CornerRadius(1.5), Background = Brush(tone), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 1) };
+			Grid.SetRowSpan(stripe, 2);
+			row.Children.Add(stripe);
+		}
 		Cell(new TextBlock { Text = When(line), FontFamily = Mono, FontSize = TimeFontSize, LineHeight = 18, Foreground = Brush("LoMuted") }, 0);
-		Cell(new TextBlock { Text = label, FontSize = 11.5, LineHeight = 18, FontWeight = FontWeight.SemiBold, Foreground = Brush(tone) }, 1);
+		var level = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Top, Height = 18 };
+		level.Children.Add(Glyph(icon, Brush(tone), 13));
+		level.Children.Add(new TextBlock { Text = label, FontSize = 11.5, LineHeight = 18, FontWeight = FontWeight.SemiBold, Foreground = Brush(tone), VerticalAlignment = VerticalAlignment.Center });
+		Cell(level, 1);
 		var source = new TextBlock { Text = line.Source, FontSize = 12, LineHeight = 18, Foreground = Brush("LoMuted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0) };
 		if (line.Source.Length > 14) ToolTip.SetTip(source, line.Source);
 		Cell(source, 2);
@@ -246,10 +308,13 @@ public sealed class LogWindow : Window
 		if (line.Detail is { } detail)
 		{
 			var lines = new TextBlock { Text = detail, FontFamily = Mono, FontSize = 11.5, LineHeight = 17, TextWrapping = TextWrapping.Wrap, Foreground = Brush("LoMuted") };
-			var block = new Border { Child = lines, BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 2, 0, 2), Margin = new Thickness(0, 4, 0, 2), BorderBrush = Brush(serious ? "LoBad" : "LoCardLine") };
+			var block = new Border { Child = lines, BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 2, 0, 2), Margin = new Thickness(0, 4, 0, 2), BorderBrush = Brush("LoCardLine") }; // the stripe of the entry says how serious it is
 			Cell(block, 1, 1, 3);
 		}
-		return row;
+		// the tint covers the whole item (its padding too), in the item's own shape
+		return marked
+			? new Border { Child = row, Background = Tint(tone, serious ? 0.09 : 0.08), CornerRadius = new CornerRadius(5), Margin = new Thickness(-8, -3), Padding = new Thickness(8, 3) }
+			: row;
 	}
 
 	/// <summary>What Copy and Ctrl/Cmd+C take: the selected entries, or all that are shown when none is selected.</summary>
