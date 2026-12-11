@@ -41,13 +41,16 @@ internal sealed class GenTlException(int code, string message) : IOException(mes
 /// </summary>
 internal sealed unsafe class GenTlProducer
 {
-	private const int Success = 0, Timeout = -1011, NoData = -1008, ResourceInUse = -1004;
+	private const int Success = 0, Timeout = -1011, NoData = -1008, ResourceInUse = -1004, AccessDenied = -1005;
 	private readonly IntPtr _library;
 	private readonly IntPtr _tl;
 	private readonly string _path;
 	private readonly Lock _lock = new();
 	private readonly Dictionary<string, IntPtr> _interfaces = [];
 	private int _users;
+	/// <summary>Cameras of this producer that are open. While one is, the device lists are not updated: a producer may rebuild its list under an open handle,
+	/// after which the handle cannot be closed and the camera stays taken until the process ends (seen as -1005 at every later open).</summary>
+	private int _openCameras;
 
 	// A producer allows one GCInitLib and one TLOpen per process ("multiple open attempt" otherwise), and GCCloseLib ends it for everybody in the process. So every
 	// .cti is opened once and shared by the option list and all devices that use it, and kept open. Its interfaces are opened once too
@@ -176,7 +179,7 @@ internal sealed unsafe class GenTlProducer
 		}
 	}
 
-	private void Check(int code)
+	private void Check(int code, string? hint = null)
 	{
 		if (code == Success) return;
 		var message = $"error {code}";
@@ -188,7 +191,7 @@ internal sealed unsafe class GenTlProducer
 			if (_gcGetLastError(&last, buffer, &size) == Success && Text(buffer, size, 512) is { Length: > 0 } text) message = $"{text} (error {code})";
 		}
 		catch { }
-		throw new GenTlException(code, $"The GenTL producer reported: {message}");
+		throw new GenTlException(code, $"{hint}The GenTL producer reported: {message}");
 	}
 
 	private delegate int NameAt(uint index, byte* buffer, nuint* size);
@@ -209,7 +212,8 @@ internal sealed unsafe class GenTlProducer
 		{
 			var found = new List<(string, string)>();
 			byte changed;
-			Check(_tlUpdateInterfaceList(_tl, &changed, 1000));
+			var update = Volatile.Read(ref _openCameras) == 0;
+			if (update) Check(_tlUpdateInterfaceList(_tl, &changed, 1000));
 			uint interfaces;
 			Check(_tlGetNumInterfaces(_tl, &interfaces));
 			for (uint i = 0; i < interfaces; i++)
@@ -218,7 +222,7 @@ internal sealed unsafe class GenTlProducer
 				IntPtr hInterface;
 				try { hInterface = Interface(interfaceId); }
 				catch (GenTlException) { continue; }
-				if (_ifUpdateDeviceList(hInterface, &changed, 1000) != Success) continue;
+				if (update && _ifUpdateDeviceList(hInterface, &changed, 1000) != Success) continue;
 				uint devices;
 				if (_ifGetNumDevices(hInterface, &devices) != Success) continue;
 				for (uint d = 0; d < devices; d++) found.Add((interfaceId, Name((idx, b, s) => _ifGetDeviceId(hInterface, idx, b, s), d)));
@@ -241,11 +245,36 @@ internal sealed unsafe class GenTlProducer
 			_id = deviceId;
 			IntPtr hDevice, hPort;
 			var hInterface = producer.Interface(interfaceId);
-			fixed (byte* id = Encoding.UTF8.GetBytes(deviceId + "\0")) producer.Check(producer._ifOpenDevice(hInterface, id, 3 /* control access */, &hDevice));
+			int opened;
+			fixed (byte* id = Encoding.UTF8.GetBytes(deviceId + "\0")) opened = producer._ifOpenDevice(hInterface, id, 3 /* control access */, &hDevice);
+			if (opened is AccessDenied or ResourceInUse)
+				producer.Check(opened, "The camera is in use by another process: the vendor's viewer (SpinView, Baumer Camera Explorer), a second device of this server on the same camera, " +
+					"or an earlier LabOrchestra.Server that has not ended (Task Manager). End it, or unplug the camera and plug it in again; the device connects again by itself. ");
+			producer.Check(opened);
 			_device = hDevice;
-			producer.Check(producer._devGetPort(hDevice, &hPort));
-			_port = hPort;
-			Xml = ReadXml();
+			Interlocked.Increment(ref producer._openCameras);
+			try
+			{
+				producer.Check(producer._devGetPort(hDevice, &hPort));
+				_port = hPort;
+				Xml = ReadXml();
+			}
+			catch
+			{
+				// a camera left open refuses every later open: close it again
+				Close();
+				throw;
+			}
+		}
+
+		private bool _closed;
+
+		private void Close()
+		{
+			if (_closed) return;
+			_closed = true;
+			Interlocked.Decrement(ref _p._openCameras);
+			_p.Check(_p._devClose(_device), "Closing the camera failed, so it may stay taken until the server is restarted. ");
 		}
 
 		public string Xml { get; }
@@ -306,10 +335,7 @@ internal sealed unsafe class GenTlProducer
 			return new Stream(_p, hStream, payloadSize, bufferCount);
 		}
 
-		public void Dispose()
-		{
-			_p._devClose(_device);
-		}
+		public void Dispose() => Close();
 	}
 
 	private sealed class Stream : IGenTlStream

@@ -196,7 +196,7 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 	private void Close()
 	{
 		try { _source?.Dispose(); }
-		catch (Exception e) { Log.LogDebug(e, "Closing the camera failed"); }
+		catch (Exception e) { Log.LogWarning("{Message}", e.Message); } // a camera that does not close stays taken: the next open says "in use"
 		_source = null;
 		_map = null;
 		CloseProducer();
