@@ -11,7 +11,7 @@ def test_the_drivers_in_the_example_workspace_are_the_ones_of_drivers():
     for copy in (WORKSPACE / "devices").glob("*.py"):
         original = ROOT / "drivers" / copy.name
         if original.exists():
-            assert copy.read_text() == original.read_text(), f"{copy.name} differs from drivers/{copy.name}: copy it again"
+            assert copy.read_text(encoding="utf-8") == original.read_text(encoding="utf-8"), f"{copy.name} differs from drivers/{copy.name}: copy it again"
 
 
 def test_the_example_view_shows_devices_of_the_example_workspace_and_only_those():

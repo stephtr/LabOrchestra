@@ -97,7 +97,8 @@ def test_the_server_asks_a_python_device_for_its_choices_in_its_own_environment(
         "    option_choices = {'serial': 'find_units'}\n"
         "    @staticmethod\n"
         "    def find_units():\n"
-        "        return [('83812345', 'KDC101 · 83812345')]\n"
+        "        return [('83812345', 'KDC101 · 83812345')]\n",
+        encoding="utf-8",  # (Windows would write its own codepage, and Python reads source as UTF-8)
     )
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url)

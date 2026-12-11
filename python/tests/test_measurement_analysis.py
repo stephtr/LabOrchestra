@@ -35,7 +35,11 @@ def test_a_tagged_measurement_is_analysed_from_its_spectrum(tmp_path):
             for name, tags in (("background", {"measurement": "background", "expected_peak_khz": 100}), ("gs 100 kHz", {"measurement": "ground_state", "expected_peak_khz": 100})):
                 with lab.recording(name, tags):
                     time.sleep(1.0)
-            runs = wait_for(lambda: [r for r in lab.list_runs() if r["procedure"] == "ground_state_analysis" and r["status"] not in ("preparing", "starting", "running")] or None, 120, "the analysis")
+            try:
+                wait_for(lambda: [r for r in lab.list_runs() if r["procedure"] == "ground_state_analysis" and r["status"] not in ("preparing", "starting", "running")] or None, 120, "the analysis")
+            except AssertionError as e:  # say what the server did (a timeout alone does not tell a run that never started from one that never ended)
+                tail = (workspace / f"server-{url.rsplit(':', 1)[1]}.log").read_text(errors="replace")[-4000:]
+                raise AssertionError(f"{e}; runs: {lab.list_runs()}; server log: {tail}") from None
             time.sleep(1)
             runs = [r for r in lab.list_runs() if r["procedure"] == "ground_state_analysis"]
             assert len(runs) == 1, "the background recording starts nothing"

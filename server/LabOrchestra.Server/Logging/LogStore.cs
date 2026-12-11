@@ -37,9 +37,21 @@ public sealed class LogStore
 		try
 		{
 			var files = new DirectoryInfo(_dir).GetFiles("*.jsonl");
-			return (files.Sum(f => f.Length), files.Length);
+			return (files.Sum(SizeOf), files.Length);
 		}
 		catch (IOException) { return (0, 0); }
+	}
+
+	/// <summary>The size of a log file. A file that is open for appending (today's) can report an old size to a directory listing on Windows (NTFS updates the entry lazily), so it is asked of a handle.</summary>
+	private static long SizeOf(FileInfo file)
+	{
+		try
+		{
+			using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+			return stream.Length;
+		}
+		catch (IOException) { return file.Length; }
+		catch (UnauthorizedAccessException) { return file.Length; }
 	}
 
 	public static int Rank(string? level) => Math.Max(0, Array.IndexOf(Levels, (level ?? "").ToUpperInvariant()));

@@ -36,7 +36,7 @@ class Probe(Device):
 
     @action
     def boom(self):
-        raise ValueError("boom in the editor")
+        raise RuntimeError("boom in the editor")
 
     def run(self):
         while self.running:
