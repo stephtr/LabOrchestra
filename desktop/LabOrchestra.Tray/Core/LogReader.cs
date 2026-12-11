@@ -23,6 +23,8 @@ public static class LogReader
 {
 	/// <summary>How much of the end of a file is read: enough for the last few thousand entries, little enough to read again every second.</summary>
 	public const long TailBytes = 1_000_000;
+	/// <summary>How much of the server's day files is read in all, from today back.</summary>
+	public const long ServerBytes = 3_000_000;
 	public const int MostLines = 3000;
 
 	public static string Title(LogKind kind) => kind switch
@@ -52,9 +54,17 @@ public static class LogReader
 				return ReadPlain(Path.Combine(logsDir, "update.log"));
 			default:
 				if (!Directory.Exists(logsDir)) return [];
-				var days = Directory.GetFiles(logsDir, "*.jsonl").OrderBy(f => f, StringComparer.Ordinal).TakeLast(3).ToList();
+				// from today back, day by day, until there are enough entries; never past a file that was read only in part, so the list has no gap
+				var days = Directory.GetFiles(logsDir, "*.jsonl").OrderBy(f => f, StringComparer.Ordinal).ToList();
 				var all = new List<LogLine>();
-				for (var i = days.Count - 1; i >= 0 && all.Count < MostLines; i--) all.InsertRange(0, ParseServer(TailLines(days[i])));
+				var budget = ServerBytes;
+				for (var i = days.Count - 1; i >= 0 && all.Count < MostLines && budget > 0; i--)
+				{
+					var lines = TailLines(days[i], budget, out var read, out var cut);
+					all.InsertRange(0, ParseServer(lines));
+					budget -= read;
+					if (cut) break;
+				}
 				return all.TakeLast(MostLines).ToList();
 		}
 	}
@@ -77,12 +87,20 @@ public static class LogReader
 	}
 
 	/// <summary>The lines of the end of a file, read while somebody else writes to it. A start in the middle of a line is dropped.</summary>
-	public static List<string> TailLines(string path)
+	public static List<string> TailLines(string path) => TailLines(path, TailBytes, out _, out _);
+
+	/// <param name="read">How many bytes were read.</param>
+	/// <param name="cut">Whether the file has more before what was read.</param>
+	public static List<string> TailLines(string path, long most, out long read, out bool cut)
 	{
+		read = 0;
+		cut = false;
 		try
 		{
 			using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-			var start = Math.Max(0, stream.Length - TailBytes);
+			var start = Math.Max(0, stream.Length - most);
+			read = stream.Length - start;
+			cut = start > 0;
 			stream.Seek(start, SeekOrigin.Begin);
 			using var reader = new StreamReader(stream, Encoding.UTF8);
 			if (start > 0) reader.ReadLine();

@@ -147,6 +147,9 @@ public sealed class App : Application
 				Entry(4, "ERROR", "elliptec", "The bus did not answer", "Traceback (most recent call last):\n  File \"elliptec.py\", line 12, in move\nTimeoutError: no reply"),
 				"{\"time\": \"2026-12-11T09:05:0", // a line the server is still writing
 			]);
+			// older days, the oldest more than three files back: read as long as there are not enough entries yet
+			File.WriteAllLines(Path.Combine(logs, "2026-12-01.jsonl"), [Entry(0, "INFO", "server", "From an older day").Replace("2026-12-11", "2026-12-01")]);
+			foreach (var day in new[] { "2026-12-08", "2026-12-09", "2026-12-10" }) File.WriteAllText(Path.Combine(logs, day + ".jsonl"), "");
 			File.WriteAllLines(Path.Combine(logs, "tray.log"), ["2026-12-11 10:00:00.100 INFO  Tray app started", "2026-12-11 10:00:01.200 ERROR An action of the menu failed: boom", "   at Somewhere()"]);
 			var window = new LogWindow(logs, () => "info: Program[0]\n      Starting\nfail: LabOrchestra.Startup[0]\n      The port is in use\nUnhandled exception. System.IO.IOException: x\n   at Foo()");
 			void Expect(string said, string part, bool present = true)
@@ -174,6 +177,7 @@ public sealed class App : Application
 				Expect(said, "The gauge answers slowly");
 				Expect(said, "TimeoutError: no reply"); // the traceback goes with its entry
 				Expect(window.Use(LogKind.Server, 0, ""), "Read both gauges");
+				Expect(window.Use(LogKind.Server, 0, ""), "From an older day");
 				var errors = window.Use(LogKind.Server, 2, "");
 				Expect(errors, "The bus did not answer");
 				Expect(errors, "The gauge answers slowly", present: false);
