@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LabOrchestra.Tray.Core;
 
 namespace LabOrchestra.Tray;
@@ -84,9 +85,7 @@ public sealed class LogWindow : Window
 		foreach (var (label, _) in Levels) _level.Items.Add(label);
 		_level.ItemTemplate = new FuncDataTemplate<string>((label, _) => label is null ? new Border() : LevelChoice(label), supportsRecycling: false);
 		_kind.ItemTemplate = new FuncDataTemplate<string>((label, _) => label is null ? new Border() : KindChoice(label), supportsRecycling: false);
-		FitWidth(_kind, Enum.GetValues<LogKind>().Select(k => KindChoice(LogReader.Title(k))));
-		FitWidth(_level, Levels.Select(l => LevelChoice(l.Label)));
-		FitWidth(_time, Times.Select(t => new TextBlock { Text = t.Label }));
+		FitLists();
 		foreach (var (label, _, _) in Times) _time.Items.Add(label);
 		_kind.SelectedIndex = (int)first;
 		_level.SelectedIndex = DefaultLevel;
@@ -176,6 +175,10 @@ public sealed class LogWindow : Window
 		ActualThemeVariantChanged += (_, _) => Draw(follow: false, rebuild: true);
 		Opened += (_, _) =>
 		{
+			// again in the window's own font, which a list has only once it is in the window (measured before, the widest choice came out a little short)
+			FitLists();
+			_oneRow = null;
+			ArrangeBar(_bar.Bounds.Width);
 			if (_list.Scroll is ScrollViewer scroll) scroll.ScrollChanged += (_, _) => _latest.IsVisible = _items.Count > 0 && !IsAtEnd;
 			Refresh(follow: true);
 			_timer.Start();
@@ -272,13 +275,30 @@ public sealed class LogWindow : Window
 	}
 
 	/// <summary>The width a list takes besides its choice: its padding, the arrow and the border.</summary>
-	private const double ListChrome = 60;
+	private const double ListChrome = 48;
 
-	/// <summary>Makes a list as wide as its widest choice: none is cut off, and none leaves a gap.</summary>
+	private void FitLists()
+	{
+		FitWidth(_kind, Enum.GetValues<LogKind>().Select(k => KindChoice(LogReader.Title(k))));
+		FitWidth(_level, Levels.Select(l => LevelChoice(l.Label)));
+		FitWidth(_time, Times.Select(t => (Control)new TextBlock { Text = t.Label }));
+	}
+
+	/// <summary>Makes a list as wide as its widest choice, measured in the list's font: none is cut off, and none leaves a gap.</summary>
 	private static void FitWidth(ComboBox box, IEnumerable<Control> choices)
 	{
 		var widest = 0.0;
-		foreach (var choice in choices) { choice.Measure(Size.Infinity); widest = Math.Max(widest, choice.DesiredSize.Width); }
+		foreach (var choice in choices)
+		{
+			foreach (var text in choice is TextBlock single ? [single] : choice is Panel panel ? panel.Children.OfType<TextBlock>() : [])
+			{
+				text.FontFamily = box.FontFamily;
+				text.FontSize = box.FontSize;
+				text.FontWeight = box.FontWeight;
+			}
+			choice.Measure(Size.Infinity);
+			widest = Math.Max(widest, choice.DesiredSize.Width);
+		}
 		box.Width = Math.Ceiling(widest + ListChrome);
 	}
 
@@ -435,6 +455,33 @@ public sealed class LogWindow : Window
 		foreach (var c in controls)
 			if (At(c).Right > _bar.Bounds.Width + 0.5 || c.Bounds.Width < 40) found.Add($"{Name(c)} does not fit ({c.Bounds.Width:0} px wide, ends at {At(c).Right:0} of {_bar.Bounds.Width:0})");
 		return found;
+	}
+
+	/// <summary>For the window test: the choices of the lists that are cut off when chosen (none). Chooses each in turn and puts the choice back.</summary>
+	internal async Task<List<string>> ChoicesCutAsync()
+	{
+		var cut = new List<string>();
+		foreach (var box in new[] { _kind, _level, _time })
+		{
+			var kept = box.SelectedIndex;
+			for (var i = 0; i < box.ItemCount; i++)
+			{
+				box.SelectedIndex = i;
+				await Task.Delay(60);
+				foreach (var text in box.GetVisualDescendants().OfType<TextBlock>().Where(t => !string.IsNullOrEmpty(t.Text)))
+				{
+					var probe = new TextBlock { Text = text.Text, FontFamily = text.FontFamily, FontSize = text.FontSize, FontWeight = text.FontWeight };
+					probe.Measure(Size.Infinity);
+					// the right end of the whole text, against the room the list gives its choice
+					var presenter = text.FindAncestorOfType<Avalonia.Controls.Presenters.ContentPresenter>();
+					if (presenter is not null && text.TranslatePoint(new Point(probe.DesiredSize.Width, 0), presenter) is { } end && end.X > presenter.Bounds.Width + 0.5)
+						cut.Add($"'{text.Text}' needs {end.X:0.#} px, the list gives {presenter.Bounds.Width:0.#}");
+				}
+			}
+			box.SelectedIndex = kept;
+		}
+		await Task.Delay(60);
+		return cut;
 	}
 
 	/// <summary>For the window test: the times that do not fit their column with a gap of 8 px after them (none), measured in the font the window uses.</summary>

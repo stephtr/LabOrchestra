@@ -158,6 +158,7 @@ public sealed class App : Application
 			}
 			await CheckWindowAsync(window, picture, window.Close, async () =>
 			{
+				if (await window.ChoicesCutAsync() is { Count: > 0 } cut) throw new InvalidOperationException($"The log window cuts choices off: {string.Join("; ", cut)}");
 				if (LogWindow.TimesTooWide() is { Count: > 0 } tooWide) throw new InvalidOperationException($"The log window cuts times off: {string.Join("; ", tooWide)}");
 				var said = window.Use(LogKind.Server, 0, "");
 				// no control of the toolbar overlaps another or leaves the window, whatever its width (one row when wide, two when narrow)
@@ -170,7 +171,7 @@ public sealed class App : Application
 				}
 				window.Width = 1000;
 				await Task.Delay(300);
-				window.Use(LogKind.Server, 2, "nothing like this");
+				window.Use(LogKind.Server, 1, "nothing like this"); // the longest level choice, in the picture
 				await Task.Delay(300);
 				SavePicture(window, Path.ChangeExtension(picture, null) + "-empty.png");
 				said = window.Use(LogKind.Server, 0, "");
