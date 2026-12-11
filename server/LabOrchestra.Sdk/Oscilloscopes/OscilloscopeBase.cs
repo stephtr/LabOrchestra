@@ -435,17 +435,24 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	[Action]
 	public void ResetFftStorage() => ResetStore();
 
-	/// <summary>The averaged spectrum of a channel in dB between two frequencies: [frequencies, values].</summary>
+	/// <summary>The averaged spectrum of a channel in dB between two frequencies (Hz; 0 for both: all of it), as an array of two rows: frequencies and values
+	/// (float32; a Python script gets a numpy array, <c>frequencies, values = scope.get_fft(0, 0, 0)</c>).</summary>
 	[Action]
-	public float[][] GetFft(int channel, double fMin, double fMax)
+	public NdArray GetFft(int channel, double fMin, double fMax)
 	{
 		CheckChannel(channel);
-		if (_dt == 0) return [[], []];
+		if (_dt == 0) return NdArray.Of<float>([], 2, 0);
 		var (frequencies, values) = Spectrum(channel);
 		var df = 1 / (_n * _dt);
 		var from = fMin <= 0 ? 0 : Math.Clamp((int)Math.Ceiling(fMin / df), 0, values.Length - 1);
 		var to = fMax <= 0 ? values.Length - 1 : Math.Clamp((int)Math.Floor(fMax / df), from, values.Length - 1);
-		return [frequencies[from..(to + 1)], values[from..(to + 1)]];
+		var count = to + 1 - from;
+		if (2L * count * sizeof(float) > NdArray.MaxBytes)
+			throw new ArgumentException($"{count} frequencies are {NdArray.Megabytes(2L * count * sizeof(float))}, more than one call can return ({NdArray.Megabytes(NdArray.MaxBytes)}): ask for a narrower range (f_min, f_max)");
+		var rows = new float[2 * count];
+		frequencies.AsSpan(from, count).CopyTo(rows);
+		values.AsSpan(from, count).CopyTo(rows.AsSpan(count));
+		return NdArray.Of<float>(rows, 2, count);
 	}
 
 	/// <summary>Checks the FFT against a plain DFT of random data; returns the largest relative deviation.</summary>

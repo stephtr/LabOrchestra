@@ -568,7 +568,10 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 			var h = height <= 0 ? frame.Height - y : height;
 			if (x + w > frame.Width || y + h > frame.Height)
 				throw new ArgumentException($"The part {x}, {y}, {w} x {h} does not fit into the frame of {frame.Width} x {frame.Height} pixels");
-			var data = new byte[(long)w * h * sizeof(ushort)];
+			var bytes = (long)w * h * sizeof(ushort);
+			if (bytes > NdArray.MaxBytes)
+				throw new ArgumentException($"{w} x {h} pixels are {NdArray.Megabytes(bytes)}, more than one call can return ({NdArray.Megabytes(NdArray.MaxBytes)}): ask for a part (x, y, width, height), or record and read the frames from the recording");
+			var data = new byte[bytes];
 			unsafe
 			{
 				for (var row = 0; row < h; row++)

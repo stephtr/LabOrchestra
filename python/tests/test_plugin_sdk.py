@@ -217,7 +217,7 @@ def test_an_oscilloscope_of_its_own_builds_against_the_sdk_alone_and_shares_the_
             assert lab.scope.status == "ready", lab.scope.error
             wait_for(lambda: lab.scope.state["running"], 20, "the scope to acquire")
             assert lab.scope.state["fft_engine"] == ("managed" if os.environ.get("LABORCHESTRA_MANAGED_FFT") else "pffft")
-            wait_for(lambda: lab.scope.get_fft(0, 40e3, 60e3)[0], 15, "a spectrum")
+            wait_for(lambda: lab.scope.get_fft(0, 40e3, 60e3)[0].size, 15, "a spectrum")
             f, psd = lab.scope.get_fft(0, 40e3, 60e3)
             assert abs(f[int(np.argmax(psd))] - 50e3) <= 500
     finally:

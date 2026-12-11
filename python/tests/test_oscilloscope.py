@@ -155,9 +155,10 @@ def test_the_fft_agrees_with_a_plain_dft_and_get_fft_returns_the_spectrum(lab):
     assert lab.osc.state["fft_engine"] == ("managed" if os.environ.get("LABORCHESTRA_MANAGED_FFT") else "pffft")  # CI must build the native library
     assert lab.osc.fft_self_test() < 1e-3
     lab.osc.set_fft_bin_count(8192)
-    wait_for(lambda: lab.osc.get_fft(0, 90e3, 110e3)[0], 10, "a spectrum")
+    wait_for(lambda: lab.osc.get_fft(0, 90e3, 110e3)[0].size, 10, "a spectrum")
     time.sleep(0.8)
     f, psd = lab.osc.get_fft(0, 90e3, 110e3)
+    assert f.dtype == psd.dtype == np.float32
     assert abs(f[int(np.argmax(psd))] - 100e3) <= 500 and 80e3 < f[0] and f[-1] < 120e3
 
 

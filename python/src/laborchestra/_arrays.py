@@ -3,11 +3,14 @@
 On the wire an array is ``{"ndarray": {"dtype": "<u2", "shape": [480, 640], "data": <bytes>}}`` (``dtype`` as numpy writes it: byte order,
 kind, size; the data row by row). A Python device may return a numpy array from an action (the worker writes it so), a C# device returns an
 ``NdArray``; a script gets a numpy array back, anywhere inside the result. Other clients (the dashboard, MCP) see the dictionary.
+An array has at most ``MAX_BYTES`` of data (16 MB): a message carries at most 16 MiB, and a larger one would hold up everything else.
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+MAX_BYTES = 16_000_000  # as NdArray.MaxBytes of the C# SDK
 
 
 def encode(value: Any) -> Any:
@@ -23,6 +26,8 @@ def encode(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         if value.dtype.kind not in "biuf":
             raise TypeError(f"An array of {value.dtype} cannot be returned: only numbers (bool, int, uint, float)")
+        if value.nbytes > MAX_BYTES:
+            raise ValueError(f"An array of {value.nbytes / 1e6:.1f} MB is larger than a result can be ({MAX_BYTES / 1e6:.0f} MB): return a part")
         return {"ndarray": {"dtype": value.dtype.str, "shape": list(value.shape), "data": np.ascontiguousarray(value).tobytes()}}
     if isinstance(value, np.generic):  # np.int64(3), np.float32(0.5): a plain number
         return value.item()

@@ -259,7 +259,7 @@ public sealed class Spectrometer : Device<Options, State>
 }
 ```
 
-A widget reads it with `const frame = useStream(device, 'spectrum', {})` (`frame?.data` is a `Float32Array`). Scripts do not subscribe to streams: give them an action that returns the newest data (`get_spectrum()` above; the oscilloscope's `get_fft`, the camera's `get_image`). Return arrays of numbers as `NdArray` (`NdArray.Of<float>(values)`, `NdArray.Of<ushort>(pixels, height, width)` for a shape; also as a value of a returned `Dictionary<string, object?>`): the bytes go as they are, and a Python script gets a numpy array of that shape. A `double[]` or a list is sent number by number.
+A widget reads it with `const frame = useStream(device, 'spectrum', {})` (`frame?.data` is a `Float32Array`). Scripts do not subscribe to streams: give them an action that returns the newest data (`get_spectrum()` above; the oscilloscope's `get_fft`, the camera's `get_image`). Return arrays of numbers as `NdArray` (`NdArray.Of<float>(values)`, `NdArray.Of<ushort>(pixels, height, width)` for a shape; also as a value of a returned `Dictionary<string, object?>`): the bytes go as they are, and a Python script gets a numpy array of that shape. An array holds at most `NdArray.MaxBytes` (16 MB; a message carries 16 MiB): refuse a larger part with an `ArgumentException` that gives its size and says what to ask for instead. A `double[]` or a list is sent number by number.
 
 ## Check your work
 

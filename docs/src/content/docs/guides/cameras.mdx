@@ -121,7 +121,7 @@ spot = cam.get_image(300, 200, 64, 64)   # numpy uint16, shape (64, 64)
 print(spot.max())
 ```
 
-It is the newest frame when you ask: for a picture now and then (an alignment, a check), not for every frame. For every frame, record and read the recording.
+It is the newest frame when you ask: for a picture now and then (an alignment, a check), not for every frame. For every frame, record and read the recording. One call returns at most 16 MB (a frame of 4096 × 2048 pixels; a larger one is refused with its size): ask for a part.
 
 ## Your own camera driver
 

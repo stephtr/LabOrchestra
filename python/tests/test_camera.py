@@ -306,6 +306,20 @@ def test_a_window_that_does_not_fit_is_refused_with_the_numbers(cam_server):
         assert lab.huge.state["processing"]["mode"] == "none"
 
 
+def test_a_frame_too_large_for_one_call_is_refused_and_a_part_is_not(cam_server):
+    # a message carries at most 16 MiB: the whole 32 MB frame is refused with the numbers instead of ending the connection
+    with laborchestra.connect(cam_server[0], PASSPHRASE) as lab:
+        lab.huge.wait_ready(30)
+        lab.huge.start()
+        try:
+            wait_for(lambda: lab.huge.state["frames_acquired"] > 0, 20, "a frame")
+            with pytest.raises(laborchestra.RemoteError, match="4096 x 4096 pixels are 33.6 MB.*ask for a part"):
+                lab.huge.get_image()
+            assert lab.huge.get_image(0, 0, 4096, 1024).shape == (1024, 4096)
+        finally:
+            lab.huge.stop()
+
+
 def test_the_camera_fits_its_profile(lab):
     assert any(p["name"] == "camera" for p in lab.cam.schema["profiles"])
     problems = [e for e in lab.cam.logs() if e["level"] == "ERROR"]
