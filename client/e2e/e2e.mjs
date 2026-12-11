@@ -1671,7 +1671,7 @@ async def occupation(lab):
 	await page.getByTestId('copy-ai-crashing').click();
 	await page.waitForFunction(() => document.querySelector('[data-testid="copy-ai-crashing"]')?.textContent?.includes('Copied'));
 	const forAi = await page.evaluate(() => navigator.clipboard.readText());
-	assert.match(forAi, /^The service crashing is (error|failed|starting|restarting)/);
+	assert.match(forAi, /^The service crashing (is (error|failed|starting|restarting)| failed and is starting again)/);
 	assert.match(forAi, /- file: services\/crashing\.py/);
 	assert.match(forAi, /RuntimeError: cannot start/);
 	assert.match(forAi, /`laborchestra check services\/crashing\.py`/);
