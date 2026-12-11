@@ -67,12 +67,12 @@ def standard_text(expression: str, copyright: str, what: str) -> str:
     missing = [p for p in parts if not (TEXTS / f"{p}.txt").exists()]
     if missing:
         raise SystemExit(f"{what}: no text for the license {', '.join(missing)} (add it to packaging/license-texts/)")
-    body = "\n\n".join((TEXTS / f"{p}.txt").read_text() for p in parts)
+    body = "\n\n".join((TEXTS / f"{p}.txt").read_text(encoding="utf-8") for p in parts)
     return (f"{copyright.strip()}\n\n" if copyright.strip() else "") + body
 
 
 def files_text(files: list[Path]) -> str:
-    return "\n\n".join(f.read_text(errors="replace").strip() for f in files)
+    return "\n\n".join(f.read_text(encoding="utf-8", errors="replace").strip() for f in files)
 
 
 # --- npm -------------------------------------------------------------------------------------------------------------------------------------
@@ -132,7 +132,7 @@ def shipped_packages(rid: str | None) -> dict[str, str]:
         assets = project / "obj" / "project.assets.json"
         if not assets.exists():
             raise SystemExit(f"{assets} is missing: restore or build {project.name} first")
-        data = json.loads(assets.read_text())
+        data = json.loads(assets.read_text(encoding="utf-8"))
         targets = data["targets"]
         key = next((k for k in targets if rid and k.endswith("/" + rid)), next(iter(targets)))
         for library, info in targets[key].items():
@@ -185,7 +185,7 @@ def nuget_entries(rid: str | None) -> list[Entry]:
 
 def runtime_entries(release: Path, rid: str) -> list[Entry]:
     config = release / "LabOrchestra.Server.runtimeconfig.json"
-    frameworks = json.loads(config.read_text())["runtimeOptions"].get("includedFrameworks", [])
+    frameworks = json.loads(config.read_text(encoding="utf-8"))["runtimeOptions"].get("includedFrameworks", [])
     if not frameworks:
         raise SystemExit(f"{config} names no included frameworks: is the server published self-contained?")
     dotnet = Path(shutil.which("dotnet") or "dotnet").resolve().parent
@@ -261,7 +261,7 @@ def collect(rid: str | None, release: Path | None = None, tools: dict[str, str] 
 def write(release: Path, rid: str, tools: dict[str, str]) -> Path:
     """Called by package.py once the release folder has everything."""
     target = release / "licenses" / "THIRD-PARTY-NOTICES.txt"
-    target.write_text(collect(rid, release, tools))
+    target.write_text(collect(rid, release, tools), encoding="utf-8")
     return target
 
 
@@ -272,7 +272,7 @@ def main() -> None:
     parser.add_argument("--rid")
     args = parser.parse_args()
     release = Path(args.release) if args.release else None
-    Path(args.out).write_text(collect(args.rid, release))
+    Path(args.out).write_text(collect(args.rid, release), encoding="utf-8")
 
 
 if __name__ == "__main__":
