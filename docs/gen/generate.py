@@ -78,70 +78,158 @@ def member_doc(cls, name: str, fallback=None) -> str:
     return doc
 
 
-def members(cls, prefix: str, fallback=None, skip: tuple[str, ...] = ()) -> str:
+def member_entry(cls, name: str, prefix: str, fallback=None, level: int = 4) -> str:
+    """One member of a class as a heading with its signature and description."""
+    raw = cls.__dict__[name]
+    if isinstance(raw, property):
+        head = f"`{prefix}{name}`"
+        doc = clean(raw.fget.__doc__) or (clean(fallback.__dict__[name].fget.__doc__) if fallback and isinstance(fallback.__dict__.get(name), property) else "")
+    else:
+        fn = raw.__func__ if isinstance(raw, (staticmethod, classmethod)) else raw
+        head = f"`{prefix}{name}()`"
+        awaited = "await " if inspect.iscoroutinefunction(fn) else ""  # the reader must know what to await
+        doc = f"```python\n{awaited}{prefix}{signature(name, fn)}\n```\n\n" + (member_doc(cls, name, fallback) or "*(no description yet)*")
+    return f"{'#' * level} {head}\n\n{doc or '*(no description yet)*'}\n"
+
+
+def public_members(cls, skip: tuple[str, ...] = ()) -> list[str]:
+    return [n for n, raw in cls.__dict__.items() if not n.startswith("_") and n not in skip
+            and (isinstance(raw, property) or callable(raw) or isinstance(raw, (staticmethod, classmethod)))]
+
+
+def grouped(cls, prefix: str, groups: list[tuple[str, str, list[str]]], fallback=None, skip: tuple[str, ...] = ()) -> str:
+    """The members of a class in groups of a heading, a line of what they are for, and the members. Every public member must be in one group,
+    so that a new method is not left off the page."""
+    have = public_members(cls, skip)
+    named = [n for _, _, names in groups for n in names]
+    missing = [n for n in have if n not in named]
+    unknown = [n for n in named if n not in have]
+    if missing or unknown:
+        raise SystemExit(f"{cls.__name__}: members in no group of the Python page: {missing}; named but not there: {unknown} (docs/gen/generate.py)")
     out = []
-    for name, raw in cls.__dict__.items():
-        if name.startswith("_") or name in skip:
-            continue
-        if isinstance(raw, property):
-            head = f"`{prefix}{name}`"
-            target = raw.fget
-            doc = clean(target.__doc__) or (clean(fallback.__dict__[name].fget.__doc__) if fallback and isinstance(fallback.__dict__.get(name), property) else "")
-        elif callable(raw) or isinstance(raw, (staticmethod, classmethod)):
-            fn = raw.__func__ if isinstance(raw, (staticmethod, classmethod)) else raw
-            head = f"`{prefix}{name}()`"
-            awaited = "await " if inspect.iscoroutinefunction(fn) else ""  # the reader must know what to await
-            doc = f"```python\n{awaited}{prefix}{signature(name, fn)}\n```\n\n" + (member_doc(cls, name, fallback) or "*(no description yet)*")
-        else:
-            continue
-        out.append(f"### {head}\n\n{doc or '*(no description yet)*'}\n")
+    for title, intro, names in groups:
+        out.append(f"### {title}\n\n{intro}\n")
+        out.extend(member_entry(cls, n, prefix, fallback) for n in names)
     return "\n".join(out)
+
+
+DEVICE_GROUPS = [
+    ("Start, run, stop", "The three methods a driver overrides. Only `connect` is usually needed; `run` is the loop that reads the instrument.",
+     ["connect", "run", "close"]),
+    ("While it runs", "What a device has at hand inside its methods.", ["running", "sleep", "lab"]),
+    ("A lost instrument", "The device is shown as offline, its values stay, actions are refused with the reason, and it reconnects by itself.",
+     ["offline", "online", "is_offline"]),
+]
+
+LAB_GROUPS = [
+    ("Finding devices", "`lab.<id>` and `lab[\"<id>\"]` give one device; `lab.devices` lists them.", ["devices"]),
+    ("Logs, events and history", "What happened, also outside recordings: the server keeps it.", ["logs", "events", "history", "add_note", "notes"]),
+    ("Live streams", "Decimated data of an oscilloscope or a camera, as the dashboard gets it.", ["stream"]),
+    ("Making recordings", "Start and stop recordings; `with lab.recording(...)` is the short form. To read one afterwards, see [Recordings](#recordings).",
+     ["recording", "start_recording", "stop_recording", "abort_recording", "snapshot", "get_recording", "list_recordings"]),
+    ("Procedures and presets", "Start the procedures of the workspace and follow their runs.",
+     ["list_procedures", "start_procedure", "wait_for_run", "get_run", "list_runs", "pause_run", "resume_run", "abort_run",
+      "list_presets", "run_preset", "save_preset", "delete_preset"]),
+    ("Setting up devices", "What the Devices page does: the files and drivers there are, and the entries of `devices.json`.",
+     ["list_device_files", "describe_device_file", "list_drivers", "describe_driver", "list_choices",
+      "add_device", "update_device", "remove_device", "get_device_config", "restart_device"]),
+    ("Python environments", "The environments the server builds for Python devices and procedures.",
+     ["list_environments", "cleanup_environments", "list_pythons"]),
+    ("Tokens and secrets", "Tokens for remote workers, and secrets that options refer to.",
+     ["create_token", "list_tokens", "revoke_token", "list_secrets", "set_secret", "delete_secret"]),
+    ("The connection", "A `Lab` is a context manager: `with laborchestra.connect() as lab:` closes it at the end.", ["close"]),
+]
+
+SCRIPT_DEVICE_GROUPS = [
+    ("A device's state", "`device` here is what `lab.vacuum_gauge` gives. Its state is pushed by the server: reading it costs no round trip.",
+     ["state", "status", "error", "changed", "schema"]),
+    ("Calling a device", "An action is a method of the device (`lab.vacuum_gauge.set_pressure(0, 1e-3)`); it returns when the device is done, and its effects are in `state` by then.",
+     ["call", "wait_for", "wait_ready"]),
+    ("Looking after a device", "Its log and a restart, as on the Devices page.", ["logs", "restart"]),
+]
+
+RUN_GROUPS = [
+    ("Its devices", "`lab.<id>` is a declared device; its actions are coroutines (`await lab.rf.set_frequency(0, 1e6)`) and wait while the run is paused.",
+     ["device"]),
+    ("Progress and pausing", "A pause takes effect at the next of these, at a device call or at the start of a recording.",
+     ["progress", "sleep", "checkpoint", "status"]),
+    ("Results", "", ["recording", "report"]),
+]
+
+RECORDING_GROUPS = [
+    ("What was going on", "The state of every device at the start and every change during the recording.",
+     ["devices", "state_at", "changes", "series", "tag"]),
+    ("Oscilloscope data", "The raw channels and their spectra. Channels are numbered as in the file names: 1 is the first input (`channels[0]` in the state).",
+     ["channel", "sample_rate", "spectrum", "saved_spectrum"]),
+    ("Camera data", "The frames of a camera as one array of shape (N, height, width), and when each was taken.",
+     ["frames", "frame_rate", "frame_times"]),
+]
 
 
 def python_page() -> str:
     b = io.StringIO()
     w = lambda s="": b.write(s + "\n")  # noqa: E731
-    w("The `laborchestra` package: `pip install laborchestra`. It is the same package for devices, scripts and procedures.")
-    w()
-    w("## Devices")
-    w()
-    w(f"### `class Device`\n\n{clean(laborchestra.Device.__doc__)}\n")
-    w("Class attributes a device may set:\n")
+    w("The `laborchestra` package (`pip install laborchestra`) is the same for all four uses; each has a section here:\n")
+    w("| You write | Section | Start with |\n| --- | --- | --- |")
+    w("| a driver for an instrument, or a background service | [Devices](#devices) | `class MyMeter(Device)` |")
+    w("| a script or a notebook that uses the lab | [Scripts](#scripts) | `lab = laborchestra.connect()` |")
+    w("| a measurement that runs from the dashboard | [Procedures](#procedures) | `@procedure` on `async def scan(lab, ...)` |")
+    w("| an analysis of recorded data | [Recordings](#recordings) | `rec = laborchestra.load_recording(path)` |")
+    w("\nThe guides show how they fit together: [Write a device](/docs/guides/write-a-device/), [Scripts and notebooks](/docs/getting-started/scripts/), "
+      "[Procedures](/docs/guides/procedures/). This page lists everything there is.\n")
+
+    w("## Devices\n")
+    w("```python\nfrom laborchestra import Device, Service, action\n```\n")
+    w(f"### `class Device`\n\nThe base class of every Python device. A driver sets class attributes and overrides a few methods:\n")
     w("| Attribute | Meaning |\n| --- | --- |")
     for name, meaning in [
+        ("annotated attributes", "options, set per device on the Devices page: `port: str` is required, `baudrate: int = 9600` optional, `simulate = False` a switch"),
         ("`state`", "dict of what the device shows; every change, also nested, is published, recorded and kept in the history"),
-        ("`persist`", "list of `state` keys that are saved and restored after a restart"),
+        ("`persist`", "list of `state` keys that are saved and restored after a restart (each must be in `state`)"),
         ("`profiles`", "the [profiles](/docs/reference/profiles/) the device follows, e.g. `[PressureSensor]`"),
+        ("`units`", 'units of fields that no profile names: `{"channels.*.temperature": "K"}`'),
+        ("`option_choices`", '`{"port": "serial_ports"}`, or the name of a `@staticmethod` that lists the choices: a drop-down in the dialog'),
         ("`kind`", '`"device"` (default) or `"service"`'),
-        ("annotated attributes", "options: `port: str` is required, `baudrate: int = 9600` is optional; set per device on the Devices page"),
     ]:
         w(f"| {name} | {meaning} |")
-    w("\nInside a device, `self.lock` is an `RLock` for hardware access that must not overlap (actions run in parallel threads).\n")
-    w(members(laborchestra.Device, "self.", skip=("state", "persist", "widget", "profiles", "units", "channel_names", "kind")))
+    w("\nEvery device also has `self.id`, `self.log` (a `logging.Logger`: use it instead of `print`) and `self.lock` (an `RLock` for hardware access "
+      "that must not overlap: actions run in parallel threads).\n")
+    w(grouped(laborchestra.Device, "self.", DEVICE_GROUPS, skip=("state", "persist", "widget", "profiles", "units", "channel_names", "kind")))
     w(f"### `@action`\n\n{clean(laborchestra.action.__doc__)} The type hints of its parameters are checked and make the form in the dashboard.\n")
     w(f"### `class Service(Device)`\n\n{clean(laborchestra.Service.__doc__)}\n")
-    w("## Scripts")
-    w()
-    w(f"### `laborchestra.connect()`\n\n```python\n{signature('laborchestra.connect', laborchestra.connect)}\n```\n\n{clean(laborchestra.connect.__doc__)}\n")
-    w(f"### `laborchestra.connect_async()`\n\n```python\n{signature('laborchestra.connect_async', laborchestra.connect_async)}\n```\n\nThe same for `asyncio` code: every method below is a coroutine there.\n")
-    w("### `class Lab`\n\n" + clean(laborchestra.Lab.__doc__) + " `lab.<device>` (or `lab[\"device\"]`) is a device, see below. A `Lab` is a context manager: `with laborchestra.connect() as lab:` closes it at the end.\n")
-    w(members(laborchestra.Lab, "lab.", fallback=AsyncLab))
-    w("### A device in a script\n\n`lab.vacuum_gauge` gives the device. Its actions are methods (`lab.vacuum_gauge.set_pressure(0, 1e-3)`); they return when the device is done.\n")
-    w(members(SyncDevice, "device.", fallback=AsyncDevice))
-    w("## Procedures")
-    w()
+
+    w("## Scripts\n")
+    w(f"### Connecting\n")
+    w(f"#### `laborchestra.connect()`\n\n```python\n{signature('laborchestra.connect', laborchestra.connect)}\n```\n\n{clean(laborchestra.connect.__doc__)}\n")
+    w(f"#### `laborchestra.connect_async()`\n\n```python\n{signature('laborchestra.connect_async', laborchestra.connect_async)}\n```\n\nThe same for `asyncio` code (a notebook, an `async` program).\n")
+    w("`connect()` gives a `Lab`, `connect_async()` an `AsyncLab` with the same methods as coroutines. Every method below is one of the `lab`.\n")
+    lab_members = public_members(laborchestra.Lab)
+    named = [n for _, _, names in LAB_GROUPS for n in names]
+    if sorted(lab_members) != sorted(named):
+        raise SystemExit(f"Lab: members in no group of the Python page: {[n for n in lab_members if n not in named]}; named but not there: {[n for n in named if n not in lab_members]}")
+    first, rest = LAB_GROUPS[:1], LAB_GROUPS[1:]
+    render = lambda cls, prefix, groups, fallback: "\n".join(f"### {t}\n\n{i}\n\n" + "\n".join(member_entry(cls, n, prefix, fallback) for n in names) for t, i, names in groups)  # noqa: E731
+    w(render(laborchestra.Lab, "lab.", first, AsyncLab))
+    w(grouped(SyncDevice, "device.", SCRIPT_DEVICE_GROUPS, fallback=AsyncDevice))
+    w(render(laborchestra.Lab, "lab.", rest, AsyncLab))
+
+    w("## Procedures\n")
+    w("```python\nfrom laborchestra import procedure\n```\n")
     w(f"### `@procedure`\n\n{clean(laborchestra.procedure.__doc__)}\n")
-    w(f"### The `lab` of a procedure\n\n{clean(Run.__doc__)}\n")
-    w(members(Run, "lab."))
-    w("## Recordings")
-    w()
-    w(f"### `laborchestra.load_recording()`\n\n```python\n{signature('laborchestra.load_recording', laborchestra.load_recording)}\n```\n\n{clean(laborchestra.load_recording.__doc__)} Needs `pip install \"laborchestra[analysis]\"`.\n")
-    w(members(Recording, "rec."))
-    w("## Errors")
-    w()
+    w(f"The `lab` a procedure gets: {clean(Run.__doc__)}\n")
+    w(grouped(Run, "lab.", RUN_GROUPS))
+
+    w("## Recordings\n")
+    w(f"### Opening a recording\n\n```python\n{signature('laborchestra.load_recording', laborchestra.load_recording)}\n```\n\n{clean(laborchestra.load_recording.__doc__)} Needs `pip install \"laborchestra[analysis]\"`.\n")
+    w(grouped(Recording, "rec.", RECORDING_GROUPS))
+
+    w("## Errors\n")
+    w("```python\nfrom laborchestra import RemoteError\n```\n")
+    w("| Error | When |\n| --- | --- |")
     for name in ["LabOrchestraError", "RemoteError", "AuthError", "ConnectionLost", "SchemaError"]:
         cls = getattr(laborchestra, name)
-        w(f"### `{name}`\n\n{clean(cls.__doc__) or '*(no description yet)*'}\n")
+        w(f"| `{name}` | {cell(' '.join((clean(cls.__doc__) or '*(no description yet)*').split()))} |")
+    w()
     return page("Python API", "The laborchestra package: devices, scripts, procedures and recordings.", ["python/src/laborchestra/"], 1, b.getvalue())
 
 

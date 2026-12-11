@@ -45,3 +45,14 @@ figure.shot.narrow img { max-width: 560px; }
 /* the cards of the start page: as many columns as fit, and a title that does not wrap letter by letter */
 .card-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
 .card-grid .card .title { font-size: var(--sl-text-lg); line-height: 1.3; }
+
+/* Reference pages: a heading that is only a name in code (a method, a field) is an entry of the section above it, so it reads quieter
+   than the section's own heading: body size, no box. */
+.sl-markdown-content :is(h3, h4):has(> code:only-child) code {
+	font-size: 1.05rem;
+	padding: 0;
+	background: none;
+	border: 0;
+	font-weight: 600;
+}
+.sl-markdown-content h4:has(> code:only-child) { margin-top: 2rem; }

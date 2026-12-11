@@ -124,7 +124,7 @@ def set_frequency(self, channel: int, frequency: float):
 A pulled cable or a switched-off instrument concerns the whole **device**, not each value. Raise `ConnectionError` or `TimeoutError` (the transport does) in `run()`, or in `connect()` for an instrument that is off when the device starts. Then:
 
 - the device is shown as **offline** with the reason, and its values keep what they were;
-- actions are refused with "Device 'x' is offline: <reason>…";
+- actions are refused with `Device 'x' is offline: <reason>…`;
 - LabOrchestra calls `close()` and `connect()` again with growing pauses (1 s up to 30 s), and then `run()`.
 
 Any other exception in `connect()` is a startup error. You may also call `self.offline("reason")` and `self.online()` yourself. Values stay numbers, so a lost connection needs no `None`; a per-channel `status` is for instruments that report a failure of one channel (a gauge with one unplugged sensor).
