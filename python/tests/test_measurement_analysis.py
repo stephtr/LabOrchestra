@@ -15,7 +15,10 @@ async def ground_state_analysis(lab, event: dict | None = None, path: str = "", 
     lab.status("loading the recording")
     rec = load_recording((event or {}).get("path") or path)
     peak = rec.tags["expected_peak_khz"] * 1e3
-    lab.status("averaging the spectrum")
+    import time
+    started = time.perf_counter()
+    import numpy
+    lab.status(f"numpy {numpy.__version__} imported in {time.perf_counter() - started:.1f} s; averaging the spectrum")
     frequencies, psd = rec.spectrum(device, channel, fmin=peak - window_khz * 1e3, fmax=peak + window_khz * 1e3)
     lab.status("reporting")
     power = float(psd.sum() * (frequencies[1] - frequencies[0]))   # V^2 in the window around the peak
@@ -39,7 +42,7 @@ def test_a_tagged_measurement_is_analysed_from_its_spectrum(tmp_path):
                 with lab.recording(name, tags):
                     time.sleep(1.0)
             try:
-                wait_for(lambda: [r for r in lab.list_runs() if r["procedure"] == "ground_state_analysis" and r["status"] not in ("preparing", "starting", "running")] or None, 120, "the analysis")
+                wait_for(lambda: [r for r in lab.list_runs() if r["procedure"] == "ground_state_analysis" and r["status"] not in ("preparing", "starting", "running")] or None, 300, "the analysis")
             except AssertionError as e:  # say what the server did (a timeout alone does not tell a run that never started from one that never ended)
                 tail = (workspace / f"server-{url.rsplit(':', 1)[1]}.log").read_text(errors="replace")[-4000:]
                 runs = lab.list_runs()
