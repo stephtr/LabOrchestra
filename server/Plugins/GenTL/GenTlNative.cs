@@ -246,7 +246,12 @@ internal sealed unsafe class GenTlProducer
 			IntPtr hDevice, hPort;
 			var hInterface = producer.Interface(interfaceId);
 			int opened;
-			fixed (byte* id = Encoding.UTF8.GetBytes(deviceId + "\0")) opened = producer._ifOpenDevice(hInterface, id, 3 /* control access */, &hDevice);
+			// exclusive first (what a camera's own software asks for; some producers refuse anything else for their cameras with ACCESS_DENIED), then control
+			fixed (byte* id = Encoding.UTF8.GetBytes(deviceId + "\0"))
+			{
+				opened = producer._ifOpenDevice(hInterface, id, 4 /* DEVICE_ACCESS_EXCLUSIVE */, &hDevice);
+				if (opened != Success) opened = producer._ifOpenDevice(hInterface, id, 3 /* DEVICE_ACCESS_CONTROL */, &hDevice);
+			}
 			if (opened is AccessDenied or ResourceInUse)
 				producer.Check(opened, "The camera is in use by another process: the vendor's viewer (SpinView, Baumer Camera Explorer), a second device of this server on the same camera, " +
 					"or an earlier LabOrchestra.Server that has not ended (Task Manager). End it, or unplug the camera and plug it in again; the device connects again by itself. ");
