@@ -32,6 +32,9 @@ public sealed class LogWindow : Window
 	private const double OneRowWidth = 900;
 
 	private static readonly FontFamily Mono = new("Cascadia Mono, Menlo, Consolas, monospace");
+	private const double TimeFontSize = 12;
+	/// <summary>Wide enough for the longest time shown (<c>Dec 31 23:59</c>, an entry of another day) and a gap; checked by the window test.</summary>
+	private const double TimeColumn = 108;
 
 	private readonly string _logsDir;
 	private readonly Func<string> _serverOutput;
@@ -223,9 +226,9 @@ public sealed class LogWindow : Window
 			LogSeverity.Critical => ("LoBad", "Critical"), _ => ("LoAccent", "Info"),
 		};
 		var serious = line.Level >= LogSeverity.Error;
-		var row = new Grid { ColumnDefinitions = new ColumnDefinitions("82,62,112,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+		var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{TimeColumn},62,112,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
 		void Cell(Control cell, int column, int row0 = 0, int span = 1) { Grid.SetColumn(cell, column); Grid.SetRow(cell, row0); Grid.SetColumnSpan(cell, span); row.Children.Add(cell); }
-		Cell(new TextBlock { Text = When(line), FontFamily = Mono, FontSize = 12, LineHeight = 18, Foreground = Brush("LoMuted") }, 0);
+		Cell(new TextBlock { Text = When(line), FontFamily = Mono, FontSize = TimeFontSize, LineHeight = 18, Foreground = Brush("LoMuted") }, 0);
 		Cell(new TextBlock { Text = label, FontSize = 11.5, LineHeight = 18, FontWeight = FontWeight.SemiBold, Foreground = Brush(tone) }, 1);
 		var source = new TextBlock { Text = line.Source, FontSize = 12, LineHeight = 18, Foreground = Brush("LoMuted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0) };
 		if (line.Source.Length > 14) ToolTip.SetTip(source, line.Source);
@@ -323,6 +326,21 @@ public sealed class LogWindow : Window
 		foreach (var c in controls)
 			if (At(c).Right > _bar.Bounds.Width + 0.5 || c.Bounds.Width < 40) found.Add($"{Name(c)} does not fit ({c.Bounds.Width:0} px wide, ends at {At(c).Right:0} of {_bar.Bounds.Width:0})");
 		return found;
+	}
+
+	/// <summary>For the window test: the times that do not fit their column with a gap of 8 px after them (none), measured in the font the window uses.</summary>
+	internal static List<string> TimesTooWide()
+	{
+		var widest = new[] { new DateTime(2026, 12, 31, 23, 59, 59), new DateTime(2026, 5, 28, 22, 48, 58), DateTime.Today.AddHours(23.999) };
+		var tooWide = new List<string>();
+		foreach (var time in widest)
+		{
+			var text = When(new LogLine(time, LogSeverity.Info, "", ""));
+			var probe = new TextBlock { Text = text, FontFamily = Mono, FontSize = TimeFontSize };
+			probe.Measure(Size.Infinity);
+			if (probe.DesiredSize.Width + 8 > TimeColumn) tooWide.Add($"'{text}' is {probe.DesiredSize.Width:0.#} px wide, the column {TimeColumn} px");
+		}
+		return tooWide;
 	}
 
 	/// <summary>For the window test: how long it takes to scroll through the list in steps of a page, laid out every time (milliseconds).</summary>

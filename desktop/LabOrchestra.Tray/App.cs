@@ -155,6 +155,7 @@ public sealed class App : Application
 			}
 			await CheckWindowAsync(window, picture, window.Close, async () =>
 			{
+				if (LogWindow.TimesTooWide() is { Count: > 0 } tooWide) throw new InvalidOperationException($"The log window cuts times off: {string.Join("; ", tooWide)}");
 				var said = window.Use(LogKind.Server, 1, "");
 				// no control of the toolbar overlaps another or leaves the window, whatever its width (one row when wide, two when narrow)
 				foreach (var width in new[] { 1000.0, 940, 760, 560 })
