@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, RecordingFolder } from './api';
 import { useStoreFields } from './store';
 import { Section } from './Section';
-import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Input } from './ui';
+import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Input } from './ui';
 
 const size = (bytes: number) => (bytes >= 2 ** 40 ? `${(bytes / 2 ** 40).toFixed(1)} TB` : `${(bytes / 2 ** 30).toFixed(0)} GB`);
 
@@ -68,7 +68,7 @@ export function RecordingFolderDialog({ onClose }: { onClose: () => void }) {
 						{current?.fixed && <p className="text-sm text-warn" data-testid="recording-folder-fixed">It cannot be changed here: it is {current.fixed}.</p>}
 						{current && ( // only with the server’s value: never a box that shows a state nobody has set
 							<label className="flex items-start gap-2 text-sm">
-								<input type="checkbox" data-testid="recording-numbering" className="mt-0.5 size-4" checked={numbering} disabled={!!current.numbering_fixed} onChange={(e) => { setNumbering(e.target.checked); setError(null); }} />
+								<Checkbox testId="recording-numbering" className="mt-0.5" checked={numbering} disabled={!!current.numbering_fixed} onChange={(v) => { setNumbering(v); setError(null); }} />
 								<span>
 									Number the files
 									<span className="block text-xs text-faint">{current.numbering_fixed ? `It cannot be changed here: it is ${current.numbering_fixed}.` : `Each recording and snapshot gets the next number of the folder in front, such as “${shown?.next_number ?? 12} scan”. The name may then stay empty.`}</span>

@@ -224,16 +224,61 @@ export function FormRow({ label, htmlFor, hint, error, children, testId, mono }:
 	);
 }
 
-const TONE: Record<string, string> = { running: 'text-accent', paused: 'text-warn', aborting: 'text-warn', finished: 'text-good', failed: 'text-bad', aborted: 'text-warn', crashed: 'text-bad', ready: 'text-good', waiting: 'text-muted', preparing: 'text-accent', starting: 'text-warn', reconnecting: 'text-warn', offline: 'text-warn', degraded: 'text-warn', error: 'text-bad', stopped: 'text-faint' };
+/** A checkbox (16 px): the box, or the box with its label. Places with their own layout around it (a hint under the label) put it in their own label. */
+export function Checkbox({ checked, onChange, label, disabled, testId, id, className = '' }: { checked: boolean; onChange: (checked: boolean) => void; label?: ReactNode; disabled?: boolean; testId?: string; id?: string; className?: string }) {
+	const box = <input id={id} type="checkbox" data-testid={testId} className={`size-4 flex-none ${className}`} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />;
+	if (label === undefined) return box;
+	return <label className={`inline-flex items-center gap-2 text-sm ${disabled ? 'opacity-40' : 'cursor-pointer'}`}>{box}{label}</label>;
+}
 
-/** The status of a device: a dot and the word. */
-export function StatusBadge({ status, testId, title, hidden }: { status: string; testId?: string; title?: string; hidden?: boolean }) {
+/** A slider (track in the colour of lines, filled with the accent up to the thumb). `onCommit` is called when it is let go (pointer up, a key, leaving it),
+ * not at every step: an action per step would flood the device. It may return a promise: the value set stays shown until it settles (the new state has
+ * arrived by then), so the old one does not flash back. `onChange` follows the thumb; while it moves, a new `value` does not move it. */
+export function Slider({ value, min, max, step = 'any', onCommit, onChange, label, disabled, small, testId, title, className = 'w-full' }: {
+	value: number; min: number; max: number; step?: number | 'any'; onCommit: (value: number) => unknown; onChange?: (value: number) => void;
+	/** for screen readers */ label: string; disabled?: boolean; /** a thinner track and thumb */ small?: boolean; testId?: string; title?: string; className?: string;
+}) {
+	const [moving, setMoving] = useState<number | null>(null);
+	const latest = useRef<{ moving: number | null; commit: (v: number) => unknown; value: number }>({ moving, commit: onCommit, value });
+	latest.current = { moving, commit: onCommit, value };
+	// taken away (a panel closes) while it was moved: the value is sent, not lost
+	useEffect(() => () => { const l = latest.current; if (l.moving !== null && l.moving !== l.value) void l.commit(l.moving); }, []);
+	const shown = moving ?? value;
+	const fill = max > min ? Math.min(100, Math.max(0, ((shown - min) / (max - min)) * 100)) : 0;
+	const release = () => {
+		if (moving === null) return;
+		if (moving === value) return setMoving(null);
+		void Promise.resolve(onCommit(moving)).finally(() => setMoving(null));
+	};
 	return (
-		<span hidden={hidden} title={title} className={`inline-flex items-center gap-1.5 text-xs ${hidden ? 'hidden' : ''} ${TONE[status] ?? 'text-faint'}`}>
-			<span className="size-1.5 rounded-full bg-current" />
-			<span data-testid={testId}>{status}</span>
+		<input
+			type="range" aria-label={label} data-testid={testId} title={title} min={min} max={max} step={step} value={shown} disabled={disabled}
+			className={`lo-range ${small ? 'lo-range-small' : ''} ${className} disabled:cursor-default disabled:opacity-40`}
+			style={{ '--fill': `${fill}%` } as React.CSSProperties}
+			onChange={(e) => { const next = Number(e.target.value); setMoving(next); onChange?.(next); }}
+			onPointerUp={release} onKeyUp={release} onBlur={release}
+		/>
+	);
+}
+
+export type Tone = 'good' | 'warn' | 'bad' | 'accent' | 'muted' | 'off';
+const TONE_TEXT: Record<Tone, string> = { good: 'text-good', warn: 'text-warn', bad: 'text-bad', accent: 'text-accent', muted: 'text-muted', off: 'text-faint' };
+
+/** A state as a dot and a word in its colour: good (running, ok), warn, bad (error), accent (busy), muted, off. `small`: the size of the device status. */
+export function StatusDot({ tone, label, pulse, small, testId, title, hidden }: { tone: Tone; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string; hidden?: boolean }) {
+	return (
+		<span hidden={hidden} title={title} data-tone={tone} className={`inline-flex items-center ${small ? 'gap-1.5 text-xs' : 'gap-1.5 text-sm'} ${hidden ? 'hidden' : ''} ${TONE_TEXT[tone]}`}>
+			<span className={`${small ? 'size-1.5' : 'size-2'} flex-none rounded-full bg-current ${pulse ? 'animate-pulse' : ''}`} />
+			{label !== undefined && <span data-testid={testId}>{label}</span>}
 		</span>
 	);
+}
+
+const STATUS_TONE: Record<string, Tone> = { running: 'accent', paused: 'warn', aborting: 'warn', finished: 'good', failed: 'bad', aborted: 'warn', crashed: 'bad', ready: 'good', waiting: 'muted', preparing: 'accent', starting: 'warn', reconnecting: 'warn', offline: 'warn', degraded: 'warn', error: 'bad', stopped: 'off' };
+
+/** The status of a device or a run: a dot and the word. */
+export function StatusBadge({ status, testId, title, hidden }: { status: string; testId?: string; title?: string; hidden?: boolean }) {
+	return <StatusDot small tone={STATUS_TONE[status] ?? 'off'} label={status} testId={testId} title={title} hidden={hidden} />;
 }
 
 export function ErrorText({ children, testId }: { children: ReactNode; testId?: string }) {

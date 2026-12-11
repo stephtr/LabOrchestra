@@ -8,7 +8,7 @@ import { RecordingFolderDialog } from './RecordingFolderDialog';
 import { timedPresets, usePresets } from './presets';
 import { api } from './api';
 import { callAction, invokeHub, useStoreFields } from './store';
-import { Button, Icon, IconButton, Input, SplitButton } from './ui';
+import { Button, Checkbox, Icon, IconButton, Input, SplitButton, StatusDot, type Tone } from './ui';
 import { profileState, type WidgetProps } from './widgets';
 
 /** The compact widgets: small, for the strip, bound to profiles (so any driver of the profile works) and to one channel each. */
@@ -288,23 +288,18 @@ type Pump = {
 	error_code: string | null;
 };
 
-function pumpMode(c: Pump): { text: string; color: string } {
-	if (c.status !== 'ok') return { text: 'No data', color: 'text-faint' };
-	if (c.error_code) return { text: 'Error', color: 'text-bad' };
-	if (c.is_running) return c.is_standby ? { text: 'Standby', color: 'text-warn' } : { text: 'Running', color: 'text-good' };
-	return { text: 'Stopped', color: 'text-warn' };
+function pumpMode(c: Pump): { text: string; tone: Tone } {
+	if (c.status !== 'ok') return { text: 'No data', tone: 'off' };
+	if (c.error_code) return { text: 'Error', tone: 'bad' };
+	if (c.is_running) return c.is_standby ? { text: 'Standby', tone: 'warn' } : { text: 'Running', tone: 'good' };
+	return { text: 'Stopped', tone: 'warn' };
 }
 
 const number = (v: number | null, digits = 0) => (typeof v === 'number' ? v.toFixed(digits) : '—');
 
 function Mode({ c, testId }: { c: Pump; testId: string }) {
 	const mode = pumpMode(c);
-	return (
-		<span className={`inline-flex items-center gap-1.5 ${mode.color}`}>
-			<span className="size-2 rounded-full bg-current" />
-			<span data-testid={testId}>{mode.text}</span>
-		</span>
-	);
+	return <StatusDot tone={mode.tone} label={mode.text} testId={testId} />;
 }
 
 function PumpPanel({ p, channel, c, flyout }: { p: WidgetProps; channel: number; c: Pump; flyout: FlyoutHandle }) {
@@ -337,7 +332,7 @@ function PumpPanel({ p, channel, c, flyout }: { p: WidgetProps; channel: number;
 				</div>
 				<label className="flex items-center justify-between text-sm text-muted">
 					Standby (reduced speed)
-					<input type="checkbox" className="size-4" data-testid="pump-standby" checked={c.is_standby ?? false} onChange={(e) => run('set_standby', channel, e.target.checked)} />
+					<Checkbox testId="pump-standby" checked={c.is_standby ?? false} onChange={(v) => run('set_standby', channel, v)} />
 				</label>
 				<div className="flex gap-2">
 					<Button className="!flex-1" variant={c.is_running ? 'default' : 'primary'} icon="play" data-testid="pump-start" disabled={c.is_running === true} onClick={() => run('start', channel)}>Start</Button>

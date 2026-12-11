@@ -3,14 +3,14 @@ import { api, Preset } from './api';
 import { buildParams, FormValues, initialValues, Procedure, ProcedureParam, presetValues } from './procedureForm';
 import { presetId } from './presets';
 import type { RunInfo } from './store';
-import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Input } from './ui';
+import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Input } from './ui';
 
 function ParamField({ param, value, error, onChange }: { param: ProcedureParam; value: string | boolean; error?: string; onChange: (v: string | boolean) => void }) {
 	const id = `param-${param.name}`;
 	if (param.type === 'bool')
 		return (
 			<label className="flex items-center gap-2 text-sm" data-testid={id}>
-				<input type="checkbox" className="size-4" checked={value === true} onChange={(e) => onChange(e.target.checked)} />
+				<Checkbox checked={value === true} onChange={onChange} />
 				<span className="font-mono text-xs">{param.name}</span>
 				{param.doc && <span className="text-xs text-faint">{param.doc}</span>}
 			</label>

@@ -6,7 +6,7 @@ import { StepSlider } from './StepSlider';
 import { useCloseOnOutside } from './OscilloscopeWidget';
 import { callAction, DeviceInfo } from './store';
 import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
-import { Button, Dialog, DialogBody, Icon, Input, Segmented, Select, StatusBadge } from './ui';
+import { Button, Checkbox, Dialog, DialogBody, Icon, Input, Segmented, Select, Slider, StatusBadge } from './ui';
 
 type Region = { x: number; y: number; w: number; h: number };
 type View = 'raw' | 'average' | 'differential' | 'referenced' | 'reference';
@@ -404,7 +404,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 						<span ref={levelText} data-testid="camera-levels" className="text-ink" title="Black and white" />
 						{view === 'raw' && (
 							<label className="flex items-center gap-1 text-faint" title="Pixels at the largest value the camera can give are shown in red">
-								<input type="checkbox" checked={marked} onChange={(e) => setMarked(e.target.checked)} />
+								<Checkbox checked={marked} onChange={setMarked} />
 								<span className={marked ? 'text-bad' : ''}>saturated</span>
 							</label>
 						)}
@@ -435,7 +435,7 @@ function ProcessingSettings({ title, segment, processing, mode, running, busy, h
 				onCommit={(n) => void call('set_processing', mode, n, normalize)} />
 			{segment !== 'average' && <p className="-mt-2 text-xs text-faint">The sum of the newest {frames} frames minus the sum of the {frames} before{segment === 'referenced' ? ', divided by the reference' : ''}.</p>}
 			<label className="flex items-start gap-2 text-sm">
-				<input data-testid="camera-normalize" type="checkbox" className="mt-0.5" checked={normalize} onChange={(e) => void call('set_processing', mode, frames, e.target.checked)} />
+				<Checkbox testId="camera-normalize" className="mt-0.5" checked={normalize} onChange={(v) => void call('set_processing', mode, frames, v)} />
 				<span>Normalise power<span className="block text-xs text-faint">Scales every frame to the brightness of the first, so that a flickering light source does not show as a change</span></span>
 			</label>
 			{segment === 'referenced' && (
@@ -620,7 +620,6 @@ function Setting({ label, unit, value, range, log = true, snap, onCommit, disabl
 		return snap ? snap(v) : Number(v.toPrecision(log ? 3 : 4));
 	};
 	const pos = slide ?? (current !== null ? Math.min(1, Math.max(0, toPos(current))) : 0);
-	const release = () => { if (slide !== null) void Promise.resolve(onCommit(fromPos(slide))).finally(() => setSlide(null)); };
 	return (
 		<div className="group relative flex flex-none flex-col rounded-lg bg-raised px-3 pb-1.5 pt-2" title={title}>
 			<span className="truncate pr-4 text-xs text-muted">{label}</span>
@@ -630,9 +629,9 @@ function Setting({ label, unit, value, range, log = true, snap, onCommit, disabl
 				{unit && <span className="flex-none text-sm text-faint">{unit}</span>}
 			</label>
 			{range && (
-				<input type="range" aria-label={`${label} (slider)`} data-testid={`${testId}-slider`} min={0} max={1000} step={1} value={Math.round(pos * 1000)} disabled={disabled}
-					className="lo-range lo-range-small -mx-0.5 mt-0.5 w-[calc(100%+4px)] disabled:opacity-40" style={{ '--fill': `${pos * 100}%` } as React.CSSProperties}
-					onChange={(e) => setSlide(Number(e.target.value) / 1000)} onPointerUp={release} onKeyUp={release} onBlur={release}
+				<Slider small label={`${label} (slider)`} testId={`${testId}-slider`} min={0} max={1000} step={1} value={Math.round(pos * 1000)} disabled={disabled}
+					className="-mx-0.5 mt-0.5 w-[calc(100%+4px)]" onChange={(v) => setSlide(v / 1000)}
+					onCommit={(v) => Promise.resolve(onCommit(fromPos(v / 1000))).finally(() => setSlide(null))}
 					title={`${short(range[0])} to ${short(range[1])}${unit ? ` ${unit}` : ''}`} />
 			)}
 		</div>
@@ -800,7 +799,7 @@ function FeatureValue({ feature, onSet }: { feature: Feature; onSet: (value: unk
 	const [draft, setDraft] = useState<string | null>(null);
 	const writable = feature.access.includes('w');
 	if (feature.type === 'command') return <Button disabled={!writable} onClick={() => onSet(true)}>Run</Button>;
-	if (feature.type === 'bool') return <input type="checkbox" disabled={!writable} checked={feature.value === true} onChange={(e) => onSet(e.target.checked)} />;
+	if (feature.type === 'bool') return <Checkbox disabled={!writable} checked={feature.value === true} onChange={onSet} />;
 	if (feature.type === 'enum' && feature.choices) {
 		return <Select disabled={!writable} value={String(feature.value)} onChange={(e) => onSet(e.target.value)}>{feature.choices.map((o) => <option key={o}>{o}</option>)}</Select>;
 	}

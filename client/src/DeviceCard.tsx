@@ -3,7 +3,7 @@ import { api } from './api';
 import { formatNumber, unitFor } from './format';
 import { CopyForAi, deviceReport } from './CopyForAi';
 import { LogView } from './LogView';
-import { Button, Input, StatusBadge } from './ui';
+import { Button, Checkbox, Input, StatusBadge } from './ui';
 import {
 	ActionSchema,
 	callAction,
@@ -97,7 +97,7 @@ function ActionRow({ device, action }: { device: string; action: ActionSchema })
 			{action.params.map((p) =>
 				p.type === 'bool' ? (
 					<label key={p.name} className="flex items-center gap-1.5 text-sm">
-						<input type="checkbox" className="size-4" checked={Boolean(values[p.name])} onChange={(e) => setValues({ ...values, [p.name]: e.target.checked })} />
+						<Checkbox checked={Boolean(values[p.name])} onChange={(v) => setValues({ ...values, [p.name]: v })} />
 						{p.name}
 					</label>
 				) : (

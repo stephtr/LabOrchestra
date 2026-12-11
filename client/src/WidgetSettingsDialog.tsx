@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { formatHz } from './format';
 import { buildProps, initialValues, PropSpec, Values } from './settings';
 import type { WidgetInstance } from './layout';
-import { Button, Dialog, DialogBody, DialogFooter, FormRow, Input, Select } from './ui';
+import { Button, Checkbox, Dialog, DialogBody, DialogFooter, FormRow, Input, Select } from './ui';
 
 /** The settings of one widget instance: what the widget declares (`props` of its definition or `meta`). A widget without any has no dialog. */
 export function WidgetSettingsDialog({ instance, title, specs, onSave, onClose }: { instance: WidgetInstance; title: string; specs: PropSpec[]; onSave: (props: Record<string, unknown>) => void; onClose: () => void }) {
@@ -29,7 +29,7 @@ export function WidgetSettingsDialog({ instance, title, specs, onSave, onClose }
 							if (spec.type === 'boolean')
 								return (
 									<label key={spec.name} className="flex items-center gap-2 text-sm">
-										<input {...shared} type="checkbox" className="size-4" checked={values[spec.name] === true} onChange={(e) => setValues({ ...values, [spec.name]: e.target.checked })} />
+										<Checkbox id={shared.id} testId={shared['data-testid']} checked={values[spec.name] === true} onChange={(v) => setValues({ ...values, [spec.name]: v })} />
 										{spec.label ?? spec.name}
 									</label>
 								);

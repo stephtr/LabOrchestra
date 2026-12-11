@@ -104,11 +104,13 @@ declare module '@laborchestra/widget' {
 	export const Select: (props: import('react').SelectHTMLAttributes<HTMLSelectElement>) => ReactNode;
 	/** A row of choices of which one is active (`aria-pressed`). With a `value` that is none of them it is a row of preset buttons. */
 	export function Segmented<T extends string>(props: { value: T; options: { value: T; label: string; title?: string; testId?: string }[]; onChange: (value: T) => void; label: string; disabled?: boolean; testId?: string; tall?: boolean }): ReactNode;
-	export const Checkbox: (props: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean; testId?: string }) => ReactNode;
-	/** A slider. `onCommit` when it is let go (not at every step: an action per step floods the device); `onChange` follows the thumb. */
-	export const Slider: (props: { value: number; min: number; max: number; step?: number | 'any'; onCommit: (value: number) => void; onChange?: (value: number) => void; label: string; disabled?: boolean; small?: boolean; testId?: string }) => ReactNode;
-	/** A state as a dot, with an optional word: good (running, ok), warn, bad (error), accent (busy), off. */
-	export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'accent' | 'off'; label?: string; pulse?: boolean; testId?: string }) => ReactNode;
+	/** A checkbox: the box, or with `label` the box and its label. */
+	export const Checkbox: (props: { checked: boolean; onChange: (checked: boolean) => void; label?: ReactNode; disabled?: boolean; testId?: string; id?: string; className?: string }) => ReactNode;
+	/** A slider. `onCommit` when it is let go (not at every step: an action per step floods the device); return the action's promise and the value set stays
+	 * shown until it settles. `onChange` follows the thumb. `className` sets its width (default `w-full`). */
+	export const Slider: (props: { value: number; min: number; max: number; step?: number | 'any'; onCommit: (value: number) => unknown; onChange?: (value: number) => void; label: string; disabled?: boolean; small?: boolean; testId?: string; title?: string; className?: string }) => ReactNode;
+	/** A state as a dot and a word in its colour (as the turbo pump's tile): good (running, ok), warn, bad (error), accent (busy), muted, off. `small`: the size of a device's status. */
+	export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'accent' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
 	/** A message in the colour of errors, e.g. `useAction`'s `error`. */
 	export const ErrorText: (props: { children: ReactNode; testId?: string }) => ReactNode;
 	export const Tile: (props: { label: string; testId: string; children: ReactNode; problem?: string | null }) => ReactNode;

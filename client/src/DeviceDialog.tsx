@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, Segmented, Select } from './ui';
+import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, Segmented, Select } from './ui';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { Param, Schema } from './store';
 
@@ -125,7 +125,7 @@ function OptionField({ param, source, value, secrets, onChange, depends }: { par
 	if (param.type === 'bool')
 		return (
 			<label className="flex items-center gap-2 h-8 self-end font-mono text-xs" data-testid={`option-${param.name}`}>
-				<input id={inputId} type="checkbox" className="size-4" checked={value.checked} onChange={(e) => onChange({ ...value, checked: e.target.checked, touched: true })} />
+				<Checkbox id={inputId} checked={value.checked} onChange={(v) => onChange({ ...value, checked: v, touched: true })} />
 				{param.name}
 			</label>
 		);

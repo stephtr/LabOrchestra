@@ -5,8 +5,8 @@
  */
 import { useEffect, useState } from 'react';
 import { Field as FieldImpl, Tile as TileImpl, useRun } from './compact';
-import { Checkbox as CheckboxImpl, Slider as SliderImpl, StatusDot as StatusDotImpl, useWidgetSetting as useWidgetSettingImpl } from './sdkControls';
-import { Button as ButtonImpl, ErrorText as ErrorTextImpl, Input as InputImpl, Segmented as SegmentedImpl, Select as SelectImpl } from './ui';
+import { useWidgetSetting as useWidgetSettingImpl } from './sdkControls';
+import { Button as ButtonImpl, Checkbox as CheckboxImpl, ErrorText as ErrorTextImpl, Input as InputImpl, Segmented as SegmentedImpl, Select as SelectImpl, Slider as SliderImpl, StatusDot as StatusDotImpl } from './ui';
 import { Flyout as FlyoutImpl, type FlyoutHandle, useFlyout as useFlyoutImpl } from './FloatingPanel';
 import { formatNumber as formatNumberImpl, parseFrequency as parseFrequencyImpl, unitFor as unitForImpl } from './format';
 import { formatSI as formatSIImpl } from './OscilloscopeWidget';
@@ -117,7 +117,7 @@ export function useWidgetSetting<T>(name: string, fallback: T): [T, (value: T) =
 	return useWidgetSettingImpl(name, fallback);
 }
 
-/** The dashboard's controls, so that widgets look like the rest and follow its updates. */
+/** The dashboard's own controls (the same components it uses itself), so that widgets look like the rest and follow its updates. */
 /** A button: variant "default", "primary" (the main action), "ghost" (quiet), "danger". */
 export const Button = ButtonImpl;
 /** A text or number field (the attributes of an input). */
