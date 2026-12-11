@@ -66,6 +66,11 @@
 								"props": {
 									"procedure": "detuning_scan"
 								}
+							},
+							{
+								"id": "wmxjaqagy2l931",
+								"type": "camera_window",
+								"device": "camera"
 							}
 						]
 					}
