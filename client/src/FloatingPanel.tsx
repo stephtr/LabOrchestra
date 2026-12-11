@@ -1,6 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Icon, IconButton } from './ui';
+import { IconButton } from './ui';
 
 /** The panel that is clicked last is in front. */
 let front = 50;
@@ -14,12 +14,13 @@ type Size = { width: number; height: number };
  *
  *  `position` and `size` (when `resizable`) are where it was left the last time; `onMoved` and `onResized` tell the owner so that it can keep them. The panel that is
  *  clicked last is in front of the others. */
-export function FloatingPanel({ anchor, anchorEl, testId, label, className = 'w-[26rem]', position, onMoved, resizable = false, size, defaultSize, onResized, fitContent = false, children }: {
+export function FloatingPanel({ anchor, anchorEl, testId, label, width = 416, position, onMoved, resizable = false, size, defaultSize, onResized, fitContent = false, children }: {
 	anchor?: DOMRect;
 	anchorEl?: RefObject<HTMLElement | null>;
 	testId: string;
 	label: string;
-	className?: string;
+	/** px, when not `resizable` */
+	width?: number;
 	position?: Place | null;
 	onMoved?: (place: Place) => void;
 	/** The corner can be dragged to change the size (not while `fitContent`). */
@@ -90,11 +91,11 @@ export function FloatingPanel({ anchor, anchorEl, testId, label, className = 'w-
 			style={{
 				...(at ? { left: at.left, top: at.top } : { left: 0, top: 0, visibility: 'hidden' as const }),
 				zIndex: z,
-				...(wanted && !fitContent ? { width: wanted.width, height: wanted.height } : wanted ? { width: wanted.width } : {}),
+				...(wanted && !fitContent ? { width: wanted.width, height: wanted.height } : wanted ? { width: wanted.width } : resizable ? {} : { width }),
 				...(resizable && !fitContent ? { resize: 'both' as const, minWidth: 260, minHeight: 160 } : {}),
 				...(resizable ? { maxWidth: 'calc(100vw - 1rem)', maxHeight: 'calc(100vh - 1rem)' } : {}),
 			}}
-			className={`fixed flex max-w-[calc(100vw-1rem)] flex-col rounded-xl border border-line bg-panel shadow-[0_12px_40px_-4px_rgb(0_0_0/0.35),0_2px_8px_rgb(0_0_0/0.25)] ${resizable ? 'overflow-hidden' : ''} ${resizable ? '' : className}`}
+			className={`fixed flex max-w-[calc(100vw-1rem)] flex-col rounded-xl border border-line bg-panel shadow-[0_12px_40px_-4px_rgb(0_0_0/0.35),0_2px_8px_rgb(0_0_0/0.25)] ${resizable ? 'overflow-hidden' : ''}`}
 		>
 			{children(startMove)}
 		</div>,
@@ -119,57 +120,88 @@ export function useFlyoutSaved(key: string): [FlyoutSaved, (patch: FlyoutSaved) 
 	return [saved, patch];
 }
 
+/** What `useFlyout` gives: whether the window is open, how to open and close it, and the ref of the element that opens it. Pass it to `Flyout`. */
+export type FlyoutHandle = {
+	open: boolean;
+	toggle: () => void;
+	show: (open: boolean) => void;
+	/** Put it on the element that opens the window (`ref={flyout.opener}`): the window appears next to it, and a click on it is not a click outside. */
+	opener: (el: HTMLElement | null) => void;
+	/** @internal */
+	_: { key: string; saved: FlyoutSaved; patch: (patch: FlyoutSaved) => void; openerEl: RefObject<HTMLElement | null> };
+};
+
 /**
- * A window for a widget's content: movable by its title, folded to the title bar, resized by its corner, and pinned. Not pinned, it is a pop-up: a click outside it
- * or Escape closes it. Pinned, it stays until it is closed with its own button, and comes back when the page is loaded again (the owner opens it again from `saved`).
- * `opener` is the element that opens it (a click on that is not "outside"); `saved` and `patch` come from `useFlyoutSaved`.
+ * A window of a widget (`key`: the widget instance's id). Kept per browser (not in the view: screens differ): where it was left, its size, whether it is folded or pinned;
+ * a pinned window that was open comes back with the page. Where it was put is forgotten when it is closed: opened again it appears next to what opened it.
  */
-export function Flyout({ title, icon, extra, testId, opener, resizable = true, className, defaultSize = { width: 480, height: 380 }, saved, patch, onClose, children }: {
+export function useFlyout(key: string): FlyoutHandle {
+	const [saved, patch] = useFlyoutSaved(key);
+	const [open, setOpen] = useState(saved.pinned === true && saved.open === true);
+	const openerEl = useRef<HTMLElement | null>(null);
+	const show = (next: boolean) => {
+		setOpen(next);
+		patch(next ? { open: true } : { open: false, left: undefined, top: undefined });
+	};
+	return { open, show, toggle: () => show(!open), opener: (el) => { openerEl.current = el; }, _: { key, saved, patch, openerEl } };
+}
+
+/**
+ * A window for a widget's content: movable by its title, folded to the title bar, resized by its corner (unless `resizable` is false), and pinned. Not pinned, it is a
+ * pop-up: a click outside it or Escape closes it. Pinned, it stays until it is closed with its own button. Render it only while `flyout.open`, so that what is in it
+ * (a stream) costs nothing while it is closed. It is a child of the page's body, not of the widget: not clipped by the dashboard and not in the way of its dragging.
+ */
+export function Flyout({ flyout, title, icon, extra, testId, resizable = true, width = 416, defaultSize = { width: 480, height: 380 }, children }: {
+	flyout: FlyoutHandle;
 	title: string;
-	icon?: 'camera';
+	/** shown before the title */
+	icon?: ReactNode;
 	/** shown after the title in the title bar (a status) */
 	extra?: ReactNode;
-	/** false: the window has the size of its content (`className` may give its width) and no resize grip */
+	/** false: the window has the height of its content and the width `width`, and no resize grip */
 	resizable?: boolean;
-	className?: string;
-	testId: string;
-	opener: RefObject<HTMLElement | null>;
+	/** px, for a window that is not resizable */
+	width?: number;
+	/** px, the first size of a resizable window */
 	defaultSize?: Size;
-	saved: FlyoutSaved;
-	patch: (patch: FlyoutSaved) => void;
-	onClose: () => void;
+	testId?: string;
 	children: ReactNode;
 }) {
+	const { saved, patch, openerEl, key } = flyout._;
+	const id = testId ?? `flyout-${key}`;
+	const onClose = () => flyout.show(false);
 	const panel = useRef<HTMLDivElement | null>(null);
 	const pinned = saved.pinned === true;
 	const collapsed = saved.collapsed === true;
+	const close = useRef(onClose);
+	close.current = onClose;
 	useEffect(() => {
 		if (pinned) return;
 		const outside = (e: PointerEvent) => {
 			const target = e.target as Node;
 			// the resize grip belongs to the outer element of the panel, so the whole panel counts as inside
-			if (panel.current?.contains(target) || (target as Element).closest?.(`[data-testid="${testId}"]`) || opener.current?.contains(target)) return;
-			onClose();
+			if (panel.current?.contains(target) || (target as Element).closest?.(`[data-testid="${id}"]`) || openerEl.current?.contains(target)) return;
+			close.current();
 		};
-		const escape = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+		const escape = (e: KeyboardEvent) => e.key === 'Escape' && close.current();
 		document.addEventListener('pointerdown', outside, true);
 		window.addEventListener('keydown', escape);
 		return () => {
 			document.removeEventListener('pointerdown', outside, true);
 			window.removeEventListener('keydown', escape);
 		};
-	}, [pinned, onClose, opener, testId]);
+	}, [pinned, openerEl, id]);
 	const position = saved.left !== undefined && saved.top !== undefined ? { left: saved.left, top: saved.top } : null;
 	const size = saved.width !== undefined && saved.height !== undefined ? { width: saved.width, height: saved.height } : null;
 	return (
 		<FloatingPanel
-			anchorEl={opener}
-			testId={testId}
+			anchorEl={openerEl}
+			testId={id}
 			label={title}
 			position={position}
 			onMoved={(place) => patch(place)}
 			resizable={resizable}
-			className={className}
+			width={resizable ? undefined : width}
 			size={size}
 			defaultSize={defaultSize}
 			onResized={(next) => patch(next)}
@@ -183,12 +215,12 @@ export function Flyout({ title, icon, extra, testId, opener, resizable = true, c
 						title="Drag to move, double click to fold"
 						className="flex flex-none cursor-move touch-none select-none items-center gap-2 border-b border-line py-2 pl-4 pr-2"
 					>
-						{icon && <Icon name={icon} size={16} className="text-muted" />}
+						{icon && <span className="flex flex-none text-muted">{icon}</span>}
 						<h2 className="truncate font-semibold">{title}</h2>
 						<span className="min-w-0 flex-1 truncate text-sm">{extra}</span>
-						<IconButton small icon={collapsed ? 'chevron-right' : 'chevron-down'} label={collapsed ? 'Unfold' : 'Fold to the title'} data-testid={`${testId}-fold`} onClick={() => patch({ collapsed: !collapsed })} />
-						<IconButton small icon="pin" label={pinned ? 'Unpin (closes when you click elsewhere)' : 'Pin (stays open)'} aria-pressed={pinned} variant={pinned ? 'default' : 'ghost'} data-testid={`${testId}-pin`} onClick={() => patch({ pinned: !pinned })} />
-						<IconButton small icon="close" label="Close" data-testid={`${testId}-close`} onClick={onClose} />
+						<IconButton small icon={collapsed ? 'chevron-right' : 'chevron-down'} label={collapsed ? 'Unfold' : 'Fold to the title'} data-testid={`${id}-fold`} onClick={() => patch({ collapsed: !collapsed })} />
+						<IconButton small icon="pin" label={pinned ? 'Unpin (closes when you click elsewhere)' : 'Pin (stays open)'} aria-pressed={pinned} variant={pinned ? 'default' : 'ghost'} data-testid={`${id}-pin`} onClick={() => patch({ pinned: !pinned })} />
+						<IconButton small icon="close" label="Close" data-testid={`${id}-close`} onClick={onClose} />
 					</div>
 					{!collapsed && <div className="relative min-h-0 flex-1">{children}</div>}
 				</div>

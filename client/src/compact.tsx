@@ -1,5 +1,5 @@
-import { ReactNode, RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Flyout, useFlyoutSaved } from './FloatingPanel';
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Flyout, type FlyoutHandle, useFlyout } from './FloatingPanel';
 import { TagsButton, tagsToSend, useDraftTags, withUnits } from './RecordingTags';
 import { formatNumber, parseFrequency } from './format';
 import { useRecordingTime } from './Header';
@@ -307,8 +307,7 @@ function Mode({ c, testId }: { c: Pump; testId: string }) {
 	);
 }
 
-function PumpPanel({ p, channel, c, onClose, opener }: { p: WidgetProps; channel: number; c: Pump; onClose: () => void; opener: RefObject<HTMLElement | null> }) {
-	const [saved, patch] = useFlyoutSaved(p.id);
+function PumpPanel({ p, channel, c, flyout }: { p: WidgetProps; channel: number; c: Pump; flyout: FlyoutHandle }) {
 	const { run, error } = useRun(p.device);
 	const [speed, setSpeed] = useState<string | null>(null);
 	const stat = (label: string, value: string, unit: string, extra?: string) => (
@@ -320,7 +319,7 @@ function PumpPanel({ p, channel, c, onClose, opener }: { p: WidgetProps; channel
 	);
 	const speedId = `pump-speed-${p.device}-${channel}`;
 	return (
-		<Flyout title={c.name} extra={<Mode c={c} testId={`pump-mode-${p.device}-${channel}`} />} testId={`pump-panel-${p.device}-${channel}`} opener={opener} resizable={false} className="w-[26rem]" saved={saved} patch={patch} onClose={onClose}>
+		<Flyout flyout={flyout} title={c.name} extra={<Mode c={c} testId={`pump-mode-${p.device}-${channel}`} />} testId={`pump-panel-${p.device}-${channel}`} resizable={false}>
 			<div>
 			<div className="flex flex-col gap-3 p-4">
 				{c.status !== 'ok' && <p className="text-sm text-warn">{c.status}</p>}
@@ -354,20 +353,12 @@ function PumpPanel({ p, channel, c, onClose, opener }: { p: WidgetProps; channel
 /** One pump: state, speed and current in the tile; a click shows all values and the controls. */
 export function TurboPumpWidget(p: WidgetProps) {
 	const channel = channelOf(p);
-	const [saved, patch] = useFlyoutSaved(p.id);
-	const [opened, setOpened] = useState(saved.pinned === true && saved.open === true);
-	const tile = useRef<HTMLDivElement>(null);
-	const show = (next: boolean) => {
-		setOpened(next);
-		// where it was put is forgotten when it is closed: opened again it appears next to its tile (a reload of a pinned, open window keeps it)
-		patch(next ? { open: true } : { open: false, left: undefined, top: undefined });
-	};
-	const open = () => show(!opened);
+	const flyout = useFlyout(p.id);
 	const channels = (profileState(p.info, 'turbo_pump').channels ?? []) as Pump[];
 	const c = channels[channel];
 	return (
 		<>
-			<div ref={tile} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()} className="h-full rounded-lg" title="Details and controls">
+			<div ref={flyout.opener} role="button" tabIndex={0} onClick={flyout.toggle} onKeyDown={(e) => e.key === 'Enter' && flyout.toggle()} className="h-full rounded-lg" title="Details and controls">
 				<Tile label={labelOf(p, c?.name, channel, channels.length > 1)} testId={`turbo-${p.device}-${channel}`} problem={!c ? `no pump ${channel}` : c.status !== 'ok' ? c.status : null}>
 					{c && (
 						<div className="flex items-center gap-3 whitespace-nowrap text-sm tabular-nums">
@@ -378,7 +369,7 @@ export function TurboPumpWidget(p: WidgetProps) {
 					)}
 				</Tile>
 			</div>
-			{opened && c && <PumpPanel p={p} channel={channel} c={c} opener={tile} onClose={() => show(false)} />}
+			{flyout.open && c && <PumpPanel p={p} channel={channel} c={c} flyout={flyout} />}
 		</>
 	);
 }

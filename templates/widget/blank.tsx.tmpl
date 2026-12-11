@@ -4,6 +4,8 @@ import type { WidgetMeta, WidgetProps } from '@laborchestra/widget';
 
 // How the widget shows up in the picker. size: "S" or "M" are the two heights of the strip, "main" fills a pane.
 // profile: only offer it for devices of this kind, e.g. "pressure_sensor" (leave it out to allow any device).
+// An S or M widget is a Tile with its content inside: the dashboard gives it its height and the card look, so give it no height, background or padding of its own.
+// S has room for the label and one line; M for about four.
 export const meta: WidgetMeta = { title: '{{title}}', size: 'S' };
 
 export default function {{class_name}}({ device, props }: WidgetProps) {

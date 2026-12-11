@@ -87,6 +87,33 @@ export function useAction(device: string): { run: (action: string, ...args: unkn
 /** Start/Stop of a device with the actions `start`/`stop` and the state field `running` (oscilloscopes, cameras); a device with `record_data`
  * in its state gets the switch beside it that leaves its data out of recordings. Fills its width. */
 export function StartStop(props: { device: string; testId?: string }): ReactNode;
+/** What `useFlyout` gives; pass it to `Flyout`. */
+export type FlyoutHandle = {
+    /** whether the window is open: render `Flyout` only then */
+    open: boolean;
+    toggle: () => void;
+    show: (open: boolean) => void;
+    /** `ref={flyout.opener}` on the element that opens the window: it appears next to it, and a click on it is not a click outside */
+    opener: (el: HTMLElement | null) => void;
+    readonly _: unknown;
+};
+/** A window of the widget that floats over the page (`key`: the widget's `id`). Where it was left, its size, folded and pinned are kept per browser;
+ * a pinned window that was open comes back after a reload. */
+export function useFlyout(key: string): FlyoutHandle;
+/** The window: moved by its title, folded to it, resized at the corner, pinned (not pinned, a click outside or Escape closes it). Not in the
+ * widget's box: not clipped by the dashboard. `resizable={false}`: as high as its content, `width` px wide (416). */
+export const Flyout: (props: {
+    flyout: FlyoutHandle;
+    title: string;
+    icon?: ReactNode;
+    /** after the title (a status) */
+    extra?: ReactNode;
+    resizable?: boolean;
+    width?: number;
+    defaultSize?: { width: number; height: number };
+    testId?: string;
+    children: ReactNode;
+}) => ReactNode;
 export const Tile: (props: { label: string; testId: string; children: ReactNode; problem?: string | null }) => ReactNode;
 export const NumberField: (props: {
     value: number | null | undefined;

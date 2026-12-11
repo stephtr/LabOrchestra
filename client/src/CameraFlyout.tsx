@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react';
 import { CameraWidget } from './CameraWidget';
 import { Tile } from './compact';
-import { Flyout, useFlyoutSaved } from './FloatingPanel';
+import { Flyout, useFlyout } from './FloatingPanel';
 import { useStoreFields } from './store';
 import { Icon } from './ui';
 import type { WidgetProps } from './widgets';
@@ -11,10 +10,8 @@ import type { WidgetProps } from './widgets';
  * and pinned (see `Flyout`). The picture is only requested while the window is open, so a closed one costs no bandwidth. In addition to the large camera widget, not instead of it.
  */
 export function CameraFlyoutWidget(p: WidgetProps) {
-	const [saved, patch] = useFlyoutSaved(p.id);
-	// a pinned window that was open comes back with the page
-	const [open, setOpen] = useState(saved.pinned === true && saved.open === true);
-	const tile = useRef<HTMLDivElement>(null);
+	const flyout = useFlyout(p.id);
+	const open = flyout.open;
 	const state = (p.info.state ?? {}) as Record<string, any>;
 	const ready = p.info.status === 'ready' || p.info.status === 'degraded';
 	const running = ready && state.running === true;
@@ -22,20 +19,15 @@ export function CameraFlyoutWidget(p: WidgetProps) {
 	const { recording: server } = useStoreFields('recording');
 	const inRecordings = state.record_data !== false;
 	const recording = ready && (state.recording === true || (server.active === true && state.record_data !== false));
-	const show = (next: boolean) => {
-		setOpen(next);
-		// where it was put is forgotten when it is closed: opened again it appears next to its tile (a reload of a pinned, open window keeps it)
-		patch(next ? { open: true } : { open: false, left: undefined, top: undefined });
-	};
 	return (
 		<>
 			<div
-				ref={tile}
+				ref={flyout.opener}
 				role="button"
 				tabIndex={0}
 				aria-expanded={open}
-				onClick={() => show(!open)}
-				onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), show(!open))}
+				onClick={flyout.toggle}
+				onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), flyout.toggle())}
 				className="h-full cursor-pointer rounded-lg"
 				title={open ? 'Close the picture' : 'Show the picture in a window'}
 			>
@@ -63,7 +55,7 @@ export function CameraFlyoutWidget(p: WidgetProps) {
 				</Tile>
 			</div>
 			{open && (
-				<Flyout title={p.device} icon="camera" testId={`camera-window-panel-${p.device}`} opener={tile} saved={saved} patch={patch} onClose={() => show(false)}>
+				<Flyout flyout={flyout} title={p.device} icon={<Icon name="camera" size={16} />} testId={`camera-window-panel-${p.device}`}>
 					<CameraWidget
 						id={p.device}
 						instanceId={p.id}

@@ -56,9 +56,39 @@ export default function BigPressure({ device }: { device: string }) {
   - `size`: `'main'` (fills a pane, like an oscilloscope), `'S'` (a small tile) or `'M'` (a wider one);
   - `profile`: offer it only for devices of that [profile](/docs/reference/profiles/); leave it out for any device. `needsDevice: false` for a widget that belongs to no device;
   - `props`: settings that the ⚙ dialog of the widget edits (name, label, type, default, limits).
+- **A small widget (`'S'` or `'M'`) is a `Tile`** with its content inside, like the built-in ones. The dashboard gives it a fixed height (60 px for S, about one line under the label; 128 px for M) and cuts off what does not fit, so give it no height, background or padding of its own. More than fits goes into a [window over the page](#a-window-over-the-page).
 - **`useDevice(id)`** gives the status and state of a device, and `device.action("set_power", 0, -10)` calls one of its actions. `useStream` gives a live stream, `useRecording` the recording status. The [widget SDK reference](/docs/reference/widget-sdk/) lists everything.
 - **Tailwind classes work.** The server builds one stylesheet from the dashboard and all widgets, with the same colours as the rest (`bg-panel`, `text-muted`, `text-accent`, ...). Class names that you assemble from pieces (`` `bg-${color}-500` ``) are not found; write them out.
 - **Other npm packages** (a plotting library, say) are bundled into your widget: run `npm install` in the `widgets/` folder. `react` and `@laborchestra/widget` come from the page, so there is only one React.
+
+## A window over the page
+
+A small tile can open a window with more in it, as the camera window and the turbo pump do. The user can move it by its title, fold it, change its size at the corner and pin it so that it stays open; the browser remembers that.
+
+```tsx title="widgets/pump_details.tsx"
+import { Flyout, Tile, useDevice, useFlyout } from '@laborchestra/widget';
+
+export const meta = { title: 'Pump details', size: 'S' };
+
+export default function PumpDetails({ id, device }: { id: string; device: string }) {
+	const d = useDevice(device);
+	const flyout = useFlyout(id);
+	return (
+		<>
+			<div ref={flyout.opener} onClick={flyout.toggle} className="h-full cursor-pointer">
+				<Tile label={device} testId="pump-details">{d?.status}</Tile>
+			</div>
+			{flyout.open && (
+				<Flyout flyout={flyout} title={device} resizable={false}>
+					<pre className="p-4 text-xs">{JSON.stringify(d?.state, null, 2)}</pre>
+				</Flyout>
+			)}
+		</>
+	);
+}
+```
+
+`resizable={false}` makes the window as high as what is in it (a panel of controls); without it the window can be resized, for a picture or a plot. What is inside is only there while the window is open, so a stream in it costs nothing when it is closed.
 
 A widget can also be a folder, `widgets/big_pressure/index.tsx`, with more files in it.
 

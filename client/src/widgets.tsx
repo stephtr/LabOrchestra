@@ -125,7 +125,15 @@ function makeRuntimeDef(w: RuntimeWidget): WidgetDef {
 		component: (props) =>
 			Module ? (
 				<WidgetBoundary key={w.version} name={w.name.replace(/^\w+:/, '')} fullName={w.name}>
-					<Module {...props} />
+					{meta?.size === 'main' ? (
+						<Module {...props} />
+					) : (
+						// a compact widget has the height of its slot (S 60 px, M 128 px), whatever its own classes say, and nothing spills out of it: a widget
+						// that sets its own height would leave a gap or cover the next row
+						<div className="h-full w-full overflow-hidden rounded-lg [&>*]:!h-full">
+							<Module {...props} />
+						</div>
+					)}
 				</WidgetBoundary>
 			) : (
 				<div className="flex h-full flex-col overflow-auto rounded-lg border border-bad/40 bg-bad/10 p-2">

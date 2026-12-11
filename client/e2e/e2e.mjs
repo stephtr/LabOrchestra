@@ -1053,12 +1053,14 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	${extra}
 	const p = d?.state.channels?.[props.channel ?? 0]?.pressure;
 	return (
+		<div className="h-32">
 		<Tile label="runtime widget" testId="rw-tile">
 			<button data-testid="rw-click" onClick={() => setClicks(clicks + 1)} className="text-left">
 				<span data-testid="rw-value" className="text-3xl font-bold text-fuchsia-600">{p}</span>
 				<span data-testid="rw-version"> ${version}</span><span data-testid="rw-clicks"> {clicks}</span>
 			</button>
 		</Tile>
+		</div>
 	);
 }
 `;
@@ -1071,11 +1073,13 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	const colour = (id) => page.getByTestId(id).evaluate((el) => getComputedStyle(el).color);
 	assert.notEqual(await colour('rw-value'), await colour('rw-version')); // text-fuchsia-600 exists nowhere in the host: the server built the stylesheet
 	assert.match(await colour('rw-value'), /322|rgb\(192, 38, 211\)|lab|oklch/);
+	// a small widget has the height of its slot, whatever its own root says (h-32 here)
+	assert.equal(await page.getByTestId('rw-tile').evaluate((el) => Math.round(el.getBoundingClientRect().height)), 60);
 	await page.getByTestId('rw-click').click();
 	await waitText('rw-clicks', ' 1');
 	await new Promise((r) => setTimeout(r, 1500)); // the device state changes meanwhile: the widget must keep its own state
 	assert.equal(await text('rw-clicks'), ' 1');
-	ok('runtime widget: found in the picker, shows the device through the SDK, styled by the server\'s Tailwind build');
+	ok('runtime widget: found in the picker, shows the device through the SDK, styled by the server\'s Tailwind build, as high as its slot');
 
 	fs.writeFileSync(widgetFile, widgetSource('v2')); // edited while the page is open
 	await waitText('rw-version', ' v2');

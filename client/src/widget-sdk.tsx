@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Field as FieldImpl, Tile as TileImpl, useRun } from './compact';
+import { Flyout as FlyoutImpl, type FlyoutHandle, useFlyout as useFlyoutImpl } from './FloatingPanel';
 import { formatNumber as formatNumberImpl, parseFrequency as parseFrequencyImpl, unitFor as unitForImpl } from './format';
 import { formatSI as formatSIImpl } from './OscilloscopeWidget';
 import { StartStop as StartStopImpl } from './StartStop';
@@ -13,7 +14,7 @@ import { StreamFrame, subscribeStream } from './stream';
 
 import type { PropSpec } from './settings';
 
-export type { DeviceInfo, PropSpec, RecordingStatus, StreamFrame };
+export type { DeviceInfo, FlyoutHandle, PropSpec, RecordingStatus, StreamFrame };
 
 /** What a widget gets from the host as props: the widget instance's id, the device it is placed for, that device's current info, and its props. */
 export type WidgetProps = { id: string; device: string; info: DeviceInfo; props: Record<string, unknown> };
@@ -97,6 +98,14 @@ export function StartStop({ device, testId }: { device: string; testId?: string 
 	return <StartStopImpl state={(info?.state ?? {}) as Record<string, unknown>} ready={info?.status === 'ready' || info?.status === 'degraded'}
 		call={(name, ...args) => callActionImpl(device, name, args)} testId={testId ?? `${device}-start`} recordTestId={`${testId ?? `${device}-start`}-record`} />;
 }
+
+/** A window of a widget that floats over the page (as the camera window and the turbo pump's panel): `key` is the widget instance's id. See `Flyout`. */
+export function useFlyout(key: string): FlyoutHandle {
+	return useFlyoutImpl(key);
+}
+
+/** The window of `useFlyout`: moved by its title, folded, resized at its corner (unless `resizable={false}`), pinned. Render it only while `flyout.open`. */
+export const Flyout = FlyoutImpl;
 
 /** A small card with a label: the look of the compact widgets. */
 export const Tile = TileImpl;
