@@ -4,6 +4,7 @@ export function unitFor(units: Record<string, string> | undefined, path: string)
 	return units[path] ?? units[path.replace(/(^|\.)\d+(?=\.|$)/g, '$1*')];
 }
 
+/** A number for reading, without a unit: up to 5 significant digits, exponent notation for very large and very small values (12.346, 3.2e-7, 1.5e+6). */
 export function formatNumber(value: number): string {
 	if (value === 0 || !Number.isFinite(value)) return String(value);
 	const abs = Math.abs(value);
@@ -11,20 +12,24 @@ export function formatNumber(value: number): string {
 	return String(Number(value.toPrecision(5)));
 }
 
-const SI_PREFIX: Record<string, number> = { '': 1, k: 1e3, K: 1e3, M: 1e6, G: 1e9 };
+const SI_PREFIX: Record<string, number> = { '': 0, p: -12, n: -9, 'µ': -6, 'μ': -6, u: -6, m: -3, k: 3, K: 3, M: 6, G: 9, T: 12 };
 
-/** "867 kHz", "1.5MHz", "2e6" or "100" (Hz) -> Hz; NaN if it is not a frequency. */
-export function parseFrequency(text: string): number {
-	const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([kKMG]?)(?:Hz)?\s*$/.exec(text.replace(',', '.'));
+/** What a person types, with an SI prefix and the unit or without: parseSI("1.5 MHz", "Hz") = 1.5e6, parseSI("200 µs", "s") = 2e-4, parseSI("2e6", "Hz")
+ * = 2e6, parseSI("3 k", "Hz") = 3000. The unit is optional (case ignored), a comma is a decimal point. NaN if it is not such a number. */
+export function parseSI(text: string, unit = ''): number {
+	const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(.*?)\s*$/.exec(text.replace(',', '.'));
 	if (!match) return NaN;
-	return Number(match[1]) * SI_PREFIX[match[2]!]!;
+	let rest = match[2]!;
+	if (unit && rest.toLowerCase().endsWith(unit.toLowerCase())) rest = rest.slice(0, rest.length - unit.length).trimEnd();
+	const exponent = SI_PREFIX[rest];
+	if (exponent === undefined) return NaN;
+	// divided for small prefixes: 200 / 1e6 is 2e-4 exactly, 200 * 1e-6 is not
+	return exponent < 0 ? Number(match[1]) / 10 ** -exponent : Number(match[1]) * 10 ** exponent;
 }
 
-/** 80e6 -> "80 MHz", 1500 -> "1.5 kHz", 0 -> "0 Hz": the form a person types it in (parseFrequency reads it back). */
-export function formatHz(value: number): string {
-	if (!Number.isFinite(value) || value === 0) return `${value} Hz`;
-	const exponent = Math.max(0, Math.min(3, Math.floor(Math.log10(Math.abs(value)) / 3)));
-	return `${Number((value / 10 ** (exponent * 3)).toPrecision(6))} ${['', 'k', 'M', 'G'][exponent]}Hz`;
+/** "867 kHz", "1.5MHz", "2e6" or "100" (Hz) -> Hz; NaN if it is not a frequency. parseSI(text, "Hz"). */
+export function parseFrequency(text: string): number {
+	return parseSI(text, 'Hz');
 }
 
 const SIZE_FACTOR: Record<string, number> = { '': 1, k: 1 / 1024, m: 1, g: 1024, t: 1024 * 1024 };
@@ -43,11 +48,12 @@ export function formatSizeMb(mb: number): string {
 	return `${Number(mb.toFixed(2))} MB`;
 }
 
-/** 1.5e6 -> "1.5 MHz", 2e-4 -> "200 µs" */
-export function formatSI(value: number, unit: string): string {
+/** A value with an SI prefix and its unit, as a person reads and types it (parseSI reads it back): formatSI(1.5e6, "Hz") = "1.5 MHz",
+ * formatSI(2e-4, "s") = "200 µs". `digits`: significant digits (4). */
+export function formatSI(value: number, unit: string, digits = 4): string {
 	if (value === 0 || !Number.isFinite(value)) return `${value} ${unit}`;
 	const prefixes = ['p', 'n', 'µ', 'm', '', 'k', 'M', 'G'];
 	const exponent = Math.max(-4, Math.min(3, Math.floor(Math.log10(Math.abs(value)) / 3)));
 	const scaled = value / 10 ** (exponent * 3);
-	return `${Number(scaled.toPrecision(4))} ${prefixes[exponent + 4]}${unit}`;
+	return `${Number(scaled.toPrecision(digits))} ${prefixes[exponent + 4]}${unit}`;
 }

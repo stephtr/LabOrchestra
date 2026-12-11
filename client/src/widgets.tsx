@@ -123,16 +123,21 @@ function makeRuntimeDef(w: RuntimeWidget): WidgetDef {
 		generic: !meta?.profile && meta?.needsDevice !== false,
 		description: w.error ? 'Has an error' : meta?.description,
 		accepts: (info) => !meta?.profile || hasProfile(info, meta.profile),
+		// a widget of a profile with channels and a `channel` prop: one entry per channel in the picker, as the built-in ones
+		variants: meta?.profile && meta.props?.some((p) => p.name === 'channel') ? perChannel(meta.profile) : undefined,
 		component: (props) =>
 			Module ? (
 				<WidgetBoundary key={w.version} name={w.name.replace(/^\w+:/, '')} fullName={w.name}>
 					<WidgetInstanceContext.Provider value={{ id: props.id, props: props.props }}>
 					{meta?.size === 'main' ? (
-						<Module {...props} />
+						// lo-widget: plain form elements inside have the dashboard's look (tokens.css)
+						<div className="lo-widget contents">
+							<Module {...props} />
+						</div>
 					) : (
 						// a compact widget has the height of its slot (S 60 px, M 128 px), whatever its own classes say, and nothing spills out of it: a widget
 						// that sets its own height would leave a gap or cover the next row
-						<div className="h-full w-full overflow-hidden rounded-lg [&>*]:!h-full">
+						<div className="lo-widget h-full w-full overflow-hidden rounded-lg [&>*]:!h-full">
 							<Module {...props} />
 						</div>
 					)}

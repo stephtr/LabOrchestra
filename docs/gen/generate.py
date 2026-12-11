@@ -362,7 +362,7 @@ def sdk_declarations(types: str) -> dict[str, tuple[str, str]]:
 
 
 # the order on the page: the everyday controls first; components the list does not name follow, those without an example last
-SDK_ORDER = ["Button", "TextInput", "Select", "Segmented", "Checkbox", "Slider", "NumberField", "StatusDot", "ErrorText", "Tile", "Flyout", "StartStop"]
+SDK_ORDER = ["Button", "Segmented", "Slider", "NumberField", "StatusDot", "ErrorText", "Tile", "Flyout", "StartStop"]
 
 
 def sdk_components(types: str) -> list[str]:
@@ -416,10 +416,10 @@ def widget_page() -> str:
     w = lambda s="": b.write(s + "\n")  # noqa: E731
     w("import Example from '../../../components/sdk/Example.tsx';\n")
     w("A widget is a React component in the `widgets/` folder of the workspace (`<name>.tsx`, or a folder `<name>/index.tsx`). The server builds it when the file is saved, and the dashboard loads the new version without a reload. **New widget…** in the dashboard's edit mode makes one from a template, and puts this type file (`laborchestra-widget.d.ts`) next to it for your editor.\n")
-    w("```tsx title=\"widgets/big_pressure.tsx\"\nimport { Tile, useDevice } from '@laborchestra/widget';\n\nexport const meta = { title: 'Big pressure', size: 'S', profile: 'pressure_sensor' };\n\nexport default function BigPressure({ device }: { device: string }) {\n\tconst d = useDevice(device);\n\treturn <Tile label={device} testId=\"big\"><span className=\"text-3xl font-bold\">{d?.state.channels?.[0]?.pressure}</span></Tile>;\n}\n```\n")
-    w("- `default` is the component. It gets `{ id, device, info, props }`.\n- `meta` tells the **Add widget** panel what it is: `size` is `'main'` (fills a pane), `'S'` or `'M'` (a small tile); `profile` offers it for devices of that profile only; `props` lists settings that its ⚙ dialog edits.\n- Tailwind classes work; the server builds the stylesheet from your widgets. `react` and `@laborchestra/widget` come from the page; other npm packages are bundled in (install them next to the widget).\n- A build error is shown in place of the widget, and an error while it runs stays inside it.\n")
+    w("```tsx title=\"widgets/big_pressure.tsx\"\nimport { Tile, useDevice } from '@laborchestra/widget';\n\nexport const meta = { title: 'Big pressure', size: 'S', profile: 'pressure_sensor' };\n\nexport default function BigPressure({ device }: { device: string }) {\n\tconst d = useDevice(device, 'pressure_sensor');\n\treturn <Tile label={device}><span className=\"text-3xl font-bold\">{d?.state.channels?.[0]?.pressure}</span></Tile>;\n}\n```\n")
+    w("- `default` is the component. It gets `{ id, device, props }`: the instance's id, the device it is placed for (read it with `useDevice(device)`), and its settings.\n- `meta` tells the **Add widget** panel what it is: `size` is `'main'` (fills a pane), `'S'` or `'M'` (a small tile); `profile` offers it for devices of that profile only; `props` lists settings that its ⚙ dialog edits.\n- Tailwind classes work; the server builds the stylesheet from your widgets. `react` and `@laborchestra/widget` come from the page; other npm packages are bundled in (install them next to the widget).\n- A build error is shown in place of the widget, and an error while it runs stays inside it.\n")
     w("## Components\n")
-    w("The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples below are the real components, with the dashboard's colours; try them. A device's action is stood in for by `pretend`, which settles after a moment, and `StartStop` works on a simulated device.\n")
+    w("The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples below are the real components, with the dashboard's colours; try them. A device's action is stood in for by `pretend`, which settles after a moment, and `StartStop` works on a simulated device. Plain `<input>`, `<select>`, `<textarea>` and checkboxes need no component: inside a widget they already look like the dashboard's fields.\n")
     for name in components:
         comment, declaration = declarations[name]
         w(f"### {name}\n")

@@ -10,9 +10,9 @@ export const meta: WidgetMeta = { title: '{{title}}', size: 'S' };
 
 export default function {{class_name}}({ device, props }: WidgetProps) {
 	const d = useDevice(device); // status, live state, units and actions of the device the widget is placed for
-	if (!d) return <Tile label="{{title}}" testId="{{name}}">no device</Tile>;
+	if (!d) return <Tile label="{{title}}">no device</Tile>;
 	return (
-		<Tile label={d.id} testId="{{name}}">
+		<Tile label={d.id}>
 			{/* Tailwind classes work in widgets */}
 			<div className="font-mono text-lg">{d.status}</div>
 		</Tile>

@@ -70,7 +70,10 @@
 							{
 								"id": "wmxjaqagy2l931",
 								"type": "camera_window",
-								"device": "camera"
+								"device": "camera",
+								"props": {
+									"column_collapsed": false
+								}
 							}
 						]
 					}

@@ -23,19 +23,19 @@ import { Tile, useDevice } from '@laborchestra/widget';
 export const meta = { title: 'Big pressure', size: 'S', profile: 'pressure_sensor' };
 
 export default function BigPressure({ device }: { device: string }) {
-	const d = useDevice(device);
-	return <Tile label={device} testId="big"><span className="text-3xl font-bold">{d?.state.channels?.[0]?.pressure}</span></Tile>;
+	const d = useDevice(device, 'pressure_sensor');
+	return <Tile label={device}><span className="text-3xl font-bold">{d?.state.channels?.[0]?.pressure}</span></Tile>;
 }
 ```
 
-- `default` is the component. It gets `{ id, device, info, props }`.
+- `default` is the component. It gets `{ id, device, props }`: the instance's id, the device it is placed for (read it with `useDevice(device)`), and its settings.
 - `meta` tells the **Add widget** panel what it is: `size` is `'main'` (fills a pane), `'S'` or `'M'` (a small tile); `profile` offers it for devices of that profile only; `props` lists settings that its ⚙ dialog edits.
 - Tailwind classes work; the server builds the stylesheet from your widgets. `react` and `@laborchestra/widget` come from the page; other npm packages are bundled in (install them next to the widget).
 - A build error is shown in place of the widget, and an error while it runs stays inside it.
 
 ## Components
 
-The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples below are the real components, with the dashboard's colours; try them. A device's action is stood in for by `pretend`, which settles after a moment, and `StartStop` works on a simulated device.
+The dashboard's own controls, so that a widget looks like the rest and changes with it. The examples below are the real components, with the dashboard's colours; try them. A device's action is stood in for by `pretend`, which settles after a moment, and `StartStop` works on a simulated device. Plain `<input>`, `<select>`, `<textarea>` and checkboxes need no component: inside a widget they already look like the dashboard's fields.
 
 ### Button
 
@@ -61,46 +61,6 @@ export function ButtonExample() {
 export const Button: (props: ButtonAttributes & { variant?: 'default' | 'primary' | 'ghost' | 'danger'; ref?: import('react').Ref<HTMLButtonElement> }) => ReactNode;
 ```
 
-### TextInput
-
-A text or number field: the attributes of an `<input>`.
-
-<Example name="TextInput" client:visible />
-
-```tsx wrap
-export function TextInputExample() {
-	const [name, setName] = useState('chamber');
-	return <TextInput className="w-56" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />;
-}
-```
-
-```ts wrap
-export const TextInput: (props: import('react').InputHTMLAttributes<HTMLInputElement>) => ReactNode;
-```
-
-### Select
-
-A select: `<option>`s as children.
-
-<Example name="Select" client:visible />
-
-```tsx wrap
-export function SelectExample() {
-	const [mode, setMode] = useState('remote');
-	return (
-		<Select className="w-56" value={mode} onChange={(e) => setMode(e.target.value)}>
-			<option value="local">Local</option>
-			<option value="remote">Remote</option>
-			<option value="serial">Serial</option>
-		</Select>
-	);
-}
-```
-
-```ts wrap
-export const Select: (props: import('react').SelectHTMLAttributes<HTMLSelectElement>) => ReactNode;
-```
-
 ### Segmented
 
 A row of choices of which one is active (`aria-pressed`). With a `value` that is none of them it is a row of preset buttons.
@@ -122,47 +82,56 @@ export function SegmentedExample() {
 ```
 
 ```ts wrap
-export function Segmented<T extends string>(props: { value: T; options: { value: T; label: string; title?: string; testId?: string }[]; onChange: (value: T) => void; label: string; disabled?: boolean; testId?: string; tall?: boolean }): ReactNode;
-```
-
-### Checkbox
-
-A checkbox: the box, or with `label` the box and its label.
-
-<Example name="Checkbox" client:visible />
-
-```tsx wrap
-export function CheckboxExample() {
-	const [on, setOn] = useState(true);
-	return <Checkbox checked={on} onChange={setOn} label="Normalise power" />;
-}
-```
-
-```ts wrap
-export const Checkbox: (props: { checked: boolean; onChange: (checked: boolean) => void; label?: ReactNode; disabled?: boolean; testId?: string; id?: string; className?: string }) => ReactNode;
+export function Segmented<T extends string>(props: { value: T; options: { value: T; label: string; title?: string }[]; onChange: (value: T) => void; label: string; disabled?: boolean; tall?: boolean }): ReactNode;
 ```
 
 ### Slider
 
-A slider. `onCommit` when it is let go (not at every step: an action per step floods the device); return the action's promise and the value set stays shown until it settles. `onChange` follows the thumb. `className` sets its width (default `w-full`).
+A slider over a range (`min`, `max`, `step`) or over a list of `values` (steps: a tick for each, as the oscilloscope's range). `onCommit` when it is let go (not at every step: an action per step floods the device); return the action's promise and the value set stays shown until it settles. `onChange` follows the thumb. `marks`: values with a longer tick and a caption below (`markFormat`, else `format`). `showLabel`: the label and the value (through `format`) above the track. `className` sets its width (default `w-full`).
 
 <Example name="Slider" client:visible />
 
 ```tsx wrap
 export function SliderExample() {
 	const [power, setPower] = useState(-10);
+	const [range, setRange] = useState(1000);
+	const volts = (mV: number) => (mV < 1000 ? `${mV} mV` : `${mV / 1000} V`);
 	return (
-		<div className="flex w-72 items-center gap-3">
-			{/* the value stays where it was let go until the action returns */}
-			<Slider label="Power" value={power} min={-40} max={10} step={1} onCommit={async (v) => { await pretend(); setPower(v); }} />
-			<span className="w-16 text-right text-sm tabular-nums">{power} dBm</span>
+		<div className="flex w-72 flex-col gap-5">
+			<div className="flex items-center gap-3">
+				{/* the value stays where it was let go until the action returns */}
+				<Slider label="Power" value={power} min={-40} max={10} step={1} onCommit={async (v) => { await pretend(); setPower(v); }} />
+				<span className="flex-none whitespace-nowrap text-right text-sm tabular-nums">{power} dBm</span>
+			</div>
+			{/* steps instead of a range, with captions under some of them */}
+			<Slider label="Range" showLabel values={[50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]} value={range} format={(mV) => `± ${volts(mV)}`}
+				marks={[100, 1000, 10000]} markFormat={volts} onCommit={async (mV) => { await pretend(); setRange(mV); }} />
 		</div>
 	);
 }
 ```
 
 ```ts wrap
-export const Slider: (props: { value: number; min: number; max: number; step?: number | 'any'; onCommit: (value: number) => unknown; onChange?: (value: number) => void; label: string; disabled?: boolean; small?: boolean; testId?: string; title?: string; className?: string }) => ReactNode;
+export const Slider: (props: {
+    value: number;
+    min?: number;
+    max?: number;
+    step?: number | 'any';
+    /** the steps to choose from instead of a range; a value that is none of them shows as the nearest */
+    values?: number[];
+    onCommit: (value: number) => unknown;
+    onChange?: (value: number) => void;
+    /** for screen readers, and above the track with `showLabel` */
+    label: string;
+    format?: (value: number) => string;
+    showLabel?: boolean;
+    marks?: number[];
+    markFormat?: (value: number) => string;
+    disabled?: boolean;
+    small?: boolean;
+    title?: string;
+    className?: string;
+}) => ReactNode;
 ```
 
 ### NumberField
@@ -175,9 +144,9 @@ A number to type: shows `value` (through `format`) until the user starts typing,
 export function NumberFieldExample() {
 	const [frequency, setFrequency] = useState(1.5e6);
 	return (
-		<Tile label="Frequency" testId="frequency">
+		<Tile label="Frequency">
 			{/* type "2.5 MHz"; Enter or leaving the field sends it */}
-			<NumberField value={frequency} format={(v) => formatSI(v, 'Hz')} parse={parseFrequency} onCommit={setFrequency} testId="frequency-input" label="Frequency" />
+			<NumberField value={frequency} format={(v) => formatSI(v, 'Hz')} parse={parseFrequency} onCommit={setFrequency} label="Frequency" />
 		</Tile>
 	);
 }
@@ -189,7 +158,7 @@ export const NumberField: (props: {
     format: (v: number) => string;
     parse: (text: string) => number;
     onCommit: (v: number) => void;
-    testId: string;
+    /** for screen readers */
     label: string;
     /** a unit after the number */
     suffix?: string;
@@ -220,7 +189,7 @@ export function StatusDotExample() {
 ```
 
 ```ts wrap
-export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'busy' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
+export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'busy' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; title?: string }) => ReactNode;
 ```
 
 ### ErrorText
@@ -236,7 +205,7 @@ export function ErrorTextExample() {
 ```
 
 ```ts wrap
-export const ErrorText: (props: { children: ReactNode; testId?: string }) => ReactNode;
+export const ErrorText: (props: { children: ReactNode }) => ReactNode;
 ```
 
 ### Tile
@@ -248,7 +217,7 @@ The card of a small widget: a label, the content in one row below. A `problem` o
 ```tsx wrap
 export function TileExample() {
 	return (
-		<Tile label="Chamber" testId="chamber">
+		<Tile label="Chamber">
 			<span className="text-lg tabular-nums">{(3.2e-7).toExponential(1)} mbar</span>
 		</Tile>
 	);
@@ -256,7 +225,7 @@ export function TileExample() {
 ```
 
 ```ts wrap
-export const Tile: (props: { label: string; testId: string; children: ReactNode; problem?: string | null }) => ReactNode;
+export const Tile: (props: { label: string; children: ReactNode; problem?: string | null }) => ReactNode;
 ```
 
 ### Flyout
@@ -267,7 +236,7 @@ The window: moved by its title, folded to it, resized at the corner, pinned (not
 
 ```tsx wrap
 export function FlyoutExample() {
-	const flyout = useFlyout('docs-example');
+	const flyout = useFlyout(); // the window of this widget instance
 	return (
 		<>
 			<Button ref={flyout.opener} onClick={flyout.toggle}>Pump details…</Button>
@@ -294,7 +263,6 @@ export const Flyout: (props: {
     resizable?: boolean;
     width?: number;
     defaultSize?: { width: number; height: number };
-    testId?: string;
     children: ReactNode;
 }) => ReactNode;
 ```
@@ -317,7 +285,7 @@ export function StartStopExample() {
 ```
 
 ```ts wrap
-export function StartStop(props: { device: string; testId?: string }): ReactNode;
+export function StartStop(props: { device: string }): ReactNode;
 ```
 
 ## Everything in `@laborchestra/widget`
@@ -330,6 +298,7 @@ import type { ReactNode } from 'react';
  * and starts again after a pause; `error` says why), `stopped`, `waiting` (for the editor: `laborchestra dev`). Later versions may add values. */
 export type DeviceStatus = 'ready' | 'degraded' | 'starting' | 'reconnecting' | 'offline' | 'error' | 'stopped' | 'waiting' | (string & {});
 
+/** @deprecated what the dashboard knows of a device; use `useDevice(device)` instead of the `info` prop. */
 export type DeviceInfo = {
     status: DeviceStatus;
     error: string | null;
@@ -339,8 +308,14 @@ export type DeviceInfo = {
 export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number; /** who started it: ui, script, run:<id>, ... */ started_by?: string; tags?: Record<string, unknown>; /** units of tags typed with one: "833 kHz" is tags.x = 833, tag_units.x = "kHz" */ tag_units?: Record<string, string> };
 export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array; /** the same bytes, for streams that are not float32 (the camera's 8-bit images) */ bytes: Uint8Array };
 
-/** What a widget gets as props. */
-export type WidgetProps = { id: string; device: string; info: DeviceInfo; props: Record<string, unknown> };
+/** What a widget gets as props: `id` of the instance, the `device` it is placed for, and its settings (`props`, see `meta.props`). */
+export type WidgetProps = {
+    id: string;
+    device: string;
+    /** @deprecated `useDevice(device)` */
+    info: DeviceInfo;
+    props: Record<string, unknown>;
+};
 /** One setting of a widget instance, edited in its settings dialog and given to the widget in `props`. */
 export type PropSpec = {
     name: string;
@@ -351,11 +326,23 @@ export type PropSpec = {
     min?: number;
     max?: number;
     help?: string;
-    /** `'Hz'`: the user may type a number with an SI suffix ("5 MHz"); the widget gets Hz. */
-    unit?: 'Hz';
+    /** The unit of a number ("Hz", "s", "V"): the user may type it with an SI prefix ("5 MHz", "200 ms") and the widget gets it in this unit. */
+    unit?: string;
 };
 /** What a widget module exports as `meta`, so that the picker knows it. */
-export type WidgetMeta = { title: string; description?: string; size: 'main' | 'S' | 'M'; profile?: string; needsDevice?: boolean; props?: PropSpec[] };
+export type WidgetMeta = {
+    title: string;
+    /** one line for the picker: what the widget is for */
+    description?: string;
+    /** "main" fills a pane; "S" (60 px) and "M" (128 px) are the heights of the small widgets */
+    size: 'main' | 'S' | 'M';
+    /** only offered for devices of this profile ("pressure_sensor"); with a `channel` prop in `props`, once per channel of the device */
+    profile?: string;
+    /** false for a widget that shows no device */
+    needsDevice?: boolean;
+    /** settings of an instance, chosen when it is placed (its ⚙ dialog); they arrive in `props` */
+    props?: PropSpec[];
+};
 /** The devices of your workspace with their state and actions, filled in by LabOrchestra in `laborchestra-devices.d.ts` next to your widgets
  * (written again when a device changes), so that the editor knows the names: `useDevice('rf')?.state.channels[0].frequency`. */
 export interface Devices {}
@@ -365,27 +352,43 @@ type Arguments<F> = F extends (...args: infer P) => unknown ? P : unknown[];
 export type Device<K extends string = string> = {
     id: K;
     status: DeviceStatus;
+    /** why it is in error or offline */
     error: string | null;
+    /** `status` is ready or degraded: its values are current and it takes actions */
+    ready: boolean;
+    /** the live state; with a profile (`useDevice(id, profile)`) only that profile's part */
     state: KnownState<K>;
+    /** units of state fields by path ("channels.*.pressure": "mbar"); read one with `unitFor(d.units, path)` */
     units: Record<string, string>;
+    /** the profiles the device conforms to ("pressure_sensor") */
+    profiles: string[];
+    /** the names of its actions, e.g. to leave out a button for an optional one */
+    actions: string[];
+    /** Calls an action and resolves when it has finished (its effects are in `state` by then); rejects with the device's error. The same function at
+     * every render. For a button that only shows a failure, `useAction` is shorter. */
     action: <A extends keyof KnownActions<K> & string>(name: A, ...args: Arguments<KnownActions<K>[A]>) => Promise<unknown>;
 };
 
-/** A device by id. The component renders again only when this device changes. With an id the editor knows (a device of the workspace, written
- * as text), state and actions are typed; with any other string they are not. */
+/** A device by id; undefined while it does not exist. The component renders again only when this device changes. With an id the editor knows (a device
+ * of the workspace, written as text), state and actions are typed; with any other string they are not. */
 export function useDevice<K extends string>(id: K): Device<K> | undefined;
-/** All devices. The component renders again whenever any device changes: prefer `useDevice` unless you show many devices. */
-export function useDevices(): Record<string, DeviceInfo>;
+/** A device as one of its profiles: `state` and `units` are that profile's part, also where the profile is mounted under a key (an oscilloscope's
+ * frequency generator is under `generator`). A widget with `meta.profile` reads its device this way. */
+export function useDevice(id: string, profile: string): Device | undefined;
+/** All devices by id, in the same shape as `useDevice`. The component renders again whenever any device changes: prefer `useDevice` unless you show many. */
+export function useDevices(): Record<string, Device>;
+/** @deprecated `useDevice(id).action(name, ...args)`, or `useAction(id)` for a button */
 export function callAction(device: string, name: string, ...args: unknown[]): Promise<unknown>;
 export function useRecording(): RecordingStatus;
 export function useStream(device: string, stream: string, params?: Record<string, unknown>): StreamFrame | null;
-/** Runs actions of a device for a button: `run` never rejects; a failure is kept in `error` (the device's message, null after the next success),
- * so show `error`. Use `useDevice(id).action(...)` (which rejects) when you need the result or handle the failure yourself. */
+/** Runs actions of a device for a button: `run` never rejects; a failure is kept in `error` (the device's message, null at the next run), so show
+ * `error` (in `ErrorText`, or as a `Tile`'s `problem`). Use `useDevice(id).action(...)` (which rejects) when you need the result or handle the failure
+ * yourself. */
 export function useAction(device: string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null };
 
 /** Start/Stop of a device with the actions `start`/`stop` and the state field `running` (oscilloscopes, cameras); a device with `record_data`
  * in its state gets the switch beside it that leaves its data out of recordings. Fills its width. */
-export function StartStop(props: { device: string; testId?: string }): ReactNode;
+export function StartStop(props: { device: string }): ReactNode;
 /** What `useFlyout` gives; pass it to `Flyout`. */
 export type FlyoutHandle = {
     /** whether the window is open: render `Flyout` only then */
@@ -396,9 +399,9 @@ export type FlyoutHandle = {
     opener: (el: HTMLElement | null) => void;
     readonly _: unknown;
 };
-/** A window of the widget that floats over the page (`key`: the widget's `id`). Where it was left, its size, folded and pinned are kept per browser;
- * a pinned window that was open comes back after a reload. */
-export function useFlyout(key: string): FlyoutHandle;
+/** A window of this widget instance that floats over the page. Where it was left, its size, folded and pinned are kept per browser; a pinned window
+ * that was open comes back after a reload. `name` only for a widget with more than one window. */
+export function useFlyout(name?: string): FlyoutHandle;
 /** The window: moved by its title, folded to it, resized at the corner, pinned (not pinned, a click outside or Escape closes it). Not in the
  * widget's box: not clipped by the dashboard. `resizable={false}`: as high as its content, `width` px wide (416). */
 export const Flyout: (props: {
@@ -410,35 +413,51 @@ export const Flyout: (props: {
     resizable?: boolean;
     width?: number;
     defaultSize?: { width: number; height: number };
-    testId?: string;
     children: ReactNode;
 }) => ReactNode;
 /** A setting of this widget instance that the widget changes itself (a step size, a folded panel): saved in the view for every client while the widget is
  * on a dashboard. Use names that are not in `meta.props`. Setting the default takes it out of the view. */
 export function useWidgetSetting<T>(name: string, fallback: T): [T, (value: T) => void];
 
-// The dashboard's own controls: use them, so that a widget looks like the rest and follows the dashboard's updates.
+// The dashboard's own controls: use them, so that a widget looks like the rest and follows the dashboard's updates. Plain <input>, <select>, <textarea>
+// and checkboxes need no component: inside a widget they have the dashboard's look, and work with React's usual events (`e.target.value`). The
+// components below give the value itself (`onChange(value)`).
 type ButtonAttributes = import('react').ButtonHTMLAttributes<HTMLButtonElement>;
 /** `variant`: "default" (most buttons), "primary" (the one main action), "ghost" (quiet, in a row of icons), "danger" (removes or stops something). 32 px high. */
 export const Button: (props: ButtonAttributes & { variant?: 'default' | 'primary' | 'ghost' | 'danger'; ref?: import('react').Ref<HTMLButtonElement> }) => ReactNode;
-/** A text or number field: the attributes of an `<input>`. */
-export const TextInput: (props: import('react').InputHTMLAttributes<HTMLInputElement>) => ReactNode;
-/** A select: `<option>`s as children. */
-export const Select: (props: import('react').SelectHTMLAttributes<HTMLSelectElement>) => ReactNode;
 /** A row of choices of which one is active (`aria-pressed`). With a `value` that is none of them it is a row of preset buttons. */
-export function Segmented<T extends string>(props: { value: T; options: { value: T; label: string; title?: string; testId?: string }[]; onChange: (value: T) => void; label: string; disabled?: boolean; testId?: string; tall?: boolean }): ReactNode;
-/** A checkbox: the box, or with `label` the box and its label. */
-export const Checkbox: (props: { checked: boolean; onChange: (checked: boolean) => void; label?: ReactNode; disabled?: boolean; testId?: string; id?: string; className?: string }) => ReactNode;
-/** A slider. `onCommit` when it is let go (not at every step: an action per step floods the device); return the action's promise and the value set stays
- * shown until it settles. `onChange` follows the thumb. `className` sets its width (default `w-full`). */
-export const Slider: (props: { value: number; min: number; max: number; step?: number | 'any'; onCommit: (value: number) => unknown; onChange?: (value: number) => void; label: string; disabled?: boolean; small?: boolean; testId?: string; title?: string; className?: string }) => ReactNode;
+export function Segmented<T extends string>(props: { value: T; options: { value: T; label: string; title?: string }[]; onChange: (value: T) => void; label: string; disabled?: boolean; tall?: boolean }): ReactNode;
+/** A slider over a range (`min`, `max`, `step`) or over a list of `values` (steps: a tick for each, as the oscilloscope's range). `onCommit` when it is let go
+ * (not at every step: an action per step floods the device); return the action's promise and the value set stays shown until it settles. `onChange`
+ * follows the thumb. `marks`: values with a longer tick and a caption below (`markFormat`, else `format`). `showLabel`: the label and the value (through
+ * `format`) above the track. `className` sets its width (default `w-full`). */
+export const Slider: (props: {
+    value: number;
+    min?: number;
+    max?: number;
+    step?: number | 'any';
+    /** the steps to choose from instead of a range; a value that is none of them shows as the nearest */
+    values?: number[];
+    onCommit: (value: number) => unknown;
+    onChange?: (value: number) => void;
+    /** for screen readers, and above the track with `showLabel` */
+    label: string;
+    format?: (value: number) => string;
+    showLabel?: boolean;
+    marks?: number[];
+    markFormat?: (value: number) => string;
+    disabled?: boolean;
+    small?: boolean;
+    title?: string;
+    className?: string;
+}) => ReactNode;
 /** A state as a dot and a word in its colour (as the turbo pump's tile): good (running, ok), warn, bad (error), busy (under way: a run, ramping up), muted, off. `small`: the size of a device's status. */
-export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'busy' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; testId?: string; title?: string }) => ReactNode;
+export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'busy' | 'muted' | 'off'; label?: ReactNode; pulse?: boolean; small?: boolean; title?: string }) => ReactNode;
 /** A message in the colour of errors, e.g. `useAction`'s `error`. */
-export const ErrorText: (props: { children: ReactNode; testId?: string }) => ReactNode;
+export const ErrorText: (props: { children: ReactNode }) => ReactNode;
 /** The card of a small widget: a label, the content in one row below. A `problem` outlines it in amber and is its tooltip. The dashboard gives it the
  * height of the widget's size (S: 60 px, M: 128 px): give it no height, background or padding of its own. */
-export const Tile: (props: { label: string; testId: string; children: ReactNode; problem?: string | null }) => ReactNode;
+export const Tile: (props: { label: string; children: ReactNode; problem?: string | null }) => ReactNode;
 /** A number to type: shows `value` (through `format`) until the user starts typing, and calls `onCommit` with the parsed number on Enter or when
  * the field is left (Escape goes back). A value the user is typing is not overwritten by state updates. */
 export const NumberField: (props: {
@@ -446,15 +465,23 @@ export const NumberField: (props: {
     format: (v: number) => string;
     parse: (text: string) => number;
     onCommit: (v: number) => void;
-    testId: string;
+    /** for screen readers */
     label: string;
     /** a unit after the number */
     suffix?: string;
     /** sets the width (default `w-24 rounded-md`) */
     className?: string;
 }) => ReactNode;
-export const formatSI: (value: number, unit: string) => string;
+/** A value with an SI prefix and its unit, as a person reads it: formatSI(1.5e6, "Hz") = "1.5 MHz", formatSI(2e-4, "s") = "200 µs". `digits`:
+ * significant digits (4). parseSI reads it back. */
+export const formatSI: (value: number, unit: string, digits?: number) => string;
+/** A number without a unit, for reading: up to 5 significant digits, exponent notation for very large and small values (12.346, 3.2e-7). */
 export const formatNumber: (value: number) => string;
+/** What a person types, with an SI prefix, with the unit or without: parseSI("1.5 MHz", "Hz") = 1.5e6, parseSI("200 µs", "s") = 2e-4,
+ * parseSI("3 k", "Hz") = 3000, parseSI("2e6") = 2e6. A comma is a decimal point. NaN if it is not a number: check with `Number.isFinite`. */
+export const parseSI: (text: string, unit?: string) => number;
+/** parseSI(text, "Hz"): "867 kHz" -> 867000 */
 export const parseFrequency: (text: string) => number;
+/** The unit of a state field from a device's `units`, where a list index stands for any: unitFor(d.units, "channels.0.pressure") = "mbar". */
 export const unitFor: (units: Record<string, string> | undefined, path: string) => string | undefined;
 ```

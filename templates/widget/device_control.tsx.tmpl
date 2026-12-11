@@ -13,10 +13,9 @@ export default function {{class_name}}({ device }: WidgetProps) {
 	const { run, error } = useAction(device); // run("action", ...arguments); error is the last failure, if any
 	const value = d?.state[FIELD];
 	return (
-		<Tile label={device} testId="{{name}}" problem={error}>
+		<Tile label={device} problem={error}>
 			<NumberField
 				label={FIELD}
-				testId="{{name}}-input"
 				value={typeof value === 'number' ? value : null}
 				format={(v) => String(Number(v.toPrecision(5)))}
 				parse={Number}

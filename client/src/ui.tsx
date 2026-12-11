@@ -185,7 +185,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 export function Select({ className = '', children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
 	return (
 		<span className={`relative inline-flex min-w-0 ${className}`}>
-			<select className={`${FIELD} w-full appearance-none pr-7`} {...rest}>
+			<select className={`${FIELD} w-full appearance-none bg-none pr-7`} {...rest}>
 				{children}
 			</select>
 			<Icon name="chevron-down" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted" />
@@ -231,33 +231,85 @@ export function Checkbox({ checked, onChange, label, disabled, testId, id, class
 	return <label className={`inline-flex items-center gap-2 text-sm ${disabled ? 'opacity-40' : 'cursor-pointer'}`}>{box}{label}</label>;
 }
 
-/** A slider (track in the colour of lines, filled with the accent up to the thumb). `onCommit` is called when it is let go (pointer up, a key, leaving it),
- * not at every step: an action per step would flood the device. It may return a promise: the value set stays shown until it settles (the new state has
- * arrived by then), so the old one does not flash back. `onChange` follows the thumb; while it moves, a new `value` does not move it. */
-export function Slider({ value, min, max, step = 'any', onCommit, onChange, label, disabled, small, testId, title, className = 'w-full' }: {
-	value: number; min: number; max: number; step?: number | 'any'; onCommit: (value: number) => unknown; onChange?: (value: number) => void;
-	/** for screen readers */ label: string; disabled?: boolean; /** a thinner track and thumb */ small?: boolean; testId?: string; title?: string; className?: string;
+/** A slider (track in the colour of lines, filled with the accent up to the thumb), over a range (`min`, `max`, `step`) or over a list of `values` (steps, a
+ * tick for each: the oscilloscope's range, the camera's frames). `onCommit` is called when it is let go (the browser's `change`: pointer up, a key), not at
+ * every step: an action per step would flood the device, and a step may restart the hardware. It may return a promise: the value set stays shown until it
+ * settles (the new state has arrived by then), so the old one does not flash back. `onChange` follows the thumb; while it moves, a new `value` does not move
+ * it. `marks` get a longer tick and a caption (`markFormat`, else `format`) below; `showLabel` puts the label and the value (through `format`) above. */
+export function Slider({ value, min = 0, max = 1, step = 'any', values, onCommit, onChange, label, format, showLabel, marks, markFormat = format, disabled, small, testId, title, className = 'w-full' }: {
+	value: number; min?: number; max?: number; step?: number | 'any';
+	/** the steps to choose from instead of a range; a value that is none of them shows as the nearest */
+	values?: number[];
+	onCommit: (value: number) => unknown; onChange?: (value: number) => void;
+	/** for screen readers, and above the track with `showLabel` */ label: string;
+	/** the value as text: above the track with `showLabel`, for screen readers, the captions of `marks` */ format?: (value: number) => string;
+	showLabel?: boolean;
+	/** values that get a longer tick and a caption under the track */ marks?: number[]; markFormat?: (value: number) => string;
+	disabled?: boolean; /** a thinner track and thumb */ small?: boolean; testId?: string; title?: string; className?: string;
 }) {
+	// the track runs over the indices of `values`, or over the range itself
+	const toValue = (pos: number) => (values ? values[Math.round(pos)]! : pos);
+	const toPos = (v: number) => (values ? values.reduce((best, x, i) => (Math.abs(x - v) < Math.abs(values[best]! - v) ? i : best), 0) : v);
+	const lo = values ? 0 : min;
+	const hi = values ? values.length - 1 : max;
 	const [moving, setMoving] = useState<number | null>(null);
-	const latest = useRef<{ moving: number | null; commit: (v: number) => unknown; value: number }>({ moving, commit: onCommit, value });
+	const input = useRef<HTMLInputElement>(null);
+	const latest = useRef({ moving, commit: onCommit, value });
 	latest.current = { moving, commit: onCommit, value };
-	// taken away (a panel closes) while it was moved: the value is sent, not lost
-	useEffect(() => () => { const l = latest.current; if (l.moving !== null && l.moving !== l.value) void l.commit(l.moving); }, []);
-	const shown = moving ?? value;
-	const fill = max > min ? Math.min(100, Math.max(0, ((shown - min) / (max - min)) * 100)) : 0;
-	const release = () => {
+	const release = useRef<() => void>(() => undefined);
+	release.current = () => {
 		if (moving === null) return;
 		if (moving === value) return setMoving(null);
 		void Promise.resolve(onCommit(moving)).finally(() => setMoving(null));
 	};
-	return (
+	useEffect(() => {
+		// the browser's change event (not React's onChange, which is every step): when the thumb is let go, or a key has moved it
+		const el = input.current;
+		const onRelease = () => release.current();
+		el?.addEventListener('change', onRelease);
+		// taken away (a panel closes) while it was moved: the value is sent, not lost
+		return () => { el?.removeEventListener('change', onRelease); const l = latest.current; if (l.moving !== null && l.moving !== l.value) void l.commit(l.moving); };
+	}, []);
+	const shown = moving ?? value;
+	const pos = toPos(shown);
+	const at = (p: number) => (hi > lo ? Math.min(100, Math.max(0, ((p - lo) / (hi - lo)) * 100)) : 0);
+	const track = (
 		<input
-			type="range" aria-label={label} data-testid={testId} title={title} min={min} max={max} step={step} value={shown} disabled={disabled}
-			className={`lo-range ${small ? 'lo-range-small' : ''} ${className} disabled:cursor-default disabled:opacity-40`}
-			style={{ '--fill': `${fill}%` } as React.CSSProperties}
-			onChange={(e) => { const next = Number(e.target.value); setMoving(next); onChange?.(next); }}
-			onPointerUp={release} onKeyUp={release} onBlur={release}
+			ref={input} type="range" aria-label={label} aria-valuetext={format?.(toValue(pos))} data-testid={testId} title={title} min={lo} max={hi} step={values ? 1 : step} value={pos} disabled={disabled}
+			className={`lo-range ${small ? 'lo-range-small' : ''} ${values || marks || showLabel ? 'w-full' : className} disabled:cursor-default disabled:opacity-40`}
+			style={{ '--fill': `${at(pos)}%` } as React.CSSProperties}
+			onChange={(e) => { const next = toValue(Number(e.target.value)); setMoving(next); onChange?.(next); }}
 		/>
+	);
+	if (!values && !marks && !showLabel) return track;
+	// ticks and captions inset by half the thumb, so that they sit under its centre
+	const inset = small ? 'mx-[7px]' : 'mx-[9px]';
+	return (
+		<label className={`flex flex-col gap-1 text-sm ${className}`}>
+			{showLabel && (
+				<span className="flex items-baseline justify-between gap-2">
+					<span>{label}</span>
+					<span className="tabular-nums text-ink" data-testid={testId && `${testId}-value`}>{format ? format(toValue(pos)) : toValue(pos)}</span>
+				</span>
+			)}
+			{track}
+			{(values || marks) && (
+				<span className={`relative ${inset} h-1.5`} aria-hidden>
+					{(values ?? marks ?? []).map((v, i) => (
+						<span key={i} className={`absolute top-0 w-px -translate-x-1/2 ${!values || marks?.includes(v) ? 'h-1.5 bg-muted' : 'h-1 bg-line'}`} style={{ left: `${at(values ? i : v)}%` }} />
+					))}
+				</span>
+			)}
+			{marks && marks.length > 0 && (
+				<span className={`relative ${inset} h-4 text-xs text-faint`} aria-hidden>
+					{marks.filter((m) => !values || values.includes(m)).map((m) => (
+						<span key={m} className="absolute top-0 -translate-x-1/2 whitespace-nowrap tabular-nums" style={{ left: `${at(values ? values.indexOf(m) : m)}%` }}>
+							{markFormat ? markFormat(m) : m}
+						</span>
+					))}
+				</span>
+			)}
+		</label>
 	);
 }
 
@@ -407,7 +459,7 @@ export function Reveal({ show, children, className = '' }: { show: boolean; chil
 }
 
 /** The small card every compact widget sits in: a label, the content in one row below. A problem outlines it and is its tooltip. */
-export function Tile({ label, testId, children, problem }: { label: string; testId: string; children: ReactNode; problem?: string | null }) {
+export function Tile({ label, testId, children, problem }: { label: string; testId?: string; children: ReactNode; problem?: string | null }) {
 	return (
 		<div data-testid={testId} title={problem ?? undefined} className={`flex h-full flex-col justify-center gap-0.5 rounded-lg border bg-panel px-3 ${problem ? 'border-warn' : 'border-line'}`}>
 			<div className="flex items-center gap-1 text-xs leading-4 text-muted">
@@ -420,7 +472,7 @@ export function Tile({ label, testId, children, problem }: { label: string; test
 }
 
 /** A number the user can type: shows the device's value until the user starts editing, applies on Enter or when leaving the field. */
-export function Field({ value, format, parse, onCommit, testId, label, suffix, className = 'w-24 rounded-md' }: { value: number | null | undefined; format: (v: number) => string; parse: (text: string) => number; onCommit: (v: number) => void; testId: string; label: string; suffix?: string; className?: string }) {
+export function Field({ value, format, parse, onCommit, testId, label, suffix, className = 'w-24 rounded-md' }: { value: number | null | undefined; format: (v: number) => string; parse: (text: string) => number; onCommit: (v: number) => void; testId?: string; label: string; suffix?: string; className?: string }) {
 	const [draft, setDraft] = useState<string | null>(null);
 	const shown = draft ?? (typeof value === 'number' ? format(value) : '—');
 	const commit = () => {
@@ -434,7 +486,7 @@ export function Field({ value, format, parse, onCommit, testId, label, suffix, c
 			<input
 				data-testid={testId}
 				aria-label={label}
-				className="w-full min-w-0 bg-transparent text-right text-sm tabular-nums outline-none"
+				className="h-auto w-full min-w-0 rounded-none border-0 bg-transparent p-0 text-right text-sm tabular-nums outline-none"
 				value={shown}
 				onChange={(e) => setDraft(e.target.value)}
 				onFocus={(e) => e.target.select()}

@@ -1068,7 +1068,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 `;
 	fs.mkdirSync(path.dirname(widgetFile), { recursive: true });
 	fs.writeFileSync(widgetFile, widgetSource('v1'));
-	await addWidget('ws:pressure_big', 'pressure'); // appears in the picker by itself
+	await addWidget('ws:pressure_big', 'pressure', 0); // appears in the picker by itself, once per gauge (it has a channel prop)
 	await page.getByTestId('rw-value').waitFor();
 	assert.equal(await text('rw-value'), await text('state-pressure-channels.0.pressure').catch(() => text('rw-value'))); // the SDK's useDevice shows the device's state
 	await page.waitForFunction(() => document.querySelector('[data-testid="rw-value"]')?.textContent !== '');
@@ -1159,8 +1159,8 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	assert.ok(fs.existsSync(path.join(dir, 'workspace/widgets/laborchestra-widget.d.ts')));
 	await page.getByTestId('new-widget-dialog').getByRole('button', { name: 'Done' }).click();
 	await addWidget('ws:status_tile', 'pressure');
-	await page.getByTestId('status_tile').waitFor();
-	assert.match(await text('status_tile'), /ready/); // the template shows the status of the device
+	// the template shows the status of the device (it has no test id: the SDK's types do not offer one)
+	await page.locator('.lo-widget').filter({ hasText: /^pressure\s*ready$/ }).first().waitFor();
 	ok('new widget from a template appears in the picker and works');
 
 	// drag out of the picker: a preview into the strip, a large widget to the side of a pane, a widget for any device (asks for it, keeps the place)

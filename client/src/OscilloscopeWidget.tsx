@@ -5,8 +5,7 @@ import { DockContext, useOwnProp } from './dock';
 import { formatSI } from './format';
 import { StartStop } from './StartStop';
 import { callAction, DeviceInfo, useStoreSelect } from './store';
-import { Button, Icon, IconButton, Segmented, Select, StatusBadge, useCloseOnOutside } from './ui';
-import { StepSlider } from './StepSlider';
+import { Button, Icon, IconButton, Segmented, Select, Slider, StatusBadge, useCloseOnOutside } from './ui';
 import { createGlTraces, GlTraces } from './GlTraces';
 import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
 
@@ -554,9 +553,9 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 	return (
 		<div ref={panel} role="dialog" aria-label="FFT settings" data-testid="osc-fft-settings" className="absolute left-0 top-full z-30 mt-1 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
 			<div className="text-sm font-semibold">FFT settings</div>
-			<StepSlider label="Frequency" testId="osc-fft-frequency" disabled={!ready} values={FREQUENCIES} value={state.fft_frequency ?? 1e6} format={(f) => formatSI(f, 'Hz')} marks={[1e3, 1e6]} onCommit={(f) => void call('set_fft_frequency', f)} />
-			<StepSlider label="Averaging duration" testId="osc-fft-averaging" disabled={!ready} values={AVERAGING} value={state.fft_averaging_duration_ms ?? 200} format={averagingText} marks={[0, 100, 1000, 10000, -1]} onCommit={(ms) => void call('set_fft_averaging_duration', ms)} />
-			<StepSlider label="Bin count" testId="osc-fft-length" disabled={!ready} values={FFT_LENGTHS} value={state.fft_length ?? 8192} format={(n) => String(n)} onCommit={(n) => void call('set_fft_bin_count', n)} />
+			<Slider showLabel label="Frequency" testId="osc-fft-frequency" disabled={!ready} values={FREQUENCIES} value={state.fft_frequency ?? 1e6} format={(f) => formatSI(f, 'Hz')} marks={[1e3, 1e6]} onCommit={(f) => call('set_fft_frequency', f)} />
+			<Slider showLabel label="Averaging duration" testId="osc-fft-averaging" disabled={!ready} values={AVERAGING} value={state.fft_averaging_duration_ms ?? 200} format={averagingText} marks={[0, 100, 1000, 10000, -1]} onCommit={(ms) => call('set_fft_averaging_duration', ms)} />
+			<Slider showLabel label="Bin count" testId="osc-fft-length" disabled={!ready} values={FFT_LENGTHS} value={state.fft_length ?? 8192} format={(n) => String(n)} onCommit={(n) => call('set_fft_bin_count', n)} />
 			<label className="flex flex-col gap-1 text-sm">
 				Window function
 				<Select aria-label="Window function" disabled={!ready} value={state.fft_window_function ?? 'blackman'} onChange={(e) => void call('set_fft_window_function', e.target.value)}>
@@ -578,7 +577,7 @@ function ChannelSettings({ channel, ch, anchor, ready, call, volts, onClose }: {
 			style={{ position: 'fixed', left: anchor.right + 6, top: Math.min(anchor.top, window.innerHeight - 190) }}
 			className="z-50 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
 			<div className="text-sm font-semibold">C{channel + 1} settings</div>
-			<StepSlider label="Range" testId={`osc-range-${channel}`} disabled={!ready} values={ranges} value={ch.range_in_millivolts} format={(mV) => `± ${volts(mV)}`} marks={[100, 1000, 10000]} markFormat={volts} onCommit={(mV) => void call('set_range', channel, mV)} />
+			<Slider showLabel label="Range" testId={`osc-range-${channel}`} disabled={!ready} values={ranges} value={ch.range_in_millivolts} format={(mV) => `± ${volts(mV)}`} marks={[100, 1000, 10000]} markFormat={volts} onCommit={(mV) => call('set_range', channel, mV)} />
 			{ch.coupling && (
 				<div className="flex flex-col gap-1 text-sm">
 					Coupling

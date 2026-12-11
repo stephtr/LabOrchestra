@@ -2,7 +2,6 @@ import { ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { OwnPropsContext, useOwnProp } from './dock';
 import { StartStop } from './StartStop';
 import { RoiLimits, snapRoi } from './roi';
-import { StepSlider } from './StepSlider';
 import { callAction, DeviceInfo, useStoreSelect } from './store';
 import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
 import { Button, Checkbox, Dialog, DialogBody, Icon, Input, Segmented, Select, Slider, StatusBadge, useCloseOnOutside } from './ui';
@@ -431,8 +430,8 @@ function ProcessingSettings({ title, segment, processing, mode, running, busy, h
 	return (
 		<div ref={panel} role="dialog" aria-label={`${title} settings`} data-testid="camera-processing" className="absolute left-0 top-full z-30 mt-1 flex w-80 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
 			<div className="text-sm font-semibold">{title} settings</div>
-			<StepSlider label={segment === 'average' ? 'Frames' : 'Frames per half'} testId="camera-frames" values={FRAMES} value={frames} format={String} marks={[1, 10, 100, 1000]}
-				onCommit={(n) => void call('set_processing', mode, n, normalize)} />
+			<Slider showLabel label={segment === 'average' ? 'Frames' : 'Frames per half'} testId="camera-frames" values={FRAMES} value={frames} format={String} marks={[1, 10, 100, 1000]}
+				onCommit={(n) => call('set_processing', mode, n, normalize)} />
 			{segment !== 'average' && <p className="-mt-2 text-xs text-faint">The sum of the newest {frames} frames minus the sum of the {frames} before{segment === 'referenced' ? ', divided by the reference' : ''}.</p>}
 			<label className="flex items-start gap-2 text-sm">
 				<Checkbox testId="camera-normalize" className="mt-0.5" checked={normalize} onChange={(v) => void call('set_processing', mode, frames, v)} />

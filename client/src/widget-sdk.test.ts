@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 
-const names = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((m) => m[1]!).sort();
+const names = (text: string, pattern: RegExp) => [...new Set([...text.matchAll(pattern)].map((m) => m[1]!))].sort(); // an overload is one name
 
 test('the type file for widget authors lists exactly what the SDK exports', () => {
 	const sdk = fs.readFileSync(new URL('./widget-sdk.tsx', import.meta.url), 'utf8');

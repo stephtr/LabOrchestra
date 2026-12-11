@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatSizeMb, parseFrequency, parseSizeMb, unitFor } from './format.ts';
+import { formatSizeMb, parseFrequency, parseSI, parseSizeMb, unitFor } from './format.ts';
 
 const units = { 'channels.*.pressure': 'mbar', theta: 'rad' };
 
@@ -23,6 +23,9 @@ test('parseFrequency understands SI prefixes and plain numbers', () => {
 	assert.equal(parseFrequency(' 100 Hz '), 100);
 	assert.ok(Number.isNaN(parseFrequency('fast')));
 	assert.ok(Number.isNaN(parseFrequency('')));
+	assert.equal(parseSI('200 µs', 's'), 2e-4);
+	assert.equal(parseSI('3 m', 'm'), 3); // the unit, not milli
+	assert.equal(parseSI('3 mm', 'm'), 3e-3);
 });
 
 test('a size is typed with or without a suffix and means megabytes (1 GB = 1024 MB)', () => {

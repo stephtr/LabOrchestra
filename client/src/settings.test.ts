@@ -40,6 +40,9 @@ test('a frequency may be typed with an SI suffix and is stored in Hz', () => {
 	assert.deepEqual(buildProps(offset, { offset: '-1.5kHz' }, {}).props, { offset: -1500 });
 	assert.deepEqual(buildProps(offset, { offset: '2e6' }, {}).props, { offset: 2e6 });
 	assert.deepEqual(buildProps(offset, { offset: '0 Hz' }, {}).props, {});
-	assert.match(buildProps(offset, { offset: 'fast' }, {}).errors.offset!, /frequency/);
+	assert.match(buildProps(offset, { offset: 'fast' }, {}).errors.offset!, /number in Hz/);
 	assert.deepEqual(initialValues(offset, { offset: 80e6 }), { offset: '80 MHz' });
+	const dwell: PropSpec[] = [{ name: 'dwell', type: 'number', unit: 's' }];
+	assert.deepEqual(buildProps(dwell, { dwell: '200 ms' }, {}).props, { dwell: 0.2 });
+	assert.deepEqual(initialValues(dwell, { dwell: 0.2 }), { dwell: '200 ms' });
 });

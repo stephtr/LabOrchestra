@@ -2,7 +2,7 @@
 // Write them as a widget would: import from '@laborchestra/widget' (in the docs an alias of ./widget.ts, which the generator writes) and nothing else.
 // A device's action is stood in for by `pretend`, which settles after a moment; StartStop's device is simulated (./standIns.tsx).
 import { useState } from 'react';
-import { Button, Checkbox, ErrorText, Flyout, formatSI, NumberField, parseFrequency, Segmented, Select, Slider, StartStop, StatusDot, TextInput, Tile, useFlyout } from '@laborchestra/widget';
+import { Button, ErrorText, Flyout, formatSI, NumberField, parseFrequency, Segmented, Slider, StartStop, StatusDot, Tile, useFlyout } from '@laborchestra/widget';
 
 const pretend = (ms = 600) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -18,22 +18,6 @@ export function ButtonExample() {
 	);
 }
 
-export function TextInputExample() {
-	const [name, setName] = useState('chamber');
-	return <TextInput className="w-56" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />;
-}
-
-export function SelectExample() {
-	const [mode, setMode] = useState('remote');
-	return (
-		<Select className="w-56" value={mode} onChange={(e) => setMode(e.target.value)}>
-			<option value="local">Local</option>
-			<option value="remote">Remote</option>
-			<option value="serial">Serial</option>
-		</Select>
-	);
-}
-
 export function SegmentedExample() {
 	const [view, setView] = useState('trace');
 	const [step, setStep] = useState('2.5');
@@ -46,18 +30,20 @@ export function SegmentedExample() {
 	);
 }
 
-export function CheckboxExample() {
-	const [on, setOn] = useState(true);
-	return <Checkbox checked={on} onChange={setOn} label="Normalise power" />;
-}
-
 export function SliderExample() {
 	const [power, setPower] = useState(-10);
+	const [range, setRange] = useState(1000);
+	const volts = (mV: number) => (mV < 1000 ? `${mV} mV` : `${mV / 1000} V`);
 	return (
-		<div className="flex w-72 items-center gap-3">
-			{/* the value stays where it was let go until the action returns */}
-			<Slider label="Power" value={power} min={-40} max={10} step={1} onCommit={async (v) => { await pretend(); setPower(v); }} />
-			<span className="w-16 text-right text-sm tabular-nums">{power} dBm</span>
+		<div className="flex w-72 flex-col gap-5">
+			<div className="flex items-center gap-3">
+				{/* the value stays where it was let go until the action returns */}
+				<Slider label="Power" value={power} min={-40} max={10} step={1} onCommit={async (v) => { await pretend(); setPower(v); }} />
+				<span className="flex-none whitespace-nowrap text-right text-sm tabular-nums">{power} dBm</span>
+			</div>
+			{/* steps instead of a range, with captions under some of them */}
+			<Slider label="Range" showLabel values={[50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]} value={range} format={(mV) => `± ${volts(mV)}`}
+				marks={[100, 1000, 10000]} markFormat={volts} onCommit={async (mV) => { await pretend(); setRange(mV); }} />
 		</div>
 	);
 }
@@ -81,7 +67,7 @@ export function ErrorTextExample() {
 
 export function TileExample() {
 	return (
-		<Tile label="Chamber" testId="chamber">
+		<Tile label="Chamber">
 			<span className="text-lg tabular-nums">{(3.2e-7).toExponential(1)} mbar</span>
 		</Tile>
 	);
@@ -90,15 +76,15 @@ export function TileExample() {
 export function NumberFieldExample() {
 	const [frequency, setFrequency] = useState(1.5e6);
 	return (
-		<Tile label="Frequency" testId="frequency">
+		<Tile label="Frequency">
 			{/* type "2.5 MHz"; Enter or leaving the field sends it */}
-			<NumberField value={frequency} format={(v) => formatSI(v, 'Hz')} parse={parseFrequency} onCommit={setFrequency} testId="frequency-input" label="Frequency" />
+			<NumberField value={frequency} format={(v) => formatSI(v, 'Hz')} parse={parseFrequency} onCommit={setFrequency} label="Frequency" />
 		</Tile>
 	);
 }
 
 export function FlyoutExample() {
-	const flyout = useFlyout('docs-example');
+	const flyout = useFlyout(); // the window of this widget instance
 	return (
 		<>
 			<Button ref={flyout.opener} onClick={flyout.toggle}>Pump details…</Button>

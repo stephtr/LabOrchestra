@@ -3,12 +3,12 @@
  * Small on purpose and stable: it is the contract with code that is not in this repository. Additions only within a major version.
  * (gen-shims.mjs reads the exported names from here: only `export const|function|class` at the start of a line.)
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRun } from './compact';
-import { useWidgetSetting as useWidgetSettingImpl } from './sdkControls';
-import { Button as ButtonImpl, Checkbox as CheckboxImpl, ErrorText as ErrorTextImpl, Field as FieldImpl, Input as InputImpl, Segmented as SegmentedImpl, Select as SelectImpl, Slider as SliderImpl, StatusDot as StatusDotImpl, Tile as TileImpl } from './ui';
-import { Flyout as FlyoutImpl, type FlyoutHandle, useFlyout as useFlyoutImpl } from './FloatingPanel';
-import { formatNumber as formatNumberImpl, formatSI as formatSIImpl, parseFrequency as parseFrequencyImpl, unitFor as unitForImpl } from './format';
+import { SdkFlyout as FlyoutImpl, useSdkFlyout as useFlyoutImpl, useWidgetSetting as useWidgetSettingImpl } from './sdkControls';
+import { Button as ButtonImpl, ErrorText as ErrorTextImpl, Field as FieldImpl, Segmented as SegmentedImpl, Slider as SliderImpl, StatusDot as StatusDotImpl, Tile as TileImpl } from './ui';
+import type { FlyoutHandle } from './FloatingPanel';
+import { formatNumber as formatNumberImpl, formatSI as formatSIImpl, parseFrequency as parseFrequencyImpl, parseSI as parseSIImpl, unitFor as unitForImpl } from './format';
 import { StartStop as StartStopImpl } from './StartStop';
 import { callAction as callActionImpl, DeviceInfo, RecordingStatus, useDeviceInfo, useStoreSelect } from './store';
 import { StreamFrame, subscribeStream } from './stream';
@@ -40,36 +40,75 @@ export type WidgetMeta = {
 
 export type Device = {
 	id: string;
-	status: string;
+	status: DeviceStatus;
 	error: string | null;
-	/** The live state, a plain object. */
+	/** `status` is ready or degraded: its values are current and it takes actions. */
+	ready: boolean;
+	/** The live state, a plain object; with a profile, only that profile's part. */
 	state: Record<string, any>;
-	/** Units of state fields by path, e.g. "channels.*.pressure": "mbar". */
+	/** Units of state fields by path, e.g. "channels.*.pressure": "mbar"; with a profile, paths within its part. */
 	units: Record<string, string>;
-	/** Calls an action of the device and resolves when it has finished (its effects are in `state` by then). Rejects with the device's error. */
+	/** The profiles the device conforms to ("pressure_sensor"). */
+	profiles: string[];
+	/** The names of its actions, e.g. to leave out a button for an optional one. */
+	actions: string[];
+	/** Calls an action of the device and resolves when it has finished (its effects are in `state` by then). Rejects with the device's error. The same
+	 * function at every render. */
 	action: (name: string, ...args: unknown[]) => Promise<unknown>;
 };
 
-/** A device of the lab by id: its status, live state and actions. undefined while the device does not exist (yet). */
-export function useDevice(id: string): Device | undefined {
-	const info = useDeviceInfo(id);
-	if (!info) return undefined;
+// one function per device, so that `action` can go into the dependencies of an effect
+const actionFns = new Map<string, Device['action']>();
+function actionOf(id: string): Device['action'] {
+	let fn = actionFns.get(id);
+	if (!fn) actionFns.set(id, (fn = (name, ...args) => callActionImpl(id, name, args)));
+	return fn;
+}
+
+function toDevice(id: string, info: DeviceInfo, profile?: string): Device {
+	// a profile mounted under a key (the generator of an oscilloscope: "generator") is read there; its units are prefixed with the key
+	const at = profile ? info.schema?.profiles?.find((p) => p.name === profile)?.at : undefined;
+	const state = (info.state ?? {}) as Record<string, any>;
+	const units = info.schema?.units ?? {};
 	return {
 		id,
 		status: info.status,
 		error: info.error,
-		state: (info.state ?? {}) as Record<string, any>,
-		units: info.schema?.units ?? {},
-		action: (name, ...args) => callActionImpl(id, name, args),
+		ready: info.status === 'ready' || info.status === 'degraded',
+		state: at ? ((state[at] as Record<string, any> | null) ?? {}) : state,
+		units: at ? Object.fromEntries(Object.entries(units).filter(([path]) => path.startsWith(`${at}.`)).map(([path, unit]) => [path.slice(at.length + 1), unit])) : units,
+		profiles: info.schema?.profiles?.map((p) => p.name) ?? [],
+		actions: info.schema?.actions?.map((a) => a.name) ?? [],
+		action: actionOf(id),
 	};
 }
 
-/** All devices by id. */
-export function useDevices(): Record<string, DeviceInfo> {
-	return useStoreSelect((s) => s.devices);
+/** A device of the lab by id: its status, live state and actions. undefined while the device does not exist (yet). With `profile`, `state` and `units`
+ * are that profile's part of the device (where the profile is mounted under a key, as an oscilloscope's frequency generator). */
+export function useDevice(id: string, profile?: string): Device | undefined {
+	const info = useDeviceInfo(id);
+	return useMemo(() => (info ? toDevice(id, info, profile) : undefined), [id, info, profile]);
 }
 
-/** Calls an action of a device (like `useDevice(id).action`, for use outside of components). */
+const deviceCache = new WeakMap<DeviceInfo, Device>();
+
+/** All devices by id, in the same shape as `useDevice`. Renders at every change of any device. */
+export function useDevices(): Record<string, Device> {
+	const devices = useStoreSelect((s) => s.devices);
+	return useMemo(
+		() =>
+			Object.fromEntries(
+				Object.entries(devices).map(([id, info]) => {
+					let device = deviceCache.get(info);
+					if (!device) deviceCache.set(info, (device = toDevice(id, info)));
+					return [id, device];
+				}),
+			),
+		[devices],
+	);
+}
+
+/** @deprecated `useDevice(id).action`, or `useAction(id)` for a button. Kept for widgets written before. */
 export function callAction(device: string, name: string, ...args: unknown[]): Promise<unknown> {
 	return callActionImpl(device, name, args);
 }
@@ -104,9 +143,9 @@ export function StartStop({ device, testId }: { device: string; testId?: string 
 		call={(name, ...args) => callActionImpl(device, name, args)} testId={testId ?? `${device}-start`} recordTestId={`${testId ?? `${device}-start`}-record`} />;
 }
 
-/** A window of a widget that floats over the page (as the camera window and the turbo pump's panel): `key` is the widget instance's id. See `Flyout`. */
-export function useFlyout(key: string): FlyoutHandle {
-	return useFlyoutImpl(key);
+/** A window of the widget instance that floats over the page (as the camera window and the turbo pump's panel). `name` only when the widget has more than one. See `Flyout`. */
+export function useFlyout(name?: string): FlyoutHandle {
+	return useFlyoutImpl(name);
 }
 
 /** The window of `useFlyout`: moved by its title, folded, resized at its corner (unless `resizable={false}`), pinned. Render it only while `flyout.open`. */
@@ -117,16 +156,12 @@ export function useWidgetSetting<T>(name: string, fallback: T): [T, (value: T) =
 	return useWidgetSettingImpl(name, fallback);
 }
 
-/** The dashboard's own controls (the same components it uses itself), so that widgets look like the rest and follow its updates. */
+/** The dashboard's own controls (the same components it uses itself), so that widgets look like the rest and follow its updates. Plain <input>, <select>,
+ * <textarea> and checkboxes need none: they have the dashboard's look inside a widget (tokens.css) and React's usual events. */
 /** A button: variant "default", "primary" (the main action), "ghost" (quiet), "danger". */
 export const Button = ButtonImpl;
-/** A text or number field (the attributes of an input). */
-export const TextInput = InputImpl;
-/** A select (its options as children). */
-export const Select = SelectImpl;
 /** A row of choices of which one is active; with a `value` that is none of them, a row of preset buttons. */
 export const Segmented = SegmentedImpl;
-export const Checkbox = CheckboxImpl;
 /** A slider; `onCommit` when it is let go. */
 export const Slider = SliderImpl;
 /** A state as a dot and a word: good, warn, bad, busy, muted, off. */
@@ -138,8 +173,13 @@ export const ErrorText = ErrorTextImpl;
 export const Tile = TileImpl;
 /** A number the user can type; applies on Enter or when leaving the field. */
 export const NumberField = FieldImpl;
-/** 1.5e6 -> "1.5 MHz" */
+/** formatSI(1.5e6, "Hz") = "1.5 MHz", formatSI(2e-4, "s") = "200 µs" */
 export const formatSI = formatSIImpl;
+/** A number without a unit: 12.346, 3.2e-7 */
 export const formatNumber = formatNumberImpl;
+/** parseSI("1.5 MHz", "Hz") = 1.5e6; NaN if it is not a number */
+export const parseSI = parseSIImpl;
+/** parseSI(text, "Hz") */
 export const parseFrequency = parseFrequencyImpl;
+/** The unit of a state field from `units`: unitFor(d.units, "channels.0.pressure") = "mbar" */
 export const unitFor = unitForImpl;
