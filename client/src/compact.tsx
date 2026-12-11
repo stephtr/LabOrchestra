@@ -216,7 +216,7 @@ export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) 
 			className={inHeader ? `flex items-center gap-1.5 rounded-lg ${error ? 'outline outline-1 outline-warn' : ''}` : `flex h-full items-center gap-1.5 rounded-lg border bg-panel px-1.5 ${error ? 'border-warn' : 'border-line'}`}
 		>
 			{/* the name and its tags are one control: the # is the right end of the name field */}
-			<span className={inHeader ? `inline-flex ${recording.active ? '@max-[399px]:hidden' : '@max-[299px]:hidden'}` : 'inline-flex min-w-24 flex-1'}>
+			<span className={inHeader ? `inline-flex ${recording.active ? '@max-[399px]:hidden' : '@max-[339px]:hidden'}` : 'inline-flex min-w-24 flex-1'}>
 				<Input
 					data-testid={id('recording-name')}
 					aria-label="Filename"

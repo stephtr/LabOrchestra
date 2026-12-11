@@ -2006,7 +2006,7 @@ async def occupation(lab):
 	await page.getByTestId('header-recording-widget').waitFor({ state: 'detached' });
 	await page.getByTestId('edit-toggle').click();
 	assert.equal(await page.getByTestId('header-recording-name').inputValue(), 'from the header', 'the typed name stays');
-	// it folds up with its room: texts from below 420 px, the name field from below 300 px (and shows everything again when there is room)
+	// it folds up with its room: texts from below 420 px, the name field from below 340 px (and shows everything again when there is room)
 	const wasSize = page.viewportSize();
 	for (const width of [1600, 1000, 800, 700, 600, 1600]) {
 		await page.setViewportSize({ width, height: wasSize.height });
@@ -2017,7 +2017,7 @@ async def occupation(lab):
 			return { room: bar.parentElement.clientWidth, fits: bar.scrollWidth <= bar.parentElement.clientWidth + 1 && bar.offsetWidth <= bar.parentElement.clientWidth + 1, text: shown(bar.querySelector('[data-testid="header-snapshot"] span')), name: shown(bar.querySelector('[data-testid="header-recording-name"]')) };
 		});
 		assert.equal(fold.text, fold.room >= 420, `texts at ${JSON.stringify(fold)}`);
-		assert.equal(fold.name, fold.room >= 300, `name field at ${JSON.stringify(fold)}`);
+		assert.equal(fold.name, fold.room >= 340, `name field at ${JSON.stringify(fold)}`);
 		assert.ok(fold.fits, `the bar fits its room: ${JSON.stringify(fold)}`);
 	}
 	// while recording the stop and delete buttons are wider than Record: the bar still fits at every width
