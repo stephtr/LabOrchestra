@@ -116,7 +116,7 @@ From another computer, give the address and the passphrase: `laborchestra.connec
 
 ## Roadmap
 
-Next: the first stable release in December 2026 (signed and notarized installers, checks in more browsers). Cameras work through GenICam (GigE Vision, USB3 Vision) with the vendor's GenTL driver. Later: triggered oscilloscope acquisition, camera triggering, an exchange for device drivers, an AI-assisted lab notebook. The detailed list of open work is under "To do" in [CLAUDE.md](CLAUDE.md).
+Next: the first stable release in December 2026 (signed and notarized installers, checks in more browsers). Cameras work through GenICam (GigE Vision, USB3 Vision) with the vendor's GenTL driver. Later: triggered oscilloscope acquisition, an exchange for device drivers, an AI-assisted lab notebook. The detailed list of open work is under "To do" in [CLAUDE.md](CLAUDE.md).
 
 ## Feedback and contributing
 
