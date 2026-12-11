@@ -134,6 +134,24 @@ def test_logs_of_devices_and_server(lab):
     assert {e["source"] for e in lab.logs()} >= {"server", "device:pressure"}
 
 
+def test_python_errors_are_one_entry_each(lab):
+    """A traceback stays with its entry, as a C# error does, and a log record is not logged a second time from the worker's output."""
+    lab.counter.report_problem()
+
+    def found():
+        return [e for e in lab.counter.logs() if "the bus did not answer" in e["message"] + (e["traceback"] or "")]
+
+    wait_for(lambda: len(found()) >= 2, message="the logged and the printed error")
+    time.sleep(0.5)
+    entries = found()
+    assert len(entries) == 2, entries
+    logged = next(e for e in entries if e["message"] == "Reading failed")
+    printed = next(e for e in entries if e["logger"] == "process")
+    assert logged["level"] == "ERROR" and "ValueError: the bus did not answer" in logged["traceback"]
+    assert printed["level"] == "ERROR" and printed["message"] == "ValueError: the bus did not answer" and "report_problem" in printed["traceback"]
+    assert not any(part in e["message"] for e in lab.logs("server", limit=500) for part in ("Traceback", "Reading failed", "the bus did not answer"))
+
+
 def test_device_that_cannot_start_reports_why(lab):
     wait_for(lambda: lab.broken.status == "error", message="error status")
     assert "Unknown option(s): speed" in lab.broken.error and "exit code 2" in lab.broken.error

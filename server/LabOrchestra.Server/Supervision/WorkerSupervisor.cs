@@ -374,6 +374,7 @@ public sealed class WorkerSupervisor(
 			var started = DateTime.UtcNow;
 			var registrations = registry.Get(id)?.Registrations ?? 0;
 			Process? process = null;
+			WorkerOutput? output = null;
 			try
 			{
 				registry.SetStatus(id, "preparing");
@@ -388,15 +389,18 @@ public sealed class WorkerSupervisor(
 					python = await environments.GetPythonAsync(id, file, device.Python, stop);
 				}
 				registry.SetStatus(id, "starting");
-				process = Start(id, device, python, tokens.IssueDeviceToken(id), tail);
+				// log records are left out: the worker sends them over the hub (and if it never registers, they are added from the tail below)
+				output = new WorkerOutput(e => { if (!e.Record) logs.Add($"device:{id}", e.Level, "process", e.Message, e.Trace); });
+				process = Start(id, device, python, tokens.IssueDeviceToken(id), tail, output);
 				log.LogInformation("Started the worker of {Device} (pid {Pid})", id, process.Id);
 				logs.Add($"device:{id}", "INFO", "supervisor", $"Started the worker (pid {process.Id})");
 				await process.WaitForExitAsync(stop);
+				output.Flush();
 				string[] lines;
 				lock (tail) lines = tail.ToArray();
 				if ((registry.Get(id)?.Registrations ?? 0) == registrations)
-					// never came up, so nothing was sent over the hub: keep its output in the device's log
-					foreach (var (level, head, trace) in GroupLines(lines)) logs.Add($"device:{id}", level, "process", head, trace);
+					// never came up, so its log records were not sent over the hub: keep them in the device's log (the rest of its output is there already)
+					foreach (var entry in WorkerOutput.Group(lines).Where(e => e.Record)) logs.Add($"device:{id}", entry.Level, "process", entry.Message, entry.Trace);
 				var message = $"The worker ended with exit code {process.ExitCode}" + (lines.Length > 0 ? ":\n" + string.Join('\n', lines.TakeLast(15)) : "");
 				if (lines.Any(l => l.Contains("No module named 'laborchestra'") || l.Contains("No module named laborchestra")))
 					message += "\nThis Python does not have the laborchestra package. Install uv (https://docs.astral.sh/uv/) to get an environment per device, or pip install laborchestra into it.";
@@ -418,6 +422,7 @@ public sealed class WorkerSupervisor(
 			finally
 			{
 				tokens.RevokeDeviceTokens(id);
+				output?.Dispose();
 			}
 			if (DateTime.UtcNow - started > TimeSpan.FromSeconds(30)) delay = TimeSpan.FromMilliseconds(250);
 			try { await Task.Delay(delay, stop); } catch (OperationCanceledException) { break; }
@@ -443,7 +448,7 @@ public sealed class WorkerSupervisor(
 		return JsonSerializer.Serialize(resolved);
 	}
 
-	private Process Start(string id, DeviceConfig device, string python, string token, Queue<string> tail)
+	private Process Start(string id, DeviceConfig device, string python, string token, Queue<string> tail, WorkerOutput output)
 	{
 		var startInfo = new ProcessStartInfo(python)
 		{
@@ -464,38 +469,16 @@ public sealed class WorkerSupervisor(
 		startInfo.Environment["LABORCHESTRA_DIE_WITH_PARENT"] = "1"; // Linux: the kernel kills the worker when the server ends
 		startInfo.Environment["PYTHONUNBUFFERED"] = "1";
 		var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-		process.OutputDataReceived += (_, e) => Line(id, e.Data, tail);
-		process.ErrorDataReceived += (_, e) => Line(id, e.Data, tail);
+		process.OutputDataReceived += (_, e) => Line(e.Data, tail, output);
+		process.ErrorDataReceived += (_, e) => Line(e.Data, tail, output);
 		guard.Start(process, id);
 		process.BeginOutputReadLine();
 		process.BeginErrorReadLine();
 		return process;
 	}
 
-	/// <summary>Puts the lines of a worker's output into log entries: a line that starts with a level (ERROR, WARNING, ...) begins an entry, the lines
-	/// after it (a traceback) belong to it, so that a filter on the level finds the whole error and not only its first line.</summary>
-	internal static List<(string Level, string Message, string? Trace)> GroupLines(IEnumerable<string> lines)
-	{
-		var entries = new List<(string Level, string Message, StringBuilder? Trace)>();
-		foreach (var line in lines)
-		{
-			var isHead = line.StartsWith("CRITICAL") || line.StartsWith("ERROR") || line.StartsWith("WARNING") || line.StartsWith("INFO") || line.StartsWith("DEBUG");
-			// the buffer keeps only the last lines, so the output may begin in the middle of a traceback: it is an error all the same
-			if (entries.Count == 0 && !isHead) entries.Add(("ERROR", "The worker's output (the beginning is cut off):", new StringBuilder().AppendLine(line)));
-			else if (isHead || entries.Count == 0) entries.Add((LevelOf(line), line, null));
-			else
-			{
-				var (level, message, trace) = entries[^1];
-				entries[^1] = (level, message, (trace ?? new StringBuilder()).AppendLine(line));
-			}
-		}
-		return entries.Select(e => (e.Level, e.Message, e.Trace?.ToString().TrimEnd())).ToList();
-	}
-
-	private static string LevelOf(string line) =>
-		line.StartsWith("CRITICAL") ? "CRITICAL" : line.StartsWith("ERROR") ? "ERROR" : line.StartsWith("WARNING") ? "WARNING" : "INFO";
-
-	private void Line(string id, string? line, Queue<string> tail)
+	/// <summary>A line of the worker's output: kept for the error text if the worker ends, and put into the device's log (<see cref="WorkerOutput"/>).</summary>
+	private static void Line(string? line, Queue<string> tail, WorkerOutput output)
 	{
 		if (string.IsNullOrWhiteSpace(line)) return;
 		lock (tail)
@@ -503,9 +486,7 @@ public sealed class WorkerSupervisor(
 			tail.Enqueue(line);
 			while (tail.Count > 60) tail.Dequeue();
 		}
-		if (line.StartsWith("ERROR") || line.StartsWith("CRITICAL")) log.LogError("[{Device}] {Line}", id, line);
-		else if (line.StartsWith("WARNING")) log.LogWarning("[{Device}] {Line}", id, line);
-		else log.LogInformation("[{Device}] {Line}", id, line);
+		output.Add(line);
 	}
 
 	private async Task StopAsync(string id, Process? process)

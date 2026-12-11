@@ -1,4 +1,5 @@
 import random
+import traceback
 
 from laborchestra import Device, action
 
@@ -30,6 +31,15 @@ class Counter(Device):
                 tree["flag"] = not tree["flag"]
             else:
                 tree["items"] = [{"value": rng.randrange(9)} for _ in range(rng.randrange(4))]
+
+    @action
+    def report_problem(self):
+        """Logs an error with its traceback and prints one, as a driver might: each must be one log entry."""
+        try:
+            raise ValueError("the bus did not answer")
+        except ValueError:
+            self.log.exception("Reading failed")
+            traceback.print_exc()
 
     @action
     def increment(self):

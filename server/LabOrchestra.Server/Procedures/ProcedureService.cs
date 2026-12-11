@@ -319,14 +319,18 @@ public sealed class ProcedureService(
 			start.Environment["LABORCHESTRA_DIE_WITH_PARENT"] = "1";
 			start.Environment["PYTHONUNBUFFERED"] = "1";
 			var process = new Process { StartInfo = start, EnableRaisingEvents = true };
+			// the runner writes "LEVEL logger: message"; the entry has level and logger fields of its own, so they are not repeated in the text
+			using var output = new WorkerOutput(e =>
+			{
+				var m = e.Record ? System.Text.RegularExpressions.Regex.Match(e.Message, @"^(DEBUG|INFO|WARNING|ERROR|CRITICAL) ([\w.\-]+): (.*)$") : null;
+				if (m is { Success: true }) logs.Add(source, m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, e.Trace);
+				else logs.Add(source, e.Level, "procedure", e.Message, e.Trace);
+			});
 			void Line(string? line)
 			{
 				if (string.IsNullOrWhiteSpace(line)) return;
 				lock (run.Tail) { run.Tail.Enqueue(line); while (run.Tail.Count > 15) run.Tail.Dequeue(); }
-				// the runner writes "LEVEL logger: message"; the entry has level and logger fields of its own, so they are not repeated in the text
-				var m = System.Text.RegularExpressions.Regex.Match(line, @"^(DEBUG|INFO|WARNING|ERROR|CRITICAL) ([\w.\-]+): (.*)$");
-				if (m.Success) logs.Add(source, m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value);
-				else logs.Add(source, LevelOf(line), "procedure", line);
+				output.Add(line);
 			}
 			process.OutputDataReceived += (_, e) => Line(e.Data);
 			process.ErrorDataReceived += (_, e) => Line(e.Data);
@@ -337,6 +341,7 @@ public sealed class ProcedureService(
 			process.BeginErrorReadLine();
 			await process.WaitForExitAsync(CancellationToken.None);
 			process.WaitForExit(); // the output has been read to the end
+			output.Flush();
 			string[] tail;
 			lock (run.Tail) tail = [.. run.Tail];
 			if (!run.FinalReceived)
@@ -539,9 +544,6 @@ public sealed class ProcedureService(
 	private void Announce(Run run) => _ = hub.Clients.All.SendAsync("run", run.Snapshot());
 
 	private static string Hash(string text) => Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text)))[..12].ToLowerInvariant();
-
-	private static string LevelOf(string line) =>
-		line.StartsWith("CRITICAL") ? "CRITICAL" : line.StartsWith("ERROR") ? "ERROR" : line.StartsWith("WARNING") ? "WARNING" : line.StartsWith("DEBUG") ? "DEBUG" : "INFO";
 
 	private SqliteConnection Open()
 	{
