@@ -12,7 +12,8 @@ public enum LogSeverity { Debug, Info, Warning, Error, Critical }
 public enum LogKind { Server, Tray, Updates, Output }
 
 /// <param name="Detail">Further lines of the entry (a traceback), shown under it.</param>
-public sealed record LogLine(DateTime Time, LogSeverity Level, string Source, string Message, string? Detail = null)
+/// <param name="Logger">Who wrote it inside the program (the server's category), where the log says.</param>
+public sealed record LogLine(DateTime Time, LogSeverity Level, string Source, string Message, string? Detail = null, string? Logger = null)
 {
 	public string Text => Detail is null ? Message : Message + "\n" + Detail;
 }
@@ -106,7 +107,7 @@ public static class LogReader
 				string Text(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 				var time = DateTime.TryParse(Text("time"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t.ToLocalTime() : default;
 				var traceback = Text("traceback");
-				entries.Add(new LogLine(time, Level(Text("level")), Text("source"), Text("message"), traceback.Length > 0 ? traceback.TrimEnd() : null));
+				entries.Add(new LogLine(time, Level(Text("level")), Text("source"), Text("message"), traceback.Length > 0 ? traceback.TrimEnd() : null, Text("logger")));
 			}
 			catch (JsonException) { }
 		}
@@ -168,13 +169,41 @@ public static class LogReader
 		return entries;
 	}
 
-	/// <summary>The entries at <paramref name="minimum"/> or above, no older than <paramref name="within"/> before <paramref name="now"/> (null: any age; an entry
-	/// without a time, such as the server's console output, is never left out for its age), that contain <paramref name="search"/> (any case, in the text, the source or the further lines).</summary>
-	public static List<LogLine> Filter(IEnumerable<LogLine> lines, LogSeverity minimum, string search, TimeSpan? within = null, DateTime? now = null)
+	/// <summary>When the program whose log this is started last, from the entry each start writes first: the server's "Server started" (logger
+	/// <c>LabOrchestra.Startup</c>), the tray app's "Tray app … started". Without one among the entries read (an older server, or a start longer ago
+	/// than the entries read go back): the start the server noted in <c>running.json</c> next to the logs while it runs, else null. The server's console
+	/// output and the updater's log have no starts (null: everything).</summary>
+	public static DateTime? LastStart(LogKind kind, IReadOnlyList<LogLine> lines, string logsDir)
+	{
+		Func<LogLine, bool>? isStart = kind switch
+		{
+			LogKind.Server => l => l.Logger == "LabOrchestra.Startup" && l.Message.StartsWith("Server started", StringComparison.Ordinal),
+			LogKind.Tray => l => l.Message.StartsWith("Tray app ", StringComparison.Ordinal) && l.Message.Contains(" started (process", StringComparison.Ordinal),
+			_ => null,
+		};
+		if (isStart is null) return null;
+		for (var i = lines.Count - 1; i >= 0; i--)
+			if (isStart(lines[i])) return lines[i].Time;
+		if (kind != LogKind.Server) return null;
+		try
+		{
+			var marker = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(logsDir))!, "running.json");
+			if (!File.Exists(marker)) return null;
+			using var doc = JsonDocument.Parse(File.ReadAllText(marker));
+			return doc.RootElement.TryGetProperty("startedUtc", out var started) && started.TryGetDateTime(out var utc) ? utc.ToLocalTime() : null;
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+	}
+
+	/// <summary>The entries at <paramref name="minimum"/> or above, no older than <paramref name="within"/> before <paramref name="now"/> and not before
+	/// <paramref name="since"/> (null: any age; an entry without a time, such as the server's console output, is never left out for its age), that contain
+	/// <paramref name="search"/> (any case, in the text, the source or the further lines).</summary>
+	public static List<LogLine> Filter(IEnumerable<LogLine> lines, LogSeverity minimum, string search, TimeSpan? within = null, DateTime? now = null, DateTime? since = null)
 	{
 		var needle = search.Trim();
-		var since = within is { } span ? (now ?? DateTime.Now) - span : (DateTime?)null;
-		return lines.Where(l => l.Level >= minimum && (since is null || l.Time == default || l.Time >= since) && (needle.Length == 0
+		var from = within is { } span ? (now ?? DateTime.Now) - span : (DateTime?)null;
+		if (since is { } start && (from is null || start > from)) from = start;
+		return lines.Where(l => l.Level >= minimum && (from is null || l.Time == default || l.Time >= from) && (needle.Length == 0
 			|| l.Message.Contains(needle, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(needle, StringComparison.OrdinalIgnoreCase)
 			|| (l.Detail?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false))).ToList();
 	}

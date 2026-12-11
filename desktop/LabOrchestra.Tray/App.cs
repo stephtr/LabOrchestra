@@ -180,13 +180,36 @@ public sealed class App : Application
 				Expect(errors, "The gauge answers slowly", present: false);
 				Expect(window.Use(LogKind.Server, 0, "gauge"), "Read both gauges");
 				Expect(window.Use(LogKind.Server, 0, "no reply"), "The bus did not answer"); // the search looks into the traceback too
+				// since the last start: the entry every server start writes first (here between the warning and the error), and the tray app's
+				var file = Path.Combine(logs, "2026-12-11.jsonl");
+				var before = File.ReadAllText(file);
+				File.WriteAllText(file, before.Replace(Entry(4, "ERROR", "elliptec", "The bus did not answer", "Traceback (most recent call last):\n  File \"elliptec.py\", line 12, in move\nTimeoutError: no reply"),
+					"{\"time\":\"2026-12-11T09:03:30.000Z\",\"level\":\"INFO\",\"source\":\"server\",\"logger\":\"LabOrchestra.Startup\",\"message\":\"Server started: LabOrchestra 0.1.3, process 7\",\"traceback\":null}\n"
+					+ Entry(4, "ERROR", "elliptec", "The bus did not answer", "Traceback (most recent call last):\n  File \"elliptec.py\", line 12, in move\nTimeoutError: no reply")));
+				var sinceStart = window.Use(LogKind.Server, 0, "", 1);
+				Expect(sinceStart, "The bus did not answer");
+				Expect(sinceStart, "Server started");
+				Expect(sinceStart, "The gauge answers slowly", present: false);
+				File.WriteAllText(file, before);
+				Expect(window.Use(LogKind.Server, 0, "", 1), "The gauge answers slowly"); // no start in the log (an older server): everything
+				File.AppendAllLines(Path.Combine(logs, "tray.log"), ["2026-12-11 10:00:05.000 INFO  Tray app 0.1.3 started (process 9)", "2026-12-11 10:00:06.000 INFO  After the start"]);
+				var traySince = window.Use(LogKind.Tray, 0, "", 1);
+				Expect(traySince, "After the start");
+				Expect(traySince, "Tray app started", present: false);
 				// the time: the entries of this log are from the past, so any window of the last day leaves them out, and the console output has no times
-				Expect(window.Use(LogKind.Server, 0, "", 2), "Started the server", present: false);
+				Expect(window.Use(LogKind.Server, 0, "", 4), "Started the server", present: false);
 				File.AppendAllText(Path.Combine(logs, "2026-12-11.jsonl"), $"{{\"time\":\"{DateTime.UtcNow:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}\",\"level\":\"INFO\",\"source\":\"server\",\"logger\":\"x\",\"message\":\"Just now\",\"traceback\":null}}\n");
-				var recent = window.Use(LogKind.Server, 0, "", 1);
+				var recent = window.Use(LogKind.Server, 0, "", 3);
 				Expect(recent, "Just now");
 				Expect(recent, "Started the server", present: false);
-				Expect(window.Use(LogKind.Output, 0, "", 1), "The port is in use");
+				Expect(window.Use(LogKind.Output, 0, "", 3), "The port is in use");
+				// from now on: nothing of before, then what comes
+				Expect(window.Use(LogKind.Server, 0, "", 2), "Just now", present: false);
+				await Task.Delay(50);
+				File.AppendAllText(Path.Combine(logs, "2026-12-11.jsonl"), $"{{\"time\":\"{DateTime.UtcNow:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}\",\"level\":\"INFO\",\"source\":\"server\",\"logger\":\"x\",\"message\":\"After choosing\",\"traceback\":null}}\n");
+				await Task.Delay(1500); // the window reads again every second
+				Expect(window.ShownText, "After choosing");
+				Expect(window.ShownText, "Just now", present: false);
 				Expect(window.Use(LogKind.Tray, 2, ""), "An action of the menu failed: boom");
 				Expect(window.Use(LogKind.Tray, 2, ""), "Tray app started", present: false);
 				var output = window.Use(LogKind.Output, 2, "");

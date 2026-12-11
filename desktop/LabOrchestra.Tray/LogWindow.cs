@@ -22,9 +22,14 @@ public sealed class LogWindow : Window
 		("All levels", LogSeverity.Debug), ("Info and above", LogSeverity.Info), ("Warnings and errors", LogSeverity.Warning), ("Errors only", LogSeverity.Error),
 	];
 
-	private static readonly (string Label, TimeSpan? Within)[] Times =
+	private enum From { Any, LastStart, Now, Window }
+
+	/// <summary>The choices of the time list. "Since last start": the start of the program whose log is shown (<see cref="LogReader.LastStart"/>);
+	/// "From now on": the moment it was chosen, to watch what one action does.</summary>
+	private static readonly (string Label, From From, TimeSpan? Within)[] Times =
 	[
-		("Any time", null), ("Last 15 minutes", TimeSpan.FromMinutes(15)), ("Last hour", TimeSpan.FromHours(1)), ("Last 6 hours", TimeSpan.FromHours(6)), ("Last 24 hours", TimeSpan.FromHours(24)),
+		("Any time", From.Any, null), ("Since last start", From.LastStart, null), ("From now on", From.Now, null), ("Last 15 minutes", From.Window, TimeSpan.FromMinutes(15)),
+		("Last hour", From.Window, TimeSpan.FromHours(1)), ("Last 6 hours", From.Window, TimeSpan.FromHours(6)), ("Last 24 hours", From.Window, TimeSpan.FromHours(24)),
 	];
 
 	private const int DefaultLevel = 1;
@@ -60,6 +65,8 @@ public sealed class LogWindow : Window
 	private List<LogLine> _shown = [];
 	private string _signature = "\0";
 	private bool? _oneRow;
+	private DateTime _chosenAt;
+	private DateTime? _since;
 
 	public LogWindow(string logsDir, Func<string> serverOutput, LogKind first = LogKind.Server)
 	{
@@ -73,7 +80,7 @@ public sealed class LogWindow : Window
 
 		foreach (var kind in Enum.GetValues<LogKind>()) _kind.Items.Add(LogReader.Title(kind));
 		foreach (var (label, _) in Levels) _level.Items.Add(label);
-		foreach (var (label, _) in Times) _time.Items.Add(label);
+		foreach (var (label, _, _) in Times) _time.Items.Add(label);
 		_kind.SelectedIndex = (int)first;
 		_level.SelectedIndex = DefaultLevel;
 		_time.SelectedIndex = 0;
@@ -83,7 +90,7 @@ public sealed class LogWindow : Window
 		Avalonia.Automation.AutomationProperties.SetName(_search, "Search");
 		_kind.SelectionChanged += (_, _) => { _signature = "\0"; Refresh(follow: true); };
 		_level.SelectionChanged += (_, _) => Refresh(follow: true);
-		_time.SelectionChanged += (_, _) => Refresh(follow: true);
+		_time.SelectionChanged += (_, _) => { _chosenAt = DateTime.Now; Refresh(follow: true); };
 		_search.TextChanged += (_, _) => Refresh(follow: true);
 		_search.KeyDown += (_, e) => { if (e.Key == Key.Escape && !string.IsNullOrEmpty(_search.Text)) { _search.Text = ""; e.Handled = true; } };
 
@@ -207,7 +214,9 @@ public sealed class LogWindow : Window
 			_signature = signature;
 			_all = LogReader.Read(Kind, _logsDir, output);
 		}
-		_shown = LogReader.Filter(_all, Levels[Math.Max(0, _level.SelectedIndex)].Level, _search.Text ?? "", Times[Math.Max(0, _time.SelectedIndex)].Within);
+		var time = Times[Math.Max(0, _time.SelectedIndex)];
+		_since = time.From switch { From.LastStart => LogReader.LastStart(Kind, _all, _logsDir), From.Now => _chosenAt, _ => null };
+		_shown = LogReader.Filter(_all, Levels[Math.Max(0, _level.SelectedIndex)].Level, _search.Text ?? "", time.Within, since: _since);
 		Draw(follow, rebuild: false);
 	}
 
@@ -255,6 +264,7 @@ public sealed class LogWindow : Window
 	{
 		var selected = _list.SelectedItems?.Count ?? 0;
 		var count = _shown.Count == _all.Count ? $"{_all.Count:N0} entries" : $"{_shown.Count:N0} of {_all.Count:N0} entries";
+		if (_since is { } since) count += $" since {since.ToString(since.Date == DateTime.Today ? "HH:mm:ss" : "MMM d HH:mm", CultureInfo.InvariantCulture)}";
 		_count.Text = selected > 0 ? $"{count} · {selected:N0} selected" : count;
 	}
 
@@ -274,7 +284,10 @@ public sealed class LogWindow : Window
 		{
 			var filtered = _all.Count > 0;
 			_emptyTitle.Text = filtered ? "Nothing matches" : "No entries yet";
-			_emptyText.Text = filtered ? "No entry fits the level, the time and the search chosen." : EmptyText();
+			_emptyText.Text = Times[Math.Max(0, _time.SelectedIndex)].From == From.Now && _all.Count > 0
+				? "Nothing has been logged since you chose From now on. New entries appear here as they come."
+				: filtered ? "No entry fits the level, the time and the search chosen." : EmptyText();
+			if (Times[Math.Max(0, _time.SelectedIndex)].From == From.Now) _emptyTitle.Text = "Waiting for new entries";
 			_clearFilters.IsVisible = filtered && Filtered;
 		}
 		var atEnd = follow || IsAtEnd || _list.Scroll is null;
@@ -359,6 +372,7 @@ public sealed class LogWindow : Window
 	/// <summary>For the window test: changes what the window shows, then says what it shows.</summary>
 	internal string Use(LogKind kind, int level, string search, int time = 0)
 	{
+		if (_time.SelectedIndex == time) _chosenAt = DateTime.Now; // choosing the same again counts as choosing it now
 		_kind.SelectedIndex = (int)kind;
 		_level.SelectedIndex = level;
 		_time.SelectedIndex = time;

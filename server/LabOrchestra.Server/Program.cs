@@ -198,7 +198,10 @@ app.Use(async (context, next) =>
 {
 	var marker = new RunMarker(dataDir);
 	marker.Begin(Install.VersionText);
-	if (marker.PreviousRunProblem is { } problem) app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Startup").LogWarning("{Problem}", problem);
+	var startup = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Startup");
+	// the first entry of every run: the tray app's log window shows "since the last start" from here (keep the words: it looks for them)
+	startup.LogInformation("Server started: LabOrchestra {Version}, process {Pid}", Install.VersionText, Environment.ProcessId);
+	if (marker.PreviousRunProblem is { } problem) startup.LogWarning("{Problem}", problem);
 	app.Lifetime.ApplicationStopped.Register(marker.End); // after the devices and everything else are stopped: a crash on the way leaves the marker
 }
 app.Services.GetRequiredService<RecordingService>().RepairInterrupted();
