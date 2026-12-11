@@ -165,6 +165,13 @@ public sealed class App : Application
 				Expect(errors, "The gauge answers slowly", present: false);
 				Expect(window.Use(LogKind.Server, 0, "gauge"), "Read both gauges");
 				Expect(window.Use(LogKind.Server, 0, "no reply"), "The bus did not answer"); // the search looks into the traceback too
+				// the time: the entries of this log are from the past, so any window of the last day leaves them out, and the console output has no times
+				Expect(window.Use(LogKind.Server, 0, "", 2), "Started the server", present: false);
+				File.AppendAllText(Path.Combine(logs, "2026-12-11.jsonl"), $"{{\"time\":\"{DateTime.UtcNow:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}\",\"level\":\"INFO\",\"source\":\"server\",\"logger\":\"x\",\"message\":\"Just now\",\"traceback\":null}}\n");
+				var recent = window.Use(LogKind.Server, 0, "", 1);
+				Expect(recent, "Just now");
+				Expect(recent, "Started the server", present: false);
+				Expect(window.Use(LogKind.Output, 0, "", 1), "The port is in use");
 				Expect(window.Use(LogKind.Tray, 2, ""), "An action of the menu failed: boom");
 				Expect(window.Use(LogKind.Tray, 2, ""), "Tray app started", present: false);
 				var output = window.Use(LogKind.Output, 2, "");

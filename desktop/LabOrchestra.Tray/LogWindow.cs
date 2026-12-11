@@ -21,10 +21,16 @@ public sealed class LogWindow : Window
 		("Everything", LogSeverity.Debug), ("Information and above", LogSeverity.Info), ("Warnings and errors", LogSeverity.Warning), ("Errors only", LogSeverity.Error),
 	];
 
+	private static readonly (string Label, TimeSpan? Within)[] Times =
+	[
+		("Any time", null), ("Last 15 minutes", TimeSpan.FromMinutes(15)), ("Last hour", TimeSpan.FromHours(1)), ("Last 6 hours", TimeSpan.FromHours(6)), ("Last 24 hours", TimeSpan.FromHours(24)),
+	];
+
 	private readonly string _logsDir;
 	private readonly Func<string> _serverOutput;
 	private readonly ComboBox _kind = new() { MinWidth = 170 };
 	private readonly ComboBox _level = new() { MinWidth = 190 };
+	private readonly ComboBox _time = new() { MinWidth = 150 };
 	private readonly TextBox _search = new() { PlaceholderText = "Search", MinWidth = 160 };
 	private readonly TextBlock _count = Ui.Text("", 12, "LoMuted");
 	private static readonly FontFamily Mono = new("Cascadia Mono, Menlo, Consolas, monospace");
@@ -50,6 +56,10 @@ public sealed class LogWindow : Window
 		foreach (var (label, _) in Levels) _level.Items.Add(label);
 		_kind.SelectedIndex = (int)first;
 		_level.SelectedIndex = 1;
+		foreach (var (label, _) in Times) _time.Items.Add(label);
+		_time.SelectedIndex = 0;
+		Avalonia.Automation.AutomationProperties.SetName(_time, "Time");
+		_time.SelectionChanged += (_, _) => Refresh(follow: true);
 		Avalonia.Automation.AutomationProperties.SetName(_kind, "Log");
 		Avalonia.Automation.AutomationProperties.SetName(_level, "Level");
 		Avalonia.Automation.AutomationProperties.SetName(_search, "Search");
@@ -68,17 +78,18 @@ public sealed class LogWindow : Window
 		var folder = Ui.Secondary("Open Folder");
 		folder.Click += (_, _) => Browser.OpenFolder(_logsDir);
 
-		var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto"), ColumnSpacing = 8 };
+		var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto,Auto,Auto"), ColumnSpacing = 8 };
 		void Put(Control control, int column) { Grid.SetColumn(control, column); bar.Children.Add(control); }
 		Put(_kind, 0);
 		Put(_level, 1);
+		Put(_time, 2);
 		_search.HorizontalAlignment = HorizontalAlignment.Stretch;
-		Put(_search, 2);
+		Put(_search, 3);
 		_count.VerticalAlignment = VerticalAlignment.Center;
 		_count.Margin = new Thickness(4, 0);
-		Put(_count, 3);
-		Put(copy, 4);
-		Put(folder, 5);
+		Put(_count, 4);
+		Put(copy, 5);
+		Put(folder, 6);
 
 		// only the lines in view are made (a list that lays out thousands of lines at once makes scrolling crawl); a click selects an entry, Ctrl/Cmd+C copies them
 		Styles.Add(new Style(x => x.OfType<ListBoxItem>()) { Setters = { new Setter(MinHeightProperty, 0.0), new Setter(PaddingProperty, new Thickness(6, 1)), new Setter(CornerRadiusProperty, new CornerRadius(4)) } });
@@ -121,7 +132,7 @@ public sealed class LogWindow : Window
 			_signature = signature;
 			_all = LogReader.Read(Kind, _logsDir, output);
 		}
-		_shown = LogReader.Filter(_all, Levels[Math.Max(0, _level.SelectedIndex)].Level, _search.Text ?? "");
+		_shown = LogReader.Filter(_all, Levels[Math.Max(0, _level.SelectedIndex)].Level, _search.Text ?? "", Times[Math.Max(0, _time.SelectedIndex)].Within);
 		Draw(follow, rebuild: false);
 	}
 
@@ -194,10 +205,11 @@ public sealed class LogWindow : Window
 	}
 
 	/// <summary>For the window test: changes what the window shows, then says what it shows.</summary>
-	internal string Use(LogKind kind, int level, string search)
+	internal string Use(LogKind kind, int level, string search, int time = 0)
 	{
 		_kind.SelectedIndex = (int)kind;
 		_level.SelectedIndex = level;
+		_time.SelectedIndex = time;
 		_search.Text = search;
 		_signature = "\0";
 		Refresh(follow: true);

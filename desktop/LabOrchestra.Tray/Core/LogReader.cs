@@ -168,11 +168,13 @@ public static class LogReader
 		return entries;
 	}
 
-	/// <summary>The entries at <paramref name="minimum"/> or above that contain <paramref name="search"/> (any case, in the text, the source or the further lines).</summary>
-	public static List<LogLine> Filter(IEnumerable<LogLine> lines, LogSeverity minimum, string search)
+	/// <summary>The entries at <paramref name="minimum"/> or above, no older than <paramref name="within"/> before <paramref name="now"/> (null: any age; an entry
+	/// without a time, such as the server's console output, is never left out for its age), that contain <paramref name="search"/> (any case, in the text, the source or the further lines).</summary>
+	public static List<LogLine> Filter(IEnumerable<LogLine> lines, LogSeverity minimum, string search, TimeSpan? within = null, DateTime? now = null)
 	{
 		var needle = search.Trim();
-		return lines.Where(l => l.Level >= minimum && (needle.Length == 0
+		var since = within is { } span ? (now ?? DateTime.Now) - span : (DateTime?)null;
+		return lines.Where(l => l.Level >= minimum && (since is null || l.Time == default || l.Time >= since) && (needle.Length == 0
 			|| l.Message.Contains(needle, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(needle, StringComparison.OrdinalIgnoreCase)
 			|| (l.Detail?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false))).ToList();
 	}
