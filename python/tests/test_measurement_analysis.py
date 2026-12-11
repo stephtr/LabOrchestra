@@ -40,7 +40,7 @@ def test_a_tagged_measurement_is_analysed_from_its_spectrum(tmp_path):
             lab.scope.wait_for(lambda s: s["running"], 60)
             for name, tags in (("background", {"measurement": "background", "expected_peak_khz": 100}), ("gs 100 kHz", {"measurement": "ground_state", "expected_peak_khz": 100})):
                 with lab.recording(name, tags):
-                    time.sleep(1.0)
+                    time.sleep(0.25)
             try:
                 wait_for(lambda: [r for r in lab.list_runs() if r["procedure"] == "ground_state_analysis" and r["status"] not in ("preparing", "starting", "running")] or None, 300, "the analysis")
             except AssertionError as e:  # say what the server did (a timeout alone does not tell a run that never started from one that never ended)
