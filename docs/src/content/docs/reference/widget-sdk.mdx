@@ -97,11 +97,11 @@ export type PropSpec = {
 
 ### useDevice
 
-A device by id; undefined while it does not exist. The component renders again only when this device changes. With an id the editor knows (a device of the workspace, written as text), state and actions are typed; with any other string they are not.
+**`useDevice(id)`**: A device by id; undefined while it does not exist. The component renders again only when this device changes. With an id the editor knows (a device of the workspace, written as text), state and actions are typed; with any other string they are not.
 
-A device as one of its profiles: `state` and `units` are that profile's part, also where the profile is mounted under a key (an oscilloscope's frequency generator is under `generator`). A widget with `meta.profile` reads its device this way.
+**`useDevice(id, profile)`**: A device as one of its profiles: `state` and `units` are that profile's part, also where the profile is mounted under a key (an oscilloscope's frequency generator is under `generator`). A widget with `meta.profile` reads its device this way.
 
-What `useDevice` and `useDevices` give for a device.
+**`Device`**: What `useDevice` and `useDevices` give for a device.
 
 ```tsx wrap
 const d = useDevice(device);
@@ -180,9 +180,9 @@ export interface Devices {}
 
 ### useStream
 
-The newest frame of a stream of a device (the oscilloscope's `display`, the camera's `image`), or null until the first arrives. `params` are the stream's own (which part, how many points); a change of them subscribes again. The server sends the newest frame whenever the page can take one, so a slow page gets fewer frames, not a growing backlog.
+**`useStream(device, stream, params)`**: The newest frame of a stream of a device (the oscilloscope's `display`, the camera's `image`), or null until the first arrives. `params` are the stream's own (which part, how many points); a change of them subscribes again. The server sends the newest frame whenever the page can take one, so a slow page gets fewer frames, not a growing backlog.
 
-One frame of a stream: `meta` says what it holds (its size, range, units, depending on the stream), `data` the numbers.
+**`StreamFrame`**: One frame of a stream: `meta` says what it holds (its size, range, units, depending on the stream), `data` the numbers.
 
 ```tsx wrap
 // the oscilloscope's spectrum, at most 600 points
@@ -197,9 +197,9 @@ export type StreamFrame = { sequence: number; meta: Record<string, any>; data: F
 
 ### useRecording
 
-The recording of the whole server; the component renders again when it starts, stops or changes.
+**`useRecording()`**: The recording of the whole server; the component renders again when it starts, stops or changes.
 
-The recording of the whole server: whether one runs, its name, since when, who started it, its tags.
+**`RecordingStatus`**: The recording of the whole server: whether one runs, its name, since when, who started it, its tags.
 
 ```ts wrap
 export function useRecording(): RecordingStatus;
@@ -440,11 +440,11 @@ export function StartStop(props: { device: string }): ReactNode;
 
 ### Flyout
 
-A window of this widget instance that floats over the page. Its size, folded and pinned are kept per browser, and its place while it stays open (closed and opened again, it appears next to what opened it); a pinned window that was open comes back after a reload. `name` only for a widget with more than one window.
+**`useFlyout(name)`**: A window of this widget instance that floats over the page. Its size, folded and pinned are kept per browser, and its place while it stays open (closed and opened again, it appears next to what opened it); a pinned window that was open comes back after a reload. `name` only for a widget with more than one window.
 
-The window: moved by its title, folded to it, resized at the corner, pinned (not pinned, a click outside or Escape closes it). Not in the widget's box: not clipped by the dashboard. `resizable={false}`: as high as its content, `width` px wide (416).
+**`Flyout`**: The window: moved by its title, folded to it, resized at the corner, pinned (not pinned, a click outside or Escape closes it). Not in the widget's box: not clipped by the dashboard. `resizable={false}`: as high as its content, `width` px wide (416).
 
-What `useFlyout` gives; pass it to `Flyout`.
+**`FlyoutHandle`**: What `useFlyout` gives; pass it to `Flyout`.
 
 <Example name="Flyout" client:visible />
 

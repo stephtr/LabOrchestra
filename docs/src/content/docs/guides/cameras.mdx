@@ -1,0 +1,130 @@
+---
+title: Cameras
+description: "Watch, process and record a camera: views, levels, region of interest, frame rate, its features, and the frames in Python."
+sources:
+  - client/src/CameraWidget.tsx
+  - client/src/CameraFlyout.tsx
+  - client/src/roi.ts
+  - server/LabOrchestra.Sdk/Imaging/
+  - server/Plugins/GenTL/GenTlCamera.cs
+  - server/Plugins/Camera/SimulatedCamera.cs
+  - python/src/laborchestra/recording.py
+  - python/src/laborchestra/stream.py
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+import Shot from '../../../components/Shot.astro';
+
+LabOrchestra shows, processes and records monochrome cameras (8 to 16 bits). A camera can deliver hundreds of megabytes per second, so its frames stay in the server: every frame goes to disk when you record, and each browser gets only what it shows, cut to the region it looks at and reduced to the size of its widget. Several cameras can run at once; they are not synchronised with each other or with an oscilloscope, and there is no trigger input yet.
+
+## Add a camera
+
+<Steps>
+
+1. Install the camera vendor's software (Baumer, FLIR Spinnaker, Basler pylon, ...). It brings a **GenTL producer**, a `.cti` file through which any program can talk to its cameras. LabOrchestra does not ship one.
+
+2. On the Devices page click **Add device…** and choose **GenICam camera (GenTL producer)** (under *Cameras and spectrometers*). It works with GigE Vision and USB3 Vision cameras.
+
+3. **producer** lists the `.cti` files the vendors' installers registered (in `GENICAM_GENTL64_PATH`); **device** then lists the cameras that producer sees. Choose the camera's own vendor: a producer may list other vendors' cameras on the network too, and they do not always work through it.
+
+</Steps>
+
+Without a camera, **Simulated camera** gives moving spots and noise at the frame rate you set; it is what the pictures on this page show. Two options every camera has: **auto_start** (acquire as soon as the device starts) and **buffer_frames** (200 by default, the frames that wait when the disk or the processing is busy for a moment).
+
+The producer runs inside the server, as the oscilloscope's vendor library does. A producer that crashes takes the server with it (the tray app starts it again); if a camera does not open or delivers no frames through one producer, try its vendor's.
+
+## The camera widget
+
+Add the **Camera** widget to a view (see [Layouts](/docs/getting-started/layouts/)). Its column on the left is the camera itself, the bar above the picture is what the picture shows, and the bar below it sets the levels.
+
+<Shot name="camera" alt="The camera widget: a column with Stop, the record switch, Exposure 10 ms, Frame rate Fixed 60 Hz (measured 60.1 Hz), Sensor 640 × 480 12 bit with Draw ROI, and All features…; above the picture Raw, Average, Difference and Contrast and the frame rate; below it Auto and the histogram with the levels 0 – 2403." />
+
+- **Start** / **Stop** runs the camera; the red dot joined to it decides whether its frames go into recordings (see [Recordings](#recordings) below).
+- **Exposure** in milliseconds: type a value or drag the slider (a log scale between the camera's limits); it is sent when you let go.
+- **Frame rate:** **Fixed** runs at the rate you type, and *measured* below it shows what arrives (amber when the camera does not reach it, usually because the exposure is longer than one period). **Free** runs as fast as the exposure and the readout allow.
+- **Sensor** shows its size and bit depth, and the region of interest when it is smaller.
+- **All features…** lists everything the camera offers (see [Features](#features)).
+
+The status at the right end of the bar says how many frames per second arrive and how many this widget draws. When something is behind it says so: *dropped* (the buffer was full), *buffer* (how full it is, from half full), *processing skips*, and while recording the frames and MB/s written.
+
+### Zoom and region of interest
+
+The **mouse wheel** zooms into the picture and **dragging** moves it; a double click or **Reset zoom** shows the whole picture. Zooming changes only what this widget gets from the server: the camera still reads its whole region, and other widgets and recordings are not affected.
+
+To make the camera itself read less (faster frame rates, smaller files), click **Draw ROI** and drag a rectangle on the picture. It snaps while you draw to the sizes and positions the camera allows, and its label shows the pixels it will read; **Apply** sets it, **Cancel** leaves it. **Full sensor** reads everything again. The region cannot change during a recording: all frames of a recording have the same size.
+
+### Levels
+
+The bar below the picture is the histogram of what is shown. **Auto** lets black and white follow the picture (smoothly, not frame by frame). Drag the dark or the light mark to set them yourself; a double click on the histogram goes back to automatic. Each view keeps its own levels. In **Raw**, **saturated** shows pixels at the largest value the camera can give in red. Hovering over the picture shows the value under the pointer (read back from the grey shown, so it is close, not exact).
+
+## Average, Difference and Contrast
+
+The buttons above the picture choose what it shows. **Raw** is the newest frame. The others are computed in the server, on every frame, at the camera's full rate:
+
+- **Average** is the mean of the newest frames.
+- **Difference** is the sum of the newest *N* frames minus the sum of the *N* before: what changes, with everything that stays the same gone. The arithmetic is exact (whole numbers), so it does not drift however long it runs.
+- **Contrast** is the difference divided by a **reference image**, so that it no longer depends on how bright each part of the illumination is. Pixels whose reference is very dark are left at zero instead of showing noise.
+
+<Shot name="camera-difference" alt="The camera widget in Difference, with its settings open: Frames per half 20 on a slider from 1 to 1000, the text The sum of the newest 20 frames minus the sum of the 20 before, and Normalise power; the picture shows the moving spots as light and dark streaks." />
+
+The arrow next to the chosen view opens its settings: **Frames** (or **Frames per half**), and **Normalise power**, which scales every frame to the brightness of the first so that a flickering light source does not look like a change. For Contrast, **Take a new one** makes the reference from the median of the next 100 frames (the camera must be running), and **Show** shows it (**Back to contrast** returns). Choosing Contrast for the first time takes a reference by itself.
+
+The processing runs once per camera, so all widgets of a camera share one processed view (and its settings); Raw is always there. A long window needs memory of its own: a window that does not fit is refused with the numbers, and *processing skips* shows when the computer cannot keep up.
+
+## Features
+
+**All features…** lists the camera's own settings (gain, pixel format, binning, triggers, temperatures, ...) with a search field, read from the camera's GenICam description: numbers with their limits, choices, switches and commands. A value you change is sent at once, and what changed with it is read back.
+
+The pin next to a feature puts it into the widget's column as a tile, so the few you use often are always at hand (gain, a temperature, a test pattern). Pinned features are saved with the widget in the view and are read once a second while the page is visible.
+
+## A smaller camera
+
+The button at the left of the bar above the picture folds the column, the bar and the levels away: the picture takes the widget, and only Start/Stop and the record switch stay. For a camera that you only glance at, the **Camera window** widget is a small tile that opens the picture in a window over the page, which can be moved, folded, resized and pinned (see [Layouts](/docs/getting-started/layouts/)).
+
+## Recordings
+
+A camera writes every frame of a recording to `<device>.npy`, an array of shape frames × height × width with the camera's raw values (16 bit), next to the other files of the [recording](/docs/getting-started/recording/). Frames lost because the disk could not keep up are counted (*lost!* in the status, `recording_dropped` in the state and in the recording). A camera that is only watched can be left out of recordings: click the red dot joined to **Start**/**Stop**.
+
+```python
+from laborchestra import load_recording
+
+rec = load_recording("D:/Recordings/2026-12-11/42 alignment")
+frames = rec.frames("camera")          # (frames, height, width), loaded only where you read it
+times = rec.frame_times("camera")      # seconds from the start of the recording
+print(rec.frame_rate("camera"), "frames per second")
+
+brightness = frames.sum(axis=(1, 2))   # the light on the sensor, frame by frame
+```
+
+Frame *n* is at *n* / frame rate, like the samples of an oscilloscope; a camera with a clock of its own also writes the time of each frame (`<device>_t.npy`), and `frame_times` uses it.
+
+## From a script
+
+A camera is a device like any other: its state has the settings and readings (the [camera profile](/docs/reference/profiles/#camera) lists them), and its actions set them.
+
+```python
+from laborchestra import connect
+
+lab = connect()
+cam = lab.camera
+cam.set_exposure(2.5)               # milliseconds
+cam.set_frame_rate(100)             # 0: free running
+cam.set_roi(0, 0, 640, 240)         # x, y, width, height in sensor pixels (snapped to what the camera allows)
+cam.start()
+cam.set_feature("Gain", 6)          # any feature of All features…, by its name
+```
+
+To look at the pictures while it runs, subscribe to its `image` stream, as the widget does. With `"depth": 16` and a `region`, each frame is the camera's exact values of that region (up to about a million pixels):
+
+```python
+with lab.stream("camera", "image", {"depth": 16, "region": [300, 200, 64, 64]}) as frames:
+    for frame in frames:
+        spot = frame.array          # numpy uint16, shape (64, 64)
+        print(spot.max())
+```
+
+A stream gives you the newest frame each time you take one; frames you are too slow for are skipped, never queued. For every frame, record and read the recording.
+
+## Your own camera driver
+
+A camera that is not GenICam (an Andor, a frame grabber) needs a driver of its own: a [C# plugin](/docs/guides/plugins/) that derives from `CameraBase<TOptions>`. It only opens the camera, delivers frames and applies exposure, region and features; the widget, the processing, the streams and the recording come with it.

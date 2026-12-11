@@ -23,7 +23,7 @@ export function demoWorkspace(dir) {
 	fs.writeFileSync(path.join(ws, 'devices.json'), JSON.stringify(devices, null, '\t'));
 	fs.rmSync(path.join(ws, 'views/test.json'), { force: true });
 	fs.rmSync(path.join(ws, 'presets.json'), { force: true });
-	fs.mkdirSync(path.join(ws, 'services'));
+	fs.mkdirSync(path.join(ws, 'services'), { recursive: true });
 	fs.writeFileSync(path.join(ws, 'services/particle_name.py'), `from laborchestra import Service
 
 

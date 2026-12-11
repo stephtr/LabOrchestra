@@ -79,7 +79,7 @@ A recording named `42 alignment` is a file and a folder:
     acq_C1.npy, acq_C2.npy  streamed data, one file per oscilloscope channel (NumPy format)
 ```
 
-A camera writes `cam.npy` (all frames, shape frames × height × width). Frame *n* is at *n* / frame rate, like the samples of an oscilloscope (`rec.frame_times("cam")`); only a camera that gives its frames times of its own clock also writes them, as `cam_t.npy`. The brightness of each frame, if you need it, is `rec.frames("cam").sum(axis=(1, 2))`.
+A camera writes `cam.npy` (all frames, shape frames × height × width). Frame *n* is at *n* / frame rate, like the samples of an oscilloscope (`rec.frame_times("cam")`); only a camera that gives its frames times of its own clock also writes them, as `cam_t.npy`. The brightness of each frame, if you need it, is `rec.frames("cam").sum(axis=(1, 2))`. [Cameras](/docs/guides/cameras/) has more.
 
 **A device that is only watched** (a camera that shows the setup while the oscilloscope's data is what counts) can be left out: click the red dot joined to its widget's **Start**/**Stop** button. It becomes a crossed-out circle: not recorded. Recordings then write no data files of it, but its settings and readings are still in the recording. The switch is kept across restarts and cannot be changed while a recording runs (from a script: `set_record_data(False)`).
 

@@ -226,6 +226,24 @@ async function tour() {
 			await shoot(page, 'run-dialog', scheme, { around: rd, pad: 20 });
 			await page.context().close();
 		}
+		if (['camera', 'camera-difference'].some(wanted)) {
+			// a view with only the simulated camera, running
+			fs.writeFileSync(path.join(workspace, 'views/camera.json'), JSON.stringify({ version: 2, title: 'Camera', order: 2, root: { id: 'm_cam', kind: 'main', widget: { id: 'w_cam', type: 'camera', device: 'camera' } } }, null, '\t'));
+			script("lab.camera.wait_ready(120); lab.camera.start(); time.sleep(2)");
+			for (const scheme of SCHEMES) {
+				const page = await open(url, scheme, { width: 1280, height: 760 }, '/views/camera');
+				await page.getByTestId('camera-canvas').waitFor();
+				await shoot(page, 'camera', scheme, { wait: 2500 });
+				if (wanted('camera-difference')) {
+					await page.getByTestId('camera-view-differential').click();
+					await page.getByTestId('camera-processing-settings').click();
+					await page.getByTestId('camera-processing').waitFor();
+					await shoot(page, 'camera-difference', scheme, { wait: 2500 });
+				}
+				await page.context().close();
+			}
+			script("lab.camera.set_processing('none'); lab.camera.stop()");
+		}
 		for (const scheme of SCHEMES) {
 			if (!wanted('procedures-run')) break;
 			script("run = lab.start_procedure('detuning_scan', offsets_khz=[-300, -200, -100, 0, 100, 200, 300], duration_s=4, name='scan')\ntime.sleep(8)");
@@ -258,7 +276,7 @@ try {
 	browser = await chromium.launch();
 	if (['tray-setup', 'tray-network', 'tray-update', 'tray-update-ready'].some(wanted)) await trayWindows();
 	if (['empty-dashboard', 'new-device', 'new-device-created', 'devices-first', 'dashboard-first'].some(wanted)) for (const scheme of SCHEMES) await firstSteps(scheme);
-	if (['dashboard', 'edit-mode', 'devices', 'ai-access', 'recording-folder', 'recording-bar', 'procedures-run', 'procedures', 'run-dialog', 'new-widget', 'new-service', 'environments', 'secrets', 'remote-workers', 'ai-access-created'].some(wanted)) await tour();
+	if (['dashboard', 'edit-mode', 'devices', 'ai-access', 'recording-folder', 'recording-bar', 'procedures-run', 'procedures', 'run-dialog', 'new-widget', 'new-service', 'environments', 'secrets', 'remote-workers', 'ai-access-created', 'camera', 'camera-difference'].some(wanted)) await tour();
 } finally {
 	await browser?.close();
 	fs.rmSync(dir, { recursive: true, force: true });

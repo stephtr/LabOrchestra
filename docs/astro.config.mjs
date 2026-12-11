@@ -49,6 +49,7 @@ export default defineConfig({
 						'guides/services',
 						'guides/environments-and-secrets',
 						'guides/device-packages',
+						'guides/cameras',
 						'guides/plugins',
 						'guides/remote-workers',
 						'guides/network-access',

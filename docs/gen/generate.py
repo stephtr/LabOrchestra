@@ -425,8 +425,24 @@ SDK_STAND_INS = {"StartStop": "./standIns"}
 SDK_TILE_FRAME = {"Tile", "NumberField"}
 
 
-def sdk_declarations(types: str) -> dict[str, tuple[str, str]]:
-    """The exports of the type file: name -> (doc comment, declaration), in the file's order."""
+def sdk_signature(decl: str) -> str:
+    """How a declaration is named in the text: `useDevice(id, profile)` for a function (its parameters' names), the name for anything else."""
+    m = re.match(r"export function (\w+)(?:<[^(]*>)?\(([^)]*)\)", decl)
+    if not m:
+        return re.match(r"export (?:const|type|interface) (\w+)", decl).group(1)
+    parts, depth, start = [], 0, 0  # the parameters, split at commas outside <...>, (...), {...}, [...]
+    for i, ch in enumerate(m.group(2) + ","):
+        depth += ch in "<([{"
+        depth -= ch in ">)]}"
+        if ch == "," and depth == 0:
+            parts.append(m.group(2)[start:i])
+            start = i + 1
+    params = [re.split(r"[?:=]", p.strip(), maxsplit=1)[0].strip() for p in parts if p.strip()]
+    return f"{m.group(1)}({', '.join(params)})"
+
+
+def sdk_declarations(types: str) -> dict[str, tuple[list[tuple[str, str]], str]]:
+    """The exports of the type file: name -> (doc comments, each with the signature it belongs to, and the declaration), in the file's order."""
     body = types.split("declare module '@laborchestra/widget' {", 1)[1].rsplit("}", 1)[0]
     lines = inspect.cleandoc("\n" + body.replace("\t", "    ")).splitlines()
     found: dict[str, tuple[str, str]] = {}
@@ -447,10 +463,11 @@ def sdk_declarations(types: str) -> dict[str, tuple[str, str]]:
                 decl.append(lines[i])
                 depth += lines[i].count("(") + lines[i].count("{") - lines[i].count(")") - lines[i].count("}")
             text = " ".join(c.strip().removeprefix("/**").removesuffix("*/").removeprefix("*").strip() for c in comment).strip()
+            comments = [(sdk_signature(line), text)] if text else []
             if m.group(1) in found:  # an overload: its comment is another paragraph, its declaration another line
                 before = found[m.group(1)]
-                text, decl = "\n\n".join(t for t in (before[0], text) if t), [before[1], *decl]
-            found[m.group(1)] = (text, "\n".join(decl))
+                comments, decl = [*before[0], *comments], [before[1], *decl]
+            found[m.group(1)] = (comments, "\n".join(decl))
             comment = []
         elif not line.startswith("//") and line.strip():
             comment = []
@@ -612,9 +629,10 @@ def widget_page() -> str:
             w('<Example name="Colours" client:visible />\n')
         for title, names in entries:
             w(f"### {title}\n")
-            for name in names:
-                if comment := declarations[name][0]:
-                    w(comment.replace("@deprecated", "**Deprecated:**") + "\n")
+            comments = [c for name in names for c in declarations[name][0]]
+            for label, comment in comments:  # several (overloads, a type that goes with a function): each says what it is about
+                comment = comment.replace("@deprecated", "**Deprecated:**")
+                w((f"**`{label}`**: {comment}" if len(comments) > 1 else comment) + "\n")
             if title in sources:
                 frame = ' frame="tile"' if title in SDK_TILE_FRAME else ""
                 w(f'<Example name="{title}"{frame} client:visible />\n')

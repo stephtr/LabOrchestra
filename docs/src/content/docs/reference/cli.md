@@ -65,6 +65,7 @@ options:
                         folder)
   --bridge {python,uvx}
                         how Claude Desktop starts the bridge: with this Python, or through uvx
+                        (default: python)
   --project PROJECT     folder for --client project (default: here)
   --claude CLAUDE       path of the claude program (default: found on the PATH)
   --desktop-config DESKTOP_CONFIG
@@ -122,10 +123,10 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --template TEMPLATE   blank, pressure_sensor, frequency_generator, positioner, or one of the
-                        workspace's templates/device/
+  --template TEMPLATE   blank (default), pressure_sensor, frequency_generator, positioner, or one
+                        of the workspace's templates/device/
   --connection {none,serial,tcp,visa}
-                        how it talks to the instrument
+                        how it talks to the instrument (default: none)
   --python PYTHON       the Python version or interpreter of its environment
   --url URL             the server (default: the one on this computer)
   --token TOKEN         its passphrase (default: read from the server's data folder)
@@ -145,8 +146,8 @@ positional arguments:
 
 options:
   -h, --help           show this help message and exit
-  --template TEMPLATE  blank, uploader, slack_notifier, slack_pumps, particle_name, or the
-                       workspace's own
+  --template TEMPLATE  blank (default), uploader, slack_notifier, slack_pumps, particle_name, or
+                       the workspace's own
   --python PYTHON      the Python version or interpreter of its environment
   --url URL            the server (default: the one on this computer)
   --token TOKEN        its passphrase (default: read from the server's data folder)
@@ -166,8 +167,8 @@ positional arguments:
 
 options:
   -h, --help           show this help message and exit
-  --template TEMPLATE  blank, parameter_scan (needs --device and --action), analysis, or the
-                       workspace's own
+  --template TEMPLATE  blank (default), parameter_scan (needs --device and --action), analysis, or
+                       the workspace's own
   --device DEVICE      parameter_scan: the device whose action it steps
   --action ACTION      parameter_scan: the action, with a number parameter (set_frequency)
   --url URL            the server (default: the one on this computer)
@@ -186,7 +187,7 @@ positional arguments:
 
 options:
   -h, --help           show this help message and exit
-  --template TEMPLATE  blank, device_control, or the workspace's own
+  --template TEMPLATE  blank (default), device_control, or the workspace's own
   --url URL            the server (default: the one on this computer)
   --token TOKEN        its passphrase (default: read from the server's data folder)
 ```
@@ -255,10 +256,12 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --id ID               device id (snake_case)
-  --url URL
-  --token TOKEN
-  --config CONFIG       options as JSON
+  --id ID               device id (snake_case; or LABORCHESTRA_DEVICE_ID)
+  --url URL             the LabOrchestra server (or LABORCHESTRA_URL; default:
+                        http://127.0.0.1:5095)
+  --token TOKEN         the token made for this device under Remote workers (or
+                        LABORCHESTRA_TOKEN)
+  --config CONFIG       options as JSON (or LABORCHESTRA_CONFIG; default: {})
   --describe            print what the device offers (options, actions) and stop
   --list-choices OPTION
                         print what the device's lookup offers for an option (option_choices), and

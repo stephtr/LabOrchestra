@@ -133,7 +133,7 @@ public sealed class SimulatedCryoController : Device<Options, State>
 - **Names:** C# stays PascalCase; on the wire everything is `snake_case` (`TimeConstantS` becomes `time_constant_s`, `SetSetpoint` becomes `set_setpoint`). Keep the acronym rule: `Fft`, not `FFT`.
 - **Actions** are public methods with `[Action]`; `Task` and `void` and returning a value work; parameters with defaults are optional. **They run in parallel** (a long move and a `stop` at the same time): guard the hardware with your own lock, and make a long action interruptible as above. A thrown exception reaches the caller with its message (`ArgumentException` and its subclasses appear as `ValueError` and are logged as a refusal at INFO level, `InvalidOperationException` and others as themselves with a warning and a traceback; tracebacks show file name and line only); say what is wrong and what is allowed. When an action returns, its effects are in the state the caller sees (use `Update`).
 - **Doc comments:** a `/// <summary>` on an action or on the class is shown as its description when the project writes the XML file (the scaffold's `.csproj` does: `GenerateDocumentationFile`).
-- **State:** public properties. `double?` is fine and means "no reading" (`null`, never 0). Units come from `[Unit("K")]`. Do not write `Channels[i].Name`: the host names channels (`channel_names` in `devices.json`).
+- **State:** public properties, for current values only: settings and readings, a few dozen numbers. Every change goes to every open dashboard, into recordings and the event log. A waveform, an image or a spectrum that comes again and again is never state: it is a **stream** (below). `double?` is fine and means "no reading" (`null`, never 0). Units come from `[Unit("K")]`. Do not write `Channels[i].Name`: the host names channels (`channel_names` in `devices.json`).
 - **Numbers in messages** use the machine's culture (`$"{x:F2}"` prints `20,00` on a German computer): write `x.ToString("F2", CultureInfo.InvariantCulture)` (`using System.Globalization;`) for what a caller or a log reader should see the same everywhere.
 - **Errors:** an exception in `ConnectAsync` or `RunAsync` is logged with its traceback, shown as the device's error, and the device restarts with growing pauses (`get_problems`, `get_logs source=device:<id>`). A lost link (`IOException`, `TimeoutException`, `SocketException`, `HttpRequestException`, `ConnectionLostException`) makes it `offline` instead (see below); let it throw. Use `Log` (an `ILogger`) for messages.
 - **Profiles:** `[Profile("positioner", 1)]` on the class says that the state and the actions follow that profile (skill `laborchestra-profiles` lists each profile's fields and actions; it is written for Python, the same names apply). The server checks it, as it does for Python devices: a state that does not fit is logged as an **error** (`The state does not fit the profile (positioner: channels[0].unit is missing)`, visible in `get_problems` and `get_logs`), the device keeps running. Types: `float` is `double` (or `double?` where the profile allows `None`), `int` is `int`, `str` and `Literal[...]` are `string` (one of the listed values), a list of objects is `List<YourClass>`, `bool` is `bool`; property names are the field names in PascalCase (`ActualPosition`). Every field of the profile must be there; extra fields and actions are fine; an optional action (like `stop`) may be left out, but if you have it, its parameters must be called as in the profile. **Units are fixed by the profile**, you convert: a linear stage reports `unit = "um"` and micrometres even if the instrument speaks millimetres; a rotation stage degrees. Rules that need code (a `unit` that must fit the stage's `type`) are not checked in C#, the Python check knows them. The host fills in `Name` of each channel; do not set it.
@@ -171,7 +171,7 @@ public sealed class SimulatedStage : Device<Options, State>
 - **A lost instrument is offline, not an error.** Throw `ConnectionLostException` (from `LabOrchestra.Sdk`), `TimeoutException`, `IOException`, `SocketException` or `HttpRequestException` from `ConnectAsync` or `RunAsync` when the link is gone (from an action it only reaches the caller: call `Offline(reason)` there if the link is gone) (also when the instrument is off at start): the status is `offline` with the reason (`list_devices`, `get_state` has `device_status`), the last values stay, actions are refused with "Device 'x' is offline: <reason>…", and the server calls `CloseAsync` and `ConnectAsync` again with growing pauses (0.25 s up to 30 s) and then `RunAsync`. It is logged as a warning, not an error. Anything else you throw (a wrong reply, a bug) is an `error` of the driver. `Offline("reason")` and `Online()` do the same without leaving `RunAsync` (the device keeps running, you call `Online()` when the instrument answers). Profile fields stay non-null: do not invent `null` for a lost link. A reconnect runs `ConnectAsync` again, with a **new instance** of your class (fields and `State` start from their defaults, unlike `Offline()`/`Online()`), so **never switch an output on in `ConnectAsync`**; read what the instrument has, switch an output **off** if the person asked for safety, and report what is there.
 - **Options picked from a list** (the connected units): put `[OptionChoices(nameof(Options.Serial), nameof(FindUnits))]` on the driver class and write `public static IEnumerable<Choice> FindUnits()` (value and label of each unit; throw an exception whose message says what to install when the vendor library is missing). The dialog for adding the device then shows a drop-down with a Refresh button; an empty choice means the option's default (the first unit). The list is asked for while the device is not running, so units that a running device has open are not in it. A list that depends on another option (the cameras of the chosen producer) names it: `[OptionChoices(nameof(Options.Device), nameof(FindDevices), DependsOn = [nameof(Options.Producer)])]` with `public static IEnumerable<Choice> FindDevices(IReadOnlyDictionary<string, string> options)` (the options typed so far, by snake_case name); the dialog looks again when that option changes. When the list is empty, or with "Other (type it)…", the value can be typed.
 - **Settings:** `SaveSettings`/`LoadSettings` as above (JSON, snake_case); there is no `persist` list in C#. `LoadSettings` runs **after** `ConnectAsync` and before `RunAsync`: if the instrument must get the saved values, send them to it there (the state read in `ConnectAsync` shows the old ones until you do). A simulated instrument must be a `static` object (or live outside the device class) if it is to keep its values across a restart of the device, as a real instrument does.
-- **An oscilloscope or a camera:** derive from `OscilloscopeBase<TOptions>` (`LabOrchestra.Sdk.Oscilloscopes`) or `CameraBase<TOptions>` (`LabOrchestra.Sdk.Imaging`) instead of `Device`: they bring the FFT, the display and image streams, recording, processing and all the controls, and a driver only opens the hardware and delivers samples (`AcquireAsync(AcquisitionSink sink, ...)`: `sink.Begin(1 / sampleRate)`, then `sink.Write(channel, samples)`) or frames (`AcquireAsync(FrameSink sink, ...)`: `sink.Rent()`, fill, `sink.Publish(frame)`). The FFT is the server's pffft (nothing to ship). Both have the switch `record_data` (action `set_record_data`) that leaves the device's data out of recordings; a driver that writes its own files in `OnRecordingStartAsync` should offer the same. Own recording and streams beyond that (`OnRecordingStartAsync`, `Streams`) are advanced: ask the person.
+- **An oscilloscope or a camera:** derive from `OscilloscopeBase<TOptions>` (`LabOrchestra.Sdk.Oscilloscopes`) or `CameraBase<TOptions>` (`LabOrchestra.Sdk.Imaging`) instead of `Device`: they bring the FFT, the display and image streams, recording, processing and all the controls, and a driver only opens the hardware and delivers samples (`AcquireAsync(AcquisitionSink sink, ...)`: `sink.Begin(1 / sampleRate)`, then `sink.Write(channel, samples)`) or frames (`AcquireAsync(FrameSink sink, ...)`: `sink.Rent()`, fill, `sink.Publish(frame)`). The FFT is the server's pffft (nothing to ship). Both have the switch `record_data` (action `set_record_data`) that leaves the device's data out of recordings; a driver that writes its own files in `OnRecordingStartAsync` should offer the same.
 
 A generator (`FrequencyGenerator`, one output) needs the same shape: `Channels` with `Frequency` (Hz), `Power` (dBm), `IsOn`, and actions `SetFrequency(int channel, double frequency)`, `SetPower(int channel, double power)`, `SetOn(int channel, bool isOn)`. `Name` may be left out (the host adds it), `[Unit("Hz")]` is optional for the check but gives the dashboard its units.
 
@@ -193,6 +193,69 @@ public sealed class SimulatedGenerator : Device<Options, State>
 	[Action] public void SetOn(int channel, bool isOn) => Update(s => s.Channels[channel].IsOn = isOn);
 }
 ```
+
+## Streams: data that comes fast or in bulk
+
+Spectra, traces, images or anything else that arrives many times a second goes through a **stream**, never through the state. The server asks your device for a frame **per client, when that client can take one**, so a slow browser or script gets fewer frames of the same freshness instead of a growing queue; nothing is sent while nobody watches. Register an `IStreamSource` under a snake_case name in `ConnectAsync` (`Streams.Register("spectrum", source)`): `LatestSequence` is the number of the newest frame (cheap, it is read often), `Render(parameters, afterSequence)` returns a `StreamFrame(sequence, meta, data)` or `null` when there is nothing newer than `afterSequence`. `Render` runs on the server's threads at the same time as `RunAsync`: replace the newest data as a whole (a new array) instead of changing it in place. `parameters` are what the client asked for (a range, a size): render only that, so that a browser never gets more than it shows. `data` as float32 (little endian) is what `useStream(...).data` in a widget and `frame.array` in a script read directly; other bytes are `frame.data` / `.bytes`. A stream is not recorded: to keep every frame, write files in `OnRecordingStartAsync(session)` (`session.CreateFile("<device>_spectra.npy")` with `NpyWriter<float>`, closed in `OnRecordingStopAsync`; offer `record_data` as the oscilloscope does) and ask the person whether that is wanted.
+
+```csharp
+using LabOrchestra.Sdk;
+
+namespace SpectrometerPlugin;
+
+public sealed class Options { public int Points { get; set; } = 2048; }
+public sealed class State { public double IntegrationMs { get; set; } = 10; }
+
+[Driver("simulated_spectrometer")]
+public sealed class Spectrometer : Device<Options, State>
+{
+	private float[] _latest = [];   // the newest spectrum, replaced as a whole
+	private long _sequence;
+
+	private sealed class Source(Spectrometer owner) : IStreamSource
+	{
+		public long LatestSequence => Interlocked.Read(ref owner._sequence);
+
+		public StreamFrame? Render(IReadOnlyDictionary<string, object?> parameters, long afterSequence)
+		{
+			var sequence = LatestSequence;
+			if (sequence <= afterSequence) return null;                    // nothing newer for this client
+			var spectrum = Volatile.Read(ref owner._latest);
+			var data = new byte[spectrum.Length * sizeof(float)];
+			Buffer.BlockCopy(spectrum, 0, data, 0, data.Length);          // float32: frame.array in Python
+			return new StreamFrame(sequence, new() { ["points"] = spectrum.Length }, data);
+		}
+	}
+
+	public override Task ConnectAsync(CancellationToken cancel)
+	{
+		Streams.Register("spectrum", new Source(this));
+		return Task.CompletedTask;
+	}
+
+	public override async Task RunAsync(CancellationToken cancel)
+	{
+		try
+		{
+			while (!cancel.IsCancellationRequested)
+			{
+				await Task.Delay(TimeSpan.FromMilliseconds(Read(s => s.IntegrationMs)), cancel);
+				var spectrum = new float[Options.Points];
+				for (var i = 0; i < spectrum.Length; i++) spectrum[i] = Random.Shared.NextSingle();
+				Volatile.Write(ref _latest, spectrum);
+				Interlocked.Increment(ref _sequence);                      // the state is not touched: the data is the stream
+			}
+		}
+		catch (OperationCanceledException) { }
+	}
+
+	/// <summary>Sets the integration time in milliseconds.</summary>
+	[Action]
+	public void SetIntegration(double ms) => Update(s => s.IntegrationMs = ms);
+}
+```
+
+A widget reads it with `const frame = useStream(device, 'spectrum', {})` (`frame?.data` is a `Float32Array`), a script with `with lab.stream("spectrometer", "spectrum") as frames: for frame in frames: frame.array`.
 
 ## Check your work
 
