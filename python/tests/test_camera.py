@@ -66,18 +66,18 @@ def test_the_camera_runs_and_counts_its_frames(lab):
 def test_the_image_stream_scales_to_eight_bits_and_marks_saturation(lab):
     lab.cam.set_exposure(40.0)  # four times the reference: the bright parts saturate
     lab.cam.start()
-    with lab.stream("cam", "image", {"max_width": 320, "max_height": 240, "levels": [0, 4095]}) as frames:
+    with lab._stream("cam", "image", {"max_width": 320, "max_height": 240, "levels": [0, 4095]}) as frames:
         frame = next_frame(frames)
     meta = frame.meta
     assert (meta["width"], meta["height"]) == (320, 240) and len(frame.data) == 320 * 240
     assert meta["min"] <= meta["mean"] <= meta["max"] <= 4095 and meta["sequence"] > 0
-    with lab.stream("cam", "image", {"max_width": 320, "max_height": 240, "levels": [0, 100], "mark_saturated": True}) as frames:
+    with lab._stream("cam", "image", {"max_width": 320, "max_height": 240, "levels": [0, 100], "mark_saturated": True}) as frames:
         frame = next_frame(frames)
     data = np.frombuffer(frame.data, dtype=np.uint8)
     assert data.max() == 255 and (data == 255).sum() == frame.meta["saturated"]
     assert (data[data != 255] <= 254).all()
     # shown smaller than the image (binned): a bin that holds a saturated pixel stays marked, though the mean of the bin is not saturated
-    with lab.stream("cam", "image", {"max_width": 80, "max_height": 60, "levels": [0, 4095], "mark_saturated": True}) as frames:
+    with lab._stream("cam", "image", {"max_width": 80, "max_height": 60, "levels": [0, 4095], "mark_saturated": True}) as frames:
         frame = next_frame(frames)
     data = np.frombuffer(frame.data, dtype=np.uint8)
     assert frame.meta["binning"] == 4 and frame.meta["saturated"] > 0
@@ -86,10 +86,10 @@ def test_the_image_stream_scales_to_eight_bits_and_marks_saturation(lab):
 
 def test_the_region_and_the_binning_and_the_exact_depth(lab):
     lab.cam.start()
-    with lab.stream("cam", "image", {"region": [10, 20, 100, 50], "max_width": 50, "max_height": 25}) as frames:
+    with lab._stream("cam", "image", {"region": [10, 20, 100, 50], "max_width": 50, "max_height": 25}) as frames:
         frame = next_frame(frames)
     assert (frame.meta["width"], frame.meta["height"]) == (50, 25) and frame.meta["binning"] == 2
-    with lab.stream("cam", "image", {"region": [10, 20, 100, 50], "depth": 16}) as frames:
+    with lab._stream("cam", "image", {"region": [10, 20, 100, 50], "depth": 16}) as frames:
         frame = next_frame(frames)
     pixels = frame.array  # uint16 of shape (height, width), from the meta
     assert pixels.dtype == np.uint16 and pixels.shape == (50, 100) and pixels.max() <= 4095 and frame.meta["depth"] == 16
@@ -104,7 +104,7 @@ def test_exposure_and_the_readout_region(lab):
     lab.cam.set_roi(10, 20, 100, 60)  # stops, applies and starts again by itself
     roi = lab.cam.state["roi"]
     assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (10, 20, 100, 60) and lab.cam.state["running"]
-    with lab.stream("cam", "image", {"max_width": 100, "max_height": 60}) as frames:
+    with lab._stream("cam", "image", {"max_width": 100, "max_height": 60}) as frames:
         frame = next_frame(frames, lambda f: f.meta["width"] == 100)
     assert frame.meta["height"] == 60
     lab.cam.set_roi(0, 0, 320, 240)
@@ -238,7 +238,7 @@ def window_result(name, mode, n, normalize, cam_server):
         device.start()
         wait_for(lambda: device.state["frames_acquired"] > 4 * n + 10, 20)
         time.sleep(0.3)
-        with lab.stream(name, "image", {"view": mode, "depth": 16}) as frames:
+        with lab._stream(name, "image", {"view": mode, "depth": 16}) as frames:
             frame = next_frame(frames, lambda f: f.meta["view"] == mode)
         device.stop()
         lab.stop_recording()
@@ -285,11 +285,11 @@ def test_a_reference_and_the_contrast_against_it(lab):
         lab.cam.set_processing("referenced", 5)  # no reference yet
     lab.cam.take_reference(20)
     assert lab.cam.state["has_reference"]
-    with lab.stream("cam", "image", {"view": "reference", "depth": 16}) as frames:
+    with lab._stream("cam", "image", {"view": "reference", "depth": 16}) as frames:
         reference = np.frombuffer(next_frame(frames).data, dtype="<u2")
     assert 100 < reference.mean() < 4095
     lab.cam.set_processing("referenced", 5)
-    with lab.stream("cam", "image", {"view": "referenced", "depth": 16}) as frames:
+    with lab._stream("cam", "image", {"view": "referenced", "depth": 16}) as frames:
         contrast = np.frombuffer(next_frame(frames, lambda f: f.meta["view"] == "referenced").data, dtype="<u2").astype(float)
     assert abs(np.median(contrast) - 32768) < 400  # the scene hardly changes: the contrast is about zero (16384 steps are 1.0)
     lab.cam.clear_reference()
@@ -382,9 +382,11 @@ def test_the_genicam_camera_streams_frames_and_takes_a_region(gen):
     wait_for(lambda: gen.gen.state["frames_acquired"] > 30, 10, "frames arrive")
     with pytest.raises(laborchestra.RemoteError, match="cannot be changed"):
         gen.gen.set_feature("Width", 100)  # the parameters are locked while it acquires
-    with gen.stream("gen", "image", {"depth": 16, "region": [0, 0, 64, 4]}) as frames:
-        frame = next_frame(frames)
-    pixels = np.frombuffer(frame.data, dtype="<u2").reshape(4, 64)
+    image = gen.gen.get_image(0, 0, 64, 4)  # the newest frame's raw values, a part of it
+    pixels = np.frombuffer(image["data"], "<u2").reshape(image["height"], image["width"])
+    assert pixels.shape == (4, 64) and image["bit_depth"] == gen.gen.state["bit_depth"]
+    with pytest.raises(laborchestra.RemoteError, match="does not fit"):
+        gen.gen.get_image(0, 0, 100000, 4)
     step = (pixels[0, 1:].astype(int) - pixels[0, :-1]) % 4096
     assert (step == 8).all() and pixels.max() < 4096  # the test pattern: 8 per pixel along a row, 12 bits
     # the unit's steps are uneven: widths 20 + 12 k, horizontal offsets in 4s, heights 16 + 2 k; the region is snapped outward, so it holds the one asked for
@@ -393,7 +395,7 @@ def test_the_genicam_camera_streams_frames_and_takes_a_region(gen):
     roi = gen.gen.state["roi"]
     assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (8, 20, 104, 60) and gen.gen.get_feature("Width")["value"] == 104
     wait_for(lambda: gen.gen.state["running"] and gen.gen.state["frames_acquired"] > 5, 10)
-    with gen.stream("gen", "image", {"max_width": 104, "max_height": 60}) as frames:
+    with gen._stream("gen", "image", {"max_width": 104, "max_height": 60}) as frames:
         frame = next_frame(frames, lambda f: f.meta["width"] == 104)
     assert frame.meta["height"] == 60
     gen.gen.set_roi(310, 0, 50, 50)  # at the edge and narrower than the smallest width: the smallest width, moved back onto the sensor

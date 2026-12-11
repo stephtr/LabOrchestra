@@ -66,6 +66,17 @@ lab.stage.state["channels"][0]["actual_position"]  # 45.0
 
 If an action fails, you get a Python exception with the device's message, as if the device were a local object.
 
+### Spectra and pictures
+
+A spectrum or a camera picture is not in the state; an action gives you the newest one when you ask:
+
+```python
+frequencies, values = lab.acq.get_fft(0, 0, 0)   # channel 0, all frequencies: the averaged spectrum in dB
+image = lab.camera.get_image()                   # the newest frame: its size and raw values
+```
+
+[Cameras](/docs/guides/cameras/#from-a-script) shows how to make an array of the picture. Both are for a look now and then; for every sample or frame, record and read the recording (below).
+
 ## Wait for something
 
 ```python

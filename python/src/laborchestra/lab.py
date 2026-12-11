@@ -142,8 +142,9 @@ class AsyncLab:
                 self._subscriptions.pop(old_id)
                 await stream._subscribe()
 
-    def stream(self, device: str, stream: str, parameters: dict | None = None, window: int = 8, max_fps: float = 30) -> AsyncStream:
-        """``async with lab.stream("het", "display", {...}) as frames: async for frame in frames:`` (see laborchestra.stream)."""
+    def _stream(self, device: str, stream: str, parameters: dict | None = None, window: int = 8, max_fps: float = 30) -> AsyncStream:
+        """A continuous subscription to a stream, as the dashboard has; not public (a script gets data from actions such as ``get_fft`` or
+        ``get_image``). The tests of the server's flow control use it."""
         return AsyncStream(self, device, stream, parameters, window, max_fps)
 
     async def close(self) -> None:
@@ -562,9 +563,9 @@ class Lab:
     def notes(self, ref: str | None = None, since: float = 0, limit: int = 200) -> list[dict]:
         return self._run(self._async.notes(ref, since, limit))
 
-    def stream(self, device: str, stream: str, parameters: dict | None = None, window: int = 8, max_fps: float = 30) -> SyncStream:
-        """``with lab.stream("het", "display", {...}) as frames: for frame in frames:`` (see laborchestra.stream)."""
-        return SyncStream(self, self._async.stream(device, stream, parameters, window, max_fps))
+    def _stream(self, device: str, stream: str, parameters: dict | None = None, window: int = 8, max_fps: float = 30) -> SyncStream:
+        """A continuous subscription (not public, see ``AsyncLab._stream``)."""
+        return SyncStream(self, self._async._stream(device, stream, parameters, window, max_fps))
 
     def get_recording(self) -> dict:
         return self._run(self._async.get_recording())

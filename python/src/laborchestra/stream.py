@@ -1,8 +1,7 @@
-"""Streams of devices (traces, spectra): frames come to you as fast as you take them, never faster.
+"""Streams of devices (traces, spectra, pictures) as the dashboard gets them: frames come as fast as they are taken, never faster.
 
-    with lab.stream("het", "display", {"x_min": 0, "x_max": 5e6}) as frames:
-        for frame in frames:
-            frame.sequence, frame.meta, frame.array   # array: float32 numpy array (numpy is optional)
+Not public: a script or procedure gets data from the device's actions (an oscilloscope's ``get_fft``, a camera's ``get_image``), and every
+sample or frame from a recording. The tests of the server's flow control subscribe with ``lab._stream(device, stream, parameters)``.
 
 A frame counts as processed when you take the next one. The server keeps the frame rate for as long as you keep up, also over a
 link with a long round trip (the number of frames on their way grows with the round trip time; ``window`` is the least). If you

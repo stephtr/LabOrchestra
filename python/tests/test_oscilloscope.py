@@ -69,7 +69,7 @@ def test_the_spectrum_shows_the_tones_where_they_are(lab):
             "reset_fft_storage", "get_fft"} <= {a["name"] for a in schema["actions"]}
     wait_for(lambda: lab.osc.state["running"] and lab.osc.state["sample_rate"] == 2e6, 20, "running at 2 MS/s")
 
-    with lab.stream("osc", "display", NO_DECIMATION) as frames:
+    with lab._stream("osc", "display", NO_DECIMATION) as frames:
         frame = frame_with(frames, lambda f: f.meta["mode"] == "fft" and f.meta["fft_length"] == 8192)
         time.sleep(1.0)  # the averaging settles
         frame = frame_with(frames, lambda f: True)
@@ -83,7 +83,7 @@ def test_the_spectrum_shows_the_tones_where_they_are(lab):
 
 
 def test_zooming_and_decimation(lab):
-    with lab.stream("osc", "display", {"x_min": 90e3, "x_max": 110e3, "max_points": 100000}) as frames:
+    with lab._stream("osc", "display", {"x_min": 90e3, "x_max": 110e3, "max_points": 100000}) as frames:
         frame = frame_with(frames, lambda f: f.meta["x_max_decimated"] < 120e3)
         f, values = spectra(frame)
         assert abs(f[0] - 90e3) < 500 and abs(f[-1] - 110e3) < 500 and len(f) < 100  # only the part asked for
@@ -98,7 +98,7 @@ def test_zooming_and_decimation(lab):
 
 def test_the_time_trace_has_the_amplitude_and_length_of_the_signal(lab):
     lab.osc.set_display_mode("time")
-    with lab.stream("osc", "display", NO_DECIMATION) as frames:
+    with lab._stream("osc", "display", NO_DECIMATION) as frames:
         frame = frame_with(frames, lambda f: f.meta["mode"] == "time")
     _, values = spectra(frame)
     assert abs(frame.meta["x_max"] - 8191 / 2e6) < 1e-9  # the length of an FFT block
@@ -110,7 +110,7 @@ def test_the_time_trace_has_the_amplitude_and_length_of_the_signal(lab):
 
 def test_the_level_meter_remembers_a_clipped_signal(lab):
     """The tone (316 mV peak) in a 200 mV range is clipped: the frames say since when, so the meter stays red a while; a new range forgets it."""
-    with lab.stream("osc", "display", NO_DECIMATION) as frames:
+    with lab._stream("osc", "display", NO_DECIMATION) as frames:
         assert frame_with(frames, lambda f: True).meta["clipped_ago"][0] is None  # 316 mV in 1 V: not clipped
         try:
             lab.osc.set_range(0, 200)
@@ -131,7 +131,7 @@ def test_the_level_meter_remembers_a_clipped_signal(lab):
 
 def test_controls_change_the_pipeline_and_mistakes_are_explained(lab):
     lab.osc.set_fft_bin_count(1024)
-    with lab.stream("osc", "display", NO_DECIMATION) as frames:
+    with lab._stream("osc", "display", NO_DECIMATION) as frames:
         frame = frame_with(frames, lambda f: f.meta["fft_length"] == 1024)
         assert frame.meta["length"] == 513
         lab.osc.set_channel_active(2, True)
@@ -162,7 +162,7 @@ def test_the_fft_agrees_with_a_plain_dft_and_get_fft_returns_the_spectrum(lab):
 
 
 def test_stopping_stops_the_frames_and_starting_resumes_them(lab):
-    with lab.stream("osc", "display", NO_DECIMATION) as frames:
+    with lab._stream("osc", "display", NO_DECIMATION) as frames:
         frames.next(5)
         lab.osc.stop()
         assert lab.osc.state["running"] is False
@@ -272,7 +272,7 @@ def test_the_oscilloscope_fits_its_profile_and_names_the_units_of_its_fields(lab
 
 
 def peak(lab, settle=1.0):
-    with lab.stream("osc", "display", NO_DECIMATION) as frames:
+    with lab._stream("osc", "display", NO_DECIMATION) as frames:
         frame_with(frames, lambda f: f.meta["mode"] == "fft" and f.meta["fft_length"] == 8192)
         time.sleep(settle)
         f, values = spectra(frame_with(frames, lambda f: True))

@@ -114,16 +114,17 @@ cam.start()
 cam.set_feature("Gain", 6)          # any feature of All features…, by its name
 ```
 
-To look at the pictures while it runs, subscribe to its `image` stream, as the widget does. With `"depth": 16` and a `region`, each frame is the camera's exact values of that region (up to about a million pixels):
+`get_image` gives the newest frame as the camera delivered it, or a part of it (x, y, width, height in pixels of the frame; the region of interest starts at 0, 0):
 
 ```python
-with lab.stream("camera", "image", {"depth": 16, "region": [300, 200, 64, 64]}) as frames:
-    for frame in frames:
-        spot = frame.array          # numpy uint16, shape (64, 64)
-        print(spot.max())
+import numpy as np
+
+image = cam.get_image(300, 200, 64, 64)
+spot = np.frombuffer(image["data"], "<u2").reshape(image["height"], image["width"])   # the raw values, uint16
+print(spot.max(), image["sequence"], image["timestamp"])
 ```
 
-A stream gives you the newest frame each time you take one; frames you are too slow for are skipped, never queued. For every frame, record and read the recording.
+It is the newest frame when you ask: for a picture now and then (an alignment, a check), not for every frame. For every frame, record and read the recording.
 
 ## Your own camera driver
 

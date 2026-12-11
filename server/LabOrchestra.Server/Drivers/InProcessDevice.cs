@@ -223,7 +223,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 				result = task.GetType().IsGenericType ? task.GetType().GetProperty("Result")!.GetValue(task) : null;
 			}
 			await FlushAsync();
-			return result is null ? null : Plain.FromJson(JsonSerializer.SerializeToElement(result, _json));
+			return Result(result);
 		}
 		catch (Exception e)
 		{
@@ -237,6 +237,16 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		}
 		finally { Caller.Value = null; }
 	}
+
+	/// <summary>An action's result as plain values: objects through JSON (snake_case names), but bytes stay bytes, also as a value of a dictionary
+	/// (a camera's image), so that they reach the caller as binary data and not as base64 text.</summary>
+	private object? Result(object? value) => value switch
+	{
+		null => null,
+		byte[] bytes => bytes,
+		IDictionary<string, object?> map => map.ToDictionary(kv => kv.Key, kv => Result(kv.Value)),
+		_ => Plain.FromJson(JsonSerializer.SerializeToElement(value, value.GetType(), _json)),
+	};
 
 	private object?[] Arguments(ActionInfo action, object?[] given, CancellationToken cancel)
 	{

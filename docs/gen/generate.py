@@ -124,7 +124,6 @@ DEVICE_GROUPS = [
 LAB_GROUPS = [
     ("Finding devices", "`lab.<id>` and `lab[\"<id>\"]` give one device; `lab.devices` lists them.", ["devices"]),
     ("Logs, events and history", "What happened, also outside recordings: the server keeps it.", ["logs", "events", "history", "add_note", "notes"]),
-    ("Live streams", "Decimated data of an oscilloscope or a camera, as the dashboard gets it.", ["stream"]),
     ("Making recordings", "Start and stop recordings; `with lab.recording(...)` is the short form. To read one afterwards, see [Recordings](#recordings).",
      ["recording", "start_recording", "stop_recording", "abort_recording", "snapshot", "get_recording", "list_recordings"]),
     ("Procedures and presets", "Start the procedures of the workspace and follow their runs.",

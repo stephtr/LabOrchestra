@@ -551,6 +551,39 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		return ReadFeature(name);
 	}
 
+	// --- one picture for scripts ----------------------------------------------------------------------------------------------
+
+	/// <summary>The newest frame as the camera delivered it (its raw values), or a part of it: <paramref name="x"/>, <paramref name="y"/>, <paramref name="width"/>
+	/// and <paramref name="height"/> in pixels of the frame (the region of interest starts at 0, 0; a width or height of 0 reaches to the edge). Returns
+	/// width, height, x, y, bit_depth, sequence, timestamp and data: the pixels row by row as unsigned 16-bit numbers (little endian), so in Python
+	/// <c>numpy.frombuffer(image["data"], "&lt;u2").reshape(image["height"], image["width"])</c>.</summary>
+	[Action]
+	public Dictionary<string, object?> GetImage(int x = 0, int y = 0, int width = 0, int height = 0)
+	{
+		var frame = LatestFrame() ?? throw new InvalidOperationException("There is no frame yet: start the camera");
+		try
+		{
+			if (x < 0 || y < 0 || x >= frame.Width || y >= frame.Height)
+				throw new ArgumentException($"x and y must be inside the frame of {frame.Width} x {frame.Height} pixels");
+			var w = width <= 0 ? frame.Width - x : width;
+			var h = height <= 0 ? frame.Height - y : height;
+			if (x + w > frame.Width || y + h > frame.Height)
+				throw new ArgumentException($"The part {x}, {y}, {w} x {h} does not fit into the frame of {frame.Width} x {frame.Height} pixels");
+			var data = new byte[(long)w * h * sizeof(ushort)];
+			unsafe
+			{
+				for (var row = 0; row < h; row++)
+					new ReadOnlySpan<byte>(frame.Pointer + (long)(y + row) * frame.Width + x, w * sizeof(ushort)).CopyTo(data.AsSpan(row * w * sizeof(ushort)));
+			}
+			return new()
+			{
+				["width"] = w, ["height"] = h, ["x"] = x, ["y"] = y, ["bit_depth"] = frame.BitDepth, ["sequence"] = frame.Sequence, ["timestamp"] = frame.Timestamp,
+				["data"] = data,
+			};
+		}
+		finally { frame.Release(); }
+	}
+
 	// --- the image stream -----------------------------------------------------------------------------------------------------
 
 	/// <summary>Automatic levels follow the picture with an exponential roll-off (about half a second), so that the picture does not flicker with every frame; the

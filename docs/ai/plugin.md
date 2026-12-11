@@ -249,13 +249,17 @@ public sealed class Spectrometer : Device<Options, State>
 		catch (OperationCanceledException) { }
 	}
 
+	/// <summary>The newest spectrum (for scripts: they ask for data, widgets watch the stream).</summary>
+	[Action]
+	public float[] GetSpectrum() => Volatile.Read(ref _latest);
+
 	/// <summary>Sets the integration time in milliseconds.</summary>
 	[Action]
 	public void SetIntegration(double ms) => Update(s => s.IntegrationMs = ms);
 }
 ```
 
-A widget reads it with `const frame = useStream(device, 'spectrum', {})` (`frame?.data` is a `Float32Array`), a script with `with lab.stream("spectrometer", "spectrum") as frames: for frame in frames: frame.array`.
+A widget reads it with `const frame = useStream(device, 'spectrum', {})` (`frame?.data` is a `Float32Array`). Scripts do not subscribe to streams: give them an action that returns the newest data (`get_spectrum()` above; the oscilloscope's `get_fft`, the camera's `get_image`). Bytes in a result (`byte[]`, also as a value of a returned `Dictionary<string, object?>`) reach Python as `bytes`, which is the compact way for large arrays.
 
 ## Check your work
 

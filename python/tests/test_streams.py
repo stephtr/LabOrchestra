@@ -36,7 +36,7 @@ def lab(stream_server):
 
 def test_frames_arrive_in_order_with_their_data(lab):
     assert lab.source.schema["streams"] == ["frames"]
-    with lab.stream("source", "frames") as frames:
+    with lab._stream("source", "frames") as frames:
         got = [frames.next(5) for _ in range(15)]
     sequences = [f.sequence for f in got]
     assert sequences == sorted(set(sequences)) and len(sequences) == 15  # strictly increasing
@@ -46,7 +46,7 @@ def test_frames_arrive_in_order_with_their_data(lab):
 
 
 def test_a_slow_client_gets_fewer_frames_and_nothing_piles_up(lab):
-    with lab.stream("source", "frames", window=2) as frames:
+    with lab._stream("source", "frames", window=2) as frames:
         taken, most_waiting = [], 0
         end = time.time() + 1.5
         while time.time() < end:
@@ -147,7 +147,7 @@ def test_a_client_that_never_acknowledges_gets_a_bounded_number_of_frames(stream
 
 def test_every_client_can_ask_for_its_own_view(stream_server, lab):
     with laborchestra.connect(stream_server, PASSPHRASE) as other:
-        with lab.stream("source", "frames", {"scale": 2.0}) as mine, other.stream("source", "frames", {"scale": 5.0}) as theirs:
+        with lab._stream("source", "frames", {"scale": 2.0}) as mine, other._stream("source", "frames", {"scale": 5.0}) as theirs:
             assert mine.next(5).meta["scale"] == 2.0 and theirs.next(5).meta["scale"] == 5.0
             mine.update({"scale": 3.0})
             wait_for(lambda: mine.next(5).meta["scale"] == 3.0, 5, "the new view")
@@ -155,7 +155,7 @@ def test_every_client_can_ask_for_its_own_view(stream_server, lab):
 
 
 def test_a_fast_and_a_slow_client_do_not_disturb_each_other(lab):
-    with lab.stream("source", "frames", window=2) as fast, lab.stream("source", "frames", window=2) as slow:
+    with lab._stream("source", "frames", window=2) as fast, lab._stream("source", "frames", window=2) as slow:
         slow_taken = fast_taken = 0
         end = time.time() + 1.0
         while time.time() < end:
@@ -168,25 +168,25 @@ def test_a_fast_and_a_slow_client_do_not_disturb_each_other(lab):
 
 
 def test_unsubscribing_and_disconnecting_clean_up(stream_server, lab):
-    stream = lab.stream("source", "frames")
+    stream = lab._stream("source", "frames")
     with stream as frames:
         frames.next(5)
         assert frames.stats()["sent"] >= 1
     time.sleep(0.3)
     with laborchestra.connect(stream_server, PASSPHRASE) as other:
-        with other.stream("source", "frames") as frames:
+        with other._stream("source", "frames") as frames:
             frames.next(5)
             assert len([s for s in [frames.stats()] if s]) == 1  # only this client's subscription is listed
 
 
 def test_mistakes_are_explained(lab):
     with pytest.raises(RemoteError, match="has no stream 'nope'.*frames") as e:
-        with lab.stream("source", "nope"):
+        with lab._stream("source", "nope"):
             pass
     assert e.value.type == "LookupError"
     with pytest.raises(RemoteError, match="offers no streams"):
-        with lab.stream("plain", "x"):
+        with lab._stream("plain", "x"):
             pass
     with pytest.raises(RemoteError, match="does not exist"):
-        with lab.stream("ghost", "x"):
+        with lab._stream("ghost", "x"):
             pass

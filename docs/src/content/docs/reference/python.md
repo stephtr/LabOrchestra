@@ -297,18 +297,6 @@ lab.notes(ref: str | None = None, since: float = 0, limit: int = 200) -> list[di
 
 Notes (id, time, author, text, refs), oldest first; with `ref` only those that point at it.
 
-### Live streams
-
-Decimated data of an oscilloscope or a camera, as the dashboard gets it.
-
-#### `lab.stream()`
-
-```python
-lab.stream(device: str, stream: str, parameters: dict | None = None, window: int = 8, max_fps: float = 30) -> SyncStream
-```
-
-`with lab.stream("het", "display", {...}) as frames: for frame in frames:` (see laborchestra.stream).
-
 ### Making recordings
 
 Start and stop recordings; `with lab.recording(...)` is the short form. To read one afterwards, see [Recordings](#recordings).
