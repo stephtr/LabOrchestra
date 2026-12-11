@@ -247,7 +247,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 
 	// --- settings that survive a restart --------------------------------------------------------------------------
 	// (not saved: whether it runs, which is the option auto_start, and whether the generator's output is on: no restart switches an output on)
-	private sealed record SavedChannel(bool ChannelActive, int RangeInMillivolts, string Coupling);
+	private sealed record SavedChannel(bool IsActive, int Range, string Coupling);
 	private sealed record SavedGeneratorChannel(double Frequency, double Power);
 	private sealed record SavedSettings(string DisplayMode, double FftFrequency, int FftLength, string FftWindowFunction, string FftAveragingMode,
 		int FftAveragingDurationMs, SavedChannel[] Channels, SavedGeneratorChannel[]? Generator, bool RecordData = true);
@@ -287,8 +287,11 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			{
 				var c = channel++;
 				Restore("coupling", item, v => SetCoupling(c, v.GetString()!));
+				// the names before the profile review (2026-12-11) are still read, so that a lab's saved settings survive the update
+				Restore("range", item, v => SetRange(c, v.GetInt32()));
 				Restore("range_in_millivolts", item, v => SetRange(c, v.GetInt32()));
-				Restore("channel_active", item, v => SetActive(c, v.GetBoolean())); // the names of the saved settings are the old ones: they stay, so that a lab's settings are read
+				Restore("is_active", item, v => SetActive(c, v.GetBoolean()));
+				Restore("channel_active", item, v => SetActive(c, v.GetBoolean()));
 			}
 		});
 		Restore("generator", saved, list =>

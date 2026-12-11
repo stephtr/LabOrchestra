@@ -365,7 +365,7 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
 
     # a value in the file that cannot be applied is said so, and keeps nothing else from being restored
     saved = json.loads(file.read_text())
-    saved["channels"][1]["range_in_millivolts"] = -5  # the saved settings keep their old names
+    saved["channels"][1]["range"] = -5
     saved["fft_window_function"] = "no such window"
     file.write_text(json.dumps(saved))
 
@@ -373,9 +373,19 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         state = lab.osc.state
         assert state["fft_length"] == 4096 and state["channels"][1]["coupling"] == "DC"
         assert state["channels"][1]["range"] == 1000 and state["fft_window_function"] == "blackman"
-        wait_for(lambda: any("were not restored" in entry["message"] and "range_in_millivolts" in entry["message"] for entry in lab.logs("device:osc")), 10, "the warning")
+        wait_for(lambda: any("were not restored" in entry["message"] and "range (" in entry["message"] for entry in lab.logs("device:osc")), 10, "the warning")
 
     server_run(check_partial)
+
+    # settings saved before the profile review have the old names for a channel's range and switch: they are still read
+    old = {"channels": [{"channel_active": False, "range_in_millivolts": 2000, "coupling": "AC"}]}
+    file.write_text(json.dumps(old))
+
+    def check_old_names(lab):
+        channel = lab.osc.state["channels"][0]
+        assert channel["range"] == 2000 and channel["is_active"] is False
+
+    server_run(check_old_names)
 
 
 def test_the_acquisition_is_not_started_without_a_channel(lab):
