@@ -1157,13 +1157,14 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	view = await waitView((v) => v.strip[0].type === 'summary', 'the summary where it was dropped');
 	assert.equal(view.strip[0].device, 'rf');
 	await page.getByTestId('add-value').click();
-	if (process.env.CI) console.log('drag boxes', JSON.stringify([await page.getByTestId('drag-preview').boundingBox(), await page.getByTestId('area-' + view.strip[0].id).boundingBox(), page.viewportSize()]));
+	if (false) console.log('drag boxes', JSON.stringify([await page.getByTestId('drag-preview').boundingBox(), await page.getByTestId('area-' + view.strip[0].id).boundingBox(), page.viewportSize()]));
 	{ // by hand with pauses: the page makes the drop places only after the browser has started the drag, and a fast drag can end before they are there
 		const from = await page.getByTestId('drag-preview').boundingBox();
-		const to = await page.getByTestId('area-' + view.strip[0].id).boundingBox();
 		await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
 		await page.mouse.down();
 		await page.mouse.move(from.x + from.width / 2 - 10, from.y + from.height / 2 + 10, { steps: 4 });
+		await page.waitForTimeout(500); // the layout changes once the drag has started (the stand-in goes away): the target is where it is now
+		const to = await page.getByTestId('area-' + view.strip[0].id).boundingBox();
 		await page.mouse.move(to.x + 30, to.y + 20, { steps: 12 });
 		await page.mouse.move(to.x + 32, to.y + 21, { steps: 4 });
 		await page.waitForFunction(() => document.querySelector('[data-testid=drop-indicator][data-visible=true]'));
