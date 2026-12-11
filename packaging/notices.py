@@ -129,6 +129,8 @@ def shipped_packages(rid: str | None) -> dict[str, str]:
     """name -> version of every package with runtime or native files in one of the projects."""
     packages: dict[str, str] = {}
     for project in PROJECTS:
+        if project.name == "LabOrchestra.Launcher" and rid and rid.startswith("osx"):
+            continue  # not part of the macOS release (the bundle is the fixed place), so it was never restored there
         assets = project / "obj" / "project.assets.json"
         if not assets.exists():
             raise SystemExit(f"{assets} is missing: restore or build {project.name} first")
