@@ -156,7 +156,7 @@ public sealed class App : Application
 			await CheckWindowAsync(window, picture, window.Close, async () =>
 			{
 				if (LogWindow.TimesTooWide() is { Count: > 0 } tooWide) throw new InvalidOperationException($"The log window cuts times off: {string.Join("; ", tooWide)}");
-				var said = window.Use(LogKind.Server, 1, "");
+				var said = window.Use(LogKind.Server, 0, "");
 				// no control of the toolbar overlaps another or leaves the window, whatever its width (one row when wide, two when narrow)
 				foreach (var width in new[] { 1000.0, 940, 760, 560 })
 				{
@@ -167,15 +167,14 @@ public sealed class App : Application
 				}
 				window.Width = 1000;
 				await Task.Delay(300);
-				window.Use(LogKind.Server, 3, "nothing like this");
+				window.Use(LogKind.Server, 2, "nothing like this");
 				await Task.Delay(300);
 				SavePicture(window, Path.ChangeExtension(picture, null) + "-empty.png");
-				said = window.Use(LogKind.Server, 1, "");
+				said = window.Use(LogKind.Server, 0, "");
 				Expect(said, "The gauge answers slowly");
 				Expect(said, "TimeoutError: no reply"); // the traceback goes with its entry
-				Expect(said, "Read both gauges", present: false); // debug is below information
 				Expect(window.Use(LogKind.Server, 0, ""), "Read both gauges");
-				var errors = window.Use(LogKind.Server, 3, "");
+				var errors = window.Use(LogKind.Server, 2, "");
 				Expect(errors, "The bus did not answer");
 				Expect(errors, "The gauge answers slowly", present: false);
 				Expect(window.Use(LogKind.Server, 0, "gauge"), "Read both gauges");
@@ -210,9 +209,9 @@ public sealed class App : Application
 				await Task.Delay(1500); // the window reads again every second
 				Expect(window.ShownText, "After choosing");
 				Expect(window.ShownText, "Just now", present: false);
-				Expect(window.Use(LogKind.Tray, 2, ""), "An action of the menu failed: boom");
-				Expect(window.Use(LogKind.Tray, 2, ""), "Tray app started", present: false);
-				var output = window.Use(LogKind.Output, 2, "");
+				Expect(window.Use(LogKind.Tray, 1, ""), "An action of the menu failed: boom");
+				Expect(window.Use(LogKind.Tray, 1, ""), "Tray app started", present: false);
+				var output = window.Use(LogKind.Output, 1, "");
 				Expect(output, "The port is in use");
 				Expect(output, "Starting", present: false);
 				Expect(output, "Unhandled exception"); // not an entry of the console format: still an error
@@ -239,7 +238,7 @@ public sealed class App : Application
 				Expect(window.ShownText, "Added while scrolled up");
 				if (window.IsAtEnd) throw new InvalidOperationException("The log window jumped to the end although it was scrolled up");
 				File.WriteAllLines(Path.Combine(logs, "2026-12-11.jsonl"), small);
-				window.Use(LogKind.Server, 1, "");
+				window.Use(LogKind.Server, 0, "");
 			});
 		}
 		finally { try { Directory.Delete(logs, true); } catch (IOException) { } }

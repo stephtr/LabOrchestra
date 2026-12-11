@@ -19,7 +19,7 @@ public sealed class LogWindow : Window
 {
 	private static readonly (string Label, LogSeverity Level)[] Levels =
 	[
-		("All levels", LogSeverity.Debug), ("Info and above", LogSeverity.Info), ("Warnings and errors", LogSeverity.Warning), ("Errors only", LogSeverity.Error),
+		("All levels", LogSeverity.Debug), ("Warnings and errors", LogSeverity.Warning), ("Errors only", LogSeverity.Error),
 	];
 
 	private enum From { Any, LastStart, Now, Window }
@@ -32,7 +32,7 @@ public sealed class LogWindow : Window
 		("Last hour", From.Window, TimeSpan.FromHours(1)), ("Last 6 hours", From.Window, TimeSpan.FromHours(6)), ("Last 24 hours", From.Window, TimeSpan.FromHours(24)),
 	];
 
-	private const int DefaultLevel = 1;
+	private const int DefaultLevel = 0;
 	/// <summary>From this width of the content on, the toolbar is one row; below, two (the controls never overlap).</summary>
 	private const double OneRowWidth = 900;
 
