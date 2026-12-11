@@ -153,7 +153,7 @@ public sealed class App : Application
 			{
 				if (said.Contains(part, StringComparison.Ordinal) != present) throw new InvalidOperationException($"The log window {(present ? "does not show" : "shows")} '{part}':\n{said}");
 			}
-			await CheckWindowAsync(window, picture, window.Close, () =>
+			await CheckWindowAsync(window, picture, window.Close, async () =>
 			{
 				var said = window.Use(LogKind.Server, 1, "");
 				Expect(said, "The gauge answers slowly");
@@ -171,8 +171,17 @@ public sealed class App : Application
 				Expect(output, "The port is in use");
 				Expect(output, "Starting", present: false);
 				Expect(output, "Unhandled exception"); // not an entry of the console format: still an error
+				// a full log (3000 entries, some with tracebacks) must scroll without a lag: scrolling made the first version crawl
+				var small = File.ReadAllLines(Path.Combine(logs, "2026-12-11.jsonl"));
+				File.AppendAllLines(Path.Combine(logs, "2026-12-11.jsonl"), Enumerable.Range(0, 2900).Select(i =>
+					Entry(10 + i % 40, i % 7 == 0 ? "WARNING" : "INFO", "pressure", $"Reading {i}: both gauges answered within the usual time", i % 50 == 0 ? "Traceback (most recent call last):\n  File \"x.py\", line 1\nError: example" : null)));
+				Expect(window.Use(LogKind.Server, 0, ""), "Reading 2899");
+				await Task.Delay(300);
+				var took = await window.ScrollThroughAsync();
+				Console.WriteLine($"scrolling through 2900 entries: {took} ms");
+				if (took > 3000) throw new InvalidOperationException($"Scrolling through the log took {took} ms: it must not lag");
+				File.WriteAllLines(Path.Combine(logs, "2026-12-11.jsonl"), small);
 				window.Use(LogKind.Server, 1, "");
-				return Task.CompletedTask;
 			});
 		}
 		finally { try { Directory.Delete(logs, true); } catch (IOException) { } }
