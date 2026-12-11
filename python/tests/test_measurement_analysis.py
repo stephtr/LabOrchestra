@@ -12,9 +12,12 @@ ANALYSIS = '''from laborchestra import load_recording, procedure
 
 @procedure(on="recording.finished", when={"tags": {"measurement": "ground_state"}})
 async def ground_state_analysis(lab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 1, window_khz: float = 2):
+    lab.status("loading the recording")
     rec = load_recording((event or {}).get("path") or path)
     peak = rec.tags["expected_peak_khz"] * 1e3
+    lab.status("averaging the spectrum")
     frequencies, psd = rec.spectrum(device, channel, fmin=peak - window_khz * 1e3, fmax=peak + window_khz * 1e3)
+    lab.status("reporting")
     power = float(psd.sum() * (frequencies[1] - frequencies[0]))   # V^2 in the window around the peak
     lab.report(f"peak power {power:.4f} V^2 around {peak / 1e3:g} kHz")
     return {"power": power, "rate": rec.sample_rate(device)}
