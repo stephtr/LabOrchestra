@@ -12,7 +12,7 @@ sources:
 import { Steps, Aside } from '@astrojs/starlight/components';
 import Shot from '../../../components/Shot.astro';
 
-Nothing updates by itself. The tray app looks for a new version once a day and tells you; you decide when to install it. The check sends nothing about your lab (no version, no token), and you can switch it off in the settings.
+Nothing updates by itself. The tray app looks for a new version once a day and tells you; you decide when to install it. The check sends nothing about your lab (no version, no token), and you can switch it off in the tray app's settings (tab **General**, **Check for updates**).
 
 ## Install
 
@@ -28,7 +28,7 @@ Nothing updates by itself. The tray app looks for a new version once a day and t
 
 3. The update is refused while a recording or a procedure is running (the window says so, as in the picture above). Finish it first.
 
-4. The server stops, your settings are backed up, the new version is put in place beside the old one, and everything starts again. If the new version does not start, the old one is restored.
+4. The server stops, your settings are backed up, the new version is put in place beside the old one, and everything starts again. If the new version does not start, the old one is restored. What happened is in `logs/update.log` of the data folder; the last three backups are kept in its `backups` folder.
 
 </Steps>
 
@@ -49,7 +49,7 @@ To keep a file as it is, add a comment line `# laborchestra: skip <id> (why)` an
 
 ## Test versions
 
-By default you get stable versions only. To try new ones, switch on **Also offer test versions** in the settings. If you are on a test version and switch back to stable, LabOrchestra offers the older stable version once.
+By default you get stable versions only. To try new ones, switch on **Also offer test versions** in the settings. If you are on a test version and switch back to stable, LabOrchestra offers the older stable version (**Switch to LabOrchestra X?**) when you switch and under **Check for Updates…**. It is never installed by itself, and you can stay on your version until stable catches up.
 
 ## Good to know
 

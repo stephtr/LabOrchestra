@@ -16,8 +16,8 @@ A **service** is a device without an instrument: a small program that runs all t
 
 A service is written like any other [device](/docs/guides/write-a-device/), with the same options, state, log and restarts after errors. The differences are in how LabOrchestra treats it:
 
-- It has its own section on the Devices page, **Background services**, and stays off the dashboards, the layout editor's device list and the default view. (You can still add one of its values to a view by hand.)
-- It restarts by itself when you save its file. A device does not, because restarting an instrument may touch hardware.
+- It has its own section on the Devices page, **Background services**, and stays off the dashboards, the layout editor's device list and the default view. (A widget for any device, such as **Value** or **Trace**, can still be set up for a service.)
+- It restarts by itself when you save its file (during a recording, once the recording has ended). A device does not, because restarting an instrument may touch hardware.
 - The header shows a warning chip while a service is in error, so that a broken uploader is not overlooked.
 
 ## Make one
@@ -42,7 +42,7 @@ A service is written like any other [device](/docs/guides/write-a-device/), with
 | **Slack pump control** | Starts, stops and reports on turbo pumps from a Slack channel (`bot start big`, `bot stop small`, `bot status`), and says when a pump has stopped or reached its speed. |
 | **Particle name** | A playful example of a service that reacts to a device: it asks an AI for a name for the trapped particle when the pressure drops below a limit. It needs an OpenAI key. |
 
-Your own templates go into `templates/service/` of the workspace, as `<id>.py.tmpl`. The first line is `# template {"title": "...", "description": "..."}`.
+Your own templates go into `templates/service/` of the workspace, as `<id>.py.tmpl`. The first line is `# template {"title": "...", "description": "..."}`; `{{class_name}}` is replaced by the class name made from the id. Copy a built-in one to start from.
 
 ## Write one
 

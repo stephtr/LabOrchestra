@@ -265,7 +265,7 @@ public sealed class McpServer(
 		const string Device = "\"device\":{\"type\":\"string\",\"description\":\"device id (snake_case), see list_devices\"}";
 		return
 		[
-			new("list_devices", "All devices and background services with their status (ready, degraded, error, starting, ...), kind, class and profiles. Start here.", None, false, (_, _, _) =>
+			new("list_devices", "All devices and background services with their status (ready, starting, degraded, offline, error, ...), kind, class and profiles. Start here.", None, false, (_, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["devices"] = registry.All().OrderBy(d => d.Key).Select(d =>
 				{
 					var schema = d.Value["schema"] as IDictionary<string, object?>;
@@ -314,7 +314,7 @@ public sealed class McpServer(
 			}),
 			new("get_events", "What happened to devices: actions with who made them (ui, script, run:<id>, mcp:<label>) and status changes. Newest last.", Schema(Device + ",\"kind\":{\"type\":\"string\",\"description\":\"action, status, ...\"},\"last_minutes\":{\"type\":\"number\"},\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["events"] = eventLog.Events(a.Opt("device"), a.Opt("kind"), Now - 60 * a.Num("last_minutes", 60), 0, Math.Clamp(a.Int("limit", 100), 1, 500)) })),
-			new("get_history", "The recorded history of a numeric state field as [unix time, value] pairs (also outside recordings), thinned to max_points.", Schema(Device + ",\"path\":{\"type\":\"string\"},\"last_minutes\":{\"type\":\"number\"},\"max_points\":{\"type\":\"integer\"}", "\"device\",\"path\""), false, (a, _, _) =>
+			new("get_history", "The recorded history of a numeric state field as [unix time, value] pairs (also outside recordings), averaged down to max_points.", Schema(Device + ",\"path\":{\"type\":\"string\"},\"last_minutes\":{\"type\":\"number\"},\"max_points\":{\"type\":\"integer\"}", "\"device\",\"path\""), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["points"] = eventLog.History(a.Str("device"), a.Str("path"), Now - 60 * a.Num("last_minutes", 360), 0, Math.Clamp(a.Int("max_points", 200), 2, 1000)) })),
 			new("list_procedures", "The measurement procedures (Python functions, of the workspace and shipped ones such as timed_recording) with their parameters, devices they use and the events that start them, and the presets: saved parameter sets (run one with run_procedure and its params).", None, false, async (_, _, cancel) =>
 				new Dictionary<string, object?> { ["procedures"] = await procedures.ListAsync(cancel), ["presets"] = (await procedures.ListPresetsAsync(cancel))["presets"] }),

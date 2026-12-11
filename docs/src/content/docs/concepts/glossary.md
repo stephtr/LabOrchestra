@@ -9,6 +9,18 @@ sources:
 **Device**
 : One instrument (or one thing that behaves like one) as the server runs it: it has an id (`vacuum_gauge`), options, a state, actions and a status. Listed in `devices.json`. Scripts reach it as `lab.vacuum_gauge`.
 
+**Option**
+: A setting of a device that is fixed while it runs, such as its serial port: set in the device's dialog (**Add device…** or **Change…**) and kept in `devices.json`. A change restarts the device.
+
+**State**
+: The live values of a device that everyone sees (dashboards, scripts, recordings), such as a pressure or a position.
+
+**Action**
+: Something a device can be asked to do, such as `set_position`: a button in a widget, a method in a script.
+
+**Channel**
+: One of several equal parts of a device (the two gauges of a controller), an entry of `channels` in its state. Counted from 0; named with the option `channel_names`.
+
 **Driver**
 : The code that makes a device: a Python file or package, or a C# class. One driver can be used for several devices (two gauges of the same kind). **Add device…** takes a driver and makes a device of it.
 
@@ -16,7 +28,7 @@ sources:
 : A device without hardware: a background task such as an uploader or a Slack bot. It has its own section on the Devices page and stays off the dashboards.
 
 **Plugin**
-: A driver written in **C#**, built into a `.dll`, that runs *inside* the server (for high data rates). Python drivers are not called plugins.
+: A `.dll` built in **C#** that brings one or more drivers and runs *inside* the server (for high data rates). Python drivers are not called plugins.
 
 **Package**
 : A Python package (from PyPI, a folder or a wheel) that offers drivers, and possibly widgets, through entry points. See [Device packages](/docs/guides/device-packages/).
@@ -32,6 +44,15 @@ sources:
 
 **Widget**
 : A piece of the dashboard that shows or controls a device. Built-in ones come with LabOrchestra; you can write your own in TypeScript.
+
+**View**
+: One layout of the dashboard, a tab; a file in `views/` of the workspace.
+
+**Preset**
+: Saved parameters of a procedure, started with one click (the timed recordings are presets).
+
+**Tag**
+: A name and a value attached to a recording (`detuning = 200 kHz`), to find and filter it later.
 
 **Workspace**
 : The folder of your lab's setup: `devices.json`, views, procedures, widgets, your own drivers. Meant to live in git.

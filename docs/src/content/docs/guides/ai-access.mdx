@@ -26,11 +26,11 @@ Every connection has its own token and its own mode; the lower of that and the g
 
 ## On the lab PC
 
-Click **Set up Claude Code** or **Set up Claude Desktop**. This makes a token, sets up the client and switches AI access on, to the mode you chose, if it was off. Restart the client afterwards.
+Click **Set up Claude Code** or **Set up Claude Desktop**. This makes a token with the current mode (read-only while AI access is off: choose **Control** first if the client should act), sets up the client, and switches AI access to read-only if it was off. Restart the client afterwards.
 
 ## From another computer
 
-Your AI client is usually on your laptop, not on the lab PC. [Turn on network access](/docs/guides/network-access/), then click **Create connection**. The token is shown once, with three commands to copy:
+Your AI client is usually on your laptop, not on the lab PC. [Turn on network access](/docs/guides/network-access/), then, under **Connect another computer**, give the connection a name (for example *Anna's notebook*), choose its mode (**Control** is preselected; choose **Read-only** unless it must act) and click **Create connection**. Check the address the other computer will use. The token is shown once. With network access on, first run the trust command on the other computer (for Claude Code connected directly, also set `NODE_EXTRA_CA_CERTS` to the file it names), then one of:
 
 <Shot name="ai-access-created" alt="A newly created connection: the token is shown once, with the commands to set up Claude Code and Claude Desktop on the other computer." />
 
@@ -51,15 +51,15 @@ Most labs use the AI to write what is specific to them: the driver for an instru
 
 **In the workspace, by itself.** A few seconds after the server starts, it writes into your workspace:
 
-- a *skill* for each kind of file in `.claude/skills/`: `laborchestra-device`, `-service`, `-procedure`, `-widget`, `-script`, `-plugin`, `-improve` (for [bringing your device files up to date after an update](/docs/guides/updates/#your-device-files-after-an-update)), and `laborchestra` with the rules for names, values and files. Claude Code reads them when you ask it to write such a file;
+- a *skill* for each kind of file in `.claude/skills/`: `laborchestra-device`, `-service`, `-procedure`, `-widget`, `-script`, `-plugin`, `-profiles` (the state and actions of every profile), `-improve` (for [bringing your device files up to date after an update](/docs/guides/updates/#your-device-files-after-an-update)), and `laborchestra` with the rules for names, values and files. Claude Code reads them when you ask it to write such a file;
 - a hook in `.claude/settings.local.json` that runs `laborchestra check` after every file Claude Code edits, so a mistake comes back to it at once;
 - the types of your devices for editors (`typings/laborchestra_lab.pyi`, `widgets/laborchestra-devices.d.ts`);
 - if they do not exist, an `AGENTS.md` and a `CLAUDE.md` that imports it. `AGENTS.md` is yours: write down what is specific to your lab, such as which instruments must never be moved without asking.
 
-A new version of LabOrchestra brings newer skills the next time it starts. A skill you edited by hand (remove its first comment line to say so) is left alone. **Update AI guides now** (under **Settings**, tab **Access**, **AI access**) does the same at once. To switch all of this off, set `workspace_files` to `false` in the [server settings](/docs/reference/server-settings/).
+A new version of LabOrchestra brings newer skills the next time it starts. A skill you edited by hand (remove its first comment line to say so) is left alone. **Update AI guides now** (under **Settings**, tab **Access**, **AI access**, in a browser on the lab PC) does the same at once. To switch all of this off, set `workspace_files` to `false` in the [server settings](/docs/reference/server-settings/).
 
 **Through MCP.** The tool `get_docs` gives the same texts to a client that cannot see your files, such as Claude Desktop. Such a client can explain, inspect and operate, but not create or change files: MCP has no tool for that on purpose, because a token that may write code could run anything on the lab computer. A client with MCP only hands the code over for you to save.
 
-**Seeing whether it works.** Connected through MCP, an assistant checks its own work: `get_problems` lists what is failing (devices, channels whose `status` is not ok, devices that still run old code), `get_logs` and `describe_device` show errors and the schema its code produced, `restart_device` runs the new code, and `list_widgets` says whether a widget was built. Without MCP, `laborchestra dev` runs a device in your own terminal or debugger, and **Copy for AI** next to any error in the dashboard copies it with its context and log.
+**Seeing whether it works.** Connected through MCP, an assistant checks its own work: `get_problems` lists what is failing (devices, channels whose `status` is not ok, devices that still run old code), `get_logs` and `describe_device` show errors and the schema its code produced, `restart_device` runs the new code (mode Control), and `list_widgets` says whether a widget was built. Without MCP, `laborchestra dev` runs a device in your own terminal or debugger, and **Copy for AI** next to any error in the dashboard copies it with its context and log.
 
 New devices start simulated. Switching to real hardware is your decision.

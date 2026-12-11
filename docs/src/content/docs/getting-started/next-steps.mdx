@@ -53,7 +53,7 @@ Under **Settings**, tab **Access**, in **AI access**:
 <Shot name="ai-access" alt="The AI access section: a switch between Off, Read-only and Control, buttons to set up Claude Code and Claude Desktop on this computer, and a form to create a connection for another computer." />
 
 - **Read-only** lets an assistant look but not touch. **Control** also lets it call actions, record and run procedures.
-- **Set up Claude Code** or **Set up Claude Desktop** connects the assistant on the lab PC with one click.
+- **Set up Claude Code** or **Set up Claude Desktop** connects the assistant on the lab PC with one click (shown only when the dashboard is opened on the lab PC itself).
 - **Create connection** makes a token for an assistant on another computer and shows the commands to set it up there.
 
 Every action of an assistant is recorded with the name of its connection, like any other change, and you can revoke a connection at any time.
@@ -69,4 +69,4 @@ Before it installs, LabOrchestra checks whether your devices, procedures and plu
 - **Write a driver for your instrument.** Start from the file that **New Python driver…** made, and follow [Write a device](/docs/guides/write-a-device/). The [device contract](/docs/concepts/device-contract/) has the few rules every device follows.
 - **Automate a measurement** with a [procedure](/docs/guides/procedures/): a form, progress, pause and abort, and an analysis that runs after each recording.
 - **Work with an AI assistant** from the idea to the analysis: [Working with an AI](/docs/guides/ai-workflow/).
-- **Look up the details** in the [reference](/docs/reference/python/): the Python API, profiles, the command line, `devices.json`, server settings, MCP tools and the widget SDK.
+- **Look up the details** in the reference: code ([Python API](/docs/reference/python/), [widget SDK](/docs/reference/widget-sdk/), [profiles](/docs/reference/profiles/)), configuration ([`devices.json`](/docs/reference/devices-json/), [server settings](/docs/reference/server-settings/)) and tools ([command line](/docs/reference/cli/), [MCP tools](/docs/reference/mcp-tools/)).

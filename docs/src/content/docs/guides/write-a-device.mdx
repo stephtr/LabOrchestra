@@ -25,9 +25,9 @@ class PowerMeter(Device):
     """A laser power meter on a serial port."""
 
     # 1. options: what you set for each device on the Devices page
-    port: str                 # no default: required
-    baudrate: int = 9600      # a default: optional
-    simulate = False          # every driver has this one
+    port: str = ""            # e.g. "COM3"; not needed when simulating
+    baudrate: int = 9600
+    simulate = False          # every driver should have this one
 
     # 2. state: what everyone sees, live, and what is recorded
     state = {"simulated": False, "power": None, "status": "starting"}
@@ -36,6 +36,8 @@ class PowerMeter(Device):
     def connect(self):
         self.state["simulated"] = self.simulate
         if not self.simulate:
+            if not self.port:
+                raise ValueError("Set port, or simulate = true")
             import serial
             self.meter = serial.Serial(self.port, self.baudrate, timeout=1)
 
@@ -49,15 +51,23 @@ class PowerMeter(Device):
         if not self.simulate:
             self.meter.close()
 
+    def _read(self):
+        if self.simulate:
+            return 0.012
+        with self.lock:
+            self.meter.write(b"POW?\n")
+            return float(self.meter.readline())
+
     # 4. actions: what dashboard, scripts and other devices can ask for
     @action
     def set_wavelength(self, nanometers: float):
         """Tells the meter which wavelength to correct for."""
-        with self.lock:
-            self.meter.write(f"WAV {nanometers}\n".encode())
+        if not self.simulate:
+            with self.lock:
+                self.meter.write(f"WAV {nanometers}\n".encode())
 ```
 
-**Options** are class attributes. One with a type but no default is required; one with a default is optional. The Devices page makes a form of them, with checks, and the values go into [`devices.json`](/docs/reference/devices-json/).
+**Options** are class attributes. One with a type but no default is required; one with a default is optional. Give a port or address a default of `""`, so that a simulated device needs nothing set. The Devices page makes a form of them, with checks, and the values go into [`devices.json`](/docs/reference/devices-json/).
 
 **`state`** is a dictionary. Whatever you change in it, also nested (`self.state["channels"][0]["power"] = 3`), is sent to every dashboard and script, recorded when it changes, and kept in the history for traces. You never send anything yourself. Keys are `snake_case`.
 
@@ -93,6 +103,9 @@ For instruments that a vendor's library finds, such as a Thorlabs stage with its
 ```python
 from laborchestra.transport import Scpi, Tcp   # also Serial(port, baudrate) and Visa(resource)
 
+host: str = ""
+tcp_port: int = 5025
+
 def connect(self):
     self.scpi = Scpi(Tcp(self.host, self.tcp_port)).open()
     self.state["identity"] = self.scpi.idn()
@@ -104,14 +117,14 @@ def set_frequency(self, channel: int, frequency: float):
         self.scpi.check_errors("FREQ")      # the instrument's own error queue, as a ValueError for the caller
 ```
 
-`query`, `query_float`, `write`, `opc()`, `idn()` and `check_errors()` are there; one message is in flight at a time. A reply that does not come in time raises `TransportTimeout` (a `TimeoutError`), a closed or refused link `ConnectionLost` (a `ConnectionError`). Use a plain `Tcp` socket (port 5025) where the instrument has one; `Visa` needs `pyvisa` in the device's dependencies. `laborchestra.testing.FakeScpiServer` is a fake instrument on a real socket, so `simulate = True` takes the same path as hardware (see `drivers/scpi_frequency_generator.py`).
+`query`, `query_float`, `write`, `opc()`, `idn()` and `check_errors()` are there; one message is in flight at a time. A reply that does not come in time raises `TransportTimeout` (a `TimeoutError`), a closed or refused link `ConnectionLost` (a `ConnectionError`). Use a plain `Tcp` socket (port 5025) where the instrument has one; `Visa` needs `pyvisa` in the device's dependencies. `laborchestra.testing.FakeScpiServer` is a fake instrument on a real socket, so `simulate = True` takes the same path as hardware (the shipped driver `scpi_frequency_generator` shows how: **Make my own copy to change it…** in its device dialog puts a copy into `devices/`).
 
 ## When the instrument goes away
 
 A pulled cable or a switched-off instrument concerns the whole **device**, not each value. Raise `ConnectionError` or `TimeoutError` (the transport does) in `run()`, or in `connect()` for an instrument that is off when the device starts. Then:
 
 - the device is shown as **offline** with the reason, and its values keep what they were;
-- actions are refused with "Device is offline: ...";
+- actions are refused with "Device 'x' is offline: <reason>…";
 - LabOrchestra calls `close()` and `connect()` again with growing pauses (1 s up to 30 s), and then `run()`.
 
 Any other exception in `connect()` is a startup error. You may also call `self.offline("reason")` and `self.online()` yourself. Values stay numbers, so a lost connection needs no `None`; a per-channel `status` is for instruments that report a failure of one channel (a gauge with one unplugged sensor).
@@ -153,7 +166,7 @@ A library that comes with the vendor's installer instead of PyPI goes into the w
 
 ## Make it fit a profile
 
-If your device is a pressure gauge, a stage, a generator, a pump or a polarimeter, say so: `profiles = [PressureSensor]`. The state must then have the shape of the [profile](/docs/reference/profiles/) (names, units, `channels`), and the dashboard offers the matching widgets with no further work. Your device may have more fields and actions than the profile asks for. If the state is missing a field of the profile or has the wrong type, the device keeps running and the log shows an error that says what to fix.
+If your device is a pressure gauge, a stage, a generator, a pump or a polarimeter, say so: `profiles = [PressureSensor]` (`from laborchestra.profiles import PressureSensor`). The state must then have the shape of the [profile](/docs/reference/profiles/) (names, units, `channels`), and the dashboard offers the matching widgets with no further work. Your device may have more fields and actions than the profile asks for. If the state is missing a field of the profile or has the wrong type, the device keeps running and the log shows an error that says what to fix; a missing action of the profile stops the device from starting.
 
 ## Try it and debug it
 
@@ -183,26 +196,26 @@ If your device is a pressure gauge, a stage, a generator, a pump or a polarimete
 
 ## Show it in the Add device list
 
-A driver that others may use can say what it is. Two comment lines right after the `# /// script` block of the file give the name a person looks for and a short category:
+A driver that is to come with LabOrchestra (a pull request to `drivers/`) says what it is in two comment lines within its first 20 lines: the name a person looks for and a short category. Files in your own `devices/` folder are listed by their file name.
 
 ```python
 # title: Thorlabs Elliptec stages
 # category: motion
 ```
 
-| `category` | Shown as |
-| --- | --- |
-| `oscilloscope` | Oscilloscopes and digitizers |
-| `source` | Signal sources (RF, function, pulse generators) |
-| `optics` | Lasers and optics |
-| `imaging` | Cameras and spectrometers |
-| `motion` | Positioners and motion |
-| `vacuum` | Vacuum |
-| `environment` | Temperature and environment |
-| `electrical` | Electrical measurement (multimeters, source-measure units, lock-ins, counters) |
-| `power` | Power supplies and magnets |
-| `io` | Digital I/O and infrastructure |
-| `other` | Other |
+| `category` | Shown as | For example |
+| --- | --- | --- |
+| `oscilloscope` | Oscilloscopes and digitizers | |
+| `source` | Signal sources | RF, function, pulse generators |
+| `optics` | Lasers and optics | |
+| `imaging` | Cameras and spectrometers | |
+| `motion` | Positioners and motion | |
+| `vacuum` | Vacuum | |
+| `environment` | Temperature and environment | |
+| `electrical` | Electrical measurement | multimeters, source-measure units, lock-ins, counters |
+| `power` | Power supplies and magnets | |
+| `io` | Digital I/O and infrastructure | |
+| `other` | Other | |
 
 Another word works too and gets a group of its own, but a word from the table keeps the list tidy for everyone.
 

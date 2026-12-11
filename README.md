@@ -36,8 +36,8 @@ Scientific experiments juggle many devices, each with its own program, API and q
 | --- | --- |
 | **Devices** | Python devices run as separate worker processes, each with its own environment (managed with `uv`), supervised and restarted on failure. C# devices run inside the server for high data rates. Add, stop, restart and remove them at runtime; configuration lives in `devices.json`. |
 | **Device packages and plugins** | Python drivers are plain files or packages with entry points (PyPI). C# drivers are plugins built against `LabOrchestra.Sdk`, loadable and replaceable while the server runs. |
-| **Dashboard** | Web client with split panes, movable gutters, areas of compact widgets and several views. Widgets for the standard device kinds (oscilloscope with live FFT, pressure, positioners, RF generators, pumps, traces, recording) and your own widgets written in React (`.tsx` in the workspace, compiled by the server). |
-| **Instruments** | Drivers for Thorlabs Elliptec stages, SmarAct positioners, Pfeiffer gauges and turbo pumps, Rohde & Schwarz SMA100B and any SCPI RF generator, the Thorlabs PAX polarimeter and PicoScope oscilloscopes (series 2000a to 6000a, one driver) come with it ([list](https://laborchestra.com/docs/guides/supported-instruments/)). Yours is not there? A driver is a Python file; an exchange for drivers is planned. |
+| **Dashboard** | Web client with split panes, movable gutters, areas of compact widgets and several views. Widgets for the standard device kinds (oscilloscope with live FFT, camera, pressure, positioners, RF generators, pumps, traces, recording) and your own widgets written in React (`.tsx` in the workspace, compiled by the server). |
+| **Instruments** | Drivers for Thorlabs Elliptec stages, SmarAct positioners, Pfeiffer gauges and turbo pumps, Rohde & Schwarz SMA100B and any SCPI RF generator, the Thorlabs PAX polarimeter and PicoScope oscilloscopes (series 2000a to 6000a, one driver) and GenICam cameras (GigE Vision, USB3 Vision, through the vendor's GenTL producer) come with it ([list](https://laborchestra.com/docs/guides/supported-instruments/)). Yours is not there? A driver is a Python file; an exchange for drivers is planned. |
 | **Oscilloscope pipeline** | Raw data stays inside the server (ring buffers, FFT, disk); the browser gets decimated frames, with backpressure per client. Simulated and PicoScope drivers are included. |
 | **Procedures** | Python functions with typed parameters, run in their own process with pause and abort, presets, and event triggers (for example after a recording finished). |
 | **Python access** | The `laborchestra` package: write devices (`Device`, `@action`), control the lab from scripts (`laborchestra.connect`), load recordings. |
@@ -97,26 +97,26 @@ lab.blinky.set_on(True)        # returns when the device is done
 print(lab.blinky.state["on"])
 ```
 
-From another computer, give the address and the passphrase: `laborchestra.connect("https://lab-pc:5443", "passphrase")`. More in [Scripts and notebooks](https://laborchestra.com/docs/getting-started/scripts/).
+From another computer, give the address and the passphrase: `laborchestra.connect("https://lab-pc:5443", "passphrase")`, after trusting its certificate once with `laborchestra trust` (see [Network access](https://laborchestra.com/docs/guides/network-access/)). More in [Scripts and notebooks](https://laborchestra.com/docs/getting-started/scripts/).
 
 ## Repository layout
 
 | Folder | Content |
 | --- | --- |
-| `server/` | C# server, `LabOrchestra.Sdk`, built-in plugins (oscilloscopes, Picoscope) |
+| `server/` | C# server, `LabOrchestra.Sdk`, built-in plugins (simulated oscilloscope and camera, PicoScope, GenTL cameras, demo devices) |
 | `client/` | Dashboard (Vite, React, Tailwind) and the widget SDK |
 | `python/` | The `laborchestra` package: device SDK, worker, scripts, CLI, MCP bridge, tests |
 | `drivers/` | First-party Python drivers (Elliptec, Thorlabs polarimeter, RS SMA100B, Pfeiffer, SmarAct, ...), used in place by a device as `shipped:<name>` |
 | `desktop/` | Tray app and updater |
 | `packaging/` | Release packages, Windows installer, signing tool, tests |
-| `templates/` | Templates for new devices, services, widgets and C# plugins |
+| `templates/` | Templates for new devices, services, procedures, widgets and C# plugins, and the demo setup |
 | `docs/` | User documentation (Astro Starlight), generated reference, and the guides for AI assistants (`docs/ai/`) |
 | `workspace/` | The development workspace: an example setup with simulated devices, views, procedures and widgets |
 | `native/` | Build of the `pffft` library used for the FFT |
 
 ## Roadmap
 
-Next: the first stable release in December 2026 (signed and notarized installers, checks in more browsers). Cameras work through GenICam (GigE Vision, USB3 Vision) with the vendor's GenTL driver. Later: triggered oscilloscope acquisition, an exchange for device drivers, an AI-assisted lab notebook. The detailed list of open work is under "To do" in [CLAUDE.md](CLAUDE.md).
+Next: the first stable release in December 2026 (signed and notarized installers, checks in more browsers). Later: triggered oscilloscope acquisition, an exchange for device drivers, an AI-assisted lab notebook. The detailed list of open work is under "To do" in [CLAUDE.md](CLAUDE.md).
 
 ## Feedback and contributing
 

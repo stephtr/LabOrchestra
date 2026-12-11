@@ -13,7 +13,8 @@ clock), an initial state that is too large or does not fit a profile. A widget i
 A file with its own dependencies (a ``# /// script`` header) is checked with them: uv installs those that this Python lacks into a folder of
 their own (kept for the next check), so that a library missing from the developer's own Python is not reported as a mistake of the file.
 
-Exit code 0: nothing wrong (notes may be printed); 1: a mistake was found; 2 with ``--hook``: a mistake, printed for the AI assistant to read.
+Exit code 0: nothing wrong (notes may be printed); 1: a mistake was found; 2: no workspace found, or with ``--hook`` a mistake, printed for
+the AI assistant to read.
 """
 
 from __future__ import annotations

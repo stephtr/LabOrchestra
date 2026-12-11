@@ -13,20 +13,20 @@ These instruments have a driver that comes with LabOrchestra: add the device and
 | Instrument | Category | Driver | Needs |
 | --- | --- | --- | --- |
 | Thorlabs Elliptec stages (rotation, linear, slider) | `motion` | Python, `shipped:elliptec` | serial port |
-| SmarAct MCS2 positioners | `motion` | Python, `shipped:smaract` | SmarAct CTL library |
+| SmarAct MCS2 positioners | `motion` | Python, `shipped:smaract` | SmarAct CTL library (its wheel goes into `vendor/`, see [Vendor libraries](/docs/guides/environments-and-secrets/#vendor-libraries)) |
 | Pfeiffer vacuum gauge controller (TPG 36x) | `vacuum` | Python, `shipped:pfeiffer_pressure` | serial port |
 | Pfeiffer turbo pumps (TM 700 drive unit) | `vacuum` | Python, `shipped:pfeiffer_turbo_pump` | serial port per pump |
 | Rohde & Schwarz SMA100B | `source` | Python, `shipped:rs_sma100b` | network (HiSLIP) |
 | Any RF generator that speaks SCPI over TCP | `source` | Python, `shipped:scpi_frequency_generator` | network, port 5025 |
 | Thorlabs PAX polarimeter | `optics` | Python, `shipped:thorlabs_polarimeter` | VISA |
-| PicoScope 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E series | `oscilloscope`, and `frequency_generator` where the unit has a generator | C# plugin: `picoscope` (finds the series by itself; the generator is offered when the unit has one; the 6000E and 3000E run at 8 bit and are not yet tried on a unit) | PicoSDK, installed by you; with several units, pick one by serial number in the dialog (**Serial**, a list of the connected ones) |
+| PicoScope 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E series | `oscilloscope` | C# plugin: `picoscope` (finds the series by itself; also a frequency generator when the unit has one; the 6000E and 3000E run at 8 bit and are not yet tried on a unit) | PicoSDK, installed by you; with several units, pick one by serial number in the dialog (**Serial**, a list of the connected ones) |
 | **GenICam cameras** (GigE Vision and USB3 Vision) | `imaging` | C# plugin: `gentl` (reads the camera's own GenICam description, so exposure, region of interest and every other feature are there) | the camera vendor's **GenTL producer** (a `.cti` file, installed with the vendor's software; pick it and the camera in the dialog) |
 | Simulated camera | `imaging` | C# plugin, `simulated_camera` | nothing |
 | Simulated oscilloscope | `oscilloscope` | C# plugin, `simulated_oscilloscope` | nothing |
 
 Every Python driver has the option `simulate`, so you can build a dashboard before the instrument is connected. Vendor SDKs are not shipped: you install them yourself. The oscilloscope acquires continuously; triggered acquisition is planned.
 
-In **Add device…** the same drivers are listed by category, under the names above. A driver that comes with LabOrchestra is updated with it; "Make my own copy to change it…" copies it into your workspace.
+In **Add device…** the same drivers are listed by category (some under slightly different names). A driver that comes with LabOrchestra is updated with it; "Make my own copy to change it…" copies it into your workspace.
 
 <Aside title="An exchange for drivers is planned">
 Drivers should not have to be rewritten in every lab. We are planning a place where labs can share drivers and find those of others, on top of PyPI for Python packages. Until it exists, a driver you wrote can be shared as a Python package ([Device packages](/docs/guides/device-packages/)) or as a pull request to this repository.

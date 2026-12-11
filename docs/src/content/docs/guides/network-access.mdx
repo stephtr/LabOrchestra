@@ -35,7 +35,7 @@ Switching network access on or off does not interrupt your devices.
    uvx --from laborchestra laborchestra trust --url https://lab-pc:5443 --fingerprint <fingerprint>
    ```
 
-   It installs the certificate only if its fingerprint is the one you give it, and Python scripts and the AI bridge will remember it.
+   It installs the certificate only if its fingerprint is the one you give it, and Python scripts and the AI bridge will remember it. Programs built on Node, such as Claude Code connected directly, have their own list of trusted certificates: set `NODE_EXTRA_CA_CERTS` to the file the command names (see [AI access](/docs/guides/ai-access/)).
 
 3. For a **browser** alone, use **Save certificate…**, bring the file to the other computer, mark it as trusted there and compare the fingerprint. Firefox has its own store of certificates.
 
@@ -51,7 +51,7 @@ There are no user accounts. Everybody who knows the passphrase has the same righ
 
 The local port and the network port (5095 and 5443 by default) can be changed in the tab under **Advanced: ports**. They must differ. The certificate runs out after about two years: the tab warns early and has a **Renew…** button. After renewing, trust the new one on the other computers.
 
-A certificate from your university's IT department works too; see `LABORCHESTRA_CA_FILE` in the [server settings](/docs/reference/server-settings/).
+If your lab has its own certificate authority, scripts and the AI bridge can trust it instead: set `LABORCHESTRA_CA_FILE` to its certificate on the computer that connects (or pass `--ca-file`).
 
 <Aside type="caution">
 Do not expose LabOrchestra to the internet. It is made for the lab network. On Windows and Linux a firewall may ask whether to allow the server.

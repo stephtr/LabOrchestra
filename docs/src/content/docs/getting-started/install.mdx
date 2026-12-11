@@ -11,7 +11,7 @@ sources:
 
 import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-LabOrchestra runs on the computer that is connected to your instruments, the **lab PC**. Everything it needs comes with it: you do not have to install .NET, Node or Python packages yourself. Devices written in Python need Python 3.11 or newer: if none is found, LabOrchestra offers to download one (this needs internet the first time). Python devices also get their own environment, which is built the first time they start.
+LabOrchestra runs on the computer that is connected to your instruments, the **lab PC**. Everything it needs comes with it: you do not have to install .NET, Node or Python packages yourself. Devices written in Python need Python 3.11 or newer: if none is found, you can let LabOrchestra download one (Settings, tab **Python**; this needs internet once). Python devices also get their own environment, which is built the first time they start.
 
 LabOrchestra is in an early, pre-release state, and a few things are not there yet: the oscilloscope acquires **continuously** (a stream with live FFT, no triggered acquisition yet) and the C# plugin interface may still change between versions. Packages exist for Windows (x64), macOS (Apple silicon) and Linux (x64).
 
@@ -24,7 +24,7 @@ Download the package for your system from the [releases page](https://github.com
 
 1. Download `LabOrchestra-<version>-win-x64-setup.exe` and run it.
 
-2. The installer needs no administrator rights. It installs LabOrchestra for your user account into `%LOCALAPPDATA%\Programs\LabOrchestra`, adds it to the Start menu and, if you like, to the desktop.
+2. The installer needs no administrator rights. It installs LabOrchestra for your user account into `%LOCALAPPDATA%\Programs\LabOrchestra`, adds **LabOrchestra Server** to the Start menu and, if you like, to the desktop. Leave **Also offer test versions** unticked unless you want to try new versions before they are released.
 
 3. At the end, leave **Start LabOrchestra** ticked.
 
@@ -93,7 +93,7 @@ The icon appears in the system tray. Some desktops, such as plain GNOME, show tr
 
 ## Without the tray app
 
-The tray app is a convenience. The server is a program of its own, `LabOrchestra.Server` in the folder of the installed version (`versions/<version>/`), and runs without it, for example on a Linux machine with no desktop:
+The tray app is a convenience. The server is a program of its own, `LabOrchestra.Server` in the folder of the installed version (`versions/<version>/`; on macOS in `LabOrchestra.app/Contents/Resources/server`), and runs without it, for example on a Linux machine with no desktop:
 
 ```sh
 LabOrchestra.Server --workspace /path/to/workspace
@@ -114,6 +114,6 @@ Uninstalling (Windows: **Settings → Apps**; macOS: move the app to the Bin; Li
 
 ## Python
 
-Devices written in Python run in Python environments of their own, which LabOrchestra makes with [uv](https://docs.astral.sh/uv/) (included). It uses an installed Python 3.11 or newer, or downloads one when you add the first Python device. Your own Python installation is never changed.
+Devices written in Python run in Python environments of their own, which LabOrchestra makes with [uv](https://docs.astral.sh/uv/) (included). It uses an installed Python 3.11 or newer. If there is none, the device says so: install one, or click **Download Python** under **Settings**, tab **Python**, **Python environments**. Your own Python installation is never changed.
 
 Next: [the first start](/docs/getting-started/first-start/).

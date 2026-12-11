@@ -87,7 +87,7 @@
 	},
 	"python": {
 		"default": "found by uv",
-		"text": "The Python for devices and procedures that do not name one: a version (`3.12`) or the path of an interpreter. It is only the base of their environments and is never changed."
+		"text": "The Python for devices and procedures that do not name one. A version (`3.12`) is the base of each environment; the path of an interpreter is used as it is, without an environment of its own, so it must have `laborchestra` and the devices' libraries installed (for prepared or offline setups). A device's own `python` is always only the base of its environment."
 	},
 	"uv": {
 		"default": "the bundled one",
@@ -115,7 +115,7 @@
 	},
 	"history_interval_s": {
 		"default": "`10`",
-		"text": "The history of numeric state fields (traces, `lab.history`) keeps at most one value per field in this many seconds."
+		"text": "The history of numeric state fields (traces, `lab.history`) keeps a field's value when it changes, at most one per field in this many seconds: a change that comes sooner after the last stored one is not stored."
 	},
 	"history_days": {
 		"default": "`30`",

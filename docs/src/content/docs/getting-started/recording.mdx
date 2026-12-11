@@ -31,7 +31,7 @@ The recording controls are in the middle of the header (or in the **Recording** 
 
 1. Type a name, or leave it empty.
 2. Click **Record** (or press Enter in the name field). The button turns into a stop button with the time recorded so far.
-3. Click it to stop. The bin next to it stops the recording and deletes it instead.
+3. Click it to stop. The bin next to it stops the recording and deletes it instead (after asking).
 
 The arrow next to **Record** starts a recording of a fixed length: 30 seconds, 1, 2.5, 5, 10, 20 or 30 minutes. It ends by itself, also when nobody watches the screen.
 
@@ -45,7 +45,7 @@ The **#** button at the end of the name field gives the next recordings **tags**
 
 Tags are in the recording's `.yaml` file (units in `tag_units`), a script reads them as `rec.tags` and `rec.tag_units`, and an [analysis that runs after a recording](/docs/guides/procedures/#only-for-some-recordings-when) can run only for recordings with a certain tag.
 
-Names are **numbered**: the next recording in a folder gets the next number (`41 alignment`, then `42 alignment`). A recording that you delete gives its number back.
+Names are **numbered**: the next recording in a folder gets the next number (`41 alignment`, then `42 alignment`). A recording that you delete gives its number back. Numbering can be switched off in the **Change folder…** dialog.
 
 ## Where recordings go
 
@@ -83,7 +83,7 @@ A camera writes `cam.npy` (all frames, shape frames × height × width). Frame *
 
 **A device that is only watched** (a camera that shows the setup while the oscilloscope's data is what counts) can be left out: click the red dot joined to its widget's **Start**/**Stop** button. It becomes a crossed-out circle: not recorded. Recordings then write no data files of it, but its settings and readings are still in the recording. The switch is kept across restarts and cannot be changed while a recording runs (from a script: `set_record_data(False)`).
 
-A value that changes all the time, such as a position read ten times a second, is written at most once per second per field (the first change at once, then the latest value), so the file stays small. Whole numbers, switches and text are always written at once. The setting `recording_float_interval_s` changes the interval; `0` writes every change.
+A value that changes all the time, such as a position read ten times a second, is written at most once per second per field (the first change at once, then the latest value), so the file stays small. Whole numbers, switches and text are always written at once. The server setting [`recording_float_interval_s`](/docs/reference/server-settings/) changes the interval; `0` writes every change.
 
 Months later, you can still see at what pressure, laser power and detuning a measurement was taken, without having written any of it down.
 
@@ -95,7 +95,7 @@ import laborchestra
 rec = laborchestra.load_recording("D:/Recordings/2026-12-04/42 alignment")
 t, p = rec.series("vacuum_gauge.channels.1.pressure")   # a value over time
 rec.state_at(12.5)["vacuum_gauge"]                     # the state of a device 12.5 s after the start
-samples = rec.channel("acq", 1)                        # acq_C1.npy, memory-mapped
+samples = rec.channel("acq", 1)                        # acq_C1.npy (the first channel), memory-mapped
 f, psd = rec.spectrum("acq", 1, fmin=40e3, fmax=45e3)  # power spectrum averaged over the whole recording
 rec.tags                                               # {"measurement": "ground_state", "expected_peak": 42.5}
 rec.tag_units                                          # {"expected_peak": "kHz"}

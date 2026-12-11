@@ -34,10 +34,10 @@ Exactly one of these:
 
 | Field | The device is |
 | --- | --- |
-| `file` | a Python file, relative to the workspace (`devices/vacuum_gauge.py`), or `shipped:<name>` for a Python driver that comes with LabOrchestra (`shipped:elliptec`; used where it is, updated with LabOrchestra; **Make my own copy to change it…** on the Devices page replaces it by a file in `devices/`). If the file is removed or renamed, the Devices page says **file missing** and the device keeps running on what it had loaded. A file with a header of dependencies (PEP 723, `# /// script`) gets an environment with them. |
+| `file` | a Python file, relative to the workspace (`devices/vacuum_gauge.py`), or `shipped:<name>` for a Python driver that comes with LabOrchestra (`shipped:elliptec`; used where it is, updated with LabOrchestra; **Change…** on the Devices page, then **Make my own copy to change it…**, replaces it by a file in `devices/`). If the file is removed or renamed, the Devices page says **file missing** and the device keeps running on what it had loaded. A file with a header of dependencies (PEP 723, `# /// script`) gets an environment with them. |
 | `package` | a device of a Python package: a requirement (`laborchestra-elliptec==1.2`), a wheel, a folder (installed editable) or a git address. `entry` names the device when the package offers several (entry point group `laborchestra.devices`). |
 | `driver` | a C# driver, built into LabOrchestra (`simulated_oscilloscope`, `picoscope`) or from a plugin in `plugins/`. |
-| `remote` | `true`: a Python device that runs on another computer and connects to the server with a token (Settings, tab **Access**, **Remote workers**). |
+| `remote` | `true`: a Python device that runs on another computer and connects to the server with a token (Settings, tab **Access**, **Remote workers**). Its options are given to the worker (`--config`), not here. |
 
 ## Other fields
 

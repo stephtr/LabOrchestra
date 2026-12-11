@@ -24,12 +24,12 @@ At the first start, LabOrchestra Server asks a few things:
 : Where your measured data goes. LabOrchestra shows the free space on that drive. Oscilloscopes can write a lot of data quickly, so pick a large, fast drive.
 
 **Workspace**
-: The folder for your lab setup: which devices you have, your dashboards, your measurement procedures and your own widgets. Pick a new folder, or an existing workspace, such as a git checkout of your group's setup. LabOrchestra makes the folders `devices`, `services`, `procedures`, `widgets`, `views` and `plugins` in it, and a `.gitignore` for the files it makes on each computer (only if the workspace has none), so the folder is ready to be a git repository. LabOrchestra warns you if the folder is synchronized by OneDrive or iCloud, because these services can get in the way of files that change often.
+: The folder for your lab setup: which devices you have, your dashboards, your measurement procedures and your own widgets. Pick a new folder, or an existing workspace, such as a git checkout of your group's setup. LabOrchestra makes the folders `devices`, `services`, `procedures`, `widgets`, `views`, `plugins` and `vendor` (for vendor libraries that are not on PyPI) in it, and a `.gitignore` for the files it makes on each computer (only if the workspace has none), so the folder is ready to be a git repository. LabOrchestra warns you if the folder is synchronized by OneDrive or iCloud, because these services can get in the way of files that change often.
 
 **Start at login**
 : Starts LabOrchestra when you sign in, so that the lab keeps running after a restart of the computer.
 
-**Check for updates** asks laborchestra.com once a day whether there is a new version. The request carries no information about your lab (no version, no device, no token), but the server of laborchestra.com sees the address the request comes from, as any web server does. Nothing is installed without your OK.
+**Check for updates** asks laborchestra.com once a day whether there is a new version. The request carries no information about your lab (no version, no device, no token), but the server of laborchestra.com sees the address the request comes from, as any web server does. Nothing is installed without your OK. **Also offer test versions** gets new versions earlier, with more bugs; leave it off on a lab PC.
 
 Click **Start LabOrchestra**. You can change all of this later in **Settings…**.
 

@@ -4,7 +4,7 @@ declare module '@laborchestra/widget' {
 
 	/** The status of a device: `ready` (its values are current), `degraded` (running, with a problem), `starting`, `reconnecting` (the worker lost the server
 	 * for a moment), `offline` (the instrument cannot be reached: the last values are kept, actions are refused; it tries again by itself), `error` (it failed
-	 * and starts again after a pause; `error` says why), `stopped`, `waiting` (for the editor: `laborchestra dev`). Later versions may add values. */
+	 * and starts again after a pause; `error` says why), `stopped`, `waiting` (for the editor, `laborchestra dev`, or for the worker of a remote device). Later versions may add values. */
 	export type DeviceStatus = 'ready' | 'degraded' | 'starting' | 'reconnecting' | 'offline' | 'error' | 'stopped' | 'waiting' | (string & {});
 
 	/** @deprecated what the dashboard knows of a device; use `useDevice(device)` instead of the `info` prop. */
@@ -113,10 +113,11 @@ declare module '@laborchestra/widget' {
 		show: (open: boolean) => void;
 		/** `ref={flyout.opener}` on the element that opens the window: it appears next to it, and a click on it is not a click outside */
 		opener: (el: HTMLElement | null) => void;
+		/** internal: what `Flyout` needs; do not use */
 		readonly _: unknown;
 	};
-	/** A window of this widget instance that floats over the page. Where it was left, its size, folded and pinned are kept per browser; a pinned window
-	 * that was open comes back after a reload. `name` only for a widget with more than one window. */
+	/** A window of this widget instance that floats over the page. Its size, folded and pinned are kept per browser, and its place while it stays open
+	 * (closed and opened again, it appears next to what opened it); a pinned window that was open comes back after a reload. `name` only for a widget with more than one window. */
 	export function useFlyout(name?: string): FlyoutHandle;
 	/** The window: moved by its title, folded to it, resized at the corner, pinned (not pinned, a click outside or Escape closes it). Not in the
 	 * widget's box: not clipped by the dashboard. `resizable={false}`: as high as its content, `width` px wide (416). */

@@ -194,9 +194,9 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--url", required=True, help="the LabOrchestra server, e.g. https://lab-pc:5443")
         sub.add_argument("--token", help=f"an MCP token (or {TOKEN_ENV})")
     serve_parser = mcp.choices["serve"]
-    serve_parser.add_argument("--ca-file", help="certificate of the lab's own CA (or LABORCHESTRA_CA_FILE)")
+    serve_parser.add_argument("--ca-file", help="a CA file for a certificate from your IT (or LABORCHESTRA_CA_FILE); a LabOrchestra certificate is trusted with laborchestra trust")
     install_parser = mcp.choices["install"]
-    install_parser.add_argument("--client", choices=["claude-code", "claude-desktop", "all", "project"], default="all")
+    install_parser.add_argument("--client", choices=["claude-code", "claude-desktop", "all", "project"], default="all", help="what to set up (default: all that are found; project: a .mcp.json in this folder)")
     install_parser.add_argument("--bridge", choices=["python", "uvx"], default="python", help="how Claude Desktop starts the bridge: with this Python, or through uvx")
     install_parser.add_argument("--project", help="folder for --client project (default: here)")
     install_parser.add_argument("--claude", help="path of the claude program (default: found on the PATH)")
@@ -229,7 +229,7 @@ def build_parser() -> argparse.ArgumentParser:
     top.add_parser("dev", help="run a device of the server in this process, for debugging (see laborchestra dev --help)", add_help=False)
     trusting = top.add_parser("trust", help="trust the certificate of a LabOrchestra server on this computer")
     trusting.add_argument("--url", required=True, help="the server, e.g. https://lab-pc:5443")
-    trusting.add_argument("--fingerprint", help="SHA-256 fingerprint, as the LabOrchestra computer shows it")
+    trusting.add_argument("--fingerprint", help="SHA-256 fingerprint, as the LabOrchestra computer shows it (required unless --remove)")
     trusting.add_argument("--remove", action="store_true", help="stop trusting it")
     trusting.add_argument("--python-only", action="store_true", help="do not change the system's trust (browsers)")
     return parser

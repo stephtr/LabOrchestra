@@ -106,6 +106,7 @@ class Device:
 
     @property
     def is_offline(self) -> bool:
+        """True between :meth:`offline` and :meth:`online` (the instrument cannot be reached)."""
         return self.__dict__.get("_offline_reason") is not None
 
     def _connection_changed(self) -> None:
@@ -115,7 +116,8 @@ class Device:
 
     # hooks to override -----------------------------------------------------------------------
     def connect(self) -> None:
-        """Open connections to hardware. Raise to report that the device cannot start."""
+        """Open connections to hardware. Raise to report that the device cannot start; a ``ConnectionError`` or ``TimeoutError`` (the
+        instrument is off) makes it offline instead, and it is retried with growing pauses."""
 
     def run(self) -> None:
         """Long-running loop. Plain functions run in their own thread, coroutines as a task."""

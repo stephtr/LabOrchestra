@@ -15,6 +15,7 @@ import os
 import io
 import json
 import re
+import textwrap
 import sys
 import typing
 from contextlib import redirect_stdout
@@ -47,7 +48,9 @@ def clean(doc: str | None) -> str:
         return ""
     doc = inspect.cleandoc(doc)
     doc = re.sub(r":(?:class|func|meth|attr):`~?([^`]+)`", r"`\1`", doc)
-    return doc.replace("``", "`")
+    doc = doc.replace("``", "`")
+    # a reST literal block ("...::" and an indented block) becomes a fenced Python block
+    return re.sub(r"::\n\n((?:(?:    .*)?\n)*(?:    .*))", lambda m: ":\n\n```python\n" + textwrap.dedent(m.group(1)) + "\n```", doc)
 
 
 def signature(name: str, obj) -> str:
@@ -60,6 +63,7 @@ def signature(name: str, obj) -> str:
             return name
     sig = sig.replace("(self, ", "(").replace("(self)", "()").replace("(cls, ", "(")
     sig = re.sub(r"\blaborchestra\.(?:\w+\.)*(\w+)", r"\1", sig)  # laborchestra.lab.Lab -> Lab
+    sig = re.sub(r"\b_(Recording|Device|Progress)\b", r"\1", sig)  # private helper classes: the reader needs the name only
     # the same text on every Python version (3.13 prints Union[A, B] and pathlib.Path, 3.15 prints A | B and pathlib._local.Path)
     sig = re.sub(r"pathlib\.(?:_local\.)?Path", "Path", sig)
     sig = re.sub(r"(?:typing\.)?Union\[([^\[\]]+)\]", lambda m: m.group(1).replace(", ", " | "), sig)
@@ -86,7 +90,8 @@ def members(cls, prefix: str, fallback=None, skip: tuple[str, ...] = ()) -> str:
         elif callable(raw) or isinstance(raw, (staticmethod, classmethod)):
             fn = raw.__func__ if isinstance(raw, (staticmethod, classmethod)) else raw
             head = f"`{prefix}{name}()`"
-            doc = f"```python\n{prefix}{signature(name, fn)}\n```\n\n" + (member_doc(cls, name, fallback) or "*(no description yet)*")
+            awaited = "await " if inspect.iscoroutinefunction(fn) else ""  # the reader must know what to await
+            doc = f"```python\n{awaited}{prefix}{signature(name, fn)}\n```\n\n" + (member_doc(cls, name, fallback) or "*(no description yet)*")
         else:
             continue
         out.append(f"### {head}\n\n{doc or '*(no description yet)*'}\n")
@@ -173,7 +178,7 @@ def fields_table(cls, unit_prefix: str, units: dict[str, str]) -> list[str]:
 def profiles_body() -> str:
     b = io.StringIO()
     w = lambda s="": b.write(s + "\n")  # noqa: E731
-    w("A profile is the common shape of devices of one kind: the state fields, their units, and the actions. A driver says which profiles it follows (`profiles = [PressureSensor]`); the dashboard and scripts then know how to show and use it, whoever wrote the driver. Units are fixed per field: drivers convert to them. See also the [device contract](/docs/concepts/device-contract/#profiles-additive-to-version-1).\n")
+    w("A profile is the common shape of devices of one kind: the state fields, their units, and the actions. A driver says which profiles it follows (`profiles = [PressureSensor]`); the dashboard and scripts then know how to show and use it, whoever wrote the driver. Units are fixed per field: drivers convert to them. Channels are counted from 0. A device that is two things at once follows one of its profiles under a key: an oscilloscope with a signal generator is an `Oscilloscope` and `FrequencyGenerator.at(\"generator\")`, so the generator's channels are `generator.channels` in its state (C#: `[Profile(\"frequency_generator\", 1, At = \"generator\")]`). See also the [device contract](/docs/concepts/device-contract/#profiles-additive-to-version-1).\n")
     w("```python\nfrom laborchestra.profiles import PressureSensor\n```\n")
     for profile in profiles.STANDARD:
         d = profiles.describe(profile)
@@ -202,7 +207,7 @@ def profiles_body() -> str:
         if actions:
             w("**Actions**\n")
             for n, f in actions:
-                tag = " *(optional)*" if getattr(f, "__optional__", False) or getattr(f, "_optional", False) else ""
+                tag = " *(optional)*" if getattr(f, "__lab_optional__", False) else ""
                 w(f"- `{signature(n, f)}`{tag}: {clean(f.__doc__)}")
             w()
     return b.getvalue()
@@ -217,7 +222,7 @@ def ai_profiles() -> str:
     body = profiles_body()
     body = re.sub(r" See also the \[device contract\]\([^)]*\)\.", "", body)
     notes = (
-        "Rules for every profile: channel numbers are zero-based. **Do not put `name` into your channel dicts**: the server adds the channel's name (from `channel_names` in "
+        "Rules for every profile: **Do not put `name` into your channel dicts**: the server adds the channel's name (from `channel_names` in "
         "`devices.json`, else `Channel <index>`). A value with no valid reading is `None` and the channel's `status` says why (`\"ok\"` otherwise): "
         "never `0`. An action marked *(optional)* may be left out; one that is there must have these parameter names. A state that does not fit "
         "is logged as an error (`get_problems` shows it) and the device keeps running; extra fields and actions are fine. "
@@ -241,7 +246,7 @@ def cli_page() -> str:
 
     from laborchestra import check, dev, worker
 
-    def walk(p: argparse.ArgumentParser, path: list[str], depth: int):
+    def walk(p: argparse.ArgumentParser, path: list[str], depth: int, summary: str | None = None):
         if path == ["dev"]:
             p = dev.build_parser()
         elif path == ["worker"]:
@@ -251,13 +256,16 @@ def cli_page() -> str:
         sub = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
         if path:
             w(f"{'#' * min(depth + 1, 4)} `laborchestra {' '.join(path)}`\n")
+            if summary:  # the parent's help text for this command, which the command's own help does not repeat
+                w(summary[:1].upper() + summary[1:].rstrip(".") + ".\n")
             w("```text\n" + p.format_help().replace(p.prog, "laborchestra " + " ".join(path)).rstrip() + "\n```\n")
         for action in sub:
+            helps = {a.dest: a.help for a in action._choices_actions}
             for name, child in action.choices.items():
-                walk(child, path + [name], depth + 1)
+                walk(child, path + [name], depth + 1, helps.get(name))
 
     walk(parser, [], 1)
-    return page("Command line", "The laborchestra command: trust a server, connect AI clients, run a worker, debug devices, make and check files, start a plugin.", ["python/src/laborchestra/cli.py", "python/src/laborchestra/check.py", "python/src/laborchestra/dev.py", "python/src/laborchestra/trust.py"], 6, b.getvalue())
+    return page("Command line", "The laborchestra command: trust a server, connect AI clients, run a worker, debug devices, make and check files, start a plugin.", ["python/src/laborchestra/cli.py", "python/src/laborchestra/check.py", "python/src/laborchestra/dev.py", "python/src/laborchestra/trust.py", "python/src/laborchestra/worker.py"], 6, b.getvalue())
 
 
 # --- Server settings ----------------------------------------------------------------------------------------------------------------

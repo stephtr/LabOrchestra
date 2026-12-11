@@ -69,7 +69,7 @@ The instrument answers again (after `offline`).
 
 ### `self.is_offline`
 
-*(no description yet)*
+True between `offline` and `online` (the instrument cannot be reached).
 
 ### `self.connect()`
 
@@ -77,7 +77,8 @@ The instrument answers again (after `offline`).
 self.connect() -> None
 ```
 
-Open connections to hardware. Raise to report that the device cannot start.
+Open connections to hardware. Raise to report that the device cannot start; a `ConnectionError` or `TimeoutError` (the
+instrument is off) makes it offline instead, and it is retried with growing pauses.
 
 ### `self.run()`
 
@@ -105,16 +106,18 @@ A background task: it runs all the time, watches or does things, and is no instr
 
 A service **is** a device (the same lifecycle, restart with backoff, logs, state, settings, options with secrets, and it can read and call
 other devices), and the interface treats it as what it is for the people who use it: it has its own section on the Devices page, is kept
-off the dashboards, and restarts by itself when its file changes (there is no hardware to touch)::
+off the dashboards, and restarts by itself when its file changes (there is no hardware to touch):
 
-    class PressureUploader(Service):
-        device: str = "pressure"           # options, as in any device
-        api_key: str                       # (a secret is given by reference in devices.json)
+```python
+class PressureUploader(Service):
+    device: str = "pressure"           # options, as in any device
+    api_key: str                       # (a secret is given by reference in devices.json)
 
-        def run(self):
-            while self.running:
-                ...                          # self.lab["pressure"].state, self.lab["turbo"].start(0)
-                self.sleep(60)
+    def run(self):
+        while self.running:
+            ...                          # self.lab["pressure"].state, self.lab["turbo"].start(0)
+            self.sleep(60)
+```
 
 ## Scripts
 
@@ -178,8 +181,8 @@ lab.history(device: str, path: str, since: float = 0, until: float = 0, max_poin
 ```
 
 A numeric state field over time as [unix time, value] pairs, e.g. `history("pressure", "channels.1.pressure", since=time.time() - 86400)`.
-The server keeps one value per field per ten seconds (`history_interval_s`) for 30 days by default (`history_days`, set in the dashboard under Settings, Data); every stored value is returned unless you give `max_points`, which averages a longer series down to that many points.
-A month of one field is about 260,000 pairs; more than 1,000,000 without `max_points` is an error that says so (give a shorter `since` or a `max_points`).
+The server keeps a field's value when it changes, at most one per ten seconds (`history_interval_s`; a constant field adds nothing), for 30 days by default (`history_days`, set in the dashboard under Settings, Data); every stored value is returned unless you give `max_points`, which averages a longer series down to that many points.
+A field that changes all the time gives about 260,000 pairs a month; more than 1,000,000 without `max_points` is an error that says so (give a shorter `since` or a `max_points`).
 
 ### `lab.add_note()`
 
@@ -256,7 +259,7 @@ The latest recordings and snapshots (name, time, tags, path), newest first.
 ### `lab.recording()`
 
 ```python
-lab.recording(name: str, tags: dict | None = None) -> _Recording
+lab.recording(name: str, tags: dict | None = None) -> Recording
 ```
 
 `with lab.recording("scan 1", tags={...}):` starts and, even after an error, stops it.
@@ -283,8 +286,8 @@ The procedures of the workspace: name, title, doc, devices, params (name, type, 
 lab.start_procedure(procedure: str, /, **params: Any) -> dict
 ```
 
-Starts a procedure with these parameters and returns the run (see `wait_for_run`). Raises RemoteError (ReservationError) when a device it
-declares is reserved by another run.
+Starts a procedure with these parameters and returns the run (see `wait_for_run`). Raises `RemoteError` whose `type` is
+`"ReservationError"` when a device it declares is reserved by another run.
 
 ### `lab.get_run()`
 
@@ -527,7 +530,7 @@ Last known state (read-only, kept up to date by the server).
 
 ### `device.status`
 
-`ready`, `starting`, `degraded`, `reconnecting`, `error`, `stopped`, ...
+`ready`, `starting`/`preparing`, `waiting` (for `laborchestra dev` or a remote worker), `degraded`, `offline` (the instrument cannot be reached; it reconnects by itself), `reconnecting`, `error`, `stopped`.
 
 ### `device.schema`
 
@@ -555,7 +558,7 @@ Calls an action by its name (the same as `device.<action>(...)`); returns when t
 device.logs(level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]
 ```
 
-Log entries of this device (see AsyncLab.logs).
+Log entries of this device (see `lab.logs`).
 
 ### `device.restart()`
 
@@ -596,12 +599,12 @@ ignored), `{"procedure": "ground_state"}` / `{"preset": "ground_state_1min"}` (t
 
 ### The `lab` of a procedure
 
-The `lab` of a procedure: the devices (`lab.cavity_detuning.set_frequency(0, 1e6)`), and what a run adds.
+The `lab` of a procedure: the devices (`await lab.cavity_detuning.set_frequency(0, 1e6)`), and what a run adds.
 
 ### `lab.device()`
 
 ```python
-lab.device(device_id: str) -> _Device
+lab.device(device_id: str) -> Device
 ```
 
 A device by id (also for ids that are not valid Python names).
@@ -609,7 +612,7 @@ A device by id (also for ids that are not valid Python names).
 ### `lab.checkpoint()`
 
 ```python
-lab.checkpoint() -> None
+await lab.checkpoint() -> None
 ```
 
 Waits here while the run is paused (a pause takes effect at the next checkpoint; sleep, progress over `async for`, device calls and
@@ -618,7 +621,7 @@ recordings have one). Never waits once the run is being aborted, so that cleanup
 ### `lab.sleep()`
 
 ```python
-lab.sleep(seconds: float) -> None
+await lab.sleep(seconds: float) -> None
 ```
 
 Like `asyncio.sleep`, but a pause stops the clock.
@@ -626,7 +629,7 @@ Like `asyncio.sleep`, but a pause stops the clock.
 ### `lab.progress()`
 
 ```python
-lab.progress(items: Iterable | int, label: str | None = None) -> _Progress
+lab.progress(items: Iterable | int, label: str | None = None) -> Progress
 ```
 
 `for x in lab.progress(items):` shows the run's progress in the UI (`async for` pauses at each item).
@@ -647,17 +650,19 @@ lab.report(content: Any, title: str | None = None) -> None
 
 Reports something back to LabOrchestra: a message (plain text) or a picture (a matplotlib figure, or the bytes of a PNG, JPEG
 or SVG). It is kept with the run (Procedures page, `get_run`, MCP: the pictures as images) and pops up on the dashboard of everyone
-who has it open, so it is the way for an analysis that runs by itself to say what it found::
+who has it open, so it is the way for an analysis that runs by itself to say what it found:
 
-    lab.report(f"T1 = {t1 * 1e3:.2f} ms")
-    lab.report(fig, title="Overview")
+```python
+lab.report(f"T1 = {t1 * 1e3:.2f} ms")
+lab.report(fig, title="Overview")
+```
 
 At most 50 reports per run, a picture at most 5 MB, a message at most 20,000 characters.
 
 ### `lab.recording()`
 
 ```python
-lab.recording(name: str, tags: dict | None = None) -> _Recording
+lab.recording(name: str, tags: dict | None = None) -> Recording
 ```
 
 `async with lab.recording("scan 1", tags={...}):` a recording that is stopped when the block ends, however it ends. The server
@@ -691,7 +696,7 @@ The state of every device at time `t` (seconds since the start); without `t` the
 rec.changes(device: str | None = None, by: str | None = None) -> Iterator[dict]
 ```
 
-Events, optionally of one device and/or caused by `by` ("script", "ui", "device", ...).
+Events, optionally of one device and/or caused by `by` (one caller exactly: "ui", "script", "device", `device:<id>`, `run:<id>`, `mcp:<name>`, ...).
 
 ### `rec.series()`
 
@@ -708,7 +713,8 @@ every change. Returns numpy arrays if numpy is installed, else lists.
 rec.channel(device: str, index: int, mmap: bool = True)
 ```
 
-A data stream the device wrote (`<device>_C<index>.npy`), by default as a memory map.
+A data stream the device wrote (`<device>_C<index>.npy`), by default as a memory map. `index` is the number in the file name:
+1 for the first input (the state's `channels` count from 0).
 
 ### `rec.frames()`
 
@@ -765,7 +771,7 @@ Samples per second of the streams a device wrote (its state field `sample_rate` 
 rec.spectrum(device: str, channel: int, fft_length: int = 8192, window: str = 'blackman', start_s: float = 0, stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None)
 ```
 
-The power spectrum of a stream averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
+The power spectrum of a stream (`channel` as in `channel`: 1 for the first input) averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
 samples with half of them overlapping, each windowed (`"blackman"`, `"hann"`, `"rectangular"`), as a one-sided power spectral
 density in V²/Hz (the area under a peak is its power, in V²). Returns `(frequencies, psd)` as numpy arrays, cut to `fmin`..`fmax`.
 The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header).
@@ -776,14 +782,14 @@ The data is read in blocks from the memory map, so a recording of any length fit
 rec.saved_spectrum(device: str, channel: int)
 ```
 
-The spectrum an oscilloscope showed when the recording ended (its live average, in dB), as `(frequencies, db)`: what was on the
+The spectrum an oscilloscope showed when the recording ended (its live average, in dB; `channel` 1 for the first input), as `(frequencies, db)`: what was on the
 screen, not an average over the whole recording (that is `spectrum`).
 
 ## Errors
 
 ### `LabOrchestraError`
 
-Base class of all errors raised by this package.
+Base class of the package's own errors (timeouts are `TimeoutError`, wrong arguments `ValueError` or `KeyError`).
 
 ### `RemoteError`
 

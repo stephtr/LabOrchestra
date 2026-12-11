@@ -27,7 +27,7 @@ In this step you add a pressure gauge that runs on **simulated values**. It need
 
    Names are written in `snake_case`: lower-case letters, digits and underscores. The name is how scripts reach the device (`lab.vacuum_gauge`), so pick one that says what it is in your lab.
 
-3. Click **Create**. LabOrchestra writes `devices/vacuum_gauge.py` into your workspace, prepares a Python environment for it (the first time this takes a minute), and starts it.
+3. Click **Create**. LabOrchestra writes `devices/vacuum_gauge.py` into your workspace, prepares a Python environment for it (the first time this takes a minute), and starts it. If no Python 3.11 or newer is installed, the device says so: click **Download Python** under **Settings**, tab **Python**, then **Restart**.
 
    <Shot name="new-device-created" alt="The dialog confirming that devices/vacuum_gauge.py is in the workspace and the device runs on simulated values, with buttons to open the file." />
 
@@ -39,7 +39,7 @@ In this step you add a pressure gauge that runs on **simulated values**. It need
 
 The new device runs on simulated values until you switch `simulate` off. You can do that in the file (the line `simulate = True`), or without touching the file: in the menu **⋯** of the device on the Devices page, **Change…**. What you set there wins over the file.
 
-Go back to the **Dashboard**: the gauge is there, with its two pressures changing slowly. The two channels are numbered **0** and **1**: channels (and everything else in LabOrchestra that is a list) are counted from zero, in the dashboard, in scripts and in recordings.
+Go back to the **Dashboard**: the gauge is there (if you already have a view, add it with **Edit** → **Add widget**), with its two pressures changing slowly. The two channels are numbered **0** and **1**: channels (and everything else in LabOrchestra that is a list) are counted from zero, in the dashboard, in actions, in scripts and in recordings. (Oscilloscope channels are labelled from 1 in their widget and files, as on the instrument: `acq_C1.npy` is channel 0.)
 
 <Shot name="dashboard-first" alt="The dashboard showing the vacuum_gauge device as a card with two pressure channels." />
 

@@ -49,7 +49,7 @@ Every device is an attribute of `lab`, and `.state` is its live state, the same 
 ```python
 gauge = lab.vacuum_gauge
 gauge.state["channels"][1]["pressure"]     # 1.68e-08
-gauge.state["channels"][1]["name"]         # 'Chamber'
+gauge.state["channels"][1]["name"]         # 'Channel 1', or the name set in the device's option channel_names
 gauge.status                               # 'ready'
 ```
 
@@ -57,7 +57,7 @@ gauge.status                               # 'ready'
 
 ## Call actions
 
-Actions are methods of the device. A call **returns when the device is done**, and its effects are already in `.state`:
+Actions are methods of the device. A call **returns when the device is done**, and its effects are already in `.state`. The examples use a stage called `stage` (in the demo setup it is `waveplates`):
 
 ```python
 lab.stage.set_position(0, 45.0)            # returns when the stage is at 45°
@@ -72,7 +72,7 @@ If an action fails, you get a Python exception with the device's message, as if 
 lab.vacuum_gauge.wait_for(lambda s: s["channels"][1]["pressure"] < 1e-6, timeout=3600)
 ```
 
-`wait_for` returns as soon as the condition holds, without polling, and raises `TimeoutError` when the time is up.
+`wait_for` returns as soon as the condition holds, without polling, and raises `TimeoutError` when the time is up (30 s unless you give `timeout`).
 
 ## Record from a script
 

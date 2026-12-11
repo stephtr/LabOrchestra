@@ -335,7 +335,7 @@ def _picture(content: Any) -> tuple[str, bytes]:
 
 
 class Run:
-    """The ``lab`` of a procedure: the devices (``lab.cavity_detuning.set_frequency(0, 1e6)``), and what a run adds."""
+    """The ``lab`` of a procedure: the devices (``await lab.cavity_detuning.set_frequency(0, 1e6)``), and what a run adds."""
 
     def __init__(self, raw: AsyncLab, run_id: str, name: str, declared: list[str], params: dict, send: Callable[[dict], None]):
         self.raw, self.run_id, self.name, self.params = raw, run_id, name, params

@@ -27,19 +27,22 @@ The name before `=` is the **entry**; the class is the same kind of class as in 
 
 ## Use it
 
-Add a device of the kind **Python package** (Devices → Add device), or write it in `devices.json`:
+In the **Add device…** dialog of the Devices page, choose the kind **Package**, or write the entry under `devices` in `devices.json`:
 
 ```json
 {
-  "elliptec": {
-    "package": "laborchestra-elliptec==1.2",
-    "entry": "elliptec",
-    "config": { "port": "COM4" }
+  "version": 1,
+  "devices": {
+    "elliptec": {
+      "package": "laborchestra-elliptec==1.2",
+      "entry": "elliptec",
+      "config": { "port": "COM4" }
+    }
   }
 }
 ```
 
-`package` is a requirement from PyPI, the folder of a package under development (installed editable: changes need a restart of the device), or a wheel. Installing a package runs its code on the lab PC, so install only packages whose source you trust, as with any Python package. `entry` may be left out when the package has only one device; `python` chooses the interpreter as for any device.
+`package` is a requirement from PyPI, the folder of a package under development (installed editable: changes need a restart of the device), a wheel, or a git address. Installing a package runs its code on the lab PC, so install only packages whose source you trust, as with any Python package. `entry` may be left out when the package has only one device; `python` chooses the interpreter as for any device.
 
 The dialog has a **Look inside** button: it builds the environment and shows the package's devices, widgets, and the options and actions of the chosen device before you add anything.
 

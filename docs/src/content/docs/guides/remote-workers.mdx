@@ -28,7 +28,9 @@ Sometimes an instrument sits at another computer: a camera with a driver that on
    laborchestra worker path/to/camera_pc.py --id camera_pc --url https://lab-pc:5443 --token <token>
    ```
 
-   If Python and `laborchestra` are not installed there, `uvx --from laborchestra laborchestra worker …` takes the same arguments and installs what is needed. (`pip install laborchestra` provides the `laborchestra` command; `python -m laborchestra.worker` is the same worker.)
+   The device's file must be on that computer, and its libraries installed there: the worker does not read the file's dependency header. **Options of the device go on this command line**, as JSON (`--config '{"port": "COM3"}'`): a `config` in `devices.json` is not used for a remote device.
+
+   If Python and `laborchestra` are not installed there, `uvx --from laborchestra laborchestra worker …` takes the same arguments and installs `laborchestra`; add the device's libraries with `--with` (`uvx --from laborchestra --with pyserial laborchestra worker …`). (`pip install laborchestra` provides the `laborchestra` command; `python -m laborchestra.worker` is the same worker.)
 
 5. On the other computer, first make it trust the server's certificate once (`laborchestra trust --url … --fingerprint …`, see [Network access](/docs/guides/network-access/)). Then run the worker command from step 4. When it connects, the device is ready.
 

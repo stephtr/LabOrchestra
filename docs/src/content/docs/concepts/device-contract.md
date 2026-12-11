@@ -8,7 +8,7 @@ sources:
 ---
 
 
-This is version 1 of the contract: what a Python device can rely on, and what LabOrchestra relies on in return. The drivers that come with LabOrchestra (Elliptec, Thorlabs polarimeter, Pfeiffer pressure controllers, SmarAct, Rohde & Schwarz SMA100B) follow it. Within version 1, things are only added; removing or changing something needs version 2.
+This is version 1 of the contract: what a Python device can rely on, and what LabOrchestra relies on in return. The drivers that come with LabOrchestra (Elliptec, Thorlabs polarimeter, Pfeiffer gauge controllers and turbo pumps, SmarAct, Rohde & Schwarz SMA100B, the SCPI RF generator) follow it. Within version 1, things are only added; removing or changing something needs version 2.
 
 ## A device is a class
 ```python
@@ -17,11 +17,11 @@ from laborchestra import Device, action
 class Generator(Device):
     address: str = ""          # option, optional (has a default)
     port: str                  # option, required (annotated, no default)
-    simulate = False           # option; every driver has one
-    state = {"channels": []}   # published on every change (also nested); keys are snake_case
-    persist = ["name"]         # state keys that are saved and restored
+    simulate = False           # option; every driver should have one (laborchestra check notes a missing one)
+    state = {"channels": [], "power_limit": 10.0}  # published on every change (also nested); keys are snake_case
+    persist = ["power_limit"]  # state keys that are saved and restored (each must be in state)
 
-    def connect(self): ...     # open hardware; raise to say why the device cannot start
+    def connect(self): ...     # open hardware; raise to say why it cannot start (ConnectionError/TimeoutError: offline, retried)
     def run(self): ...         # optional loop: `while self.running:` / `self.sleep(s)`; async def is allowed
     def close(self): ...       # release hardware
     @action
@@ -38,10 +38,10 @@ class Generator(Device):
 - **State is for current values, not for series.** All of it goes to every dashboard, recordings and the event log at every change. Keep it to a few dozen numbers; a history, a spectrum or a list of more than about 16 points is returned by an action instead. A list of more than 500 elements, or more than 20,000 values in all, is logged as an error once (the update is still sent). The server's history store records numeric fields only, skips list elements from index 16 on and keeps at most 500 fields per device.
 - **When an action returns, its effects are in the state the caller sees.** The worker sends pending changes before the result, also when
   the action fails. A caller of a blocking action (a move) gets the answer when the stage has arrived.
-- **Statuses:** `ready`, `degraded` (three failed actions in a row, not counting wrong arguments (`ValueError`, `TypeError`, `LookupError`, ...) or `InterruptedError`; a success ends it), `offline` (the instrument cannot be reached: the worker lives, the last values stay, actions are refused with the reason, and it reconnects by itself), `reconnecting`, `error`, `stopped`. Raise `InterruptedError` for a move that was stopped on purpose.
+- **Statuses:** `starting` and `preparing` (its environment is being built), `waiting` (for `laborchestra dev` or a remote worker), `ready`, `degraded` (three failed actions in a row, not counting wrong arguments (`ValueError`, `TypeError`, `LookupError`, ...) or `InterruptedError`; a success ends it; also a state update that was rejected), `offline` (the instrument cannot be reached: the worker lives, the last values stay, actions are refused with the reason, and it reconnects by itself), `reconnecting`, `error`, `stopped`. Raise `InterruptedError` for a move that was stopped on purpose.
 - **Errors reach the caller** as an error with type, message and traceback; nothing is swallowed. Background errors are logged once (not at
   every poll) and shown in the state (`status`).
-- **A lost instrument makes the device `offline`**, not every value invalid: raise `ConnectionError`/`TimeoutError` in `run()` or call `self.offline(reason)` / `self.online()` (in C#: throw `ConnectionLostException`, `TimeoutException`, `IOException` or `SocketException`, or call `Offline(reason)` / `Online()`); profile fields stay non-null. A per-channel `status` is for failures of one channel.
+- **A lost instrument makes the device `offline`**, not every value invalid: raise `ConnectionError`/`TimeoutError` in `connect()` or `run()` or call `self.offline(reason)` / `self.online()` (in C#: throw `ConnectionLostException`, `TimeoutException`, `IOException`, `SocketException` or `HttpRequestException` from `ConnectAsync`/`RunAsync`, or call `Offline(reason)` / `Online()`); profile fields stay non-null. A per-channel `status` is for failures of one channel.
 - **Invalid readings are `None` plus a status**, never 0 (`status`: `ok`, `error`, ...).
 - **Simulation is an option** (`simulate`), never a silent fallback: the state says `simulated: True`; a missing port or address without
   `simulate` is an error that says what to set.
@@ -56,7 +56,7 @@ A profile is the common shape of devices of a kind, written once as a Python cla
 fields, `Annotated[float | None, Unit("mbar")]` fixes the unit (drivers convert; the wire and the recordings have it), public methods are the
 actions (`@optional` marks a capability a driver may leave out). A driver says `profiles = [PressureSensor]`; it may add fields and actions. A device can be several things: `profiles = [Oscilloscope, FrequencyGenerator.at("generator")]` (C#: `[Profile("frequency_generator", 1, At = "generator")]`) puts the second profile's state under the key `generator` (`generator.channels[0].frequency`), because both profiles have `channels`. Actions keep their names, so they must not clash. The schema lists `{name, version, at}`, units carry the prefix (`generator.channels.*.frequency`), and widgets read a profile's state at its mount.
 
-- Shipped: `PressureSensor`, `Polarimeter`, `Positioner` (rotation deg, linear um, slider slot, with `unit` in each channel), `FrequencyGenerator`, `TurboPump` (per channel: running, standby, speed, current, power, voltage, hours, the controller's error code; `start`, `stop`, `set_speed`, optional `set_standby`).
+- Shipped: `PressureSensor`, `Polarimeter`, `Positioner` (rotation deg, linear um, slider slot, with `unit` in each channel), `FrequencyGenerator`, `TurboPump` (per channel: running, standby, speed, current, power, voltage, hours, the controller's error code; `start`, `stop`, `set_speed`, optional `set_standby`), `Oscilloscope` and `Camera` (implemented by C# drivers). See [Profiles](/docs/reference/profiles/).
 - The JSON for UIs, MCP and docs is derived from the class (`describe(profile)`), never written by hand; the schema of a device lists its
   `profiles` and the `units` of its fields (`channels.*.pressure`: `mbar`), and the generated card shows them.
   Every channel of a profile has a `name` (what it is called in the lab: `Chamber`, `QWP`). The host puts it into each channel of the state that leaves the device (Python and C# alike): the device's option `channel_names` (offered automatically for devices with channels), else `Channel <index>`. A driver does not name its channels and a name it sets is overwritten. It is state, so everyone sees it; widgets use it as their title.

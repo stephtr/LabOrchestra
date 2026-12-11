@@ -35,7 +35,7 @@ class AsyncDevice:
 
     @property
     def status(self) -> str:
-        """``ready``, ``starting``, ``degraded``, ``reconnecting``, ``error``, ``stopped``, ..."""
+        """``ready``, ``starting``/``preparing``, ``waiting`` (for ``laborchestra dev`` or a remote worker), ``degraded``, ``offline`` (the instrument cannot be reached; it reconnects by itself), ``reconnecting``, ``error``, ``stopped``."""
         return self._info["status"]
 
     @property
@@ -70,7 +70,7 @@ class AsyncDevice:
         await self._lab.restart_device(self.id)
 
     async def logs(self, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
-        """Log entries of this device (see AsyncLab.logs)."""
+        """Log entries of this device (see ``lab.logs``)."""
         return await self._lab.logs(f"device:{self.id}", level, since, limit)
 
     def __getattr__(self, name: str):
@@ -268,8 +268,8 @@ class AsyncLab:
         return await self._hub.invoke("list_procedures", timeout=180)
 
     async def start_procedure(self, procedure: str, /, **params: Any) -> dict:
-        """Starts a procedure with these parameters and returns the run (see :meth:`wait_for_run`). Raises RemoteError (ReservationError) when a device it
-        declares is reserved by another run."""
+        """Starts a procedure with these parameters and returns the run (see :meth:`wait_for_run`). Raises ``RemoteError`` whose ``type`` is
+        ``"ReservationError"`` when a device it declares is reserved by another run."""
         return await self._hub.invoke("start_procedure", procedure, params, timeout=180)
 
     async def get_run(self, run_id: str) -> dict:
@@ -408,8 +408,8 @@ class AsyncLab:
 
     async def history(self, device: str, path: str, since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]:
         """A numeric state field over time as [unix time, value] pairs, e.g. ``history("pressure", "channels.1.pressure", since=time.time() - 86400)``.
-        The server keeps one value per field per ten seconds (``history_interval_s``) for 30 days by default (``history_days``, set in the dashboard under Settings, Data); every stored value is returned unless you give ``max_points``, which averages a longer series down to that many points.
-        A month of one field is about 260,000 pairs; more than 1,000,000 without ``max_points`` is an error that says so (give a shorter ``since`` or a ``max_points``)."""
+        The server keeps a field's value when it changes, at most one per ten seconds (``history_interval_s``; a constant field adds nothing), for 30 days by default (``history_days``, set in the dashboard under Settings, Data); every stored value is returned unless you give ``max_points``, which averages a longer series down to that many points.
+        A field that changes all the time gives about 260,000 pairs a month; more than 1,000,000 without ``max_points`` is an error that says so (give a shorter ``since`` or a ``max_points``)."""
         return await self._hub.invoke("get_history", device, path, since, until, 0 if max_points is None else max_points)
 
     async def add_note(self, text: str, refs: list[str] | None = None) -> str:

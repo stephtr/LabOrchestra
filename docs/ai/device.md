@@ -13,14 +13,17 @@ class PowerMeter(Device):
     """A laser power meter on a serial port."""
 
     port: str = ""            # option: a type and no default would make it required
+    option_choices = {"port": "serial_ports"}   # the dialog offers the computer's serial ports
     baudrate: int = 9600      # option with a default
     simulate = True           # every driver has it, and a new one starts simulated; see below
 
-    state = {"simulated": False, "power": None, "status": "starting"}   # shown live, recorded on change
+    state = {"simulated": False, "power": None, "wavelength": None, "status": "starting"}   # shown live, recorded on change
 
     def connect(self):                      # open the instrument; raise to say why it cannot start
         self.state["simulated"] = self.simulate
         if not self.simulate:
+            if not self.port:
+                raise ValueError("Set port, or simulate = true")
             import serial
             self.meter = serial.Serial(self.port, self.baudrate, timeout=1)
 
@@ -34,11 +37,20 @@ class PowerMeter(Device):
         if not self.simulate:
             self.meter.close()
 
+    def _read(self):
+        if self.simulate:
+            return 0.012                    # a made-up reading
+        with self.lock:                     # an RLock every device has
+            self.meter.write(b"POW?\n")
+            return float(self.meter.readline())
+
     @action
     def set_wavelength(self, nanometers: float):
         """Tells the meter which wavelength to correct for (nm)."""
-        with self.lock:                     # an RLock every device has
-            self.meter.write(f"WAV {nanometers}\n".encode())
+        if not self.simulate:
+            with self.lock:
+                self.meter.write(f"WAV {nanometers}\n".encode())
+        self.state["wavelength"] = nanometers
 ```
 
 ## Rules
@@ -60,7 +72,7 @@ class PowerMeter(Device):
 
 ## Serial port option
 
-For an option that names a serial port, add `option_choices = {"port": "serial_ports"}` to the class (a name of `RESERVED`, not an option). The dialog for adding the device then offers the serial ports of the server's computer in a drop-down with a Refresh button, and a text field when there are none (a simulated device needs no port). Keep `port: str = ""` as the option itself. Besides `serial_ports`, a value can be the name of a `@staticmethod` or `@classmethod` of the class that returns the choices, for instruments that a vendor's library finds (Thorlabs serial numbers, VISA resources): `option_choices = {"serial": "find_units"}` with `def find_units(): return [("83812345", "KDC101 · 83812345")]` (strings, `(value, label)` pairs, or dicts with `value` and `label`). It runs in the device's own environment before the device exists, so it can import the vendor's library and must not need an instance; an error in it is shown to the person adding the device, and the option stays a text field. An older file without `option_choices` is not changed: the dialog offers "pick a serial port" beside a text option called `port`, `serial_port` or `com_port`.
+For an option that names a serial port, add `option_choices = {"port": "serial_ports"}` to the class (not an option itself). The dialog for adding the device then offers the serial ports of the server's computer in a drop-down with a Refresh button, and a text field when there are none (a simulated device needs no port). Keep `port: str = ""` as the option itself. Besides `serial_ports`, a value can be the name of a `@staticmethod` or `@classmethod` of the class that returns the choices, for instruments that a vendor's library finds (Thorlabs serial numbers, VISA resources): `option_choices = {"serial": "find_units"}` with `@staticmethod` above `def find_units(): return [("83812345", "KDC101 · 83812345")]` (strings, `(value, label)` pairs, or dicts with `value` and `label`). It runs in the device's own environment before the device exists, so it can import the vendor's library and must not need an instance; an error in it is shown to the person adding the device, and the option stays a text field. An older file without `option_choices` is not changed: the dialog offers "pick a serial port" beside a text option called `port`, `serial_port` or `com_port`.
 
 ## Names you must not use
 

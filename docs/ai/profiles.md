@@ -3,9 +3,9 @@ description: "The shape of the state and the actions of each standard profile (p
 ---
 # Profiles
 
-Rules for every profile: channel numbers are zero-based. **Do not put `name` into your channel dicts**: the server adds the channel's name (from `channel_names` in `devices.json`, else `Channel <index>`). A value with no valid reading is `None` and the channel's `status` says why (`"ok"` otherwise): never `0`. An action marked *(optional)* may be left out; one that is there must have these parameter names. A state that does not fit is logged as an error (`get_problems` shows it) and the device keeps running; extra fields and actions are fine. A stop pattern for stages: keep one `threading.Event` per channel (your own name, not `_stop`), move in small steps and check it between them, and raise `InterruptedError("move stopped")` in the interrupted `set_position`; set the channel's target to where it stopped.
+Rules for every profile: **Do not put `name` into your channel dicts**: the server adds the channel's name (from `channel_names` in `devices.json`, else `Channel <index>`). A value with no valid reading is `None` and the channel's `status` says why (`"ok"` otherwise): never `0`. An action marked *(optional)* may be left out; one that is there must have these parameter names. A state that does not fit is logged as an error (`get_problems` shows it) and the device keeps running; extra fields and actions are fine. A stop pattern for stages: keep one `threading.Event` per channel (your own name, not `_stop`), move in small steps and check it between them, and raise `InterruptedError("move stopped")` in the interrupted `set_position`; set the channel's target to where it stopped.
 
-A profile is the common shape of devices of one kind: the state fields, their units, and the actions. A driver says which profiles it follows (`profiles = [PressureSensor]`); the dashboard and scripts then know how to show and use it, whoever wrote the driver. Units are fixed per field: drivers convert to them.
+A profile is the common shape of devices of one kind: the state fields, their units, and the actions. A driver says which profiles it follows (`profiles = [PressureSensor]`); the dashboard and scripts then know how to show and use it, whoever wrote the driver. Units are fixed per field: drivers convert to them. Channels are counted from 0. A device that is two things at once follows one of its profiles under a key: an oscilloscope with a signal generator is an `Oscilloscope` and `FrequencyGenerator.at("generator")`, so the generator's channels are `generator.channels` in its state (C#: `[Profile("frequency_generator", 1, At = "generator")]`).
 
 ```python
 from laborchestra.profiles import PressureSensor
@@ -69,7 +69,7 @@ Each entry of `channels` (`PositionerChannel`):
 **Actions**
 
 - `set_position(channel: int, position: float)`: Moves a channel to a position and returns when it is there.
-- `stop(channel: int | None = None)`: Stops a move in progress (one channel, or all); the interrupted set_position fails with InterruptedError.
+- `stop(channel: int | None = None)` *(optional)*: Stops a move in progress (one channel, or all); the interrupted set_position fails with InterruptedError.
 
 ## FrequencyGenerator
 
@@ -161,7 +161,7 @@ Each entry of `channels` (`TurboPumpChannel`):
 - `start(channel: int)`: Switches the pump on; the speed follows.
 - `stop(channel: int)`: Switches the pump off; it runs down.
 - `set_speed(channel: int, speed: float)`: The speed the pump runs at, in Hz.
-- `set_standby(channel: int, is_standby: bool)`: Switches the reduced-speed mode on or off.
+- `set_standby(channel: int, is_standby: bool)` *(optional)*: Switches the reduced-speed mode on or off.
 
 ## Camera
 
@@ -204,6 +204,6 @@ are checked against. Every setting of the camera beyond these is reachable gener
 - `set_processing(mode: str, frames: int = 20, normalize_power: bool = False)`: What the processing stage makes of the frames: none, average, differential or referenced.
 - `take_reference(frames: int = 100)`: Makes the reference image of the next frames (median per pixel, outliers left out).
 - `clear_reference()`: Forgets the reference.
-- `set_frame_rate(frame_rate: float)`: The frame rate in hertz, for cameras that can set it; 0: run freely, as fast as the exposure allows (if the state has `can_run_free`).
+- `set_frame_rate(frame_rate: float)` *(optional)*: The frame rate in hertz, for cameras that can set it; 0: run freely, as fast as the exposure allows (if the state has `can_run_free`).
 A camera that has it says what it is set to in `frame_rate_target` (0: free running); `frame_rate` is always the measured rate.
 

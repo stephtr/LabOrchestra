@@ -91,8 +91,8 @@ def test_the_region_and_the_binning_and_the_exact_depth(lab):
     assert (frame.meta["width"], frame.meta["height"]) == (50, 25) and frame.meta["binning"] == 2
     with lab.stream("cam", "image", {"region": [10, 20, 100, 50], "depth": 16}) as frames:
         frame = next_frame(frames)
-    pixels = np.frombuffer(frame.data, dtype="<u2").reshape(50, 100)
-    assert (frame.meta["width"], frame.meta["height"]) == (100, 50) and pixels.max() <= 4095 and frame.meta["depth"] == 16
+    pixels = frame.array  # uint16 of shape (height, width), from the meta
+    assert pixels.dtype == np.uint16 and pixels.shape == (50, 100) and pixels.max() <= 4095 and frame.meta["depth"] == 16
 
 
 def test_exposure_and_the_readout_region(lab):

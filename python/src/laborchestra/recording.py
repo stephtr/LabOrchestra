@@ -100,7 +100,7 @@ class Recording:
         return states
 
     def changes(self, device: str | None = None, by: str | None = None) -> Iterator[dict]:
-        """Events, optionally of one device and/or caused by ``by`` ("script", "ui", "device", ...)."""
+        """Events, optionally of one device and/or caused by ``by`` (one caller exactly: "ui", "script", "device", ``device:<id>``, ``run:<id>``, ``mcp:<name>``, ...)."""
         for event in self.events:
             if (device is None or event["device"] == device) and (by is None or by in event["by"].split(",")):
                 yield event
@@ -139,7 +139,8 @@ class Recording:
         return path
 
     def channel(self, device: str, index: int, mmap: bool = True):
-        """A data stream the device wrote (``<device>_C<index>.npy``), by default as a memory map."""
+        """A data stream the device wrote (``<device>_C<index>.npy``), by default as a memory map. ``index`` is the number in the file name:
+        1 for the first input (the state's ``channels`` count from 0)."""
         import numpy as np
 
         return np.load(self._data(device, f"{device}_C{index}.npy"), mmap_mode="r" if mmap else None)
@@ -220,7 +221,7 @@ class Recording:
 
     def spectrum(self, device: str, channel: int, fft_length: int = 8192, window: str = "blackman", start_s: float = 0,
                  stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None):
-        """The power spectrum of a stream averaged over the whole recording (or ``start_s`` to ``stop_s``): segments of ``fft_length``
+        """The power spectrum of a stream (``channel`` as in :meth:`channel`: 1 for the first input) averaged over the whole recording (or ``start_s`` to ``stop_s``): segments of ``fft_length``
         samples with half of them overlapping, each windowed (``"blackman"``, ``"hann"``, ``"rectangular"``), as a one-sided power spectral
         density in V²/Hz (the area under a peak is its power, in V²). Returns ``(frequencies, psd)`` as numpy arrays, cut to ``fmin``..``fmax``.
         The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header)."""
@@ -257,7 +258,7 @@ class Recording:
         return frequencies[keep], psd[keep]
 
     def saved_spectrum(self, device: str, channel: int):
-        """The spectrum an oscilloscope showed when the recording ended (its live average, in dB), as ``(frequencies, db)``: what was on the
+        """The spectrum an oscilloscope showed when the recording ended (its live average, in dB; ``channel`` 1 for the first input), as ``(frequencies, db)``: what was on the
         screen, not an average over the whole recording (that is :meth:`spectrum`)."""
         import numpy as np
 

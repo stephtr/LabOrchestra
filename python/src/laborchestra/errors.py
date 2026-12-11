@@ -2,7 +2,7 @@ import json
 
 
 class LabOrchestraError(Exception):
-    """Base class of all errors raised by this package."""
+    """Base class of the package's own errors (timeouts are ``TimeoutError``, wrong arguments ``ValueError`` or ``KeyError``)."""
 
 
 class AuthError(LabOrchestraError):

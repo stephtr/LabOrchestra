@@ -3,7 +3,7 @@ description: Control the lab from a Python script or notebook with the laborches
 ---
 # Scripts and notebooks
 
-`pip install laborchestra` (or `uvx --from laborchestra`), then:
+`pip install laborchestra` (or without installing: `uv run --with laborchestra script.py`), then:
 
 ```python
 import time

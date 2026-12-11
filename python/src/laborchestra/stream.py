@@ -25,11 +25,16 @@ class Frame:
 
     @property
     def array(self):
-        """The data as a float32 numpy array (little endian)."""
+        """The data as a numpy array: an image (meta ``depth`` 8 or 16 with ``width`` and ``height``) as uint8 or uint16 of shape
+        (height, width), anything else as float32 (little endian)."""
         if self._array is None:
             import numpy as np
 
-            self._array = np.frombuffer(self.data, dtype="<f4")
+            depth, width, height = self.meta.get("depth"), self.meta.get("width"), self.meta.get("height")
+            if depth in (8, 16) and width and height:
+                self._array = np.frombuffer(self.data, dtype="u1" if depth == 8 else "<u2").reshape(height, width)
+            else:
+                self._array = np.frombuffer(self.data, dtype="<f4")
         return self._array
 
     def values(self) -> list[float]:

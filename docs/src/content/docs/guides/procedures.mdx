@@ -24,7 +24,7 @@ The quickest start is **New procedure…** on the **Procedures** page (or `labor
 
 - **Blank**: a procedure with one parameter and comments that show what a run can do.
 - **Parameter scan**: choose a device and one of its actions; the procedure steps a number parameter of that action over a list of values, makes a recording at each step, and sets the value back at the end (also when it is aborted). The action's other parameters (a channel, say) become parameters of the procedure.
-- **Analysis after a recording**: runs by itself whenever a recording has finished and opens it; the rest is yours (a plot of the overview, numbers computed from the data). The comments in it show what a recording gives you.
+- **Analysis after each recording**: runs by itself whenever a recording has finished and opens it; the rest is yours (a plot of the overview, numbers computed from the data). The comments in it show what a recording gives you.
 
 The file goes into the `procedures/` folder of the workspace; open it in your editor and change it. Or write one from scratch:
 
@@ -73,6 +73,7 @@ A procedure whose goal is to leave a device in a new state should restore the ol
 Your editor can know the devices of your lab too. LabOrchestra writes them into `typings/laborchestra_lab.pyi` of the workspace. Import it for the type checker only, and annotate the `lab`:
 
 ```python
+from laborchestra import procedure
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from laborchestra_lab import ProcedureLab
@@ -104,7 +105,7 @@ The editor then completes `lab.rf.set_frequency` with its parameters and the key
 
 </Steps>
 
-- **Pause** takes effect at the next `lab.sleep`, the next step of `lab.progress`, the next call of a device, or the next recording. The clock of `lab.sleep` stops while the run is paused.
+- **Pause** takes effect at the next `lab.sleep`, the next step of `async for x in lab.progress(...)` (a plain `for` does not pause; `await lab.checkpoint()` adds a place of your own), the next call of a device, or the next recording. The clock of `lab.sleep` stops while the run is paused.
 - **Abort** cancels the function: its `finally` blocks run. If it has not ended after 30 seconds (setting `abort_grace_s`), the process is killed. **Kill now** kills it at once, without cleanup.
 - A run ends as **finished**, **failed** (with the error and its traceback), **aborted**, or **crashed** (the process died without a report). A run shows its outcome once its process is gone and its devices are free, so whoever sees "finished" can start the next one.
 - The last 180 days of runs are kept: procedure, parameters, who started it, outcome.
@@ -112,6 +113,9 @@ The editor then completes `lab.rf.set_frequency` with its parameters and the key
 The same from a script:
 
 ```python
+from laborchestra import connect
+
+lab = connect()
 run = lab.start_procedure("detuning_scan", offsets_khz=[-200, 0, 200], duration_s=10)
 lab.wait_for_run(run["id"])
 ```
@@ -144,7 +148,7 @@ async def analyse(lab, event: dict | None = None):
 
 A parameter named `event` receives what the server knows about the event:
 
-- `name` and `path` of the recording, `header` (the path of its `.yaml`), `time`;
+- `event` (the event's name), `name` and `path` of the recording, `header` (the path of its `.yaml`), `time`; a snapshot has `header` and `taken_by`, no `path` (`load_recording(event["header"])` opens both);
 - `tags` and `tag_units` (the units of tags typed with one, such as `kHz` of `42.5 kHz`);
 - `started_by`, `run` (the procedure and preset that made the recording) and `end_reason`;
 - for `device.error`, the `device` and the `error`.

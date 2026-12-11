@@ -18,7 +18,7 @@ Until you make a view, the dashboard shows every device as a card. A **view** is
 
 ## Make the first view
 
-Click **Edit layout** in the header. LabOrchestra makes a first view from your devices: oscilloscopes get a pane each, the other devices a small widget each in a row along the bottom. From then on, the button is called **Edit** (and if you loaded the demo setup, which comes with a view, it is called **Edit** from the start).
+Click **Edit layout** in the header. LabOrchestra makes a first view from your devices: oscilloscopes get a pane each, the other devices a small **Summary** each in a row along the bottom. From then on, the button is called **Edit** (and if you loaded the demo setup, which comes with a view, it is called **Edit** from the start).
 
 ## Add widgets
 
@@ -34,7 +34,7 @@ Click **Edit layout** in the header. LabOrchestra makes a first view from your d
 
 <Shot name="edit-mode" alt="The dashboard in edit mode with the panel Add widget open on the right: widgets for any device at the top, then one group per device with live previews of its widgets." />
 
-The widgets at the top of the panel fit any device: **Trace** plots the history of one value, such as a pressure over the last 24 hours; **Value**, **Number** and **Button** show one value, take a number, or run an action; **Device card** shows everything a device has. They ask which device and which value when you add them.
+The widgets at the top of the panel fit any device: **Trace** plots the history of one value, such as a pressure over the last 24 hours; **Value**, **Number** and **Button** show one value, take a number, or run an action; **Summary** shows the status and the first values of a device; **Device card** shows everything a device has. They ask which device and which value when you add them.
 
 ## Move and resize
 
@@ -44,7 +44,7 @@ While you edit:
 - **Drag it onto the edge of the whole layout** to put it along that entire side.
 - **Drag the gutters** between panes to resize them.
 - **Drop a widget on another tab** to move it to that view (hold **Alt** to copy it). Hold it over a tab for a moment to open that view and place it there.
-- When the pointer is over a widget, two buttons appear in its corner: **settings** (for example the time range of a trace, or an oscilloscope's **Frequency offset**, which is subtracted from the frequencies of its spectrum, e.g. for heterodyne detection) and **remove**.
+- When the pointer is over a widget, a **remove** button appears in its corner, and, if the widget has settings, a **settings** button (for example the time range of a trace, or an oscilloscope's **Frequency offset**, which is subtracted from the frequencies of its spectrum, e.g. for heterodyne detection).
 
 Click **Done** when you are finished. Editing also ends by itself after three minutes without activity.
 
@@ -58,7 +58,7 @@ Widgets cannot be used while you edit: in edit mode, every widget is the handle 
 
 ## Several views
 
-**New view** in edit mode adds a tab. In edit mode, the active tab has buttons to rename, duplicate and delete it, and you reorder tabs by dragging them.
+**New view** in edit mode adds a tab. In edit mode, the active tab has buttons to rename, duplicate and delete it, and you reorder tabs by dragging them (or with Alt+← and Alt+→).
 
 Views are saved on the server, as one file per view in the `views/` folder of the workspace. Everyone who opens the dashboard sees the same views, and you can keep them in git together with the rest of your workspace.
 
