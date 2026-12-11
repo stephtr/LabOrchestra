@@ -1044,12 +1044,13 @@ const text = (testId) => page.getByTestId(testId).textContent();
 
 	// runtime widgets: a file in widgets/ becomes a widget of the picker, is styled, reloads when it changes, and its errors stay inside it
 	const widgetFile = path.join(dir, 'workspace/widgets/pressure_big.tsx');
-	const widgetSource = (version, extra = '') => `import { useDevice, Tile } from '@laborchestra/widget';
+	const widgetSource = (version, extra = '') => `import { useDevice, Tile, Button, useWidgetSetting } from '@laborchestra/widget';
 import { useState } from 'react';
 export const meta = { title: 'Big pressure', size: 'S', profile: 'pressure_sensor', props: [{ name: 'channel', label: 'Gauge', type: 'integer', min: 0, default: 0 }] };
 export default function BigPressure({ device, props }: { device: string; props: { channel?: number } }) {
 	const d = useDevice(device);
 	const [clicks, setClicks] = useState(0);
+	const [step, setStep] = useWidgetSetting('step', 1);
 	${extra}
 	const p = d?.state.channels?.[props.channel ?? 0]?.pressure;
 	return (
@@ -1059,6 +1060,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 				<span data-testid="rw-value" className="text-3xl font-bold text-fuchsia-600">{p}</span>
 				<span data-testid="rw-version"> ${version}</span><span data-testid="rw-clicks"> {clicks}</span>
 			</button>
+			<Button data-testid="rw-step" onClick={() => setStep(step * 10)}>{step}</Button>
 		</Tile>
 		</div>
 	);
@@ -1099,9 +1101,12 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	await page.getByTestId('edit-toggle').waitFor(); // the rest of the dashboard is still there
 	fs.writeFileSync(widgetFile, widgetSource('v6'));
 	await waitText('rw-version', ' v6');
+	await page.getByTestId('rw-step').click(); // a setting the widget keeps itself (useWidgetSetting): saved in the view
+	await waitText('rw-step', '10');
 	await page.reload();
 	await page.getByTestId('rw-value').waitFor(); // the instance is saved in the view like any other
-	ok('runtime widget: a crash stays inside the widget; the widget is part of the saved view');
+	await waitText('rw-step', '10');
+	ok('runtime widget: a crash stays inside the widget; the widget is part of the saved view, with a setting it keeps itself');
 	await page.getByTestId('edit-toggle').click();
 	const runtimeId = readView().strip.find((w) => w.type === 'ws:pressure_big').id;
 	await page.getByTestId('area-' + runtimeId).getByLabel('Widget settings').click(); // the widget declares a "Gauge" setting in its meta

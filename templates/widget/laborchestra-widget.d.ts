@@ -90,6 +90,27 @@ declare module '@laborchestra/widget' {
 		testId?: string;
 		children: ReactNode;
 	}) => ReactNode;
+	/** A setting of this widget instance that the widget changes itself (a step size, a folded panel): saved in the view for every client while the widget is
+	 * on a dashboard. Use names that are not in `meta.props`. Setting the default takes it out of the view. */
+	export function useWidgetSetting<T>(name: string, fallback: T): [T, (value: T) => void];
+
+	// The dashboard's own controls: use them, so that a widget looks like the rest and follows the dashboard's updates.
+	type ButtonAttributes = import('react').ButtonHTMLAttributes<HTMLButtonElement>;
+	/** `variant`: "default" (most buttons), "primary" (the one main action), "ghost" (quiet, in a row of icons), "danger" (removes or stops something). 32 px high. */
+	export const Button: (props: ButtonAttributes & { variant?: 'default' | 'primary' | 'ghost' | 'danger' }) => ReactNode;
+	/** A text or number field: the attributes of an `<input>`. */
+	export const TextInput: (props: import('react').InputHTMLAttributes<HTMLInputElement>) => ReactNode;
+	/** A select: `<option>`s as children. */
+	export const Select: (props: import('react').SelectHTMLAttributes<HTMLSelectElement>) => ReactNode;
+	/** A row of choices of which one is active (`aria-pressed`). With a `value` that is none of them it is a row of preset buttons. */
+	export function Segmented<T extends string>(props: { value: T; options: { value: T; label: string; title?: string; testId?: string }[]; onChange: (value: T) => void; label: string; disabled?: boolean; testId?: string; tall?: boolean }): ReactNode;
+	export const Checkbox: (props: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean; testId?: string }) => ReactNode;
+	/** A slider. `onCommit` when it is let go (not at every step: an action per step floods the device); `onChange` follows the thumb. */
+	export const Slider: (props: { value: number; min: number; max: number; step?: number | 'any'; onCommit: (value: number) => void; onChange?: (value: number) => void; label: string; disabled?: boolean; small?: boolean; testId?: string }) => ReactNode;
+	/** A state as a dot, with an optional word: good (running, ok), warn, bad (error), accent (busy), off. */
+	export const StatusDot: (props: { tone: 'good' | 'warn' | 'bad' | 'accent' | 'off'; label?: string; pulse?: boolean; testId?: string }) => ReactNode;
+	/** A message in the colour of errors, e.g. `useAction`'s `error`. */
+	export const ErrorText: (props: { children: ReactNode; testId?: string }) => ReactNode;
 	export const Tile: (props: { label: string; testId: string; children: ReactNode; problem?: string | null }) => ReactNode;
 	export const NumberField: (props: {
 		value: number | null | undefined;

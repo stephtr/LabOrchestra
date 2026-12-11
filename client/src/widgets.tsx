@@ -5,6 +5,7 @@ import { formatNumber, unitFor } from './format';
 import { ButtonWidget, NumberWidget, ValueWidget } from './generic';
 import { FrequencyWidget, PolarimeterWidget, PositionerWidget, PressureWidget, RecordingWidget, TurboPumpWidget } from './compact';
 import { CameraFlyoutWidget } from './CameraFlyout';
+import { WidgetInstanceContext } from './sdkControls';
 import { CameraWidget } from './CameraWidget';
 import { OscilloscopeWidget } from './OscilloscopeWidget';
 import { TraceWidget } from './TraceWidget';
@@ -125,6 +126,7 @@ function makeRuntimeDef(w: RuntimeWidget): WidgetDef {
 		component: (props) =>
 			Module ? (
 				<WidgetBoundary key={w.version} name={w.name.replace(/^\w+:/, '')} fullName={w.name}>
+					<WidgetInstanceContext.Provider value={{ id: props.id, props: props.props }}>
 					{meta?.size === 'main' ? (
 						<Module {...props} />
 					) : (
@@ -134,6 +136,7 @@ function makeRuntimeDef(w: RuntimeWidget): WidgetDef {
 							<Module {...props} />
 						</div>
 					)}
+					</WidgetInstanceContext.Provider>
 				</WidgetBoundary>
 			) : (
 				<div className="flex h-full flex-col overflow-auto rounded-lg border border-bad/40 bg-bad/10 p-2">

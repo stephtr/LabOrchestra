@@ -5,6 +5,8 @@
  */
 import { useEffect, useState } from 'react';
 import { Field as FieldImpl, Tile as TileImpl, useRun } from './compact';
+import { Checkbox as CheckboxImpl, Slider as SliderImpl, StatusDot as StatusDotImpl, useWidgetSetting as useWidgetSettingImpl } from './sdkControls';
+import { Button as ButtonImpl, ErrorText as ErrorTextImpl, Input as InputImpl, Segmented as SegmentedImpl, Select as SelectImpl } from './ui';
 import { Flyout as FlyoutImpl, type FlyoutHandle, useFlyout as useFlyoutImpl } from './FloatingPanel';
 import { formatNumber as formatNumberImpl, parseFrequency as parseFrequencyImpl, unitFor as unitForImpl } from './format';
 import { formatSI as formatSIImpl } from './OscilloscopeWidget';
@@ -109,6 +111,28 @@ export function useFlyout(key: string): FlyoutHandle {
 
 /** The window of `useFlyout`: moved by its title, folded, resized at its corner (unless `resizable={false}`), pinned. Render it only while `flyout.open`. */
 export const Flyout = FlyoutImpl;
+
+/** A setting of this widget instance that the widget changes itself (a step size): saved in the view for every client. `const [step, setStep] = useWidgetSetting('step', 1)`. */
+export function useWidgetSetting<T>(name: string, fallback: T): [T, (value: T) => void] {
+	return useWidgetSettingImpl(name, fallback);
+}
+
+/** The dashboard's controls, so that widgets look like the rest and follow its updates. */
+/** A button: variant "default", "primary" (the main action), "ghost" (quiet), "danger". */
+export const Button = ButtonImpl;
+/** A text or number field (the attributes of an input). */
+export const TextInput = InputImpl;
+/** A select (its options as children). */
+export const Select = SelectImpl;
+/** A row of choices of which one is active; with a `value` that is none of them, a row of preset buttons. */
+export const Segmented = SegmentedImpl;
+export const Checkbox = CheckboxImpl;
+/** A slider; `onCommit` when it is let go. */
+export const Slider = SliderImpl;
+/** A state as a dot: good, warn, bad, accent, off. */
+export const StatusDot = StatusDotImpl;
+/** A message in the colour of errors (a failed action). */
+export const ErrorText = ErrorTextImpl;
 
 /** A small card with a label: the look of the compact widgets. */
 export const Tile = TileImpl;

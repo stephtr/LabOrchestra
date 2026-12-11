@@ -98,8 +98,12 @@ public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, Envi
 
 	/// <summary>The tools of this server for <c>laborchestra check</c> run by hand in the workspace: <c>.laborchestra/tools.json</c> (<c>uv</c>, <c>esbuild</c>),
 	/// in the folder of this computer that git leaves out.</summary>
-	private void WriteTools(string? uv, string? esbuild)
+	private (string? Uv, string? Esbuild) Tools() =>
+		(environments.UvPath is { } u ? (Path.IsPathRooted(u) ? u : FindOnPath(u) ?? u) : null, LabOrchestra.Server.Widgets.WidgetService.FindEsbuild(config["esbuild"]));
+
+	public void WriteTools()
 	{
+		var (uv, esbuild) = Tools();
 		var folder = Path.Combine(workspace.Path, ".laborchestra");
 		var file = Path.Combine(folder, "tools.json");
 		var text = new JsonObject { ["uv"] = uv, ["esbuild"] = esbuild }.ToJsonString(Indented) + "\n";
@@ -122,9 +126,7 @@ public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, Envi
 		if (workspace.Devices.Count == 0 && !Directory.Exists(Path.Combine(workspace.Path, "procedures"))) return false;
 		var python = await environments.GetEditingPythonAsync(cancel);
 		if (!File.Exists(python)) return false;
-		var uv = environments.UvPath is { } u ? (Path.IsPathRooted(u) ? u : FindOnPath(u) ?? u) : null;
-		var esbuild = LabOrchestra.Server.Widgets.WidgetService.FindEsbuild(config["esbuild"]);
-		WriteTools(uv, esbuild);
+		var (uv, esbuild) = Tools();
 		var command = $"\"{python}\" -m {HookMarker}" + (uv is not null ? $" --uv \"{uv}\"" : "") + (esbuild is not null ? $" --esbuild \"{esbuild}\"" : "");
 		var file = Path.Combine(workspace.Path, ".claude", "settings.local.json");
 		JsonObject root;
