@@ -13,6 +13,7 @@ sources:
   - server/LabOrchestra.Server/Builtin/
 ---
 
+import AiHelp from '../../../components/AiHelp.astro';
 import { Aside, Steps } from '@astrojs/starlight/components';
 import Shot from '../../../components/Shot.astro';
 
@@ -88,6 +89,12 @@ The editor then completes `lab.rf.set_frequency` with its parameters and the key
 ### Report what it found
 
 `lab.report("T₁ = 3.2 ms")` sends a message, `lab.report(fig, title="Overview")` a matplotlib figure (or the bytes of a PNG, JPEG or SVG picture). Each report is kept with the run under **Report** on the Procedures page, and pops up at the lower right of every open dashboard until it is closed; **Open** shows the run. For an analysis that starts by itself after a recording, this is how you hear about it. A run reports at most 50 times, and a picture is at most 5 MB.
+
+## Or let an AI write it
+
+A procedure is ordinary Python with a few rules, which LabOrchestra's guides give an assistant:
+
+<AiHelp topic="procedure" file="procedures/<name>.py" give="what the measurement should do, step by step" tries="start the procedure, wait for the run and read its log and result" />
 
 ## Run it
 

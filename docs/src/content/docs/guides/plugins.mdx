@@ -9,6 +9,7 @@ sources:
   - client/src/NewPluginDialog.tsx
 ---
 
+import AiHelp from '../../../components/AiHelp.astro';
 import { Steps, Aside } from '@astrojs/starlight/components';
 
 Python devices run in their own process, and a call costs about 0.1 ms. That is fine for nearly everything. For an instrument that streams hundreds of megabytes per second, such as an oscilloscope, the driver runs **inside the server** as a C# plugin. It looks like any other device from the outside: options, state, actions, logs, restart after errors.
@@ -64,6 +65,12 @@ More folders can be watched with the setting `plugin_dirs` (separated by `;`, re
 <Aside type="caution">
 A plugin runs inside the server. If it crashes the process, the server stops. Native libraries stay loaded until the server ends, so a driver with a vendor DLL may need a restart instead of a reload. Reloading waits while a recording is running.
 </Aside>
+
+## Or let an AI write it
+
+A C# driver follows the same rules as a Python one, and the guide for assistants has a complete example:
+
+<AiHelp topic="plugin" file="plugin_src/<Name>/" give="the instrument's manual or the vendor's .NET library" tries="see the device start, read its log and call its actions" check="dotnet build" />
 
 ## Debugging
 

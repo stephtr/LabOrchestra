@@ -11,6 +11,7 @@ sources:
   - server/LabOrchestra.Server/Supervision/Stubs.cs
 ---
 
+import AiHelp from '../../../components/AiHelp.astro';
 import { Steps, Aside } from '@astrojs/starlight/components';
 import Shot from '../../../components/Shot.astro';
 
@@ -95,6 +96,12 @@ export default function PumpDetails({ device }: { device: string }) {
 Code that several widgets share goes into `widgets/_shared/` (a name that starts with `_` is not a widget) and is imported with a relative path; saving any file in `widgets/` rebuilds every widget, and Tailwind classes in shared files work too. A small widget can change between `'S'` and `'M'` in place; to change it to `'main'` or back, remove it from the dashboard and add it again.
 
 A widget can also be a folder, `widgets/big_pressure/index.tsx`, with more files in it.
+
+## Or let an AI write it
+
+An assistant that knows the widget SDK writes a widget in a few minutes:
+
+<AiHelp topic="widget" file="widgets/<name>.tsx" give="what the widget should show and which device it is for" tries="see whether the widget was built (and in a browser it can open, how it looks)" />
 
 ## Types of your devices
 

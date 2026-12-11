@@ -1,0 +1,40 @@
+---
+/**
+ * "Or let an AI write it": the two ways, the same on every guide that is about writing code (device, procedure, widget, service, plugin).
+ * The heading stays in the page (so it is in the table of contents); this is the text under it.
+ */
+interface Props {
+	/** the guide for assistants: docs/ai/<topic>.md, skill laborchestra-<topic> */
+	topic: 'device' | 'procedure' | 'widget' | 'service' | 'plugin';
+	/** where the file goes, e.g. "devices/<name>.py" */
+	file: string;
+	/** what to give it besides the guides, e.g. "the instrument's manual" */
+	give: string;
+	/** what it does through AI access to try its work */
+	tries: string;
+	/** the command that checks the file on the lab PC; for a C# plugin the build */
+	check?: string;
+}
+const { topic, file, give, tries, check = `laborchestra check ${file}` } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const compiled = topic === 'plugin';
+---
+<ul>
+	<li>
+		<strong>Claude Code in the workspace folder</strong> (the best way): it reads the guides LabOrchestra keeps in <code>.claude/skills/</code>{' '}
+		(here <code>laborchestra-{topic}</code>){compiled
+			? <>, builds the project with <code>dotnet build</code> and sees the server load it</>
+			: <>, <code>laborchestra check</code> runs after every file it edits and reports mistakes back to it</>}, and connected through{' '}
+		<a href={`${base}/guides/ai-access/`}>AI access</a> it can {tries}. Give it {give}. See{' '}
+		<a href={`${base}/guides/ai-workflow/`}>Working with an AI</a>.
+	</li>
+	<li>
+		<strong>A chat without your files</strong> (Claude or ChatGPT in the browser): give it{' '}
+		<a href={`${base}/llms-full.txt`}>laborchestra.com/docs/llms-full.txt</a>, all of LabOrchestra's guides for assistants in one file{' '}
+		(or only <a href={`${base}/ai/${topic}.md`}>the one for this</a>), together with {give}.{' '}
+		{compiled
+			? <>Save what it writes into the project that <strong>New C# plugin…</strong> made (<code>{file}</code>), run <code>{check}</code> there,</>
+			: <>Save what it writes as <code>{file}</code>, run <code>{check}</code> on the lab PC,</>}{' '}
+		and paste what it reports back into the chat.
+	</li>
+</ul>
