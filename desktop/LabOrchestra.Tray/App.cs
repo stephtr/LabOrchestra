@@ -118,6 +118,7 @@ public sealed class App : Application
 				Expect(ready, "device pressure: an example");
 				Expect(await installing.PressAsync("Install and restart anyway"), "A recording is going on.");
 			});
+			await CheckLogWindowAsync(Path.Combine(folder, "log.png"));
 			var question = new MessageWindow("Stop while LabOrchestra is busy?", "A recording is going on.", accept: "Stop anyway", cancel: "Keep running");
 			await CheckWindowAsync(question, Path.Combine(folder, "question.png"), question.Close);
 			Console.WriteLine("ui ok");
@@ -129,6 +130,52 @@ public sealed class App : Application
 			Console.Error.WriteLine(e);
 			_lifetime.Shutdown(1);
 		}
+	}
+
+	/// <summary>The log window on files made here: both kinds of log, the level, the search, and a line that is not finished yet.</summary>
+	private static async Task CheckLogWindowAsync(string picture)
+	{
+		var logs = Path.Combine(Path.GetTempPath(), "laborchestra-ui-check-logs-" + Environment.ProcessId);
+		Directory.CreateDirectory(logs);
+		try
+		{
+			string Entry(int minute, string level, string source, string message, string? traceback = null) =>
+				$"{{\"time\":\"2026-12-11T09:{minute:00}:05.250Z\",\"level\":\"{level}\",\"source\":\"{source}\",\"logger\":\"x\",\"message\":\"{System.Text.Json.JsonEncodedText.Encode(message)}\",\"traceback\":{(traceback is null ? "null" : "\"" + System.Text.Json.JsonEncodedText.Encode(traceback) + "\"")}}}";
+			File.WriteAllLines(Path.Combine(logs, "2026-12-11.jsonl"),
+			[
+				Entry(1, "INFO", "server", "Started the server"), Entry(2, "DEBUG", "pressure", "Read both gauges"), Entry(3, "WARNING", "pressure", "The gauge answers slowly"),
+				Entry(4, "ERROR", "elliptec", "The bus did not answer", "Traceback (most recent call last):\n  File \"elliptec.py\", line 12, in move\nTimeoutError: no reply"),
+				"{\"time\": \"2026-12-11T09:05:0", // a line the server is still writing
+			]);
+			File.WriteAllLines(Path.Combine(logs, "tray.log"), ["2026-12-11 10:00:00.100 INFO  Tray app started", "2026-12-11 10:00:01.200 ERROR An action of the menu failed: boom", "   at Somewhere()"]);
+			var window = new LogWindow(logs, () => "info: Program[0]\n      Starting\nfail: LabOrchestra.Startup[0]\n      The port is in use\nUnhandled exception. System.IO.IOException: x\n   at Foo()");
+			void Expect(string said, string part, bool present = true)
+			{
+				if (said.Contains(part, StringComparison.Ordinal) != present) throw new InvalidOperationException($"The log window {(present ? "does not show" : "shows")} '{part}':\n{said}");
+			}
+			await CheckWindowAsync(window, picture, window.Close, () =>
+			{
+				var said = window.Use(LogKind.Server, 1, "");
+				Expect(said, "The gauge answers slowly");
+				Expect(said, "TimeoutError: no reply"); // the traceback goes with its entry
+				Expect(said, "Read both gauges", present: false); // debug is below information
+				Expect(window.Use(LogKind.Server, 0, ""), "Read both gauges");
+				var errors = window.Use(LogKind.Server, 3, "");
+				Expect(errors, "The bus did not answer");
+				Expect(errors, "The gauge answers slowly", present: false);
+				Expect(window.Use(LogKind.Server, 0, "gauge"), "Read both gauges");
+				Expect(window.Use(LogKind.Server, 0, "no reply"), "The bus did not answer"); // the search looks into the traceback too
+				Expect(window.Use(LogKind.Tray, 2, ""), "An action of the menu failed: boom");
+				Expect(window.Use(LogKind.Tray, 2, ""), "Tray app started", present: false);
+				var output = window.Use(LogKind.Output, 2, "");
+				Expect(output, "The port is in use");
+				Expect(output, "Starting", present: false);
+				Expect(output, "Unhandled exception"); // not an entry of the console format: still an error
+				window.Use(LogKind.Server, 1, "");
+				return Task.CompletedTask;
+			});
+		}
+		finally { try { Directory.Delete(logs, true); } catch (IOException) { } }
 	}
 
 	private static async Task CheckWindowAsync(Window window, string picture, Action finish, Func<Task>? use = null)
@@ -192,6 +239,7 @@ public sealed class App : Application
 			Item("Open Recordings Folder", () => { // the server's current folder; the part before the placeholders if that one does not exist yet
 				var folder = _supervisor.Current.Status?.RecordingsDir is { } current && Directory.Exists(current) ? current : LabOrchestra.Server.ServerConfigFile.FixedPart(_server.Config.RecordingsDir);
 				Browser.OpenFolder(folder); return Task.CompletedTask; }),
+			Item("Show Log…", ShowLogAsync),
 			Item("Open Log Folder", () => { Browser.OpenFolder(Path.Combine(_server.Config.DataDir, "logs")); return Task.CompletedTask; }),
 			new NativeMenuItemSeparator(),
 			_start, _restart, _stop, new NativeMenuItemSeparator(),
@@ -405,6 +453,14 @@ public sealed class App : Application
 		var ask = new MessageWindow($"{verb} while LabOrchestra is busy?", $"{busy}\n\n{verb}ping the server ends it. Recordings are closed properly and procedures run their cleanup, but the measurement is interrupted.", accept: $"{verb} anyway", cancel: "Keep running");
 		await ShowAsync(ask);
 		return ask.Accepted;
+	}
+
+	/// <summary>The logs in a window. When the server did not come up, it opens on what the server printed, the one place that has the reason.</summary>
+	private Task ShowLogAsync()
+	{
+		if (_server is null) return Task.CompletedTask;
+		var server = _server;
+		return ShowAsync(new LogWindow(Path.Combine(server.Config.DataDir, "logs"), () => server.Output, _supervisor.Current.State == ServerState.Failed ? LogKind.Output : LogKind.Server));
 	}
 
 	private async Task ShowSettingsAsync(int tab = SetupWindow.GeneralTab)
