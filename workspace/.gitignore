@@ -1,0 +1,24 @@
+# Written by LabOrchestra when the workspace had no .gitignore. It is yours now: LabOrchestra does not change it again.
+
+# Made on each computer from the running devices and this version of LabOrchestra (rewritten by the server)
+typings/laborchestra_lab.pyi
+widgets/laborchestra-devices.d.ts
+widgets/laborchestra-widget.d.ts
+.vscode/launch.json
+.claude/settings.local.json
+# The guides for AI assistants come with each version. A skill you edit by hand is kept by the server: take its line out here to keep it in git.
+.claude/skills/laborchestra*/
+
+# Python, widgets with npm packages, C# plugin projects
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+bin/
+obj/
+
+# Systems
+.DS_Store
+._*
+Thumbs.db
+

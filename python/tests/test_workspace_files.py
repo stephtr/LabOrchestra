@@ -1,4 +1,4 @@
-"""The server keeps .vscode/launch.json and the guides for AI assistants in the workspace up to date by itself."""
+"""The server makes the workspace's folders and .gitignore, and keeps .vscode/launch.json and the guides for AI assistants in the workspace up to date by itself."""
 
 import json
 import shutil
@@ -31,6 +31,10 @@ def test_the_workspace_gets_its_debug_configurations_and_ai_guides_and_keeps_the
             wait_for(lambda: skill.exists(), 30, "the skills")
             assert (workspace / "CLAUDE.md").read_text().strip() == "@AGENTS.md"
             assert (workspace / "AGENTS.md").read_text() == "# our lab\n"  # the lab's own file stays
+            # the folders of a workspace, and a .gitignore for what each computer makes
+            assert all((workspace / f).is_dir() for f in ("devices", "services", "procedures", "widgets", "views", "plugins"))
+            ignored = (workspace / ".gitignore").read_text()
+            assert "typings/laborchestra_lab.pyi" in ignored and "widgets/laborchestra-devices.d.ts" in ignored
 
             # a new device: its configuration follows without anybody asking
             shutil.copy(DEVICES / "knob.py", workspace / "devices" / "knob2.py")

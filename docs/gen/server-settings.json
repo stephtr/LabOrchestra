@@ -147,7 +147,7 @@
 	},
 	"workspace_files": {
 		"default": "`true`",
-		"text": "The server keeps `.vscode/launch.json` (a debug configuration per Python device) and the guides for AI assistants (`.claude/skills/`, and `AGENTS.md` / `CLAUDE.md` when they are missing) in the workspace up to date by itself. Set to `false` to write nothing there."
+		"text": "The server makes the workspace's folders (`devices`, `services`, `procedures`, `widgets`, `views`, `plugins`) and a `.gitignore` when it has none, and keeps `.vscode/launch.json` (a debug configuration per Python device) and the guides for AI assistants (`.claude/skills/`, and `AGENTS.md` / `CLAUDE.md` when they are missing) in the workspace up to date by itself. Set to `false` to write nothing there."
 	},
 	"claude_check_hook": {
 		"default": "`true`",

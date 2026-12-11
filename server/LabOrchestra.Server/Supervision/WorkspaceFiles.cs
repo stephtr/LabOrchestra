@@ -3,7 +3,7 @@ using LabOrchestra.Server.Mcp;
 
 namespace LabOrchestra.Server.Supervision;
 
-/// <summary>Keeps the files that tools need next to the workspace up to date, without anyone asking: the debug configurations of the Python devices
+/// <summary>Keeps the files that tools need next to the workspace up to date, without anyone asking: its folders and a <c>.gitignore</c> when it has none (<see cref="WorkspaceSkeleton"/>), the debug configurations of the Python devices
 /// in <c>.vscode/launch.json</c> (<see cref="VsCodeSetup"/>) and the guides for AI assistants (<see cref="AiDocs"/>: skills, and <c>AGENTS.md</c> /
 /// <c>CLAUDE.md</c> when they are missing), and the list of improvements for the lab's device files (<see cref="Improvements"/>, rewritten when a device
 /// has started), and the types of the devices for editors (<see cref="Stubs"/>, rewritten when a device has started). It runs a little after the server has started (so a new version brings its newer skills) and again
@@ -26,6 +26,7 @@ public sealed class WorkspaceFiles(Workspace workspace, VsCodeSetup vsCode, AiDo
 			if (e.Kind == "status" && e.Data.GetValueOrDefault("status") as string == "ready") try { _started.Release(); } catch (SemaphoreFullException) { }
 		}
 		bus.Published += Started; // a device that has started has checked its file
+		TrySkeleton();
 		var listing = KeepImprovementsAsync(stop);
 		try
 		{
@@ -64,6 +65,17 @@ public sealed class WorkspaceFiles(Workspace workspace, VsCodeSetup vsCode, AiDo
 			}
 		}
 		catch (OperationCanceledException) { }
+	}
+
+	/// <summary>The workspace's folders and its .gitignore (<see cref="WorkspaceSkeleton"/>), at once: someone may open the folder right after the first start.</summary>
+	private void TrySkeleton()
+	{
+		try
+		{
+			var made = WorkspaceSkeleton.Ensure(workspace.Path);
+			if (made.Count > 0) log.LogInformation("Made in the workspace: {Files}", string.Join(", ", made));
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning("The workspace's folders were not made: {Reason}", e.Message); }
 	}
 
 	/// <summary>The types of the lab's devices for editors (<see cref="Stubs"/>): after a device has started (its schema and state are known) and after devices.json changed.</summary>

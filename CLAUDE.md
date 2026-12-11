@@ -291,6 +291,7 @@ Layered, so a Python-only device author gets a UI without touching JavaScript:
   ```
   devices.json    views/    devices/    procedures/    widgets/    plugins/    templates/
   ```
+- **Made by the server (2026-12-11, `WorkspaceSkeleton.cs`, part of `WorkspaceFiles`, so `workspace_files: false` switches it off):** the folders `devices`, `services`, `procedures`, `widgets`, `views`, `plugins` when missing, and a `.gitignore` only when the workspace has none (never changed afterwards): the generated types (`typings/laborchestra_lab.pyi`, `widgets/laborchestra-devices.d.ts`, `widgets/laborchestra-widget.d.ts`), `.vscode/launch.json` (per-computer interpreter paths; `settings.json` stays, labs share it), `.claude/settings.local.json`, the generated skills `.claude/skills/laborchestra*/`, Python/npm/C# build output, system files. This repo's `workspace/` has the same file and no longer tracks the copied `laborchestra-widget.d.ts`.
 - Outside the workspace (OS app-data folder): venvs, caches, logs, tokens and secrets. Documents is often synced by OneDrive/iCloud. Recordings go to their own configured directory.
 - **Single-file devices/procedures** with inline dependencies (PEP 723, supported by uv), no package needed; an adjacent `my_sensor.tsx` becomes its widget.
 - **Reload on change:** widgets immediately; procedures on next run (fresh process; no source change during a run); devices show "changed" with a restart button, auto-restart opt-in per device, since a restart may touch hardware.
