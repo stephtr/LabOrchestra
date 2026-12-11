@@ -156,6 +156,20 @@ public sealed class App : Application
 			await CheckWindowAsync(window, picture, window.Close, async () =>
 			{
 				var said = window.Use(LogKind.Server, 1, "");
+				// no control of the toolbar overlaps another or leaves the window, whatever its width (one row when wide, two when narrow)
+				foreach (var width in new[] { 1000.0, 940, 760, 560 })
+				{
+					window.Width = width;
+					await Task.Delay(400);
+					if (window.Overlaps() is { Count: > 0 } overlaps) throw new InvalidOperationException($"At {width} px the log window's controls overlap: {string.Join("; ", overlaps)}");
+					if (width == 560) SavePicture(window, Path.ChangeExtension(picture, null) + "-narrow.png");
+				}
+				window.Width = 1000;
+				await Task.Delay(300);
+				window.Use(LogKind.Server, 3, "nothing like this");
+				await Task.Delay(300);
+				SavePicture(window, Path.ChangeExtension(picture, null) + "-empty.png");
+				said = window.Use(LogKind.Server, 1, "");
 				Expect(said, "The gauge answers slowly");
 				Expect(said, "TimeoutError: no reply"); // the traceback goes with its entry
 				Expect(said, "Read both gauges", present: false); // debug is below information
@@ -207,6 +221,19 @@ public sealed class App : Application
 		finally { try { Directory.Delete(logs, true); } catch (IOException) { } }
 	}
 
+	/// <summary>A picture of a window as it is now (twice its size in pixels); its size in points.</summary>
+	private static Size SavePicture(Window window, string picture)
+	{
+		var size = window.ClientSize;
+		if (size.Width < 100 || size.Height < 100) throw new InvalidOperationException($"{window.Title} has no size");
+		using var bitmap = new RenderTargetBitmap(new PixelSize((int)(size.Width * 2), (int)(size.Height * 2)), new Vector(192, 192));
+		bitmap.Render(window);
+#pragma warning disable CS0618 // the plain PNG save is all a test picture needs
+		bitmap.Save(picture);
+#pragma warning restore CS0618
+		return size;
+	}
+
 	private static async Task CheckWindowAsync(Window window, string picture, Action finish, Func<Task>? use = null)
 	{
 		var closed = new TaskCompletionSource();
@@ -220,15 +247,7 @@ public sealed class App : Application
 			await use();
 			await Task.Delay(500); // laid out again
 		}
-		var size = window.ClientSize;
-		if (size.Width < 100 || size.Height < 100) throw new InvalidOperationException($"{window.Title} has no size");
-		using (var bitmap = new RenderTargetBitmap(new PixelSize((int)(size.Width * 2), (int)(size.Height * 2)), new Vector(192, 192)))
-		{
-			bitmap.Render(window);
-#pragma warning disable CS0618 // the plain PNG save is all a test picture needs
-			bitmap.Save(picture);
-#pragma warning restore CS0618
-		}
+		var size = SavePicture(window, picture);
 		Console.WriteLine($"window '{window.Title}' {size.Width:0}x{size.Height:0}, backdrop: {window.ActualTransparencyLevel}");
 		finish();
 		await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));

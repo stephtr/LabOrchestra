@@ -63,6 +63,11 @@ public static class Ui
 			Brush("TextControlBackground", "#FFFFFFFF", "#40000000");
 			Brush("TextControlBackgroundPointerOver", "#FFFFFFFF", "#4D000000");
 			Brush("TextControlBackgroundFocused", "#FFFFFFFF", "#66000000");
+			// lists to choose from look like the inputs next to them
+			foreach (var state in new[] { "", "Unfocused", "PointerOver", "Pressed" }) Brush($"ComboBoxBackground{state}", "#FFFFFFFF", state == "PointerOver" ? "#4D000000" : "#40000000");
+			Brush("ComboBoxBorderBrush", "#2E000000", "#29FFFFFF");
+			Brush("ComboBoxBorderBrushPointerOver", "#52000000", "#4DFFFFFF");
+			Brush("ComboBoxBorderBrushPressed", "#52000000", "#4DFFFFFF");
 			resources.ThemeDictionaries[variant] = set;
 		}
 		app.Resources.MergedDictionaries.Add(resources);

@@ -1,24 +1,25 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
-using Avalonia.Data;
 using Avalonia.Input;
-using Avalonia.Styling;
-using System.Collections.ObjectModel;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using LabOrchestra.Tray.Core;
 
 namespace LabOrchestra.Tray;
 
 /// <summary>The logs, where there is no dashboard to read them in: the server's (and its devices'), this app's, the updater's, and what the server program
-/// printed since it was started here (what there is when the server does not come up). Level, search, live; the text can be selected and copied.</summary>
+/// printed since it was started here (what there is when the server does not come up). Level, time, search, live; entries can be selected and copied.</summary>
 public sealed class LogWindow : Window
 {
 	private static readonly (string Label, LogSeverity Level)[] Levels =
 	[
-		("Everything", LogSeverity.Debug), ("Information and above", LogSeverity.Info), ("Warnings and errors", LogSeverity.Warning), ("Errors only", LogSeverity.Error),
+		("All levels", LogSeverity.Debug), ("Info and above", LogSeverity.Info), ("Warnings and errors", LogSeverity.Warning), ("Errors only", LogSeverity.Error),
 	];
 
 	private static readonly (string Label, TimeSpan? Within)[] Times =
@@ -26,103 +27,174 @@ public sealed class LogWindow : Window
 		("Any time", null), ("Last 15 minutes", TimeSpan.FromMinutes(15)), ("Last hour", TimeSpan.FromHours(1)), ("Last 6 hours", TimeSpan.FromHours(6)), ("Last 24 hours", TimeSpan.FromHours(24)),
 	];
 
+	private const int DefaultLevel = 1;
+	/// <summary>From this width of the content on, the toolbar is one row; below, two (the controls never overlap).</summary>
+	private const double OneRowWidth = 900;
+
+	private static readonly FontFamily Mono = new("Cascadia Mono, Menlo, Consolas, monospace");
+
 	private readonly string _logsDir;
 	private readonly Func<string> _serverOutput;
-	private readonly ComboBox _kind = new() { MinWidth = 170 };
-	private readonly ComboBox _level = new() { MinWidth = 190 };
-	private readonly ComboBox _time = new() { MinWidth = 150 };
-	private readonly TextBox _search = new() { PlaceholderText = "Search", MinWidth = 160 };
+	private readonly ComboBox _kind = new() { Width = 180 };
+	private readonly ComboBox _level = new() { Width = 170 };
+	private readonly ComboBox _time = new() { Width = 150 };
+	private readonly TextBox _search = new() { PlaceholderText = "Search", MinWidth = 140, Classes = { "clearButton" } };
+	private readonly Button _copy = Ui.Secondary("Copy");
+	private readonly Button _folder = Ui.Secondary("Open Folder");
+	private readonly StackPanel _bar = new() { Spacing = 8 };
+	private readonly Grid _top = new() { ColumnSpacing = 8 };
+	private readonly Grid _filters = new() { ColumnSpacing = 8 };
 	private readonly TextBlock _count = Ui.Text("", 12, "LoMuted");
-	private static readonly FontFamily Mono = new("Cascadia Mono, Menlo, Consolas, monospace");
+	private readonly Button _latest = Ui.Secondary("Jump to latest");
 	private readonly ObservableCollection<LogLine> _items = [];
-	private readonly ListBox _list = new() { SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle, Background = Brushes.Transparent, Padding = new Thickness(8, 6), BorderThickness = new Thickness(0) };
-	private readonly TextBlock _empty = Ui.Text("", 12, "LoMuted");
+	private readonly ListBox _list = new() { SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle, Background = Brushes.Transparent, Padding = new Thickness(6, 6, 14, 6), BorderThickness = new Thickness(0) };
+	private readonly StackPanel _empty = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 440 };
+	private readonly TextBlock _emptyTitle = Ui.Text("", 14, weight: FontWeight.SemiBold);
+	private readonly TextBlock _emptyText = Ui.Text("", 12, "LoMuted");
+	private readonly Button _clearFilters = Ui.Secondary("Show everything");
 	private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
 	private List<LogLine> _all = [];
 	private List<LogLine> _shown = [];
 	private string _signature = "\0";
+	private bool? _oneRow;
 
 	public LogWindow(string logsDir, Func<string> serverOutput, LogKind first = LogKind.Server)
 	{
 		Title = "Log – LabOrchestra Server";
-		Width = 980;
-		Height = 620;
-		MinWidth = 600;
-		MinHeight = 320;
+		Width = 1000;
+		Height = 640;
+		MinWidth = 560;
+		MinHeight = 360;
 		_logsDir = logsDir;
 		_serverOutput = serverOutput;
 
 		foreach (var kind in Enum.GetValues<LogKind>()) _kind.Items.Add(LogReader.Title(kind));
 		foreach (var (label, _) in Levels) _level.Items.Add(label);
-		_kind.SelectedIndex = (int)first;
-		_level.SelectedIndex = 1;
 		foreach (var (label, _) in Times) _time.Items.Add(label);
+		_kind.SelectedIndex = (int)first;
+		_level.SelectedIndex = DefaultLevel;
 		_time.SelectedIndex = 0;
-		Avalonia.Automation.AutomationProperties.SetName(_time, "Time");
-		_time.SelectionChanged += (_, _) => Refresh(follow: true);
 		Avalonia.Automation.AutomationProperties.SetName(_kind, "Log");
 		Avalonia.Automation.AutomationProperties.SetName(_level, "Level");
+		Avalonia.Automation.AutomationProperties.SetName(_time, "Time");
 		Avalonia.Automation.AutomationProperties.SetName(_search, "Search");
 		_kind.SelectionChanged += (_, _) => { _signature = "\0"; Refresh(follow: true); };
 		_level.SelectionChanged += (_, _) => Refresh(follow: true);
+		_time.SelectionChanged += (_, _) => Refresh(follow: true);
 		_search.TextChanged += (_, _) => Refresh(follow: true);
+		_search.KeyDown += (_, e) => { if (e.Key == Key.Escape && !string.IsNullOrEmpty(_search.Text)) { _search.Text = ""; e.Handled = true; } };
 
-		var copy = Ui.Secondary("Copy");
-		copy.MinWidth = 70;
-		copy.Click += async (_, _) =>
+		_copy.MinWidth = 80;
+		ToolTip.SetTip(_copy, "Copies the selected entries, or all that are shown when none is selected (also Ctrl+C / ⌘C)");
+		_copy.Click += async (_, _) =>
 		{
-			copy.Content = await Ui.CopyAsync(Clipboard, CopyText()) ? "Copied" : "Not copied";
+			_copy.Content = await Ui.CopyAsync(Clipboard, CopyText()) ? "Copied" : "Not copied";
 			await Task.Delay(1500);
-			copy.Content = "Copy";
+			_copy.Content = "Copy";
 		};
-		var folder = Ui.Secondary("Open Folder");
-		folder.Click += (_, _) => Browser.OpenFolder(_logsDir);
-
-		var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto,Auto,Auto"), ColumnSpacing = 8 };
-		void Put(Control control, int column) { Grid.SetColumn(control, column); bar.Children.Add(control); }
-		Put(_kind, 0);
-		Put(_level, 1);
-		Put(_time, 2);
+		ToolTip.SetTip(_folder, logsDir);
+		_folder.Click += (_, _) => Browser.OpenFolder(_logsDir);
+		foreach (var control in new Control[] { _kind, _level, _time, _search, _copy, _folder })
+		{
+			control.VerticalAlignment = VerticalAlignment.Center;
+			control.Height = 32; // one height for the whole toolbar
+		}
+		foreach (var button in new[] { _copy, _folder }) { button.Padding = new Thickness(14, 0); button.VerticalContentAlignment = VerticalAlignment.Center; }
 		_search.HorizontalAlignment = HorizontalAlignment.Stretch;
-		Put(_search, 3);
-		_count.VerticalAlignment = VerticalAlignment.Center;
-		_count.Margin = new Thickness(4, 0);
-		Put(_count, 4);
-		Put(copy, 5);
-		Put(folder, 6);
+		_search.VerticalContentAlignment = VerticalAlignment.Center;
+		_bar.Children.Add(_top);
+		_bar.Children.Add(_filters);
 
-		// only the lines in view are made (a list that lays out thousands of lines at once makes scrolling crawl); a click selects an entry, Ctrl/Cmd+C copies them
-		Styles.Add(new Style(x => x.OfType<ListBoxItem>()) { Setters = { new Setter(MinHeightProperty, 0.0), new Setter(PaddingProperty, new Thickness(6, 1)), new Setter(CornerRadiusProperty, new CornerRadius(4)) } });
+		// only the entries in view are made (a list that lays out thousands of lines at once makes scrolling crawl); a click selects an entry, Ctrl/Cmd+C copies
+		Styles.Add(new Style(x => x.OfType<ListBoxItem>())
+		{
+			Setters = { new Setter(MinHeightProperty, 0.0), new Setter(PaddingProperty, new Thickness(8, 3)), new Setter(CornerRadiusProperty, new CornerRadius(5)), new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) },
+		});
 		_list.ItemsSource = _items;
 		_list.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
 		_list.ItemTemplate = new FuncDataTemplate<LogLine>((line, _) => line is null ? new Border() : Entry(line), supportsRecycling: false);
-		ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+		ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled); // messages wrap: nothing to scroll sideways, also in a narrow window
+		_list.SelectionChanged += (_, _) => UpdateFooter();
+
+		_clearFilters.Click += (_, _) => { _level.SelectedIndex = 0; _time.SelectedIndex = 0; _search.Text = ""; };
+		_empty.Children.Add(_emptyTitle);
+		_empty.Children.Add(_emptyText);
+		_empty.Children.Add(_clearFilters);
+		_emptyTitle.TextAlignment = _emptyText.TextAlignment = TextAlignment.Center;
+		_clearFilters.HorizontalAlignment = HorizontalAlignment.Center;
+		var body = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), ClipToBounds = true, Child = new Grid { Children = { _list, _empty } } }
+			.Paint(Border.BackgroundProperty, "LoCard").Paint(Border.BorderBrushProperty, "LoCardLine");
+		body.Classes.Add("lo-card"); // selecting never moves the window
+
+		_latest.Padding = new Thickness(10, 3);
+		_latest.MinWidth = 0;
+		_latest.FontSize = 12;
+		_latest.IsVisible = false;
+		_latest.Click += (_, _) => ScrollToEnd();
+		_count.VerticalAlignment = VerticalAlignment.Center;
+		var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 26, Children = { _count, _latest } };
+		Grid.SetColumn(_latest, 1);
+
+		var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10, Margin = new Thickness(20, 12, 20, 14), Children = { _bar, body, footer } };
+		Grid.SetRow(body, 1);
+		Grid.SetRow(footer, 2);
+		layout.SizeChanged += (_, e) => ArrangeBar(e.NewSize.Width);
+		Ui.Dress(this, layout);
+		CanResize = true;
+
+		KeyDown += (_, e) =>
+		{
+			var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+			if (command && e.Key == Key.F) { _search.Focus(); _search.SelectAll(); e.Handled = true; }
+		};
 		_list.KeyDown += async (_, e) =>
 		{
 			var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
 			if (command && e.Key == Key.C) { e.Handled = true; await Ui.CopyAsync(Clipboard, CopyText()); }
 			else if (command && e.Key == Key.A) { e.Handled = true; _list.SelectAll(); }
+			else if (e.Key == Key.Escape) { _list.SelectedItems?.Clear(); e.Handled = true; }
 		};
-		var content = new Grid { Children = { _list, _empty } };
-		_empty.Margin = new Thickness(16, 12);
-		_empty.VerticalAlignment = VerticalAlignment.Top;
-		var body = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), ClipToBounds = true, Child = content }
-			.Paint(Border.BackgroundProperty, "LoCard").Paint(Border.BorderBrushProperty, "LoCardLine");
-		body.Classes.Add("lo-card"); // selecting text never moves the window
-		var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 12, Margin = new Thickness(20, 12, 20, 20), Children = { bar, body } };
-		Grid.SetRow(body, 1);
-		Ui.Dress(this, layout);
-		CanResize = true;
 
 		ActualThemeVariantChanged += (_, _) => Draw(follow: false, rebuild: true);
-		Opened += (_, _) => { Refresh(follow: true); _timer.Start(); };
+		Opened += (_, _) =>
+		{
+			if (_list.Scroll is ScrollViewer scroll) scroll.ScrollChanged += (_, _) => _latest.IsVisible = _items.Count > 0 && !IsAtEnd;
+			Refresh(follow: true);
+			_timer.Start();
+		};
 		Closed += (_, _) => _timer.Stop();
 		_timer.Tick += (_, _) => Refresh(follow: false);
 	}
 
-	private LogKind Kind => (LogKind)Math.Max(0, _kind.SelectedIndex);
+	/// <summary>One row when there is room: log, search, level, time, copy, folder. Else two: the log with the buttons at the right, then search, level
+	/// and time. Each row is its own grid, so that a button never takes the width of a list below it.</summary>
+	private void ArrangeBar(double width)
+	{
+		var oneRow = width >= OneRowWidth;
+		if (_oneRow == oneRow) return;
+		_oneRow = oneRow;
+		_top.Children.Clear();
+		_filters.Children.Clear();
+		void Place(Grid grid, Control control, int column) { Grid.SetColumn(control, column); grid.Children.Add(control); }
+		if (oneRow)
+		{
+			_top.ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto,Auto");
+			Place(_top, _kind, 0); Place(_top, _search, 1); Place(_top, _level, 2); Place(_top, _time, 3); Place(_top, _copy, 4); Place(_top, _folder, 5);
+		}
+		else
+		{
+			_top.ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto");
+			Place(_top, _kind, 0); Place(_top, _copy, 2); Place(_top, _folder, 3);
+			_filters.ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto");
+			Place(_filters, _search, 0); Place(_filters, _level, 1); Place(_filters, _time, 2);
+		}
+		_filters.IsVisible = !oneRow;
+	}
 
-	/// <summary>Reads the log again if it has grown, and draws what the level and the search let through. While the view is at its end it stays there.</summary>
+	private LogKind Kind => (LogKind)Math.Max(0, _kind.SelectedIndex);
+	private bool Filtered => _level.SelectedIndex > 0 || _time.SelectedIndex > 0 || !string.IsNullOrWhiteSpace(_search.Text);
+
+	/// <summary>Reads the log again if it has grown, and draws what the level, the time and the search let through. While the view is at its end it stays there.</summary>
 	private void Refresh(bool follow)
 	{
 		var output = _serverOutput();
@@ -138,16 +210,34 @@ public sealed class LogWindow : Window
 
 	private IBrush Brush(string key) => this.TryFindResource(key, ActualThemeVariant, out var found) && found is IBrush brush ? brush : Brushes.Gray;
 
-	/// <summary>One entry: its line in the colour of its level, and under it the further lines (a traceback).</summary>
+	/// <summary>The time of an entry as short as it can be: the time of day for today, with the date before it for other days, nothing when it has none.</summary>
+	private static string When(LogLine line) =>
+		line.Time == default ? "" : line.Time.ToString(line.Time.Date == DateTime.Today ? "HH:mm:ss" : "MMM d HH:mm", CultureInfo.InvariantCulture);
+
+	/// <summary>One entry in columns: time, level, source, message; a traceback under it, across the last three.</summary>
 	private Control Entry(LogLine line)
 	{
-		var tone = line.Level switch { LogSeverity.Warning => Brush("LoWarn"), LogSeverity.Error or LogSeverity.Critical => Brush("LoBad"), LogSeverity.Debug => Brush("LoMuted"), _ => Brush("LoInk") };
-		var panel = new StackPanel
+		var (tone, label) = line.Level switch
 		{
-			Children = { new TextBlock { Text = LogReader.Header(line), Foreground = tone, FontFamily = Mono, FontSize = 12, FontWeight = line.Level >= LogSeverity.Error ? FontWeight.SemiBold : FontWeight.Normal } },
+			LogSeverity.Debug => ("LoMuted", "Debug"), LogSeverity.Warning => ("LoWarn", "Warning"), LogSeverity.Error => ("LoBad", "Error"),
+			LogSeverity.Critical => ("LoBad", "Critical"), _ => ("LoAccent", "Info"),
 		};
-		if (line.Detail is { } detail) panel.Children.Add(new TextBlock { Text = detail, Foreground = Brush("LoMuted"), FontFamily = Mono, FontSize = 12 });
-		return panel;
+		var serious = line.Level >= LogSeverity.Error;
+		var row = new Grid { ColumnDefinitions = new ColumnDefinitions("82,62,112,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+		void Cell(Control cell, int column, int row0 = 0, int span = 1) { Grid.SetColumn(cell, column); Grid.SetRow(cell, row0); Grid.SetColumnSpan(cell, span); row.Children.Add(cell); }
+		Cell(new TextBlock { Text = When(line), FontFamily = Mono, FontSize = 12, LineHeight = 18, Foreground = Brush("LoMuted") }, 0);
+		Cell(new TextBlock { Text = label, FontSize = 11.5, LineHeight = 18, FontWeight = FontWeight.SemiBold, Foreground = Brush(tone) }, 1);
+		var source = new TextBlock { Text = line.Source, FontSize = 12, LineHeight = 18, Foreground = Brush("LoMuted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0) };
+		if (line.Source.Length > 14) ToolTip.SetTip(source, line.Source);
+		Cell(source, 2);
+		Cell(new TextBlock { Text = line.Message, FontSize = 12.5, LineHeight = 18, TextWrapping = TextWrapping.Wrap, Foreground = Brush(serious ? "LoBad" : line.Level == LogSeverity.Debug ? "LoMuted" : "LoInk"), FontWeight = serious ? FontWeight.Medium : FontWeight.Normal }, 3);
+		if (line.Detail is { } detail)
+		{
+			var lines = new TextBlock { Text = detail, FontFamily = Mono, FontSize = 11.5, LineHeight = 17, TextWrapping = TextWrapping.Wrap, Foreground = Brush("LoMuted") };
+			var block = new Border { Child = lines, BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 2, 0, 2), Margin = new Thickness(0, 4, 0, 2), BorderBrush = Brush(serious ? "LoBad" : "LoCardLine") };
+			Cell(block, 1, 1, 3);
+		}
+		return row;
 	}
 
 	/// <summary>What Copy and Ctrl/Cmd+C take: the selected entries, or all that are shown when none is selected.</summary>
@@ -158,13 +248,33 @@ public sealed class LogWindow : Window
 		return string.Join("\n", chosen.Select(LogReader.Format));
 	}
 
+	private void UpdateFooter()
+	{
+		var selected = _list.SelectedItems?.Count ?? 0;
+		var count = _shown.Count == _all.Count ? $"{_all.Count:N0} entries" : $"{_shown.Count:N0} of {_all.Count:N0} entries";
+		_count.Text = selected > 0 ? $"{count} · {selected:N0} selected" : count;
+	}
+
+	private void ScrollToEnd()
+	{
+		if (_items.Count > 0) Dispatcher.UIThread.Post(() => { _list.ScrollIntoView(_items.Count - 1); _latest.IsVisible = false; }, DispatcherPriority.Background);
+	}
+
 	/// <summary>Brings the list to what is shown. Lines that came at the end are added (the scroll position stays); anything else is made anew. At the end it stays at the end.</summary>
 	private void Draw(bool follow, bool rebuild)
 	{
-		_count.Text = _shown.Count == _all.Count ? $"{_all.Count} entries" : $"{_shown.Count} of {_all.Count}";
-		_empty.Text = _shown.Count > 0 ? "" : _all.Count == 0 ? EmptyText() : "Nothing matches the level and the search.";
-		var scroll = _list.Scroll as ScrollViewer;
-		var atEnd = follow || scroll is null || scroll.Offset.Y + scroll.Viewport.Height >= scroll.Extent.Height - 6;
+		UpdateFooter();
+		var empty = _shown.Count == 0;
+		_empty.IsVisible = empty;
+		_list.IsVisible = !empty;
+		if (empty)
+		{
+			var filtered = _all.Count > 0;
+			_emptyTitle.Text = filtered ? "Nothing matches" : "No entries yet";
+			_emptyText.Text = filtered ? "No entry fits the level, the time and the search chosen." : EmptyText();
+			_clearFilters.IsVisible = filtered && Filtered;
+		}
+		var atEnd = follow || IsAtEnd || _list.Scroll is null;
 		var same = !rebuild && !follow && _items.Count <= _shown.Count && _items.Count > 0 && _items[0] == _shown[0] && _items[^1] == _shown[_items.Count - 1];
 		if (same)
 		{
@@ -173,19 +283,22 @@ public sealed class LogWindow : Window
 		}
 		else
 		{
+			var scroll = _list.Scroll as ScrollViewer;
 			var offset = scroll?.Offset ?? default;
 			_items.Clear();
 			foreach (var line in _shown) _items.Add(line);
 			if (!atEnd && scroll is not null) Dispatcher.UIThread.Post(() => scroll.Offset = offset, DispatcherPriority.Background);
 		}
-		if (atEnd && _items.Count > 0) Dispatcher.UIThread.Post(() => _list.ScrollIntoView(_items.Count - 1), DispatcherPriority.Background);
+		if (atEnd) ScrollToEnd();
+		else _latest.IsVisible = _items.Count > 0;
 	}
 
 	private string EmptyText() => Kind switch
 	{
-		LogKind.Output => "The server has printed nothing since this app started it (it may have been started by something else).",
-		LogKind.Server => $"There is no server log yet in {_logsDir}.",
-		_ => $"There is nothing in this log yet ({_logsDir}).",
+		LogKind.Output => "The server has printed nothing since this app started it. It may have been started by something else; its own log is under Server and devices.",
+		LogKind.Server => $"The server has not written a log yet. It writes one file a day into {_logsDir}.",
+		LogKind.Updates => "No update has been installed on this computer yet.",
+		_ => $"This app has not written anything yet ({_logsDir}).",
 	};
 
 	/// <summary>For the window test: what is shown now, as text.</summary>
@@ -196,6 +309,21 @@ public sealed class LogWindow : Window
 
 	/// <summary>For the window test: scrolls to the top.</summary>
 	internal void ScrollToTop() => ((ScrollViewer)_list.Scroll!).Offset = default;
+
+	/// <summary>For the window test: pairs of toolbar controls that overlap, by their accessible names or texts (none, at any width).</summary>
+	internal List<string> Overlaps()
+	{
+		string Name(Control c) => Avalonia.Automation.AutomationProperties.GetName(c) is { Length: > 0 } name ? name : c is ContentControl { Content: string text } ? text : c.GetType().Name;
+		var controls = _top.Children.Concat(_filters.Children).Where(c => c.IsVisible).ToList();
+		Rect At(Control c) => c.TranslatePoint(default, _bar) is { } p ? new Rect(p, c.Bounds.Size) : c.Bounds;
+		var found = new List<string>();
+		for (var i = 0; i < controls.Count; i++)
+		for (var j = i + 1; j < controls.Count; j++)
+			if (At(controls[i]).Deflate(0.5).Intersects(At(controls[j]).Deflate(0.5))) found.Add($"{Name(controls[i])} / {Name(controls[j])}");
+		foreach (var c in controls)
+			if (At(c).Right > _bar.Bounds.Width + 0.5 || c.Bounds.Width < 40) found.Add($"{Name(c)} does not fit ({c.Bounds.Width:0} px wide, ends at {At(c).Right:0} of {_bar.Bounds.Width:0})");
+		return found;
+	}
 
 	/// <summary>For the window test: how long it takes to scroll through the list in steps of a page, laid out every time (milliseconds).</summary>
 	internal async Task<long> ScrollThroughAsync()
