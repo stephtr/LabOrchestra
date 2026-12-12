@@ -22,6 +22,11 @@ before the next command. The reply to a move says where the stage is, so after a
 the bus again. A stage that answers with an error status (value out of range, motor error, ...) says so to the caller, and the
 status is cleared, as the stage wants.
 
+Channels move at the same time: a move holds the bus only while its command is sent, and the line that reports its end is handed
+to it by whoever reads the bus next. `stop` sends `st` to a moving stage; the interrupted call fails with InterruptedError and
+the state says where the stage stopped. (Whether every model stops on `st` is not known: one that answers "command not supported"
+finishes its move, and `stop` says so.)
+
 Written from Thorlabs' ELLx protocol manual, with what three open-source drivers learned on hardware: `elliptec` (David Roesel), which
 this driver used before, `thorlabs-elliptec` (Patrick Tapping) and pylablib's `Thorlabs.elliptec` (Alexey Shkarin); no code of them
 is in this file."""
@@ -46,7 +51,6 @@ STATUS = {0: "ok", 1: "communication timeout", 2: "mechanical timeout", 3: "comm
 IRIS_UM = (1000.0, 11500.0)  # the ELL15's aperture: Ø1.0 to 11.5 mm, 1000 counts per mm (its user guide); it cannot be driven beyond
 TRY_AGAIN = {1, 9}  # statuses worth another attempt
 REFUSED = {3, 4, 12}  # the value or the command does not suit the stage: a ValueError for the caller
-MOVES = {"ma", "mr", "ho", "fw", "bw"}
 
 
 class ElliptecError(RuntimeError):
@@ -77,39 +81,116 @@ def parse_info(data: str) -> dict:
             "pulses": int(data[22:30], 16)}
 
 
+class _Move:
+    """A move in progress on the bus: the line that ends it, once it came."""
+
+    def __init__(self, command: str):
+        self.command, self.reply, self.done = command, ("GS", "00"), threading.Event()
+        self.stopped = False  # `st` was sent
+        self.cannot_stop = False  # the stage answered `st` with "command not supported" and goes on
+
+
 class _Bus:
-    """The serial bus: one command and its reply at a time, whichever stage it is for. `retry(what, access, attempts)` is the
-    device's way of trying an access again."""
+    """The serial bus. A question holds it until its answer came; a move holds it only while its command is sent, so stages move at
+    the same time. Whoever reads the bus hands a line that ends a move (its position, or a status) to that move. `retry(what,
+    access, attempts)` is the device's way of trying an access again."""
 
     def __init__(self, transport: Transport, retry):
         self.t, self.retry = transport, retry
-        self._late = False  # an access timed out: its reply may still come
+        self._late = False  # an access timed out or a move was stopped: a reply may still come
+        self._moves: dict[str, _Move] = {}
+        self._mutex = threading.Lock()
+
+    def _deliver(self, line: str) -> tuple[str, str, str] | None:
+        """(address, code, data) of a line; None for noise and for a line that ended a move (it went to the move)."""
+        if len(line) < 3:
+            return None
+        address, code, payload = line[0].upper(), line[1:3].upper(), line[3:].strip()
+        with self._mutex:
+            move = self._moves.get(address)
+            if move is None or code not in ("PO", "GS") or (code == "GS" and payload.upper() == "09"):  # busy: the move goes on
+                return address, code, payload
+            if move.stopped and code == "GS" and int(payload or "0", 16) == 3:
+                move.cannot_stop = True  # the answer to `st`, not the end of the move
+                return None
+            del self._moves[address]
+        move.reply = (code, payload)
+        move.done.set()
+        return None
+
+    def _catch_up(self) -> None:
+        """After a timeout or a stop a reply may still come: read the bus until it is quiet for 0.3 s (1 s at most), so that the
+        reply is not taken for the answer to the next command; a move in progress gets its line."""
+        if not self._late:
+            return
+        self._late = False
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
+            try:
+                self._deliver(self.t.read(0.3))
+            except TransportTimeout:
+                return
 
     def ask(self, address: str, command: str, data: str = "", expect: tuple[str, ...] = (), timeout: float | None = None) -> tuple[str, str]:
         """Sends `<address><command><data>` and returns (code, data) of the reply from that stage whose code is in `expect` or "GS"
-        (a status). Lines of other stages and messages a stage sends by itself are read past. A "busy" status during a move is
-        not the answer: the move goes on."""
+        (a status). Lines of other stages and messages a stage sends by itself are read past (or handed to their move)."""
         t = self.t
         wait = t.timeout if timeout is None else timeout
         with t.lock:
-            if self._late:
-                self._late = False
-                t.flush_input(wait=0.3)  # a late reply would otherwise be taken for the answer to this command
+            self._catch_up()
             t.write(f"{address}{command}{data}")
             end = time.monotonic() + wait
             try:
                 while True:
-                    line = t.read(max(end - time.monotonic(), 0.001))
-                    if len(line) < 3 or line[0].upper() != address:
-                        continue
-                    code, payload = line[1:3].upper(), line[3:].strip()
-                    if code == "GS" and command in MOVES and payload.upper() == "09":
-                        continue
-                    if code == "GS" or code in expect:
-                        return code, payload
+                    parsed = self._deliver(t.read(max(end - time.monotonic(), 0.001)))
+                    if parsed and parsed[0] == address and (parsed[1] == "GS" or parsed[1] in expect):
+                        return parsed[1], parsed[2]
             except TransportTimeout:
                 self._late = True
                 raise TransportTimeout(f"No answer from the stage at address {address} to '{command}' within {wait:g} s") from None
+
+    def move(self, address: str, command: str, data: str, timeout: float, stop: threading.Event) -> _Move:
+        """Sends a move and returns when the stage reports its end (or `timeout` passed: TransportTimeout). While it waits it reads
+        the bus whenever nobody else does; `stop` set before the command went out is an InterruptedError."""
+        t, move = self.t, _Move(command)
+        try:
+            with t.lock:
+                self._catch_up()
+                if stop.is_set():
+                    raise InterruptedError(f"The move of the stage at address {address} was stopped before it started")
+                with self._mutex:
+                    self._moves[address] = move
+                t.write(f"{address}{command}{data}")
+            end = time.monotonic() + timeout
+            while not move.done.is_set():
+                left = end - time.monotonic()
+                if left <= 0:
+                    self._late = True
+                    raise TransportTimeout(f"The stage at address {address} did not report the end of '{command}' within {timeout:g} s")
+                if t.lock.acquire(timeout=min(left, 0.05)):
+                    try:
+                        if not move.done.is_set():
+                            self._deliver(t.read(min(left, 0.05)))
+                    except TransportTimeout:
+                        pass
+                    finally:
+                        t.lock.release()
+            return move
+        finally:
+            with self._mutex:
+                if self._moves.get(address) is move:
+                    del self._moves[address]
+
+    def stop(self, address: str) -> None:
+        """Sends `st` to a stage whose move is in progress (nothing else: `st` to a stage at rest would leave a stray reply)."""
+        with self._mutex:
+            move = self._moves.get(address)
+            if move is None:
+                return
+            move.stopped = True
+        with self.t.lock:
+            self.t.write(f"{address}st")
+            self._late = True  # a stopped move may still send its end after the answer to `st`
 
     def check(self, address: str, command: str, code: str, payload: str) -> None:
         """Raises a stage's error status, after clearing it (else the next status would report it again); status 0 is fine."""
@@ -128,12 +209,21 @@ class _Bus:
         raise error
 
 
+class Stopped(InterruptedError):
+    """A move that `stop` ended; `position` is where the stage reported it stopped (None: not reported)."""
+
+    def __init__(self, message: str, position: float | None):
+        super().__init__(message)
+        self.position = position
+
+
 class _Stage:
     """One stage: what it is, the conversion between pulses and the unit of the state, and its accesses (each tried again by the
     device's rule, except a relative move)."""
 
     def __init__(self, bus: _Bus, address: str, kind: str | None, move_timeout: float, label: str):
         self.bus, self.address, self.move_timeout, self.label = bus, address, move_timeout, label
+        self.cannot_stop = False  # learnt from the last stop: the stage answered `st` with "command not supported"
         info = parse_info(self._ask("asking who it is", "in", expect=("IN",)))
         self.model, self.serial_number, self.travel, self.pulses = info["model"], info["serial_number"], info["travel"], info["pulses"]
         known = MODELS.get(self.model)
@@ -195,14 +285,29 @@ class _Stage:
     def read(self) -> float:
         return self._position("reading the position", "gp")
 
-    def move(self, value: float) -> float:
-        return self._position("move", "ma", hex32(self.to_pulses(value)), self.move_timeout)
+    def _travel(self, what: str, command: str, data: str, stop: threading.Event, attempts: int | None = None) -> float:
+        def access():
+            move = self.bus.move(self.address, command, data, self.move_timeout, stop)
+            self.cannot_stop = move.cannot_stop
+            code, payload = move.reply
+            if move.stopped and not move.cannot_stop:
+                raise Stopped(f"{self.label}: the {what} was stopped", self.to_unit(signed32(payload)) if code == "PO" else None)
+            self.bus.check(self.address, command, code, payload)
+            return self.to_unit(signed32(payload)) if code == "PO" else None
+        position = self.bus.retry(f"{self.label}: {what}", access, attempts)
+        return position if position is not None else self.read()  # status 0 instead of a position: ask
 
-    def move_by(self, distance: float) -> float:
-        return self._position("relative move", "mr", hex32(self.to_pulses(distance, relative=True)), self.move_timeout, attempts=1)
+    def move(self, value: float, stop: threading.Event) -> float:
+        return self._travel("move", "ma", hex32(self.to_pulses(value)), stop)
 
-    def home(self) -> float:
-        return self._position("homing", "ho", "0", self.move_timeout)  # 0: clockwise, for a rotation stage; the others ignore it
+    def move_by(self, distance: float, stop: threading.Event) -> float:
+        return self._travel("relative move", "mr", hex32(self.to_pulses(distance, relative=True)), stop, attempts=1)
+
+    def home(self, stop: threading.Event) -> float:
+        return self._travel("homing", "ho", "0", stop)  # 0: clockwise, for a rotation stage; the others ignore it
+
+    def stop(self) -> None:
+        self.bus.stop(self.address)
 
     def set_speed(self, percent: int) -> None:
         self._ask("setting the speed", "sv", f"{percent:02X}", expect=("GS",))
@@ -210,24 +315,39 @@ class _Stage:
 
 
 class _FakeBus(Transport):
-    """Stages on a serial bus that is not there, for `simulate`: they answer the ELLx protocol, move a little later, and with
-    `timeouts` every access goes unanswered that many times in a row first, like a bus that is having a bad day."""
+    """Stages on a serial bus that is not there, for `simulate`: they answer the ELLx protocol, take `move_s` for a move (each its
+    own, at the same time), stop on `st`, and with `timeouts` every access goes unanswered that many times in a row first, like a
+    bus that is having a bad day."""
 
     MODEL = {"rotation": (14, 360, 143360), "linear": (20, 60, 1024), "slider": (9, 96, 1), "iris": (15, 11, 1000)}
 
     def __init__(self, stages: dict[str, str], timeouts: int = 0, **kw):
         super().__init__(**kw)
         self.stages = {a: {"kind": k, "position": 11500 if k == "iris" else 0, "speed": 100} for a, k in stages.items()}  # an iris starts open
-        self.timeouts, self._left, self._out, self._at, self._mutex = timeouts, timeouts, b"", 0.0, threading.Lock()
+        self.timeouts, self._left, self._mutex = timeouts, timeouts, threading.Lock()
+        self._out: list[tuple[float, bytes, str | None]] = []  # (when, line, the address of the move that it ends)
+        self._moving: dict[str, tuple[int, int, float, float]] = {}  # address -> (from, to, start, end)
+        self.move_s = 0.05
         self.fail_next: dict[str, int] = {}  # address -> a status that the next move of that stage answers with (for tests)
+        self.cannot_stop: set[str] = set()  # addresses that answer `st` with "command not supported" (for tests)
 
     def _open(self): pass
     def _close(self): pass
 
-    def _reply(self, text: str, delay: float = 0.0) -> None:
+    def _reply(self, text: str, delay: float = 0.0, move: str | None = None) -> None:
         with self._mutex:
-            self._out += (text + "\r\n").encode()
-            self._at = time.monotonic() + delay
+            self._out.append((time.monotonic() + delay, (text + "\r\n").encode(), move))
+
+    def _where(self, address: str) -> int:
+        """Where a stage is, also during a move; a move that has ended is put down."""
+        stage, now = self.stages[address], time.monotonic()
+        if address in self._moving:
+            start, target, t0, t1 = self._moving[address]
+            if now < t1:
+                return round(start + (target - start) * (now - t0) / (t1 - t0))
+            del self._moving[address]
+            stage["position"] = target
+        return stage["position"]
 
     def _send(self, data: bytes) -> None:
         text = data.decode()
@@ -240,16 +360,34 @@ class _FakeBus(Transport):
             return  # the bus swallows it
         self._left = self.timeouts
         model, travel, pulses = self.MODEL[stage["kind"]]
-        if command in ("ma", "mr", "ho") and address in self.fail_next:
+        moving = address in self._moving and time.monotonic() < self._moving[address][3]
+        if command == "st":
+            if address in self.cannot_stop:
+                self._reply(f"{address}GS03")
+            elif moving:
+                stage["position"] = self._where(address)
+                del self._moving[address]
+                with self._mutex:
+                    self._out = [o for o in self._out if o[2] != address]  # the end of the move never comes
+                self._reply(f"{address}GS00")
+            else:
+                self._reply(f"{address}GS00")
+        elif moving:
+            self._reply(f"{address}GS09")  # busy
+        elif command in ("ma", "mr", "ho") and address in self.fail_next:
             self._reply(f"{address}GS{self.fail_next.pop(address):02X}", 0.02)
         elif command == "in":
             self._reply(f"{address}IN{model:02X}1060{ord(address):04X}20231700{travel:04X}{pulses:08X}")
         elif command == "gp":
-            self._reply(f"{address}PO{hex32(stage['position'])}")
+            self._reply(f"{address}PO{hex32(self._where(address))}")
         elif command in ("ma", "mr", "ho"):
-            target = (11500 if stage["kind"] == "iris" else 0) if command == "ho" else signed32(arg) + (stage["position"] if command == "mr" else 0)
-            stage["position"] = target % pulses if stage["kind"] == "rotation" else target
-            self._reply(f"{address}PO{hex32(stage['position'])}", 0.05)
+            start = self._where(address)
+            target = (11500 if stage["kind"] == "iris" else 0) if command == "ho" else signed32(arg) + (start if command == "mr" else 0)
+            if stage["kind"] == "rotation":
+                target %= pulses
+            now = time.monotonic()
+            self._moving[address] = (start, target, now, now + self.move_s)
+            self._reply(f"{address}PO{hex32(target)}", self.move_s, move=address)
         elif command == "gv":
             self._reply(f"{address}GV{stage['speed']:02X}")
         elif command == "sv":
@@ -268,9 +406,14 @@ class _FakeBus(Transport):
         end = time.monotonic() + timeout
         while True:
             with self._mutex:
-                if self._out and time.monotonic() >= self._at:
-                    data, self._out = self._out, b""
-                    return data
+                now = time.monotonic()
+                ready = sorted(o for o in self._out if o[0] <= now)
+                if ready:
+                    self._out = [o for o in self._out if o[0] > now]
+                    for o in ready:
+                        if o[2] in self._moving:  # the end of a move: the stage is there
+                            self.stages[o[2]]["position"] = self._moving.pop(o[2])[1]
+                    return b"".join(o[1] for o in ready)
             if time.monotonic() >= end:
                 return b""
             time.sleep(0.005)
@@ -325,6 +468,8 @@ class ThorlabsElliptec(Device):
                              "is_moving": False, "status": "ok", "model": f"ELL{stage.model}", "serial_number": stage.serial_number, "speed": stage.speed})
             self.log.info("Channel %d: ELL%d (%s), serial number %s, at address %s", i, stage.model, stage.kind, stage.serial_number, stage.address)
         self.state["channels"] = channels
+        self._locks = [threading.Lock() for _ in self._stages]  # one access of a channel at a time; channels move at the same time
+        self._stops = [threading.Event() for _ in self._stages]
 
     def close(self):
         if getattr(self, "_transport", None):
@@ -349,19 +494,32 @@ class ThorlabsElliptec(Device):
             raise ValueError(f"There is no channel {channel} (0 to {len(self._stages) - 1})")
         return self.state["channels"][channel], self._stages[channel]
 
-    def _move(self, state: dict, move) -> None:
-        state["is_moving"] = True
-        try:
-            with self.lock:
-                state["actual_position"] = move()
-            state["status"] = "ok"
-        except (ConnectionLost, ValueError):
-            raise  # the port is gone (offline), or a refusal (the stage is fine)
-        except Exception as e:
-            state["status"] = f"error: {e}"
-            raise
-        finally:
-            state["is_moving"] = False
+    def _move(self, channel: int, move) -> None:
+        state, stage = self._channel(channel)
+        with self._locks[channel]:  # a second move of the same channel waits for the first
+            self._stops[channel].clear()
+            state["is_moving"] = True
+            try:
+                state["actual_position"] = move(self._stops[channel])
+                state["status"] = "ok"
+            except InterruptedError as e:  # stopped: where it is now, and that is its target
+                position = getattr(e, "position", None)
+                if position is None:
+                    try:
+                        position = stage.read()
+                    except Exception as read_error:
+                        self.log.warning("Channel %d: could not read where it stopped: %s", channel, read_error)
+                if position is not None:
+                    state["actual_position"] = position
+                state["target_position"] = state["actual_position"]
+                raise
+            except (ConnectionLost, ValueError):
+                raise  # the port is gone (offline), or a refusal (the stage is fine)
+            except Exception as e:
+                state["status"] = f"error: {e}"
+                raise
+            finally:
+                state["is_moving"] = False
 
     @action
     def set_position(self, channel: int, position: float):
@@ -374,7 +532,7 @@ class ThorlabsElliptec(Device):
             raise ValueError(f"Channel {channel} is a slider: its position is a slot number, a whole number (not {position})")
         stage.to_pulses(position)  # a slot that is not there is refused before anything moves
         state["target_position"] = position
-        self._move(state, lambda: stage.move(position))
+        self._move(channel, lambda stop: stage.move(position, stop))
 
     @action
     def move_by(self, channel: int, distance: float):
@@ -387,14 +545,14 @@ class ThorlabsElliptec(Device):
             stage.to_pulses(state["actual_position"] + distance)  # refused before it moves when it would leave the aperture's range
         stage.to_pulses(distance, relative=True)
         state["target_position"] = state["actual_position"] + distance
-        self._move(state, lambda: stage.move_by(distance))
+        self._move(channel, lambda stop: stage.move_by(distance, stop))
         state["target_position"] = state["actual_position"]  # where it is now (a rotation stage counts from 0 to 360)
 
     @action
     def home(self, channel: int):
         """Moves a channel to its home position (0, or slot 1) and returns when it is there."""
         state, stage = self._channel(channel)
-        self._move(state, stage.home)
+        self._move(channel, stage.home)
         state["target_position"] = state["actual_position"]
 
     @action
@@ -403,24 +561,46 @@ class ThorlabsElliptec(Device):
         state, stage = self._channel(channel)
         if not 1 <= percent <= 100:
             raise ValueError(f"The speed is a percentage from 1 to 100, not {percent}")
-        with self.lock:
+        with self._locks[channel]:
             stage.set_speed(int(percent))
         state["speed"] = int(percent)
 
     @action
+    def stop(self, channel: int | None = None):
+        """Stops the move of a channel (or of all) and returns when it has ended; the interrupted move fails with InterruptedError,
+        and the channel's target is where it stopped. A stage that cannot stop (it answers "command not supported") finishes its
+        move, and this call says so."""
+        channels = list(range(len(self._stages))) if channel is None else [channel]
+        for i in channels:
+            self._channel(i)
+        for i in channels:
+            self._stops[i].set()  # also a move that is between two attempts, or about to start
+            self._stages[i].stop()
+        for i in channels:
+            if self._locks[i].acquire(timeout=self.move_timeout_s):  # the move has ended and the state says where it is
+                self._locks[i].release()
+        cannot = [f"channel {i} (ELL{self._stages[i].model})" for i in channels if self._stages[i].cannot_stop]
+        if cannot:
+            raise ValueError(f"{', '.join(cannot)} cannot stop a move (\"command not supported\"): it went on to its target")
+
+    @action
     def update_positions(self):
-        """Read the actual positions of all channels (one bus access per channel: do not call this often)."""
-        with self.lock:
-            for i, (state, stage) in enumerate(zip(self.state["channels"], self._stages)):
-                try:
-                    state["actual_position"] = stage.read()
-                    state["status"] = "ok"
-                except ConnectionLost:
-                    raise  # the port is gone: offline, and connect again
-                except Exception as e:  # all attempts failed
-                    if state["status"] == "ok":  # say it once, not at every poll
-                        self.log.warning("Channel %d: could not read the position (%d attempts): %s", i, self.attempts, e)
-                    state["status"] = f"error: {e}"
+        """Read the actual positions of all channels (one bus access per channel: do not call this often). A channel that is moving
+        is left out: its move reports where it got to."""
+        for i, (state, stage) in enumerate(zip(self.state["channels"], self._stages)):
+            if not self._locks[i].acquire(blocking=False):
+                continue
+            try:
+                state["actual_position"] = stage.read()
+                state["status"] = "ok"
+            except ConnectionLost:
+                raise  # the port is gone: offline, and connect again
+            except Exception as e:  # all attempts failed
+                if state["status"] == "ok":  # say it once, not at every poll
+                    self.log.warning("Channel %d: could not read the position (%d attempts): %s", i, self.attempts, e)
+                state["status"] = f"error: {e}"
+            finally:
+                self._locks[i].release()
 
     def run(self):
         while self.running:

@@ -896,14 +896,59 @@ def test_elliptec_speaks_the_ellx_protocol_and_reports_the_stages_errors():
     device.close()
 
 
+def test_elliptec_channels_move_at_the_same_time_and_stop():
+    import threading
+    module, device = elliptec([{"address": "0"}, {"address": "1"}])
+    device._transport.move_s = 1.0
+    results = {}
+
+    def run(name, call):
+        try:
+            results[name] = call()
+        except Exception as e:
+            results[name] = e
+
+    start = time.monotonic()
+    moves = [threading.Thread(target=run, args=(i, lambda i=i: device.set_position(i, 90.0))) for i in (0, 1)]
+    for t in moves:
+        t.start()
+    time.sleep(0.2)
+    assert [c["is_moving"] for c in device.state["channels"]] == [True, True]
+    device.update_positions()  # leaves the moving channels alone instead of waiting for them
+    for t in moves:
+        t.join()
+    assert time.monotonic() - start < 1.7, "the second move waited for the first"
+    assert results == {0: None, 1: None} and [c["actual_position"] for c in device.state["channels"]] == [pytest.approx(90.0, abs=0.01)] * 2
+
+    mover = threading.Thread(target=run, args=("move", lambda: device.set_position(0, 0.0)))
+    mover.start()
+    time.sleep(0.4)
+    device.stop(0)  # returns when the move has ended and the state says where
+    channel = device.state["channels"][0]
+    assert not channel["is_moving"] and 20 < channel["actual_position"] < 80 and channel["target_position"] == channel["actual_position"]
+    mover.join()
+    assert isinstance(results["move"], InterruptedError)
+    device.stop()  # nothing moves: nothing happens
+    device.set_position(0, 10.0)  # a stop before does not stop the next move
+    assert device.state["channels"][0]["actual_position"] == pytest.approx(10.0, abs=0.01)
+
+    device._transport.cannot_stop.add("1")
+    mover = threading.Thread(target=run, args=("move", lambda: device.set_position(1, 0.0)))
+    mover.start()
+    time.sleep(0.3)
+    with pytest.raises(ValueError, match="channel 1 \\(ELL14\\) cannot stop a move"):
+        device.stop(1)
+    mover.join()
+    assert results["move"] is None and device.state["channels"][1]["actual_position"] == 0.0
+
+
 def test_elliptec_drops_a_late_reply_and_refuses_a_type_that_does_not_fit_the_stage():
     module, device = elliptec([{"type": "rotation", "address": "0"}], move_timeout_s=0.01, attempts=1)
-    with pytest.raises(TimeoutError, match="No answer from the stage at address 0 to 'ma'"):
+    with pytest.raises(TimeoutError, match="The stage at address 0 did not report the end of 'ma'"):
         device.set_position(0, 45.0)  # the stage needs longer than that: its reply comes late
     time.sleep(0.1)
-    device.update_positions()  # not answered by the late reply of the move, which is thrown away first
+    device.update_positions()  # not answered by the late reply of the move, which is read away first
     assert device.state["channels"][0]["actual_position"] == pytest.approx(45.0, abs=0.01) and device.state["channels"][0]["status"] == "ok"
-    assert device._transport.discarded > 0
 
     bus = module._Bus(module._FakeBus({"5": "rotation"}, timeout=0.5, termination="", read_termination="\r\n").open(), lambda what, access, attempts=None: access())
     with pytest.raises(ValueError, match="ELL14 \\(rotation\\), not linear"):
