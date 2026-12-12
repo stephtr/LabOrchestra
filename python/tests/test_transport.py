@@ -108,3 +108,82 @@ def test_open_transport_picks_by_options():
     assert isinstance(open_transport(resource="TCPIP::x::INSTR"), Visa)
     with pytest.raises(ValueError, match="host"):
         open_transport()
+
+
+def test_a_late_reply_is_dropped_instead_of_answering_the_next_command():
+    """A reply that comes after the timeout must not be taken for the answer to the command after it (every reply would be one behind)."""
+    s = FakeScpiServer(lambda c: (time.sleep(0.4), "late")[1] if c == "SLOW?" else {"VOLT?": "1.5", "CURR?": "0.2"}.get(c))
+    try:
+        with Tcp(s.host, s.port, timeout=0.2) as t:
+            with pytest.raises(TransportTimeout):
+                t.query("SLOW?")
+            assert t.query("VOLT?") == "1.5" and t.query("CURR?") == "0.2"
+            assert t.discarded == len("late\n")
+    finally:
+        s.stop()
+
+
+def test_binary_blocks_and_the_line_after_them():
+    numpy = pytest.importorskip("numpy")
+    trace = numpy.array([10, 13, 2570, 65535], dtype="<u2")  # bytes 0x0a and 0x0d inside the data: not line endings here
+    s = FakeScpiServer(lambda c: {"CURV?": b"#18" + trace.tobytes(), "VOLT?": "1.5", "BAD?": "1,2,3"}.get(c), termination="\r\n")
+    try:
+        with Tcp(s.host, s.port, timeout=1, termination="\r\n") as t:
+            scpi = Scpi(t)
+            assert scpi.query_block("CURV?") == trace.tobytes()
+            assert scpi.query("VOLT?") == "1.5"  # the line ending after the block was taken away
+            assert scpi.query_block("CURV?", dtype="<u2").tolist() == trace.tolist()
+            with pytest.raises(ValueError, match="block of data"):
+                scpi.query_block("BAD?")
+    finally:
+        s.stop()
+
+
+def test_several_line_endings_empty_lines_and_echoes():
+    s = FakeScpiServer(lambda c: {"TWO?": "ONE\rTWO", "GAPS?": "\n\nTHREE", "VOLT?": "1.5"}.get(c))
+    try:
+        with Tcp(s.host, s.port, timeout=1, read_termination=("\r\n", "\r", "\n"), skip_empty=True) as t:
+            assert t.query("TWO?") == "ONE" and t.read() == "TWO"
+            assert t.query("GAPS?") == "THREE"
+    finally:
+        s.stop()
+    s = FakeScpiServer(lambda c: {"VOLT?": "1.5"}.get(c), echo=True)
+    try:
+        with Tcp(s.host, s.port, timeout=1, echo=True) as t:
+            assert t.query("VOLT?") == "1.5" and t.query("VOLT?") == "1.5"  # the echo of each command is dropped
+    finally:
+        s.stop()
+
+
+def test_a_pause_between_accesses(server):
+    with Tcp(server.host, server.port, timeout=1, min_interval=0.15) as t:
+        start = time.monotonic()
+        for _ in range(3):
+            t.query("VOLT?")
+        assert time.monotonic() - start >= 0.3  # two pauses between three queries
+
+
+def test_typed_replies_and_a_write_that_waits(server):
+    replies = {"OUTP?": "ON", "FLAG?": "0", "LIST?": "1.5, 2,3e-3", "ODD?": "maybe"}
+    s = FakeScpiServer(lambda c: replies.get(c.upper()))
+    try:
+        with Tcp(s.host, s.port, timeout=1) as t:
+            scpi = Scpi(t)
+            assert scpi.query_bool("OUTP?") is True and scpi.query_bool("FLAG?") is False
+            assert scpi.query_list("LIST?") == [1.5, 2.0, 0.003]
+            with pytest.raises(ValueError, match="neither on nor off"):
+                scpi.query_bool("ODD?")
+            scpi.write("FREQ 1e9", wait=True)  # returns once *OPC? said 1
+            assert s.commands[-1] == "FREQ 1e9;*OPC?"
+    finally:
+        s.stop()
+
+
+def test_serial_line_settings():
+    pytest.importorskip("serial")
+    with Serial("loop://", timeout=0.5, bytesize=7, parity="O", stopbits=2, dtr_rts=False) as t:
+        port = t._serial
+        assert (port.bytesize, port.parity, port.stopbits, port.dtr, port.rts) == (7, "O", 2, False, False)
+        assert t.query("HELLO") == "HELLO"
+    assert open_transport(port="loop://", parity="E").line["parity"] == "E"
+    assert isinstance(open_transport(host="a", parity="E"), Tcp)  # line settings are for serial ports only

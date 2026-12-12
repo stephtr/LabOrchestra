@@ -11,21 +11,23 @@ class FakeScpiServer:
     """A fake SCPI instrument on a loopback TCP port, so that ``simulate = True`` takes the same path as hardware: real sockets, real
     termination, real timeouts.
 
-    It answers ``*IDN?``, ``*OPC?``, ``*CLS`` and ``SYST:ERR?`` itself. For the rest give it ``handler(command: str) -> str | None``
-    (the command without its termination; return the reply, or ``None`` for a command that has none). Instrument errors:
+    It answers ``*IDN?``, ``*OPC?``, ``*CLS`` and ``SYST:ERR?`` itself (``*OPC?`` also at the end of a command, ``FREQ 1e9;*OPC?``). For the
+    rest give it ``handler(command: str) -> str | bytes | None`` (the command without its termination; return the reply, ``bytes`` for
+    binary data such as a block ``#41000...``, or ``None`` for a command that has none; a handler that sleeps answers late). Instrument errors:
     ``push_error(-113, "Undefined header")`` shows up in ``SYST:ERR?``.
 
     It listens on ``self.host``, ``self.port`` (a free port unless one is given): connect the driver's transport there, for example
     ``Scpi(Tcp(fake.host, fake.port, termination="\\r\\n"))``. Commands may end with LF, CR LF or CR; replies end with ``termination`` (LF
     unless given), so give it the termination of the real instrument and the driver uses the same setting for both. ``greeting`` is sent to
-    every new connection before anything else (some instruments start with a telnet negotiation, which a driver has to cope with).
+    every new connection before anything else (some instruments start with a telnet negotiation, which a driver has to cope with). With
+    ``echo`` every command is sent back before its reply, as some serial instruments do.
 
     ``drop()`` closes the current connection (a lost link), ``refuse_for(seconds)`` makes it refuse new ones, ``silent_for(seconds)`` makes it
     stop answering (a timeout), ``stop()`` ends it."""
 
     def __init__(self, handler: Callable[[str], str | None] | None = None, idn: str = "LabOrchestra,Simulated,0,1.0", port: int = 0, host: str = "127.0.0.1",
-                 termination: str = "\n", greeting: bytes = b""):
-        self.greeting = greeting
+                 termination: str = "\n", greeting: bytes = b"", echo: bool = False):
+        self.greeting, self.echo = greeting, echo
         self.handler = handler or (lambda command: None)
         self.idn = idn
         self.termination = termination
@@ -94,15 +96,21 @@ class FakeScpiServer:
                     if not command:
                         continue
                     self.commands.append(command)
-                    reply = self._answer(command)
+                    if self.echo:
+                        c.sendall((command + self.termination).encode("ascii"))
+                    wait = command.upper().endswith(";*OPC?")
+                    reply = self._answer(command[:-6] if wait else command)
+                    if wait:
+                        reply = "1" if reply is None else f"{reply};1"
                     if reply is not None and time.monotonic() >= self._silent_until:
-                        c.sendall((reply + self.termination).encode("ascii"))
+                        data = reply if isinstance(reply, bytes) else reply.encode("ascii")
+                        c.sendall(data + self.termination.encode("ascii"))
         except OSError:
             pass
         finally:
             c.close()
 
-    def _answer(self, command: str) -> str | None:
+    def _answer(self, command: str) -> str | bytes | None:
         upper = command.upper()
         if upper == "*IDN?":
             return self.idn

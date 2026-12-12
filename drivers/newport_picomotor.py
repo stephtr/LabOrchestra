@@ -47,7 +47,6 @@ class _Usb(Transport):
         super().__init__(termination="\n\r", read_termination="\n", **kw)
         self.index = index
         self._dev = None
-        self._buf = b""
         self._timeouts: tuple = (TimeoutError,)
 
     def _find(self):
@@ -90,21 +89,14 @@ class _Usb(Transport):
     def _send(self, data: bytes) -> None:
         self._dev.write(OUT, data, int(self.timeout * 1000))
 
-    def _recv_line(self, timeout: float) -> bytes:
-        term = self.read_termination.encode(self.encoding)
-        end = time.monotonic() + timeout
-        while term not in self._buf:
-            left = end - time.monotonic()
-            if left <= 0:
-                raise TransportTimeout("No reply within the timeout")
-            try:
-                self._buf += bytes(self._dev.read(IN, PACKET, max(1, int(left * 1000))))
-            except Exception as e:
-                if isinstance(e, self._timeouts):
-                    raise TransportTimeout("No reply within the timeout") from None
-                raise
-        line, self._buf = self._buf.split(term, 1)
-        return line
+    def _recv_some(self, timeout: float) -> bytes:
+        """One packet (the transport puts the reply together up to its line end); nothing within the time is ``b""``."""
+        try:
+            return bytes(self._dev.read(IN, PACKET, max(1, int(timeout * 1000))))
+        except Exception as e:
+            if isinstance(e, self._timeouts):
+                return b""
+            raise
 
 
 class _FakeController:
