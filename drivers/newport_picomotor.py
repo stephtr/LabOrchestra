@@ -1,10 +1,10 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyusb>=1.2", "libusb-package"]  # for USB only: raw USB through libusb (Ethernet needs neither)
 # ///
 # title: Newport / New Focus Picomotor controller 8742
 # category: motion
-"""Picomotor actuators on a New Focus 8742 controller (four axes), over Ethernet.
+"""Picomotor actuators on a New Focus 8742 controller (four axes), over USB or Ethernet.
 
 A Picomotor has no sensor: its position is the controller's count of steps (`TP?`), counted from where the controller was switched on, reset,
 or told that this is zero (`set_zero`). A step is usually below 30 nm and not exactly the same each time, so the count is not a measurement
@@ -16,8 +16,12 @@ or told that this is zero (`set_zero`). A step is usually below 30 nm and not ex
 * The controller is read every `poll_s`. If it cannot be reached, the device goes offline and reconnects by itself.
 * `simulate = True` runs a fake controller on a real socket inside the driver: the same code path as to the hardware.
 
-Ethernet only (the controller's socket interface, `tcp_port` 23, commands end with CR). USB goes through Newport's own driver and is not
-supported here; neither are several controllers chained over RS-485. Written from the 8742 user manual; untested on hardware."""
+**Connection:** with `host` set, Ethernet (the controller's socket interface, `tcp_port` 23, commands end with CR). Without it, USB: the
+controller is not a COM port but a raw USB device (vendor 0x104D, product 0x4000, 64-byte bulk endpoints), opened through libusb
+(`pyusb`, `libusb-package`). On Windows that needs the USB driver that Newport's free Picomotor application installs (install it once);
+on Linux a udev rule that lets the user open the device. Several controllers on USB are told apart by `usb_index` (0, 1, ... in the order
+the system lists them). Several controllers chained over RS-485 are not supported. Written from the 8742 user manual and the USB handling
+of pylablib and newfocus8742; untested on hardware."""
 
 import re
 import threading
@@ -26,11 +30,81 @@ import time
 from laborchestra import Device, action
 from laborchestra.profiles import Positioner
 from laborchestra.testing import FakeScpiServer
-from laborchestra.transport import Tcp
+from laborchestra.transport import ConnectionLost, Tcp, Transport, TransportTimeout
 
 AXES = 4
 MOTOR_TYPES = {0: None, 1: "unknown", 2: "tiny", 3: "standard"}  # QM?
 MAX_VELOCITY = {"tiny": 1750, "standard": 2000, "unknown": 2000}
+VENDOR, PRODUCT, OUT, IN, PACKET = 0x104D, 0x4000, 0x02, 0x81, 64  # the 8742 on USB
+
+
+class _Usb(Transport):
+    """The 8742 over USB: commands go to the bulk endpoint OUT, replies come in packets of at most 64 bytes from IN and are put together up
+    to their line end (a reply may be split across packets). Over USB a command ends with LF (manual 5.3.1); like pylablib, which was tried
+    on a controller, a CR follows it."""
+
+    def __init__(self, index: int = 0, **kw):
+        super().__init__(termination="\n\r", read_termination="\n", **kw)
+        self.index = index
+        self._dev = None
+        self._buf = b""
+        self._timeouts: tuple = (TimeoutError,)
+
+    def _find(self):
+        """All 8742s on USB, through the libusb that libusb-package brings (so nothing has to be installed beside the Python packages)."""
+        try:
+            import libusb_package
+            import usb.core
+        except ImportError as e:
+            raise RuntimeError(f"USB needs the packages pyusb and libusb-package in the device's environment ({e})") from e
+        self._timeouts = (TimeoutError, usb.core.USBTimeoutError)
+        try:
+            return list(libusb_package.find(find_all=True, idVendor=VENDOR, idProduct=PRODUCT))
+        except usb.core.NoBackendError as e:
+            raise RuntimeError(f"libusb could not be loaded ({e})") from e
+
+    def _open(self) -> None:
+        found = self._find()
+        if self.index >= len(found):
+            raise ConnectionLost(f"No 8742 controller with usb_index {self.index} on USB ({len(found)} found). Is it connected and switched on, and on Windows is "
+                                 "the USB driver of Newport's Picomotor application installed? For Ethernet set 'host'.")
+        self._dev, self._buf = found[self.index], b""
+        try:  # stale bytes of an earlier session would end up in front of the first reply
+            for _ in range(100):
+                self._dev.read(IN, PACKET, 20)
+        except Exception as e:
+            if not isinstance(e, self._timeouts):
+                self._close()
+                raise ConnectionLost(f"Cannot open the 8742 on USB: {e} (on Linux: does a udev rule let this user open it?)") from e
+
+    def _close(self) -> None:
+        dev, self._dev = self._dev, None
+        if dev is not None:
+            try:
+                import usb.util
+
+                usb.util.dispose_resources(dev)
+            except Exception:
+                pass
+
+    def _send(self, data: bytes) -> None:
+        self._dev.write(OUT, data, int(self.timeout * 1000))
+
+    def _recv_line(self, timeout: float) -> bytes:
+        term = self.read_termination.encode(self.encoding)
+        end = time.monotonic() + timeout
+        while term not in self._buf:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise TransportTimeout("No reply within the timeout")
+            try:
+                self._buf += bytes(self._dev.read(IN, PACKET, max(1, int(left * 1000))))
+            except Exception as e:
+                if isinstance(e, self._timeouts):
+                    raise TransportTimeout("No reply within the timeout") from None
+                raise
+        line, self._buf = self._buf.split(term, 1)
+        return line
 
 
 class _FakeController:
@@ -120,8 +194,9 @@ class NewportPicomotor(Device):
 
     profiles = [Positioner]
 
-    host: str = ""  # address of the controller (not needed when simulating)
+    host: str = ""  # address of the controller on the network; empty: USB
     tcp_port: int = 23
+    usb_index: int = 0  # with USB: which controller (0, 1, ... with several)
     axes = ["linear", "linear", "linear", "linear"]  # what each axis (1 to 4) moves: "linear" (an actuator) or "rotation" (the tilt of a mount)
     simulate = False  # no hardware: a fake controller with motors on the axes listed in `axes`
     poll_s = 0.5  # how often positions are read
@@ -139,9 +214,10 @@ class NewportPicomotor(Device):
             if getattr(self, "_fake", None) is None:
                 self._fake = _FakeController(len(self.axes))
             host, port = self._fake.server.host, self._fake.server.port
-        elif not host:
-            raise ValueError("Set the option 'host' (address of the 8742), or 'simulate' to run without hardware")
-        self._link = Tcp(host, port, timeout=self.timeout_s, termination="\r", read_termination="\r\n")
+        if host:
+            self._link = Tcp(host, port, timeout=self.timeout_s, termination="\r", read_termination="\r\n")
+        else:
+            self._link = _Usb(self.usb_index, timeout=self.timeout_s)
         self._link.open()
         self._stopped = [threading.Event() for _ in self.axes]
         with self.lock:

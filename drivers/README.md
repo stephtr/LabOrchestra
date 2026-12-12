@@ -11,7 +11,7 @@ device gets an environment with exactly that.
 | `rs_sma100b.py` | Rohde & Schwarz SMA100B RF generator (frequency, power, output) over HiSLIP |
 | `scpi_frequency_generator.py` | Any RF generator with SCPI over a TCP socket (`FREQ`, `POW`, `OUTP`); offline and reconnecting when the link drops; simulates over a real socket |
 | `smaract.py` | SmarAct MCS2 positioners (modes closed loop, voltage, step per channel; `move_by`, `home`, `calibrate`); `stop` ends a move in progress |
-| `newport_picomotor.py` | Newport / New Focus Picomotor controller 8742 over Ethernet (four axes, counted steps; `set_position`, `move_by`, `stop`, `set_zero`, `check_motors`); simulates over a real socket |
+| `newport_picomotor.py` | Newport / New Focus Picomotor controller 8742 over USB (raw USB through libusb) or Ethernet (four axes, counted steps; `set_position`, `move_by`, `stop`, `set_zero`, `check_motors`); simulates over a real socket |
 | `pfeiffer_pressure.py` | Pfeiffer vacuum gauge controller (TPG 36x), continuous mode; invalid readings are `None` with a status |
 
 Lab-specific control loops (a polarization lock, a position lock) are not drivers and do not belong here: they live in the

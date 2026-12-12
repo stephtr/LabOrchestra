@@ -383,6 +383,48 @@ def test_picomotor_counts_steps_moves_by_and_to_a_count_and_stops(lab):
     assert channel()["actual_position"] == 0
 
 
+def test_picomotor_usb_puts_a_reply_together_from_its_packets():
+    """No 8742 on USB here: a fake device with the two bulk endpoints checks what the driver does with the packets it gets."""
+    from laborchestra._load import load_file
+    from laborchestra.transport import ConnectionLost, TransportTimeout
+
+    driver = load_file(ROOT / "drivers" / "newport_picomotor.py", "lab_test_picomotor")
+
+    class FakeDevice:
+        def __init__(self):
+            self.packets, self.written = [b"stale reply\r\n"], []  # left from an earlier session
+
+        def write(self, endpoint, data, timeout):
+            assert endpoint == driver.OUT
+            self.written.append(bytes(data))
+            if data.startswith(b"*IDN?"):
+                self.packets += [b"New_Focus 8742 v2.2 08/01/13 SN1234", b"5\r\n"]  # one reply, split across two packets
+
+        def read(self, endpoint, size, timeout):
+            assert endpoint == driver.IN and size == 64
+            if not self.packets:
+                raise TimeoutError
+            if self.packets[0] == "unplugged":
+                raise OSError("No such device")
+            return self.packets.pop(0)
+
+    device = FakeDevice()
+    usb = driver._Usb(0, timeout=0.2)
+    usb._find = lambda: [device]
+    usb.open()
+    assert usb.query("*IDN?") == "New_Focus 8742 v2.2 08/01/13 SN12345"  # without the stale bytes
+    assert device.written == [b"*IDN?\n\r"]
+    with pytest.raises(TransportTimeout):
+        usb.query("1TP?")
+    device.packets.append("unplugged")
+    with pytest.raises(ConnectionLost):
+        usb.query("1TP?")
+    second = driver._Usb(1, timeout=0.2)
+    second._find = lambda: [device]
+    with pytest.raises(ConnectionLost, match="usb_index 1"):
+        second.open()
+
+
 # --- Rohde & Schwarz SMA100B ----------------------------------------------------------------------------------------------
 def test_the_generator_takes_frequency_power_and_output_and_says_what_the_instrument_says(lab):
     assert lab.rf.state["simulated"] is True
