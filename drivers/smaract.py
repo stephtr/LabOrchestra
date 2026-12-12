@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["smaract.ctl"]
+# dependencies = []
 # ///
 # title: SmarAct MCS2 positioners
 # category: motion
@@ -13,13 +13,18 @@ stick-slip positioners only). Velocities are in the unit of the position per sec
 `set_position` and `move_by` work in every mode. `home` finds the reference mark (`is_referenced`), `calibrate` is the one-time setup of
 a new positioner.
 
-`smaract.ctl` is not on PyPI: it comes with SmarAct's MCS2 software. Put its wheel (or source archive) into the workspace's `vendor/` folder
-(see "Vendor libraries" in the guide on Python environments); without it the device works only with `simulate`.
+On hardware it calls SmarAct's library SmarActCTL (`SmarActCTL.dll` on Windows, `libsmaractctl.so` on Linux) directly, as its C header
+declares it; the library comes with SmarAct's MCS2 software, which has to be installed (SmarAct's Python package `smaract.ctl` is only a
+wrapper of it and is not needed). It is found on the system's search path, or set `library` to its path.
 
 A move lasts a while, so `set_position`, `move_by`, `home` and `calibrate` return when the stage has arrived. `stop` ends a move in
 progress (from any other thread, that is what actions running in parallel are for); the interrupted call then fails with "stopped".
 Written from the MCS2 programmer's guide; untested on hardware."""
 
+import ctypes
+import ctypes.util
+import os
+import sys
 import threading
 import time
 
@@ -28,9 +33,71 @@ from laborchestra.profiles import Positioner
 
 MODES = ["closed_loop", "voltage", "step"]
 
-# the MCS2's codes (programmer's guide): channel type, and bits of the channel state
+# the MCS2's codes (SmarActControlConstants.h): channel type, bits of the channel state, property keys, move modes, movement types
 STICK_SLIP, MAGNETIC, SCANNER = 1, 2, 3
 ACTIVELY_MOVING, CALIBRATING, REFERENCING, SENSOR_PRESENT, IS_REFERENCED = 0x1, 0x4, 0x8, 0x20, 0x80
+PROPERTY = {
+    "NUMBER_OF_CHANNELS": 0x020F0017, "CHANNEL_TYPE": 0x02020066, "POS_MOVEMENT_TYPE": 0x0309003F, "MOVE_MODE": 0x03050087,
+    "CHANNEL_STATE": 0x0305000F, "POSITION": 0x0305001D, "TARGET_POSITION": 0x0305001E, "SCAN_POSITION": 0x0305001F,
+    "MOVE_VELOCITY": 0x03050029, "SCAN_VELOCITY": 0x0305002A, "STEP_FREQUENCY": 0x0305002E,
+}
+CL_ABSOLUTE, SCAN_ABSOLUTE, STEP = 0, 2, 4
+LINEAR, ROTATORY, GONIOMETER = 0, 1, 2
+
+
+class _Ctl:
+    """The few functions of SmarActCTL this driver needs, called with ctypes as SmarActControl.h declares them (cdecl; a channel index is an
+    int8_t, positions are int64_t). An error code becomes an exception with the library's own text; the codes from 0xF000 on are those of
+    the link to the controller (not found, communication failed, ...), which make the device offline until it can connect again."""
+
+    def __init__(self, library: str = ""):
+        path = library or ctypes.util.find_library("SmarActCTL") or ctypes.util.find_library("smaractctl")
+        if not path:
+            raise RuntimeError("SmarAct's library SmarActCTL was not found: install SmarAct's MCS2 software, or set the option 'library' to the path of "
+                               + ("SmarActCTL.dll" if sys.platform == "win32" else "libsmaractctl.so"))
+        if sys.platform == "win32" and os.path.dirname(path):
+            os.add_dll_directory(os.path.dirname(path))  # the libraries it needs beside it
+        try:
+            self.lib = lib = ctypes.CDLL(path)
+        except OSError as e:
+            raise RuntimeError(f"SmarAct's library {path} could not be loaded ({e}): check the option 'library', or install SmarAct's MCS2 software") from e
+        u32, i8, i32, i64, size = ctypes.c_uint32, ctypes.c_int8, ctypes.c_int32, ctypes.c_int64, ctypes.c_size_t
+        for name, args in {
+            "Open": [ctypes.POINTER(u32), ctypes.c_char_p, ctypes.c_char_p], "Close": [u32],
+            "GetProperty_i32": [u32, i8, u32, ctypes.POINTER(i32), ctypes.POINTER(size)], "SetProperty_i32": [u32, i8, u32, i32],
+            "GetProperty_i64": [u32, i8, u32, ctypes.POINTER(i64), ctypes.POINTER(size)], "SetProperty_i64": [u32, i8, u32, i64],
+            "Move": [u32, i8, i64, u32], "Stop": [u32, i8, u32], "Reference": [u32, i8, u32], "Calibrate": [u32, i8, u32],
+        }.items():
+            function = getattr(lib, f"SA_CTL_{name}")
+            function.argtypes, function.restype = args, u32
+        lib.SA_CTL_GetResultInfo.argtypes, lib.SA_CTL_GetResultInfo.restype = [u32], ctypes.c_char_p
+
+    def _check(self, result, what):
+        if result:
+            text = (self.lib.SA_CTL_GetResultInfo(result) or b"").decode("ascii", "replace")
+            message = f"{what}: {text or 'error'} (0x{result:04X})"
+            raise ConnectionError(message) if result >= 0xF000 else RuntimeError(message)
+
+    def open(self, locator):
+        handle = ctypes.c_uint32()
+        self._check(self.lib.SA_CTL_Open(ctypes.byref(handle), locator.encode(), b""), f"Opening {locator}")
+        return handle.value
+
+    def close(self, handle):
+        self.lib.SA_CTL_Close(handle)
+
+    def get(self, handle, channel, key, wide):
+        value = (ctypes.c_int64 if wide else ctypes.c_int32)()
+        self._check(getattr(self.lib, "SA_CTL_GetProperty_i64" if wide else "SA_CTL_GetProperty_i32")(handle, channel, PROPERTY[key], ctypes.byref(value), None),
+                    f"Reading {key} of channel {channel}")
+        return value.value
+
+    def set(self, handle, channel, key, value, wide):
+        self._check(getattr(self.lib, "SA_CTL_SetProperty_i64" if wide else "SA_CTL_SetProperty_i32")(handle, channel, PROPERTY[key], int(value)),
+                    f"Setting {key} of channel {channel}")
+
+    def call(self, name, handle, channel, *value):
+        self._check(getattr(self.lib, f"SA_CTL_{name}")(handle, channel, *value, 0), f"{name} on channel {channel}")
 
 
 def unit_of(kind: str, mode: str) -> str:
@@ -117,30 +184,25 @@ class _Simulated:
 
 
 class _Hardware:
-    """The CTL library, in the units of the module docstring."""
+    """The controller through SmarActCTL, in the units of the module docstring."""
 
-    def __init__(self, locator):
-        from smaract import ctl
-
-        self.ctl, self.handle = ctl, ctl.Open(locator)
-        self.count = ctl.GetProperty_i32(self.handle, 0, ctl.Property.NUMBER_OF_CHANNELS)
+    def __init__(self, locator, library=""):
+        self.ctl = _Ctl(library)
+        self.handle = self.ctl.open(locator)
+        self.count = self._get(0, "NUMBER_OF_CHANNELS", False)
         self._kind, self._driver, self._mode = {}, {}, {}
 
-    def _get(self, i, prop, wide=True):
-        return (self.ctl.GetProperty_i64 if wide else self.ctl.GetProperty_i32)(self.handle, i, getattr(self.ctl.Property, prop))
+    def _get(self, i, key, wide=True):
+        return self.ctl.get(self.handle, i, key, wide)
 
-    def _set(self, i, prop, value, wide=True):
-        (self.ctl.SetProperty_i64 if wide else self.ctl.SetProperty_i32)(self.handle, i, getattr(self.ctl.Property, prop), int(value))
+    def _set(self, i, key, value, wide=True):
+        self.ctl.set(self.handle, i, key, value, wide)
 
     def info(self, i):
-        ctl = self.ctl
-        movement = self._get(i, "POS_MOVEMENT_TYPE", False)
-        kinds = {ctl.MovementType.LINEAR: "linear", ctl.MovementType.ROTATORY: "rotation", ctl.MovementType.GONIOMETER: "rotation"}
-        self._kind[i] = kind = kinds.get(movement, "unknown")
+        self._kind[i] = kind = {LINEAR: "linear", ROTATORY: "rotation", GONIOMETER: "rotation"}.get(self._get(i, "POS_MOVEMENT_TYPE", False), "unknown")
         self._driver[i] = self._get(i, "CHANNEL_TYPE", False)
         modes = modes_of(self._driver[i], bool(self.state(i) & SENSOR_PRESENT)) if kind != "unknown" else []
-        move_mode = self._get(i, "MOVE_MODE", False)
-        mode = {ctl.MoveMode.CL_ABSOLUTE: "closed_loop", ctl.MoveMode.SCAN_ABSOLUTE: "voltage", ctl.MoveMode.STEP: "step"}.get(move_mode)
+        mode = {CL_ABSOLUTE: "closed_loop", SCAN_ABSOLUTE: "voltage", STEP: "step"}.get(self._get(i, "MOVE_MODE", False))
         if modes and mode not in modes:  # another program left it in a mode we do not use (relative, waveform): take the first we know
             mode = modes[0]
             self.set_mode(i, mode)
@@ -175,16 +237,15 @@ class _Hardware:
         return self._get(i, "MOVE_VELOCITY" if self._mode[i] == "closed_loop" else "SCAN_VELOCITY") / counts
 
     def set_mode(self, i, mode):
-        ctl = self.ctl
-        self._set(i, "MOVE_MODE", {"closed_loop": ctl.MoveMode.CL_ABSOLUTE, "voltage": ctl.MoveMode.SCAN_ABSOLUTE, "step": ctl.MoveMode.STEP}[mode], False)
+        self._set(i, "MOVE_MODE", {"closed_loop": CL_ABSOLUTE, "voltage": SCAN_ABSOLUTE, "step": STEP}[mode], False)
         self._mode[i] = mode
 
     def move(self, i, position):
         counts, offset = self._scale(i)
-        self.ctl.Move(self.handle, i, round((position - offset) * counts))
+        self.ctl.call("Move", self.handle, i, round((position - offset) * counts))
 
     def step(self, i, steps):
-        self.ctl.Move(self.handle, i, int(steps))
+        self.ctl.call("Move", self.handle, i, int(steps))
 
     def set_velocity(self, i, velocity):
         if self._mode[i] == "step":
@@ -197,22 +258,23 @@ class _Hardware:
         return self._get(i, "CHANNEL_STATE", False)
 
     def reference(self, i):
-        self.ctl.Reference(self.handle, i)
+        self.ctl.call("Reference", self.handle, i)
 
     def calibrate(self, i):
-        self.ctl.Calibrate(self.handle, i)
+        self.ctl.call("Calibrate", self.handle, i)
 
     def stop(self, i):
-        self.ctl.Stop(self.handle, i)
+        self.ctl.call("Stop", self.handle, i)
 
     def close(self):
-        self.ctl.Close(self.handle)
+        self.ctl.close(self.handle)
 
 
 class Smaract(Device):
     profiles = [Positioner]
 
     locator: str = ""  # e.g. "usb:ix:0" or "network:sn:MCS2-00001234"; not needed when simulating
+    library: str = ""  # path of SmarActCTL.dll (libsmaractctl.so); empty: found on the system's search path
     simulate = False  # no hardware: stages that move at their velocity
     channel_count = 2  # with `simulate`: how many channels
     poll_s = 0.1  # how often the positions are read
@@ -238,7 +300,7 @@ class Smaract(Device):
     def _open(self):
         if not self.locator:
             raise ValueError("Set the option 'locator' (e.g. usb:ix:0), or 'simulate' to run without hardware")
-        return _Hardware(self.locator)
+        return _Hardware(self.locator, self.library)
 
     def _read_mode(self, i, channel):
         """Unit, target, position and velocity of the channel's current mode."""
@@ -392,6 +454,8 @@ class Smaract(Device):
                         self._read_state(i, state)
                     state["status"] = "ok"
                 failing = False
+            except ConnectionError:
+                raise  # the link to the controller is gone: the device goes offline and connects again by itself
             except Exception as e:
                 if not failing:  # once, not ten times a second
                     self.log.warning("Could not read the positions: %s", e)

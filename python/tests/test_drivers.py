@@ -354,6 +354,75 @@ def test_smaract_checks_its_arguments(lab):
             call()
 
 
+FAKE_SMARACTCTL = r"""
+/* A stand-in for SmarAct's SmarActCTL with the signatures of SmarActControl.h: two channels, 0 linear and 1 rotary, stick-slip with a
+   sensor; a move arrives at once. Values are kept per channel and property key. */
+#include <stdint.h>
+#include <stddef.h>
+static int64_t values[2][64]; static uint32_t keys[64]; static int nkeys = 0;
+static int slot(uint32_t key) { for (int i = 0; i < nkeys; i++) if (keys[i] == key) return i; keys[nkeys] = key; return nkeys++; }
+static int bad(int8_t idx) { return idx < 0 || idx > 1; }
+const char *SA_CTL_GetResultInfo(uint32_t r) { return r == 0xF01A ? "device not found" : r == 0x0022 ? "invalid channel index" : "error"; }
+uint32_t SA_CTL_Open(uint32_t *h, const char *locator, const char *config) {
+    if (locator[0] != 'u') return 0xF01A;
+    *h = 7; values[0][slot(0x020F0017)] = 2; values[1][slot(0x0309003F)] = 1; values[0][slot(0x0309003F)] = 0;
+    for (int c = 0; c < 2; c++) { values[c][slot(0x02020066)] = 1; values[c][slot(0x0305000F)] = 0x20; values[c][slot(0x03050029)] = 1000000000; }
+    return 0; }
+uint32_t SA_CTL_Close(uint32_t h) { return 0; }
+uint32_t SA_CTL_GetProperty_i32(uint32_t h, int8_t idx, uint32_t key, int32_t *v, size_t *n) { if (bad(idx)) return 0x22; *v = (int32_t)values[idx][slot(key)]; return 0; }
+uint32_t SA_CTL_SetProperty_i32(uint32_t h, int8_t idx, uint32_t key, int32_t v) { if (bad(idx)) return 0x22; values[idx][slot(key)] = v; return 0; }
+uint32_t SA_CTL_GetProperty_i64(uint32_t h, int8_t idx, uint32_t key, int64_t *v, size_t *n) { if (bad(idx)) return 0x22; *v = values[idx][slot(key)]; return 0; }
+uint32_t SA_CTL_SetProperty_i64(uint32_t h, int8_t idx, uint32_t key, int64_t v) { if (bad(idx)) return 0x22; values[idx][slot(key)] = v; return 0; }
+uint32_t SA_CTL_Move(uint32_t h, int8_t idx, int64_t to, uint32_t t) {
+    if (bad(idx)) return 0x22;
+    if (values[idx][slot(0x03050087)] == 2) values[idx][slot(0x0305001F)] = to;  /* scan mode: the voltage */
+    else { values[idx][slot(0x0305001E)] = to; values[idx][slot(0x0305001D)] = to; }
+    return 0; }
+uint32_t SA_CTL_Stop(uint32_t h, int8_t idx, uint32_t t) { return bad(idx) ? 0x22 : 0; }
+uint32_t SA_CTL_Reference(uint32_t h, int8_t idx, uint32_t t) {
+    if (bad(idx)) return 0x22; values[idx][slot(0x0305001D)] = 0; values[idx][slot(0x0305000F)] |= 0x80; return 0; }
+uint32_t SA_CTL_Calibrate(uint32_t h, int8_t idx, uint32_t t) { return bad(idx) ? 0x22 : 0; }
+"""
+
+
+def test_smaract_calls_smaractctl_as_its_header_declares_it(tmp_path):
+    """No MCS2 here: a compiled stand-in with SmarActCTL's C signatures checks the ctypes calls (int8 channel, int64 positions in pm and
+    n°, error codes and their texts), which a simulation never reaches."""
+    import subprocess
+    import sys
+
+    from laborchestra._load import load_file
+
+    compiler = shutil.which("cc") or shutil.which("gcc")
+    if not compiler or sys.platform == "win32":
+        pytest.skip("needs a C compiler (macOS, Linux)")
+    library = tmp_path / ("libsmaractctl.dylib" if sys.platform == "darwin" else "libsmaractctl.so")
+    (tmp_path / "fake.c").write_text(FAKE_SMARACTCTL)
+    subprocess.run([compiler, "-shared", "-fPIC", "-o", str(library), str(tmp_path / "fake.c")], check=True)
+    driver = load_file(ROOT / "drivers" / "smaract.py", "lab_test_smaract")
+    with pytest.raises(ConnectionError, match="device not found"):  # the controller is not there: offline, tried again
+        driver._Hardware("network:sn:MCS2-0", str(library))
+    hardware = driver._Hardware("usb:ix:0", str(library))
+    assert hardware.count == 2
+    assert [hardware.info(i) for i in (0, 1)] == [{"type": "linear", "modes": ["closed_loop", "voltage", "step"], "mode": "closed_loop"},
+                                                  {"type": "rotation", "modes": ["closed_loop", "voltage", "step"], "mode": "closed_loop"}]
+    hardware.move(1, -300.25)  # degrees: -3.0025e11 n°, beyond 32 bits
+    assert hardware.position(1) == -300.25 and hardware.target(1) == -300.25
+    hardware.move(0, 12.5)  # micrometers: pm
+    assert hardware.position(0) == 12.5
+    assert hardware.velocity(0) == 1000.0  # 1e9 pm/s
+    hardware.set_mode(0, "voltage")
+    hardware.move(0, 50)  # 50 V of 100: half the 16-bit range
+    assert hardware.position(0) == pytest.approx(50, abs=0.001)
+    hardware.reference(1)
+    assert hardware.state(1) & driver.IS_REFERENCED
+    with pytest.raises(RuntimeError, match="invalid channel index"):
+        hardware.stop(5)
+    hardware.close()
+    with pytest.raises(RuntimeError, match="option 'library'"):
+        driver._Ctl(str(tmp_path / "missing.so"))
+
+
 # --- Newport Picomotor 8742 ----------------------------------------------------------------------------------------------
 def test_picomotor_counts_steps_moves_by_and_to_a_count_and_stops(lab):
     """Open loop: the position is the controller's step count (the profile's step mode), set_position goes to a count, move_by by steps."""
