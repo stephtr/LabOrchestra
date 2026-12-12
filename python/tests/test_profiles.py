@@ -122,6 +122,11 @@ def test_optional_state_fields_are_a_capability_that_may_be_left_out_but_must_fi
     assert check_state(Positioner, stage) == []
     stage["channels"][0]["is_moving"] = 1
     assert check_state(Positioner, stage) == ["channels[0].is_moving must be bool, got int"]
+    # fixed positions (a slider, a turret): the unit is a slot, a whole number
+    turret = {"channels": [{"name": "Objectives", "type": "discrete", "unit": "slot", "target_position": 2.0, "actual_position": 2, "status": "ok"}]}
+    assert check_state(Positioner, turret) == []
+    turret["channels"][0]["target_position"] = 2.5
+    assert check_state(Positioner, turret) == ["channels[0].target_position is a slot, so a whole number, not 2.5"]
     # a stage with modes: the unit follows the mode
     stage["channels"][0].update(is_moving=False, mode="voltage", modes=["closed_loop", "voltage"], unit="V")
     assert check_state(Positioner, stage) == []

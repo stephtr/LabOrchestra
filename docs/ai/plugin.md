@@ -146,7 +146,7 @@ namespace StagePlugin;
 public sealed class Options { }
 public sealed class Axis                                    // one entry of `channels` of the Positioner profile
 {
-	public string Type { get; set; } = "linear";              // rotation, linear, slider or unknown
+	public string Type { get; set; } = "linear";              // rotation, linear, discrete (slider, turret) or unknown
 	public string Unit { get; set; } = "um";                  // for a linear stage: um (convert from millimetres yourself)
 	public double? TargetPosition { get; set; }
 	public double? ActualPosition { get; set; }               // null while unknown, with a Status that says why

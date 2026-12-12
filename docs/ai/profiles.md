@@ -50,7 +50,8 @@ Each entry of `channels` (`PressureChannel`):
 
 ## Positioner
 
-`positioner`, version 1. Motorized stages, one channel each: rotation (degrees), linear (micrometers), sliders (slot number). The unit of a channel is in its
+`positioner`, version 1. Motorized stages, one channel each: rotation (degrees), linear (micrometers), or discrete positions such as a slider, an objective turret
+or a filter wheel (the slot number, a whole number). The unit of a channel is in its
 `unit` field and follows its type; the driver converts.
 
 A stage that can be driven in more than one way says so per channel in `modes` and `mode`, and the unit follows the mode:
@@ -69,7 +70,7 @@ Each entry of `channels` (`PositionerChannel`):
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
 | `name` | `str` |  | what the stage is called ("QWP") |
-| `type` | `Literal['rotation', 'linear', 'slider', 'unknown']` |  | unknown: the controller has a channel that this driver cannot move |
+| `type` | `Literal['rotation', 'linear', 'discrete', 'unknown']` |  | discrete: fixed positions (slider, turret, filter wheel); unknown: a channel this driver cannot move |
 | `unit` | `Literal['deg', 'um', 'slot', 'V', 'percent', 'steps', 'none']` |  | follows the type, and the mode of a stage that has modes |
 | `target_position` | `float \| None` |  |  |
 | `actual_position` | `float \| None` |  |  |

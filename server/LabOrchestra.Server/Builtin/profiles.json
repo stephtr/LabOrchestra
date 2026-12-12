@@ -722,7 +722,7 @@
      ]
     }
    ],
-   "doc": "Motorized stages, one channel each: rotation (degrees), linear (micrometers), sliders (slot number). The unit of a channel is in its\n``unit`` field and follows its type; the driver converts.\n\nA stage that can be driven in more than one way says so per channel in ``modes`` and ``mode``, and the unit follows the mode:\n``closed_loop`` (the stage's sensor: degrees or micrometers), ``voltage`` (the piezo's voltage: \"V\", or \"percent\" of the range where\nthe driver does not know the voltage), ``step`` (single steps, no sensor: \"steps\", counted from where the mode was set, so a position\nin steps is relative to that). ``set_position`` and ``move_by`` work in every mode, in its unit.",
+   "doc": "Motorized stages, one channel each: rotation (degrees), linear (micrometers), or discrete positions such as a slider, an objective turret\nor a filter wheel (the slot number, a whole number). The unit of a channel is in its\n``unit`` field and follows its type; the driver converts.\n\nA stage that can be driven in more than one way says so per channel in ``modes`` and ``mode``, and the unit follows the mode:\n``closed_loop`` (the stage's sensor: degrees or micrometers), ``voltage`` (the piezo's voltage: \"V\", or \"percent\" of the range where\nthe driver does not know the voltage), ``step`` (single steps, no sensor: \"steps\", counted from where the mode was set, so a position\nin steps is relative to that). ``set_position`` and ``move_by`` work in every mode, in its unit.",
    "name": "positioner",
    "state": {
     "channels": {
@@ -781,7 +781,7 @@
         "values": [
          "rotation",
          "linear",
-         "slider",
+         "discrete",
          "unknown"
         ]
        },

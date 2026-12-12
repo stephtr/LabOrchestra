@@ -59,7 +59,7 @@ def lab(drivers_server):
 
 def test_elliptec_moves_channels_and_keeps_its_state_honest(lab):
     state = lab.elliptec.state
-    assert state["simulated"] is True and [c["type"] for c in state["channels"]] == ["rotation", "rotation", "slider"]
+    assert state["simulated"] is True and [c["type"] for c in state["channels"]] == ["rotation", "rotation", "discrete"]  # Thorlabs' slider is a discrete channel
     assert set(state["channels"][0]) == {"name", "type", "unit", "target_position", "actual_position", "status"}
     assert [c["name"] for c in state["channels"]] == ["Channel 0", "Channel 1", "Channel 2"]  # the framework's default: the driver does not have to say anything
 
@@ -67,6 +67,8 @@ def test_elliptec_moves_channels_and_keeps_its_state_honest(lab):
     assert lab.elliptec.state["channels"][0]["target_position"] == 12.5 and lab.elliptec.state["channels"][0]["status"] == "ok"
     lab.elliptec.set_position(2, 3)
     assert lab.elliptec.state["channels"][2]["target_position"] == 3
+    with pytest.raises(RemoteError, match="whole number"):
+        lab.elliptec.set_position(2, 2.5)  # no half slots
 
     with pytest.raises(RemoteError, match="no channel 7") as e:
         lab.elliptec.set_position(7, 1.0)

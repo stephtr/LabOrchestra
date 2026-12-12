@@ -41,7 +41,7 @@ PositionerMode = Literal["closed_loop", "voltage", "step"]
 
 class PositionerChannel(TypedDict):
     name: str  # what the stage is called ("QWP")
-    type: Literal["rotation", "linear", "slider", "unknown"]  # unknown: the controller has a channel that this driver cannot move
+    type: Literal["rotation", "linear", "discrete", "unknown"]  # discrete: fixed positions (slider, turret, filter wheel); unknown: a channel this driver cannot move
     unit: Literal["deg", "um", "slot", "V", "percent", "steps", "none"]  # follows the type, and the mode of a stage that has modes
     target_position: float | None
     actual_position: float | None
@@ -56,7 +56,8 @@ class PositionerChannel(TypedDict):
 
 
 class Positioner(Profile):
-    """Motorized stages, one channel each: rotation (degrees), linear (micrometers), sliders (slot number). The unit of a channel is in its
+    """Motorized stages, one channel each: rotation (degrees), linear (micrometers), or discrete positions such as a slider, an objective turret
+    or a filter wheel (the slot number, a whole number). The unit of a channel is in its
     ``unit`` field and follows its type; the driver converts.
 
     A stage that can be driven in more than one way says so per channel in ``modes`` and ``mode``, and the unit follows the mode:
@@ -70,7 +71,7 @@ class Positioner(Profile):
 
     @classmethod
     def validate(cls, state: dict) -> list[str]:
-        allowed = {"rotation": {"deg", "V", "percent", "steps"}, "linear": {"um", "V", "percent", "steps"}, "slider": {"slot"}, "unknown": {"none"}}
+        allowed = {"rotation": {"deg", "V", "percent", "steps"}, "linear": {"um", "V", "percent", "steps"}, "discrete": {"slot"}, "unknown": {"none"}}
         by_mode = {"closed_loop": {"deg", "um"}, "voltage": {"V", "percent"}, "step": {"steps"}}
         problems = []
         for i, c in enumerate(state["channels"]):
@@ -79,6 +80,9 @@ class Positioner(Profile):
             mode = c.get("mode")
             if mode is not None and c["unit"] not in by_mode[mode] and c["type"] != "unknown":
                 problems.append(f"channels[{i}] is in {mode} mode, so its unit must be one of {sorted(by_mode[mode])}, not {c['unit']}")
+            if c["type"] == "discrete":
+                problems += [f"channels[{i}].{k} is a slot, so a whole number, not {c[k]}" for k in ("target_position", "actual_position")
+                             if isinstance(c.get(k), float) and not c[k].is_integer()]
             if mode is not None and "modes" in c and mode not in c["modes"]:
                 problems.append(f"channels[{i}] is in {mode} mode, which is not one of its modes {c['modes']}")
         return problems

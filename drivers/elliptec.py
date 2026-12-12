@@ -4,7 +4,7 @@
 # ///
 # title: Thorlabs Elliptec stages
 # category: motion
-"""Thorlabs Elliptec stages (rotation, linear, slider) on one serial bus.
+"""Thorlabs Elliptec stages (rotation, linear, slider) on one serial bus. A slider is a channel of type "discrete" in the state (the Positioner profile).
 
 The bus is slow, times out when it is asked too often, and times out now and then even when it is not. That is why the
 positions are read only every `poll_seconds` (20 s), and why every access is tried `attempts` times before it counts as
@@ -18,6 +18,7 @@ from laborchestra.profiles import Positioner
 
 KINDS = ("rotation", "linear", "slider")
 UNIT = {"rotation": "deg", "linear": "um", "slider": "slot"}  # what the state has (the Positioner profile)
+STATE_TYPE = {"rotation": "rotation", "linear": "linear", "slider": "discrete"}  # Thorlabs' word for the kind -> the profile's
 SCALE = {"rotation": 1.0, "linear": 1000.0, "slider": 1.0}  # the library speaks mm for linear stages; the state has micrometers
 
 
@@ -111,7 +112,7 @@ class Elliptec(Device):
         self.state["simulated"] = self.simulate
         positions = [self._attempt(f"Channel {i}: reading the position", axis.read) * SCALE[c["type"]] for i, (c, axis) in enumerate(zip(self.channels, self._axes))]
         self.state["channels"] = [
-            {"type": c["type"], "unit": UNIT[c["type"]], "target_position": p, "actual_position": p, "status": "ok"} for c, p in zip(self.channels, positions)
+            {"type": STATE_TYPE[c["type"]], "unit": UNIT[c["type"]], "target_position": p, "actual_position": p, "status": "ok"} for c, p in zip(self.channels, positions)
         ]
 
     def _attempt(self, what, access):
@@ -134,11 +135,13 @@ class Elliptec(Device):
     def set_position(self, channel: int, position: float):
         """Move a channel and wait until it got there; the actual position is the one the stage reports back."""
         state = self._channel(channel)
+        if state["type"] == "discrete" and position != int(position):
+            raise ValueError(f"Channel {channel} is a slider: its position is a slot number, a whole number (not {position})")
         state["target_position"] = position
         try:
             with self.lock:
                 axis = self._axes[channel]
-                scale = SCALE[state["type"]]
+                scale = SCALE[self.channels[channel]["type"]]
                 state["actual_position"] = self._attempt(f"Channel {channel}: move", lambda: axis.move(position / scale)) * scale
             state["status"] = "ok"
         except Exception:
@@ -154,7 +157,7 @@ class Elliptec(Device):
             with self.lock:
                 axis = self._axes[channel]
                 self._attempt(f"Channel {channel}: homing", axis.home)
-                state["actual_position"] = self._attempt(f"Channel {channel}: reading the position", axis.read) * SCALE[state["type"]]
+                state["actual_position"] = self._attempt(f"Channel {channel}: reading the position", axis.read) * SCALE[self.channels[channel]["type"]]
             state["status"] = "ok"
         except Exception:
             state["status"] = "error"
@@ -166,7 +169,7 @@ class Elliptec(Device):
         with self.lock:
             for i, (state, axis) in enumerate(zip(self.state["channels"], self._axes)):
                 try:
-                    state["actual_position"] = self._attempt(f"Channel {i}: reading the position", axis.read) * SCALE[state["type"]]
+                    state["actual_position"] = self._attempt(f"Channel {i}: reading the position", axis.read) * SCALE[self.channels[i]["type"]]
                     state["status"] = "ok"
                 except Exception as e:  # all attempts failed
                     if state["status"] != "error":  # say it once, not at every poll
