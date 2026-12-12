@@ -3,8 +3,11 @@
 # dependencies = ["pyvisa", "pyvisa-py"]
 # ///
 # title: Thorlabs PAX polarimeter
+# maker: Thorlabs
 # category: optics
-"""Thorlabs PAX polarimeter. theta and eta (the polarization ellipse) are in radians, dop is the degree of polarization,
+"""Polarization ellipse, degree of polarization and power; USB (VISA).
+
+Thorlabs PAX polarimeter. theta and eta (the polarization ellipse) are in radians, dop is the degree of polarization,
 power in watts. The wavelength (nm) sets the calibration: `wavelength_nm` at the first start, then the one set last with `set_wavelength`."""
 
 import random

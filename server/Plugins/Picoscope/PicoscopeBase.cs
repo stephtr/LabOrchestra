@@ -255,7 +255,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 
 [OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
-[Driver("picoscope", Title = "PicoScope oscilloscope (any series)", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E: the series is found by itself (needs the PicoSDK installed). The signal generator is offered when the unit has one.", Widget = "oscilloscope")]
+[Driver("picoscope", Title = "PicoScope oscilloscope (any series)", Maker = "Pico Technology", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E: the series is found by itself (needs the PicoSDK installed). The signal generator is offered when the unit has one.", Widget = "oscilloscope")]
 public sealed class Picoscope : PicoscopeBase
 {
 	public static IEnumerable<Choice> FindUnits()

@@ -41,7 +41,7 @@ public class Camera : Device<CameraOptions, CameraState>
 
 - **Options and state** are public properties. On the wire they are snake_case (`Exposure` becomes `exposure`). `Update(s => ...)` changes the state under a lock and publishes it.
 - **Actions** are methods marked `[Action]`. A `/// <summary>` comment on one is its description in the dashboard and in MCP (the project file writes the XML file next to the DLL). The scaffolded action `Ramp` shows how a long action can be interrupted by another one.
-- **Name in the list:** `[Driver("camera", Title = "Acme camera", Category = "imaging")]`; the categories are the short words of [Write a device](/docs/guides/write-a-device/#show-it-in-the-add-device-list).
+- **Name in the list:** `[Driver("camera", Title = "Acme camera", Maker = "Acme", Category = "imaging")]`; the categories are the short words of [Write a device](/docs/guides/write-a-device/#show-it-in-the-add-device-list).
 - **Settings that survive a restart:** override `SaveSettings()` and `LoadSettings(...)`.
 - **A lost instrument:** throw `ConnectionLostException`, `TimeoutException`, `IOException`, `SocketException` or `HttpRequestException` (or call `Offline(reason)`). The device shows as offline and the server connects it again by itself.
 - **An oscilloscope or a camera:** derive from `OscilloscopeBase<TOptions>` (`LabOrchestra.Sdk.Oscilloscopes`) or `CameraBase<TOptions>` (`LabOrchestra.Sdk.Imaging`) instead of `Device`. They bring the FFT, the display and image streams, recording, processing and the controls of the built-in widgets; your driver only opens the hardware and delivers samples or frames. See [Cameras](/docs/guides/cameras/) for what a camera driver gets.

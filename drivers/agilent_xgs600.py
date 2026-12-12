@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Agilent XGS-600 gauge controller
+# maker: Agilent
 # category: vacuum
-"""Agilent (formerly Varian) XGS-600 vacuum gauge controller on a serial port, with up to six boards: hot-filament ion gauge (HFIG,
+"""Up to six boards: hot-filament and inverted-magnetron ion gauges, convection gauges; RS-232 or RS-485.
+
+Agilent (formerly Varian) XGS-600 vacuum gauge controller on a serial port, with up to six boards: hot-filament ion gauge (HFIG,
 one gauge), inverted magnetron (IMG, one gauge), convection (CNV, two gauges) and analog input boards (two active gauges each). The
 driver asks the controller which boards it has (`#0001`) and makes one channel per gauge in the controller's own order (left to right,
 front view), which is also the order of its pressure dump.

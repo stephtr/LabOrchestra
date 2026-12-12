@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Trinamic TMCM stepper motor controller
+# maker: Trinamic
 # category: motion
-"""Stepper motors on a Trinamic TMCM module with the TMCL firmware: the TMCM-1110 (one axis), TMCM-3110 (three) and TMCM-6110
+"""TMCM-1110, 3110, 6110 and other TMCL modules; USB or serial.
+
+Stepper motors on a Trinamic TMCM module with the TMCL firmware: the TMCM-1110 (one axis), TMCM-3110 (three) and TMCM-6110
 (six), and other TMCM modules that speak TMCL with the same axis parameters. The driver speaks TMCL itself: a command is nine
 bytes (module address, command, type, motor, a 32-bit value with its most significant byte first, and a checksum that is the sum
 of the eight bytes before it), and so is the reply (host address, module address, status, command, value, checksum). Status 100

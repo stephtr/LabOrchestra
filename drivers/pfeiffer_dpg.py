@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Pfeiffer DPG 202 / DigiLine gauges (RS-485)
+# maker: Pfeiffer
 # category: vacuum
-"""Pfeiffer's digital gauges on RS-485, in the Pfeiffer Vacuum protocol (the telegrams the turbo pumps speak too): the DigiLine
+"""CPT, PPT, RPT, HPT and MPT gauges, alone on RS-485 or behind a DPG 202.
+
+Pfeiffer's digital gauges on RS-485, in the Pfeiffer Vacuum protocol (the telegrams the turbo pumps speak too): the DigiLine
 gauges CPT, PPT, RPT, HPT and MPT, 100 and 200 series, on a USB-RS-485 adapter, or behind the DPG 202 control unit, whose USB
 port passes the telegrams to the gauges (TPG 202 likely the same, as pylablib treats it; not checked). 9600 baud 8N1, telegrams
 end with CR. Every gauge has an address (its address switch, 1 to 16; a DPG 202's inputs are 1 and 2): `gauges` lists the

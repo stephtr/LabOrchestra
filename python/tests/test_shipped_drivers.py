@@ -15,9 +15,11 @@ def test_shipped_python_drivers_are_listed_used_in_place_and_copied_on_request(t
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
-            names = {d["name"]: d["doc"] for d in call("list_shipped_drivers")}
+            names = {d["name"]: d for d in call("list_shipped_drivers")}
             assert {"thorlabs_elliptec", "scpi_frequency_generator"} <= set(names) and "elliptec" not in names  # old names are not offered
-            assert names["thorlabs_elliptec"] and "Elliptec" in names["thorlabs_elliptec"]
+            elliptec = names["thorlabs_elliptec"]  # title, maker and the docstring's first line, for the Add device list
+            assert "Elliptec" in elliptec["title"] and elliptec["maker"] == "Thorlabs" and "serial bus" in elliptec["doc"]
+            assert names["scpi_frequency_generator"]["maker"] is None
             plugins = call("list_plugins")["plugins"]
             assert plugins and all(p["builtin"] for p in plugins)  # the server's own plugins/ folder: shown as "come with LabOrchestra", not as the lab's plugins
             schema = call("describe_device_file", "shipped:thorlabs_elliptec")

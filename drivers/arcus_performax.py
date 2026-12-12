@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]  # for RS-485 only; USB goes through Arcus' PerformaxCom.dll
 # ///
 # title: Arcus Performax stepper motor controller
+# maker: Arcus
 # category: motion
-"""Stepper motors on an Arcus Performax controller: the PMX-4EX-SA / Performax-4EX (four axes X, Y, Z, U), the PMX-2EX (X, Y) and the
+"""PMX-4EX, PMX-2EX and DMX-J-SA; RS-485, or USB through PerformaxCom.dll.
+
+Stepper motors on an Arcus Performax controller: the PMX-4EX-SA / Performax-4EX (four axes X, Y, Z, U), the PMX-2EX (X, Y) and the
 DMX-J-SA (one integrated motor), set with the option `model` ("4EX", "2EX", "DMX-J-SA").
 
 The controller counts pulses (steps). Without anything else an axis is a channel in the Positioner profile's step mode: positions in

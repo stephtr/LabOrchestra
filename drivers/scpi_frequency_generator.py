@@ -4,7 +4,9 @@
 # ///
 # title: SCPI RF generator (any make)
 # category: source
-"""An RF signal generator that speaks plain SCPI over a TCP socket (port 5025): Rohde & Schwarz SMA100B/SMB100, Keysight, Anritsu and others.
+"""Frequency, power and output of any RF generator with plain SCPI; network (port 5025).
+
+An RF signal generator that speaks plain SCPI over a TCP socket (port 5025): Rohde & Schwarz SMA100B/SMB100, Keysight, Anritsu and others.
 
 Commands used: ``FREQ``, ``POW``, ``OUTP`` and their queries, ``*IDN?``, ``SYST:ERR?``. The instrument is read back every `poll_s`, so
 changes at its front panel show up. Frequency in Hz, power in dBm.

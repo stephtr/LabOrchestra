@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Pfeiffer turbo pumps (TM 700, TC 110)
+# maker: Pfeiffer
 # category: vacuum
-"""Pfeiffer turbo pumps on RS-485, in the Pfeiffer Vacuum protocol, which the TM 700 and TC 110 drive units speak with the same
+"""Run state, speed, current, power and hours; start, stop, standby; several pumps on one RS-485 bus.
+
+Pfeiffer turbo pumps on RS-485, in the Pfeiffer Vacuum protocol, which the TM 700 and TC 110 drive units speak with the same
 parameters for what is read here (TC 400 and TC 1200 likely too; not tried). Pumps on one bus share its port and differ by
 `address`; `port` may also be `socket://host:port` for a serial-to-Ethernet gateway.
 

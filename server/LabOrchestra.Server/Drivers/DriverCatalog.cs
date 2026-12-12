@@ -91,6 +91,7 @@ public sealed class DriverCatalog
 		["class"] = _drivers[n].Name,
 		["doc"] = _drivers[n].GetCustomAttribute<DriverAttribute>()?.Description,
 		["title"] = _drivers[n].GetCustomAttribute<DriverAttribute>()?.Title,
+		["maker"] = _drivers[n].GetCustomAttribute<DriverAttribute>()?.Maker,
 		["category"] = _drivers[n].GetCustomAttribute<DriverAttribute>()?.Category,
 	}).ToList(); }
 

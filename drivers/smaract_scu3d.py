@@ -3,8 +3,11 @@
 # dependencies = []
 # ///
 # title: SmarAct SCU positioner controller
+# maker: SmarAct
 # category: motion
-"""SmarAct positioners on an SCU controller (SCU3D with three channels, SCU1D with one), through SmarAct's library SCU3DControl.
+"""SCU3D (three channels) and SCU1D; needs SmarAct's SCU3DControl library (Windows).
+
+SmarAct positioners on an SCU controller (SCU3D with three channels, SCU1D with one), through SmarAct's library SCU3DControl.
 
 Every channel can be driven in steps and by the piezo's voltage; one whose positioner has a sensor also in closed loop (the Positioner
 profile's modes, per channel in `modes`):

@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Leybold ITR 90 gauge
+# maker: Leybold
 # category: vacuum
-"""One Leybold IONIVAC ITR 90 (or ITR 90 P) on a serial port: a combined Pirani and hot-cathode (Bayard-Alpert) gauge for
+"""Pirani and hot cathode, 5e-10 to 1000 mbar (also sold by Pfeiffer and INFICON); RS-232.
+
+One Leybold IONIVAC ITR 90 (or ITR 90 P) on a serial port: a combined Pirani and hot-cathode (Bayard-Alpert) gauge for
 5e-10 to 1000 mbar with its own RS-232 interface. The same gauge is sold by Pfeiffer and built by INFICON; their ITR 90 speaks the
 same protocol. Several gauges are several devices, one serial port each.
 

@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Thorlabs FW102C / FW212C motorized filter wheel
+# maker: Thorlabs
 # category: optics
-"""Thorlabs motorized filter wheels FW102C (6 positions, Ø1" optics), FW212C (12 positions, Ø1/2" optics) and their NEB versions
+"""6 or 12 positions; USB (a virtual COM port).
+
+Thorlabs motorized filter wheels FW102C (6 positions, Ø1" optics), FW212C (12 positions, Ø1/2" optics) and their NEB versions
 (FW102CNEB, FW212CNEB), as one channel of fixed positions: the Positioner profile's type "discrete", unit "slot", the filter
 positions counted from 1 as on the unit's display. The number of positions is read from the wheel (`pcount?`).
 

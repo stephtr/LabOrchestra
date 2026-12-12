@@ -4,7 +4,9 @@
 # ///
 # title: SCPI function generator
 # category: source
-"""Function generators of the common makes over SCPI: standard waveforms with frequency, amplitude, offset, phase, duty cycle and the
+"""Keysight 33500 and 33200, Rigol DG, Tektronix AFG, GW Instek AFG, Siglent SDG; network, USB or serial.
+
+Function generators of the common makes over SCPI: standard waveforms with frequency, amplitude, offset, phase, duty cycle and the
 load the output is set for, on one or two outputs. Which instrument it is comes from ``*IDN?``; the option ``family`` forces one.
 
 | Family (``family``) | Models | Connection |

@@ -3,8 +3,11 @@
 # dependencies = ["pyusb>=1.2", "libusb-package"]  # raw USB through libusb
 # ///
 # title: Attocube ANC350 closed-loop piezo controller
+# maker: Attocube
 # category: motion
-"""Attocube ANC350 closed-loop piezo controller (three axes, /RES or /NUM sensors) on USB. The driver speaks the controller's binary
+"""Three axes with /RES or /NUM sensors: closed loop and steps; USB, without Attocube's DLL.
+
+Attocube ANC350 closed-loop piezo controller (three axes, /RES or /NUM sensors) on USB. The driver speaks the controller's binary
 USB protocol itself; Attocube's DLL (anc350v2/v3/v4) is not used.
 
 **Connection:** the ANC350 is not a COM port but a raw USB device (vendor 0x16C0, product 0x055B; bulk endpoints 0x02 out, 0x86 in),

@@ -3,8 +3,11 @@
 # dependencies = []
 # ///
 # title: SmarAct MCS2 positioner controller
+# maker: SmarAct
 # category: motion
-"""SmarAct positioners on an MCS2 controller (SmarAct CTL library).
+"""Closed loop, voltage and step mode per channel; needs SmarAct's MCS2 software installed.
+
+SmarAct positioners on an MCS2 controller (SmarAct CTL library).
 
 Each channel has the modes its positioner allows (`modes`, the Positioner profile), and its positions are in the unit of the mode:
 **closed_loop** micrometers (degrees for a rotary axis), with the sensor; **voltage** volts on the piezo (stick-slip 0 to 100 V,

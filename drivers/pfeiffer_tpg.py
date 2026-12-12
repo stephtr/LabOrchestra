@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Pfeiffer TPG 26x / 36x / 256 A gauge controller
+# maker: Pfeiffer
 # category: vacuum
-"""Pfeiffer vacuum gauge controllers on a serial port, in their mnemonics protocol (three-letter commands, `ACK`, `ENQ`):
+"""TPG 261, 262, 361, 362, 366 and the MaxiGauge TPG 256 A; serial port.
+
+Pfeiffer vacuum gauge controllers on a serial port, in their mnemonics protocol (three-letter commands, `ACK`, `ENQ`):
 SingleGauge and DualGauge TPG 261 and 262, TPG 361 and 362, the TPG 366 (six gauges), and the MaxiGauge TPG 256 A (six gauges).
 9600 baud 8N1 unless the option `baudrate` says otherwise (the TPG 36x's USB port can be set faster; RS-485 stays at 9600). `port`
 may also be `socket://host:port` for a serial-to-Ethernet gateway. The MaxiGauge's addressed RS-485 mode is not supported.

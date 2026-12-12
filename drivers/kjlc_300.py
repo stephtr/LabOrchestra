@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Kurt J. Lesker KJLC 300 convection gauge
+# maker: Kurt J. Lesker
 # category: vacuum
-"""Kurt J. Lesker (KJLC) 300 Series convection vacuum gauge modules (part numbers KJL300...): a convection-enhanced Pirani gauge
+"""Convection-enhanced Pirani, 1e-4 to 1000 Torr; RS-232, or several on one RS-485 bus.
+
+Kurt J. Lesker (KJLC) 300 Series convection vacuum gauge modules (part numbers KJL300...): a convection-enhanced Pirani gauge
 with its controller and display in one housing, 1e-4 to 1000 Torr (1.3e-4 to 1333 mbar). It is not an ionization gauge: there is no
 filament, emission or degas to switch. Its protocol is that of the Granville-Phillips Mini-Convectron (the manual says 100 %
 compatible); the InstruTech CVM211 "Stinger" is the same module.

@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]  # for RS-232 and USB (a virtual COM port); TCP/IP needs nothing
 # ///
 # title: Physik Instrumente (PI) GCS motion controller
+# maker: Physik Instrumente (PI)
 # category: motion
-"""Stages on a Physik Instrumente (PI) controller that speaks PI's General Command Set (GCS 2.0): motor controllers such as the C-863
+"""C-863, C-884, C-663, E-709, E-727, E-754, E-517 and others with GCS 2.0; serial, USB or Ethernet.
+
+Stages on a Physik Instrumente (PI) controller that speaks PI's General Command Set (GCS 2.0): motor controllers such as the C-863
 Mercury, C-884 and C-663, and digital piezo controllers such as the E-709, E-727, E-754 and E-517; the older E-516 (GCS 1) as far
 as its commands are the same. (The E-515 display module speaks a SCPI dialect instead: driver `physik_instrumente_e515`.)
 

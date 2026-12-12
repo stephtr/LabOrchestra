@@ -3,8 +3,11 @@
 # dependencies = ["pyusb>=1.2", "libusb-package"]  # for USB only: raw USB through libusb (Ethernet needs neither)
 # ///
 # title: Newport Picomotor 8742 controller
+# maker: Newport
 # category: motion
-"""Picomotor actuators on a New Focus 8742 controller (four axes), over USB or Ethernet.
+"""Four open-loop axes, positions as counted steps; USB or Ethernet.
+
+Picomotor actuators on a New Focus 8742 controller (four axes), over USB or Ethernet.
 
 A Picomotor has no sensor: its position is the controller's count of steps (`TP?`), counted from where the controller was switched on, reset,
 or told that this is zero (`set_zero`). A step is usually below 30 nm and not exactly the same each time, so the count is not a measurement

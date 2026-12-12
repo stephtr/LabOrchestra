@@ -3,8 +3,11 @@
 # dependencies = ["RsSmab"]
 # ///
 # title: Rohde & Schwarz SMA100B RF generator
+# maker: Rohde & Schwarz
 # category: source
-"""Rohde & Schwarz SMA100B RF signal generator over the network (HiSLIP). Frequency in Hz, power in dBm.
+"""Frequency, power in dBm and output, read back from the instrument; network (HiSLIP).
+
+Rohde & Schwarz SMA100B RF signal generator over the network (HiSLIP). Frequency in Hz, power in dBm.
 
 The state is read back from the instrument every `poll_s`, so a change at its front panel shows up too."""
 

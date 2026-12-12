@@ -5,7 +5,7 @@ Single-file devices for the lab's instruments. Copy one into the `devices/` fold
 device gets an environment with exactly that.
 
 Names say maker and product line (`<maker>_<product>.py`, the class is the same in PascalCase); a driver for any make says its protocol
-(`scpi_frequency_generator.py`). The `# title:` line is what **Add device** shows.
+(`scpi_frequency_generator.py`). The `# title:`, `# maker:` and `# category:` lines and the first line of the docstring (models and connection) are what **Add device** shows.
 
 | File | Device |
 |---|---|

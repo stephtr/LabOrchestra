@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Elektro-Automatik PS 2000 B power supply
+# maker: Elektro-Automatik
 # category: power
-"""Elektro-Automatik PS 2000 B laboratory power supplies (single models such as the PS 2042-06 B or PS 2084-05 B, and the triple
+"""Single models, and outputs 1 and 2 of the triple models; USB (a virtual COM port).
+
+Elektro-Automatik PS 2000 B laboratory power supplies (single models such as the PS 2042-06 B or PS 2084-05 B, and the triple
 models, PS 2342-10 B and others, whose outputs 1 and 2 are channels 0 and 1; their fixed third output cannot be controlled) over the
 USB port, which appears as a virtual COM port (`port`; 115200 baud, 8 data bits, odd parity, 1 stop bit, fixed at the device; on
 Windows with EA's USB driver, on Linux and macOS the system's CDC driver).

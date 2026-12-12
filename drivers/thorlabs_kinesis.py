@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Thorlabs Kinesis / APT motion controllers
+# maker: Thorlabs
 # category: motion
-"""Thorlabs motion controllers that speak the APT protocol ("Kinesis" is Thorlabs' software for them): DC servo (KDC101, TDC001),
+"""KDC101, TDC001, KBD101, K10CR1, KST, LTS, BSC racks, KIM101 and the MFF flip mount; USB.
+
+Thorlabs motion controllers that speak the APT protocol ("Kinesis" is Thorlabs' software for them): DC servo (KDC101, TDC001),
 brushless DC (KBD101, TBD001), stepper (KST101, KST201, TST101, the K10CR1 rotation mount, the LTS150/LTS300 stages, and the BSC201,
 BSC202 and BSC203 benchtop racks, one channel per occupied bay), piezo inertia motors (KIM101 with four channels, KIM001 with one) and
 the MFF101/MFF102 flipper. At the start the controller is asked who it is (HW_REQ_INFO): its model decides how it is driven; a model

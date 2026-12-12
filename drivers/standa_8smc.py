@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Standa 8SMC4 / 8SMC5 stepper motor controller
+# maker: Standa
 # category: motion
-"""One stage on a Standa 8SMC4-USB or 8SMC5-USB controller (one axis per controller: for an XY stage add two devices, each with its
+"""One axis per controller; USB, without libximc.
+
+One stage on a Standa 8SMC4-USB or 8SMC5-USB controller (one axis per controller: for an XY stage add two devices, each with its
 own port). The driver speaks Standa's XIMC protocol itself; Standa's libximc is not needed. A command is four ASCII letters
 (`gpos`, `move`, ...), followed for commands with data by the data (little endian, with reserved bytes) and a CRC-16 of the data
 (the Modbus CRC: polynomial 0xA001 reflected, start 0xFFFF; sent low byte first). A reply repeats the four letters, then data and

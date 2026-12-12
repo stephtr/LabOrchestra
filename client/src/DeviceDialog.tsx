@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, IconButton, IconName, Input, Segmented, Select } from './ui';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { Param, Schema } from './store';
@@ -8,7 +8,7 @@ type OptionValue = { text: string; checked: boolean; touched: boolean; secret: s
 const CATEGORIES: [string, string][] = [
 	['oscilloscope', 'Oscilloscopes and digitizers'], ['source', 'Signal sources'], ['optics', 'Lasers and optics'], ['imaging', 'Cameras and spectrometers'],
 	['motion', 'Positioners and motion'], ['vacuum', 'Vacuum'], ['environment', 'Temperature and environment'], ['electrical', 'Electrical measurement'],
-	['power', 'Power supplies and magnets'], ['io', 'Digital I/O and infrastructure'], ['other', 'Other'], ['example', 'Examples'],
+	['power', 'Power supplies'], ['io', 'Digital I/O and infrastructure'], ['other', 'Other'], ['example', 'Examples'],
 ];
 const CATEGORY_ORDER = CATEGORIES.map(([key]) => key);
 /** The picture of each kind of instrument in the first step of choosing a driver. */
@@ -168,12 +168,19 @@ function OptionField({ param, source, value, secrets, onChange, depends }: { par
 
 /** Add a device (deviceId null) or change one: choose the file, fill in the options the file offers. */
 /** A free id for a copy: gauge -> gauge_2 (gauge_2 -> gauge_3). */
-type DriverChoice = { value: string; title: string; doc: string | null };
+type DriverChoice = { value: string; title: string; maker?: string | null; doc: string | null };
+/** The maker in bold: the start of the title when it names the maker ("Thorlabs Elliptec stages"), else put before it ("Pico Technology PicoScope …"). */
+function DriverName({ d }: { d: DriverChoice }) {
+	if (!d.maker) return <>{d.title}</>;
+	const starts = d.title.toLowerCase().startsWith(d.maker.toLowerCase());
+	return <><span className="font-semibold">{d.maker}</span>{starts ? d.title.slice(d.maker.length) : ` ${d.title}`}</>;
+}
+const fullName = (d: DriverChoice) => (d.maker && !d.title.toLowerCase().startsWith(d.maker.toLowerCase()) ? `${d.maker} ${d.title}` : d.title);
 type DriverGroup = { key: string; label: string; items: DriverChoice[] };
 /** The first sentence of a driver's description, without the marks of Markdown: enough to tell two drivers of one kind apart. */
 function firstSentence(doc: string | null): string {
 	const paragraph = ((doc ?? '').trim().split(/\n\s*\n/)[0] ?? '').replace(/\s+/g, ' ').replace(/`+|\*\*|__/g, '');
-	return (paragraph.match(/^.*?[.:](\s|$)/)?.[0] ?? paragraph).replace(/[:\s]+$/, '');
+	return (paragraph.match(/^.*?\.(\s|$)/)?.[0] ?? paragraph).replace(/[.:\s]+$/, '');
 }
 /** The line under a driver's title, or null when it only says the title again ("Attocube ANC300 piezo motion controller"). */
 function subtitle(title: string, doc: string | null): string | null {
@@ -189,7 +196,7 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 	const [query, setQuery] = useState('');
 	const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 	const found = words.length === 0 ? [] : groups.flatMap((g) => g.items.map((d) => ({ ...d, group: g })))
-		.filter((d) => words.every((w) => `${d.title} ${d.value} ${d.doc ?? ''} ${d.group.label}`.toLowerCase().includes(w)));
+		.filter((d) => words.every((w) => `${fullName(d)} ${d.value} ${d.doc ?? ''} ${d.group.label}`.toLowerCase().includes(w)));
 	const open = groups.find((g) => g.key === category);
 	const grid = words.length === 0 && !open;
 	// The grid's height is kept for the list of a kind and the search results (which scroll in it), so the dialog does not jump between the steps.
@@ -201,23 +208,29 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 	// The keyboard follows the steps: into the list of a kind, and back onto its tile.
 	const listRef = useRef<HTMLDivElement>(null);
 	const left = useRef<string | null>(null);
+	const byKeys = useRef(false); // a click with the keyboard (Enter, Space) has detail 0: only then does the focus follow
 	useEffect(() => {
+		if (!byKeys.current) return;
 		if (open) listRef.current?.querySelector<HTMLElement>('[data-testid="device-back"]')?.focus();
 		else if (grid && left.current) gridRef.current?.querySelector<HTMLElement>(`[data-testid="device-category-${left.current}"]`)?.focus();
 	}, [open, grid]);
-	const back = () => { left.current = category; setCategory(null); };
-	const row = (d: DriverChoice, group?: DriverGroup) => (
-		<li key={d.value}>
-			<button type="button" data-testid={`device-option-${d.value}`} className="group flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-accent/50" onClick={() => onChoose(d.value)}>
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="text-sm text-ink">{d.title}</span>
-					{subtitle(d.title, d.doc) && <span className="line-clamp-2 text-xs text-muted">{subtitle(d.title, d.doc)}</span>}
-				</span>
-				{group && <span className="flex shrink-0 items-center gap-1 text-xs text-faint"><Icon name={CATEGORY_ICONS[group.key] ?? 'more'} size={14} />{group.label}</span>}
-				<Icon name="chevron-right" size={14} className="shrink-0 text-faint opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
-			</button>
-		</li>
-	);
+	const back = (e: { detail: number }) => { byKeys.current = e.detail === 0; left.current = category; setCategory(null); };
+	const row = (d: DriverChoice, group?: DriverGroup) => {
+		const sub = subtitle(d.title, d.doc);
+		return (
+			<li key={d.value}>
+				<button type="button" data-testid={`device-option-${d.value}`} className="group flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50" onClick={() => onChoose(d.value)}>
+					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+						<span className="text-sm text-ink"><DriverName d={d} /></span>
+						{sub && <span className="line-clamp-2 text-xs text-muted">{sub}</span>}
+					</span>
+					{group && <span className="flex shrink-0 items-center gap-1 text-xs text-faint"><Icon name={CATEGORY_ICONS[group.key] ?? 'more'} size={14} />{group.label}</span>}
+					<Icon name="chevron-right" size={14} className="shrink-0 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-muted" />
+				</button>
+			</li>
+		);
+	};
+	const list = (items: ReactNode) => <ul className="min-h-0 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-field">{items}</ul>;
 	return (
 		<div className="flex flex-col gap-2" data-testid="device-picker">
 			<div className="relative">
@@ -229,24 +242,24 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 					}} />
 				{query && <IconButton icon="close" label="Clear the search" small className="absolute right-1 top-1/2 -translate-y-1/2" onClick={() => setQuery('')} />}
 			</div>
-			<div ref={listRef} className={grid ? undefined : 'overflow-y-auto'} style={grid || !height ? undefined : { height }}>
+			<div ref={listRef} className={grid ? undefined : 'flex flex-col gap-2'} style={grid || !height ? undefined : { height }}>
 			{words.length > 0 ? (
-				found.length > 0 ? <ul className="flex flex-col">{found.map((d) => row(d, d.group))}</ul>
-					: <p className="px-2.5 py-2 text-sm text-muted" data-testid="device-search-empty">No driver matches “{query.trim()}”.</p>
+				found.length > 0 ? list(found.map((d) => row(d, d.group)))
+					: <p className="px-1 py-2 text-sm text-muted" data-testid="device-search-empty">No driver matches “{query.trim()}”.</p>
 			) : open ? (
-				<div className="flex flex-col gap-1">
-					<div className="flex items-center gap-2 border-b border-line pb-2">
+				<>
+					<div className="flex shrink-0 items-center gap-2">
 						<IconButton icon="chevron-left" label="All kinds" small data-testid="device-back" onClick={back} />
 						<Icon name={CATEGORY_ICONS[open.key] ?? 'more'} className="text-muted" />
 						<span className="flex-1 text-sm font-medium text-ink">{open.label}</span>
 						<span className="text-xs text-faint tabular-nums">{open.items.length === 1 ? '1 driver' : `${open.items.length} drivers`}</span>
 					</div>
-					<ul className="flex flex-col">{open.items.map((d) => row(d))}</ul>
-				</div>
+					{list(open.items.map((d) => row(d)))}
+				</>
 			) : (
 				<div ref={gridRef} className="grid grid-cols-2 gap-2" data-testid="device-categories">
 					{groups.map((g) => (
-						<button key={g.key} type="button" data-testid={`device-category-${g.key}`} className="flex min-h-14 items-center gap-3 rounded-lg border border-line bg-field px-3 py-2 text-left outline-none transition-colors hover:border-accent/60 hover:bg-hover focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30" onClick={() => setCategory(g.key)}>
+						<button key={g.key} type="button" data-testid={`device-category-${g.key}`} className="flex min-h-14 items-center gap-3 rounded-lg border border-line bg-field px-3 py-2 text-left outline-none transition-colors hover:border-accent/60 hover:bg-hover focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30" onClick={(e) => { byKeys.current = e.detail === 0; setCategory(g.key); }}>
 							<span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-raised text-muted"><Icon name={CATEGORY_ICONS[g.key] ?? 'more'} size={20} /></span>
 							<span className="min-w-0 flex-1 text-sm leading-tight text-ink">{g.label}</span>
 							<span className="shrink-0 rounded-full bg-raised px-1.5 text-[11px] text-muted tabular-nums">{g.items.length}</span>
@@ -401,18 +414,18 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 	] as const;
 	/** The drivers that come with LabOrchestra (Python files and C#, one list) grouped by what the instrument is: a person looks for "PicoScope", not for a language. */
 	const instrumentGroups = (() => {
-		const groups = new Map<string, { value: string; title: string; doc: string | null }[]>();
-		const add = (category: string | null | undefined, value: string, title: string | null | undefined, name: string, doc: string | null) => {
+		const groups = new Map<string, DriverChoice[]>();
+		const add = (category: string | null | undefined, value: string, title: string | null | undefined, maker: string | null | undefined, name: string, doc: string | null) => {
 			const key = (category ?? 'other').trim().toLowerCase().replace(/[\s-]+/g, '_');
-			groups.set(key, [...(groups.get(key) ?? []), { value, title: title ?? name, doc }]);
+			groups.set(key, [...(groups.get(key) ?? []), { value, title: title ?? name, maker, doc }]);
 		};
-		for (const s of shipped) add(s.category, `file:shipped:${s.name}`, s.title, s.name, s.doc);
-		for (const d of drivers) add(d.category, `driver:${d.driver}`, d.title, d.driver, d.doc);
+		for (const s of shipped) add(s.category, `file:shipped:${s.name}`, s.title, s.maker, s.name, s.doc);
+		for (const d of drivers) add(d.category, `driver:${d.driver}`, d.title, d.maker, d.driver, d.doc);
 		const rank = (key: string) => { const i = CATEGORY_ORDER.indexOf(key); return key === 'example' ? 1001 : key === 'other' ? 1000 : i < 0 ? 500 : i; };
 		const own = (file === '' || file.startsWith('shipped:') || files.some((f) => f.file === file) ? files : [...files, { file, devices: [] }])
 			.map((f) => ({ value: `file:${f.file}`, title: f.file, doc: f.devices.length > 0 ? `Used by ${f.devices.join(', ')}.` : null }));
 		const sorted: DriverGroup[] = [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-			.map(([key, items]) => ({ key, label: categoryLabel(key), items: items.sort((x, y) => x.title.localeCompare(y.title)) }));
+			.map(([key, items]) => ({ key, label: categoryLabel(key), items: items.sort((x, y) => fullName(x).localeCompare(fullName(y))) }));
 		return own.length > 0 ? [{ key: 'workspace', label: 'Your Python files', items: own }, ...sorted] : sorted;
 	})();
 	const shownKind = kind === 'file' || kind === 'driver' ? 'device' : kind;
@@ -448,7 +461,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 									<div id="device-choice" data-testid="field-device" data-value={choice} className="flex items-center gap-3 rounded-lg border border-line bg-field px-3 py-2">
 										<Icon name={CATEGORY_ICONS[picked?.key ?? (kind === 'file' && !file.startsWith('shipped:') ? 'workspace' : 'other')] ?? 'more'} size={20} className="text-muted" />
 										<div className="flex min-w-0 flex-1 flex-col">
-											<span className="truncate text-sm text-ink">{picked?.title ?? choice.replace(/^(file|driver):/, '')}</span>
+											<span className="truncate text-sm text-ink">{picked ? <DriverName d={picked} /> : choice.replace(/^(file|driver):/, '')}</span>
 											{picked && subtitle(picked.title, picked.doc) && <span className="truncate text-xs text-muted">{subtitle(picked.title, picked.doc)}</span>}
 										</div>
 										{!editing && <Button type="button" data-testid="device-change" onClick={() => setPicking(true)}>Change…</Button>}
@@ -461,7 +474,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 								)}
 								{!editing && choice && picking && (
 									<button type="button" data-testid="device-keep" className="mt-1 self-start text-xs text-accent hover:underline" onClick={() => setPicking(false)}>
-										Keep {picked?.title ?? choice.replace(/^(file|driver):/, '')}
+										Keep {picked ? fullName(picked) : choice.replace(/^(file|driver):/, '')}
 									</button>
 								)}
 								{!editing && (!choice || picking) && (

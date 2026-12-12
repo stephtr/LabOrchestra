@@ -2,8 +2,8 @@ import type { ProcedureListing } from './procedureForm';
 import { invokeHub, RunInfo, Schema } from './store';
 
 export type DeviceFile = { file: string; devices: string[] };
-export type DriverInfo = { driver: string; class: string; doc: string | null; title?: string | null; category?: string | null };
-export type ShippedDriver = { name: string; doc: string | null; title?: string | null; category?: string | null };
+export type DriverInfo = { driver: string; class: string; doc: string | null; title?: string | null; maker?: string | null; category?: string | null };
+export type ShippedDriver = { name: string; doc: string | null; title?: string | null; maker?: string | null; category?: string | null };
 /** An entry of devices.json: {"noise": {"secret": "name"}} in config refers to a secret. */
 export type DeviceEntry = {
 	file: string | null;

@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]  # for the USB / serial connection (Ethernet needs nothing)
 # ///
 # title: Attocube ANC300 piezo controller
+# maker: Attocube
 # category: motion
-"""Attocube ANC300 piezo motion controller: up to seven axes, each a plug-in module (ANM150 stepping, ANM200 scanning, ANM300
+"""ANM150, ANM200 and ANM300 modules, up to seven axes: steps and offset voltage; USB, serial or Ethernet.
+
+Attocube ANC300 piezo motion controller: up to seven axes, each a plug-in module (ANM150 stepping, ANM200 scanning, ANM300
 stepping and scanning), driving open-loop piezo positioners (ANPx, ANRx, ...). The driver speaks the controller's ASCII console.
 
 **Connection:** `port` for the USB connection (the controller appears as a virtual COM port; 38400 baud, 8N1, as pylablib uses) or

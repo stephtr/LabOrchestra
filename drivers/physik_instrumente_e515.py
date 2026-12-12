@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Physik Instrumente (PI) E-515 piezo display and interface module
+# maker: Physik Instrumente (PI)
 # category: motion
-"""Piezo stages on a PI E-500 rack, controlled through its E-515 display module with the computer interface (one or three channels, RS-232).
+"""Piezo stages on an E-500 rack, one or three channels; RS-232.
+
+Piezo stages on a PI E-500 rack, controlled through its E-515 display module with the computer interface (one or three channels, RS-232).
 
 The E-515 does not speak PI's GCS (driver `physik_instrumente_gcs` for those controllers) but a SCPI-like dialect: a channel is chosen with
 `INST:SEL CH<n>`, then `SOUR:POS` / `MEAS:POS?` (position), `SOUR:VOLT` / `MEAS:VOLT?` (piezo voltage), `DEV:SERV ON|OFF` (servo) and

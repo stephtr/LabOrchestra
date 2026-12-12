@@ -2,9 +2,11 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyserial"]
 # ///
-# title: SCPI power supply (Rigol, Keysight, R&S, Siglent, Aim-TTi)
+# title: SCPI DC power supply
 # category: power
-"""Bench DC power supplies that are programmed with SCPI or a SCPI-like language, one driver for the common makes. The family is
+"""Rigol DP800, Keysight E3631A and E36xxx, R&S HMC804x and NGE100, Siglent SPD3303X, Aim-TTi CPX, QL and MX; network, USB or serial.
+
+Bench DC power supplies that are programmed with SCPI or a SCPI-like language, one driver for the common makes. The family is
 taken from the instrument's `*IDN?` (the option `family` forces one):
 
 | family | models | how a channel is chosen | output | protection, mode |

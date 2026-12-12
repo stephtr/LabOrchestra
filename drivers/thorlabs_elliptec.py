@@ -3,8 +3,11 @@
 # dependencies = ["pyserial"]
 # ///
 # title: Thorlabs Elliptec stages
+# maker: Thorlabs
 # category: motion
-"""Thorlabs Elliptec stages (ELLx: rotation mounts and stages, linear stages, sliders, the iris) on one serial bus, each at its
+"""Rotation mounts, linear stages, sliders and the iris (ELLx), several on one serial bus.
+
+Thorlabs Elliptec stages (ELLx: rotation mounts and stages, linear stages, sliders, the iris) on one serial bus, each at its
 address (0 to F). The driver speaks Thorlabs' ELLx protocol itself: a command is the address, two letters and hexadecimal data; a
 reply is the address, two capital letters and data, ending with CR LF.
 

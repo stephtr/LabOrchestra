@@ -203,11 +203,16 @@ If your device is a pressure gauge, a stage, a generator, a pump or a polarimete
 
 ## Show it in the Add device list
 
-A driver that is to come with LabOrchestra (a pull request to `drivers/`) says what it is in two comment lines within its first 20 lines: the name a person looks for and a short category (the tile it is under in **Add device…**; the first line of the module's docstring is shown under its name, and **Search drivers** looks through title, file name and that line). Files in your own `devices/` folder are listed by their file name, under *Your Python files*. Name such a driver after maker and product line, the class the same in PascalCase (`thorlabs_elliptec.py`, `class ThorlabsElliptec`), and its title maker, product line and kind of instrument; a driver for any make says its protocol (`scpi_frequency_generator.py`, "SCPI RF generator (any make)").
+A driver that is to come with LabOrchestra (a pull request to `drivers/`) says what it is in comment lines within its first 20 lines: the name a person looks for, its maker (shown in bold; leave it out for a driver of any make) and a short category (the tile it is under in **Add device…**). The first line of the module's docstring is shown under the name: say there what the title does not, the models it covers and how it connects (a line that only repeats the title is not shown). **Search drivers** looks through maker, title, file name and that line. Files in your own `devices/` folder are listed by their file name, under *Your Python files*. Name such a driver after maker and product line, the class the same in PascalCase (`thorlabs_elliptec.py`, `class ThorlabsElliptec`), and its title maker, product line and kind of instrument; a driver for any make says its protocol (`scpi_frequency_generator.py`, "SCPI RF generator (any make)").
 
 ```python
 # title: Thorlabs Elliptec stages
+# maker: Thorlabs
 # category: motion
+"""Rotation mounts, linear stages, sliders and the iris (ELLx), several on one serial bus.
+
+...
+"""
 ```
 
 | `category` | Shown as | For example |
@@ -220,7 +225,7 @@ A driver that is to come with LabOrchestra (a pull request to `drivers/`) says w
 | `vacuum` | Vacuum | |
 | `environment` | Temperature and environment | |
 | `electrical` | Electrical measurement | multimeters, source-measure units, lock-ins, counters |
-| `power` | Power supplies and magnets | |
+| `power` | Power supplies | |
 | `io` | Digital I/O and infrastructure | |
 | `other` | Other | |
 
