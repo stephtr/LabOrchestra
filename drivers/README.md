@@ -25,6 +25,7 @@ Names say maker and product line (`<maker>_<product>.py`, the class is the same 
 | `physik_instrumente_gcs.py` | PI controllers that speak GCS 2.0 (and the E-516), serial or TCP |
 | `physik_instrumente_e515.py` | PI E-515 module (its own SCPI-like commands; no stop) |
 | `smaract_scu3d.py` | SmarAct SCU3D / SCU1D through SCU3DControl with ctypes |
+| `mad_city_labs_nanodrive.py` | Mad City Labs Nano-Drive (Madlib through ctypes; closed loop, µm; `run_waveform`) |
 | `trinamic_tmcm.py` | Trinamic TMCM modules (TMCL binary protocol) |
 | `standa_8smc.py` | Standa 8SMC4 / 8SMC5 (XIMC binary protocol, without libximc) |
 | `arcus_performax.py` | Arcus Performax 4EX / 2EX / DMX-J-SA (ASCII over RS-485, or USB through PerformaxCom.dll) |

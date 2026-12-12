@@ -22,6 +22,7 @@ These instruments have a driver that comes with LabOrchestra: add the device and
 | Physik Instrumente (PI) controllers that speak GCS (C-863, C-884, E-709, E-727, E-754, E-517, E-516, …) | `motion` | Python, `shipped:physik_instrumente_gcs` | serial port / USB, or network (option **host**, port 50000) |
 | Physik Instrumente (PI) E-515 module in an E-500 rack | `motion` | Python, `shipped:physik_instrumente_e515` | serial port |
 | SmarAct SCU positioner controller (SCU3D, SCU1D) | `motion` | Python, `shipped:smaract_scu3d` | SmarAct's SCU3DControl library, installed by you (Windows) |
+| Mad City Labs Nano-Drive piezo nanopositioner (one to three axes, closed loop, µm) | `motion` | Python, `shipped:mad_city_labs_nanodrive` | Mad City Labs' Madlib, installed by you (with its Nano-Drive software; option **library** if it is not found); several controllers by **serial** |
 | Trinamic TMCM stepper motor modules (TMCM-1110, 3110, 6110, TMCL) | `motion` | Python, `shipped:trinamic_tmcm` | serial port / USB |
 | Standa 8SMC4 / 8SMC5 stepper motor controller | `motion` | Python, `shipped:standa_8smc` | USB (a virtual COM port); one device per controller |
 | Arcus Performax stepper motor controllers (PMX-4EX, PMX-2EX, DMX-J-SA) | `motion` | Python, `shipped:arcus_performax` | RS-485, or USB through Arcus' PerformaxCom.dll (Windows, installed by you) |
