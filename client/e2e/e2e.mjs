@@ -1016,16 +1016,16 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await page.getByTestId('value-text-scope-sample_rate').waitFor();
 	assert.match(await text('value-text-scope-sample_rate'), /MHz/); // a unit of Hz is shown with an SI prefix
 	await pick('number');
-	await page.getByTestId('custom-path').selectOption('fft_frequency');
-	assert.equal(await page.getByTestId('custom-action').inputValue(), 'set_fft_frequency'); // suggested from the name of the field
+	await page.getByTestId('custom-path').selectOption('sample_rate');
+	assert.equal(await page.getByTestId('custom-action').inputValue(), 'set_sample_rate'); // suggested from the name of the field
 	await page.getByTestId('picker-preview').waitFor();
 	await page.getByTestId('custom-create').click();
 	await closePicker();
-	const top = page.getByTestId('number-input-scope-fft_frequency');
-	await top.fill('500 kHz');
-	await top.press('Enter');
-	await page.waitForFunction(() => document.querySelector('[data-testid="number-input-scope-fft_frequency"]')?.value === '500 kHz');
-	assert.equal(Number(script("print(lab.scope.state['fft_frequency'])")), 500000);
+	const rate = page.getByTestId('number-input-scope-sample_rate');
+	await rate.fill('1 MHz');
+	await rate.press('Enter');
+	await page.waitForFunction(() => document.querySelector('[data-testid="number-input-scope-sample_rate"]')?.value === '1 MHz');
+	assert.equal(Number(script("print(lab.scope.state['sample_rate'])")), 1000000);
 	await pick('button');
 	await page.getByTestId('custom-action').selectOption('reset_fft_storage');
 	await page.getByTestId('picker-preview').waitFor();
@@ -1037,7 +1037,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	const widgetsOfView = readView();
 	assert.deepEqual(widgetsOfView.strip.filter((w) => ['value', 'number', 'button'].includes(w.type)).map((w) => w.props), [
 		{ path: 'sample_rate' },
-		{ path: 'fft_frequency', action: 'set_fft_frequency' },
+		{ path: 'sample_rate', action: 'set_sample_rate' },
 		{ action: 'reset_fft_storage' },
 	]);
 	ok('generic widgets: value, number (SI input) and button, configured in the picker');

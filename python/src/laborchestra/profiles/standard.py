@@ -137,6 +137,7 @@ class TurboPump(Profile):
 
 
 class OscilloscopeChannel(TypedDict):
+    name: str  # what the input is called ("Photodiode"): from the option channel_names, put there by the host
     is_active: bool
     range: Annotated[int, Unit("mV")]  # the input takes -range to +range (1000: +-1 V)
     coupling: Literal["AC", "DC"]
@@ -153,8 +154,7 @@ class Oscilloscope(Profile):
     is_running: bool
     is_recording: bool
     record_data: bool  # whether a recording takes this device's raw data (false: it is only watched); set_record_data, not while a recording runs
-    sample_rate: Annotated[float, Unit("Hz")]
-    fft_frequency: Annotated[float, Unit("Hz")]  # the top of the spectrum, half the sample rate
+    sample_rate: Annotated[float, Unit("Hz")]  # per channel; what the hardware took (set_sample_rate asks); the spectrum goes up to half of it
     fft_length: int
     channels: list[OscilloscopeChannel]
     ranges: list[Annotated[int, Unit("mV")]]  # the ranges set_range takes, smallest first (they depend on the model)
@@ -174,8 +174,8 @@ class Oscilloscope(Profile):
     def set_coupling(self, channel: int, coupling: str):
         """AC or DC."""
 
-    def set_fft_frequency(self, frequency: float):
-        """The top of the spectrum in Hz; the sample rate is twice that."""
+    def set_sample_rate(self, sample_rate: float):
+        """Samples per second and channel (the spectrum goes up to half of it); the hardware may take a rate close by, which the state shows."""
 
     def set_fft_length(self, length: int):
         """The number of samples per FFT (a power of two)."""

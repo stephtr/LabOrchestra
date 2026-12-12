@@ -441,18 +441,6 @@
      ]
     },
     {
-     "doc": "The top of the spectrum in Hz; the sample rate is twice that.",
-     "name": "set_fft_frequency",
-     "optional": false,
-     "params": [
-      {
-       "name": "frequency",
-       "required": true,
-       "type": "float"
-      }
-     ]
-    },
-    {
      "doc": "The number of samples per FFT (a power of two).",
      "name": "set_fft_length",
      "optional": false,
@@ -494,6 +482,18 @@
      ]
     },
     {
+     "doc": "Samples per second and channel (the spectrum goes up to half of it); the hardware may take a rate close by, which the state shows.",
+     "name": "set_sample_rate",
+     "optional": false,
+     "params": [
+      {
+       "name": "sample_rate",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
      "doc": "Starts the acquisition.",
      "name": "start",
      "optional": false,
@@ -524,6 +524,10 @@
         "required": true,
         "type": "bool"
        },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
        "range": {
         "required": true,
         "type": "int",
@@ -533,10 +537,6 @@
       "type": "object"
      },
      "type": "list"
-    },
-    "fft_frequency": {
-     "type": "float",
-     "unit": "Hz"
     },
     "fft_length": {
      "type": "int"
@@ -566,7 +566,6 @@
    },
    "units": {
     "channels.*.range": "mV",
-    "fft_frequency": "Hz",
     "ranges.*": "mV",
     "sample_rate": "Hz"
    },

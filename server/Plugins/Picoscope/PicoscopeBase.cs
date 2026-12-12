@@ -174,10 +174,10 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 				buffersInUse = buffers;
 				// Read inside the lock: a channel change that was applied before is in the state, one that comes later waits for the lock
 				// and then stops this stream.
-				var (fftFrequency, a, r) = Read(s => (s.FftFrequency, s.Channels.Select(c => c.IsActive).ToArray(), s.Channels.Select(c => c.Range).ToArray()));
+				var (sampleRate, a, r) = Read(s => (s.SampleRate, s.Channels.Select(c => c.IsActive).ToArray(), s.Channels.Select(c => c.Range).ToArray()));
 				active = a;
 				ranges = r;
-				interval = (uint)Math.Max(1, 1e9 / 2 / fftFrequency);
+				interval = (uint)Math.Max(1, Math.Round(1e9 / sampleRate));
 				Check(Api.MaximumValue(_handle, out maxValue), "read the converter range");
 				// every channel gets its buffer, also an inactive one (as the first driver did): the unit never has a stale address for a channel
 				for (var c = 0; c < channels; c++)

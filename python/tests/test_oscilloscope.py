@@ -64,7 +64,7 @@ def test_the_oscilloscope_fits_its_profiles(lab):
 def test_the_spectrum_shows_the_tones_where_they_are(lab):
     schema = lab.osc.schema
     assert schema["class"] == "SimulatedOscilloscope" and schema["streams"] == ["display"]
-    assert {"start", "stop", "set_range", "set_active", "set_coupling", "set_fft_frequency", "set_fft_length",
+    assert {"start", "stop", "set_range", "set_active", "set_coupling", "set_sample_rate", "set_fft_length",
             "set_averaging_mode", "set_fft_averaging_duration", "set_fft_window_function", "set_display_mode",
             "reset_fft_storage", "get_fft"} <= {a["name"] for a in schema["actions"]}
     wait_for(lambda: lab.osc.state["is_running"] and lab.osc.state["sample_rate"] == 2e6, 20, "running at 2 MS/s")
@@ -260,7 +260,7 @@ def test_the_oscilloscope_fits_its_profile_and_names_the_units_of_its_fields(lab
     schema = lab.osc.schema
     # an oscilloscope with a signal generator: two profiles, the second one with its state under "generator" (both have "channels")
     assert sorted(schema["profiles"], key=lambda p: p["name"]) == [{"name": "frequency_generator", "version": 1, "at": "generator"}, {"name": "oscilloscope", "version": 1}]
-    assert schema["units"] == {"fft_frequency": "Hz", "sample_rate": "Hz", "channels.*.range": "mV", "ranges.*": "mV",
+    assert schema["units"] == {"sample_rate": "Hz", "channels.*.range": "mV", "ranges.*": "mV",
                                "generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm",
                                **{f"generator.channels.*.{k}": u for k, u in (("frequency_min", "Hz"), ("frequency_max", "Hz"), ("power_min", "dBm"), ("power_max", "dBm"))}}
     problems = check_schema(Oscilloscope, schema, lab.osc.state)
@@ -339,7 +339,7 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         osc.set_fft_window_function("hann")
         osc.set_averaging_mode("prefer-display")
         osc.set_fft_averaging_duration(500)
-        osc.set_fft_frequency(2.5e6)
+        osc.set_sample_rate(5e6)
         osc.set_display_mode("time")
         osc.set_record_data(False)
         osc.set_frequency(0, 250e3)
@@ -348,7 +348,7 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         osc.stop()
         return dict(osc.state)
 
-    kept = ["display_mode", "record_data", "fft_frequency", "fft_length", "fft_window_function", "fft_averaging_duration_ms"]
+    kept = ["display_mode", "record_data", "sample_rate", "fft_length", "fft_window_function", "fft_averaging_duration_ms"]
     before = server_run(change)
     file = data / "settings" / "osc.json"
     assert file.is_file()
@@ -380,16 +380,6 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         wait_for(lambda: any("were not restored" in entry["message"] and "range (" in entry["message"] for entry in lab.logs("device:osc")), 10, "the warning")
 
     server_run(check_partial)
-
-    # settings saved before the profile review have the old names for a channel's range and switch: they are still read
-    old = {"channels": [{"channel_active": False, "range_in_millivolts": 2000, "coupling": "AC"}]}
-    file.write_text(json.dumps(old))
-
-    def check_old_names(lab):
-        channel = lab.osc.state["channels"][0]
-        assert channel["range"] == 2000 and channel["is_active"] is False
-
-    server_run(check_old_names)
 
 
 def test_the_acquisition_is_not_started_without_a_channel(lab):

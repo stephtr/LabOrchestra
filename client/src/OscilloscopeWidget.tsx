@@ -15,6 +15,8 @@ const WINDOWS: [string, string][] = [['rectangular', 'Rectangular'], ['hann', 'H
 const AVERAGING = [0, 50, 100, 200, 500, 1000, 2000, 5000, 10000, -1];
 /** 1 kHz, 2 kHz, 5 kHz, ... 10 MHz */
 const FREQUENCIES = [3, 4, 5, 6].flatMap((e) => [1, 2, 5].map((m) => m * 10 ** e)).concat(1e7);
+/** The value of the list closest to v (on a log scale): the slider shows the step the hardware's rate belongs to (it may take 6000.0024 Hz for 6 kHz). */
+const nearest = (values: number[], v: number) => values.reduce((best, x) => (Math.abs(Math.log(x / v)) < Math.abs(Math.log(best / v)) ? x : best), values[0]!);
 const averagingText = (ms: number) => (ms < 0 ? '∞' : ms === 0 ? 'off' : ms < 1000 ? `${ms} ms` : `${ms / 1000} s`);
 /** How long a channel's meter stays red after its signal reached the range. */
 const CLIP_MEMORY_S = 30;
@@ -554,7 +556,7 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 	return (
 		<div ref={panel} role="dialog" aria-label="FFT settings" data-testid="osc-fft-settings" className="absolute left-0 top-full z-30 mt-1 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
 			<div className="text-sm font-semibold">FFT settings</div>
-			<Slider showLabel label="Frequency" testId="osc-fft-frequency" disabled={!ready} values={FREQUENCIES} value={state.fft_frequency ?? 1e6} format={(f) => formatSI(f, 'Hz')} marks={[1e3, 1e6]} onCommit={(f) => call('set_fft_frequency', f)} />
+			<Slider showLabel label="Frequency" testId="osc-fft-frequency" disabled={!ready} values={FREQUENCIES} value={nearest(FREQUENCIES, (state.sample_rate ?? 2e6) / 2)} format={(f) => formatSI(f, 'Hz')} marks={[1e3, 1e6]} onCommit={(f) => call('set_sample_rate', 2 * f)} />
 			<Slider showLabel label="Averaging duration" testId="osc-fft-averaging" disabled={!ready} values={AVERAGING} value={state.fft_averaging_duration_ms ?? 200} format={averagingText} marks={[0, 100, 1000, 10000, -1]} onCommit={(ms) => call('set_fft_averaging_duration', ms)} />
 			<Slider showLabel label="Bin count" testId="osc-fft-length" disabled={!ready} values={FFT_LENGTHS} value={state.fft_length ?? 8192} format={(n) => String(n)} onCommit={(n) => call('set_fft_length', n)} />
 			<label className="flex flex-col gap-1 text-sm">

@@ -49,9 +49,6 @@ public sealed class OscilloscopeState
 {
 	public bool IsRunning { get; set; }
 	public string DisplayMode { get; set; } = "fft";
-	/// <summary>The top of the spectrum in Hz (half the sample rate).</summary>
-	[Unit("Hz")]
-	public double FftFrequency { get; set; } = 1e6;
 	public int FftLength { get; set; } = 8192;
 	/// <summary>"pffft" (native) or "managed" (slower fallback).</summary>
 	public string FftEngine { get; set; } = "";
@@ -60,8 +57,10 @@ public sealed class OscilloscopeState
 	public string FftWindowFunction { get; set; } = "blackman";
 	/// <summary>Only on oscilloscopes with a signal generator (null on the others).</summary>
 	public GeneratorState? Generator { get; set; }
+	/// <summary>Samples per second and channel: what <c>set_sample_rate</c> asked for, and once the acquisition runs what the hardware took
+	/// (it has the last word). The spectrum goes up to half of it.</summary>
 	[Unit("Hz")]
-	public double SampleRate { get; set; }
+	public double SampleRate { get; set; } = 2e6;
 	public bool IsRecording { get; set; }
 	/// <summary>Whether a recording takes this device's data (raw files); false for a device that is only watched. Its state is recorded either way.
 	/// Changed with <c>set_record_data</c>, kept across restarts, not while a recording runs.</summary>
@@ -276,10 +275,10 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	// (not saved: whether it runs, which is the option auto_start, and whether the generator's output is on: no restart switches an output on)
 	private sealed record SavedChannel(bool IsActive, int Range, string Coupling);
 	private sealed record SavedGeneratorChannel(double Frequency, double Power);
-	private sealed record SavedSettings(string DisplayMode, double FftFrequency, int FftLength, string FftWindowFunction, string FftAveragingMode,
+	private sealed record SavedSettings(string DisplayMode, double SampleRate, int FftLength, string FftWindowFunction, string FftAveragingMode,
 		int FftAveragingDurationMs, SavedChannel[] Channels, SavedGeneratorChannel[]? Generator, bool RecordData = true);
 
-	public override object? SaveSettings() => Read(s => new SavedSettings(s.DisplayMode, s.FftFrequency, s.FftLength, s.FftWindowFunction, s.FftAveragingMode,
+	public override object? SaveSettings() => Read(s => new SavedSettings(s.DisplayMode, s.SampleRate, s.FftLength, s.FftWindowFunction, s.FftAveragingMode,
 		s.FftAveragingDurationMs, [.. s.Channels.Select(c => new SavedChannel(c.IsActive, c.Range, c.Coupling))],
 		s.Generator?.Channels.Select(c => new SavedGeneratorChannel(c.Frequency, c.Power)).ToArray(), s.RecordData));
 
@@ -294,11 +293,11 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			try { apply(value); }
 			catch (Exception e) { refused.Add($"{what} ({e.Message})"); }
 		}
-		Restore("fft_frequency", saved, v =>
+		Restore("sample_rate", saved, v =>
 		{
-			var frequency = v.GetDouble();
-			if (frequency <= 0) throw new ArgumentException("The frequency must be positive");
-			Update(s => s.FftFrequency = frequency);
+			var rate = v.GetDouble();
+			if (rate <= 0) throw new ArgumentException("The sample rate must be positive");
+			Update(s => s.SampleRate = rate);
 		});
 		Restore("record_data", saved, v => Update(s => s.RecordData = v.GetBoolean()));
 		Restore("fft_length", saved, v => SetFftLength(v.GetInt32()));
@@ -314,11 +313,8 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			{
 				var c = channel++;
 				Restore("coupling", item, v => SetCoupling(c, v.GetString()!));
-				// the names before the profile review (2026-12-11) are still read, so that a lab's saved settings survive the update
 				Restore("range", item, v => SetRange(c, v.GetInt32()));
-				Restore("range_in_millivolts", item, v => SetRange(c, v.GetInt32()));
 				Restore("is_active", item, v => SetActive(c, v.GetBoolean()));
-				Restore("channel_active", item, v => SetActive(c, v.GetBoolean()));
 			}
 		});
 		Restore("generator", saved, list =>
@@ -433,13 +429,15 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		ApplyChannel(channel);
 	}
 
+	/// <summary>Samples per second and channel (the spectrum goes up to half of it); the hardware may take a rate close by, which the state then
+	/// shows. A running acquisition restarts with it.</summary>
 	[Action]
-	public async Task SetFftFrequency(double frequency)
+	public async Task SetSampleRate(double sampleRate)
 	{
-		if (frequency <= 0) throw new ArgumentException("The frequency must be positive");
+		if (!(sampleRate > 0) || double.IsInfinity(sampleRate)) throw new ArgumentException("The sample rate must be positive");
 		var wasRunning = Read(s => s.IsRunning);
 		if (wasRunning) await StopInternal();
-		Update(s => s.FftFrequency = frequency);
+		Update(s => s.SampleRate = sampleRate);
 		if (wasRunning) await Start();
 	}
 
@@ -540,7 +538,8 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		Array.Clear(_peakLast);
 		Array.Clear(_peakSamples);
 		Array.Clear(_clippedAt);
-		Update(s => s.SampleRate = 1 / sampleIntervalSeconds);
+		// 12 significant digits: 1 / (1 / 2e5) is 199999.99999999997, and the rate asked for should read back as it was asked
+		Update(s => s.SampleRate = double.Parse((1 / sampleIntervalSeconds).ToString("G12", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture));
 		_began.TrySetResult();
 	}
 

@@ -11,7 +11,7 @@
 				"type": "trace",
 				"device": "acq",
 				"props": {
-					"path": "fft_frequency"
+					"path": "sample_rate"
 				}
 			},
 			{
@@ -19,7 +19,7 @@
 				"type": "trace",
 				"device": "acq",
 				"props": {
-					"path": "fft_frequency"
+					"path": "sample_rate"
 				}
 			},
 			{

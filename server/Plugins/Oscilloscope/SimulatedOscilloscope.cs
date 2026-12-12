@@ -44,7 +44,7 @@ public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscillosco
 
 	protected override async Task AcquireAsync(AcquisitionSink sink, CancellationToken cancel)
 	{
-		var (rate, channels) = Read(s => (2 * s.FftFrequency, s.Channels.Count));
+		var (rate, channels) = Read(s => (s.SampleRate, s.Channels.Count));
 		sink.Begin(1 / rate);
 		var block = Math.Clamp((int)(rate / 200), 256, 16384); // about 5 ms
 		var samples = new float[block];

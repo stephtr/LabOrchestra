@@ -169,7 +169,7 @@ public sealed class Scope : OscilloscopeBase<OscilloscopeOptions>
 
 	protected override async Task AcquireAsync(AcquisitionSink sink, CancellationToken cancel)
 	{
-		var rate = Read(s => 2 * s.FftFrequency);
+		var rate = Read(s => s.SampleRate);
 		sink.Begin(1 / rate);
 		var block = new float[4096];
 		long position = 0;

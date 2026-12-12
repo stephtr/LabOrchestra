@@ -110,7 +110,7 @@ def test_a_driver_may_add_actions_and_leave_out_a_capability():
 def test_optional_state_fields_are_a_capability_that_may_be_left_out_but_must_fit_when_there():
     from laborchestra.profiles import Camera, Oscilloscope
 
-    base = {"channels": [{"is_active": True, "range": 1000, "coupling": "AC"}], "is_running": False, "is_recording": False, "sample_rate": 1e6, "fft_frequency": 5e5, "fft_length": 8192}
+    base = {"channels": [{"name": "Channel 0", "is_active": True, "range": 1000, "coupling": "AC"}], "is_running": False, "is_recording": False, "sample_rate": 1e6, "fft_length": 8192}
     assert check_state(Oscilloscope, base) == []  # record_data is a capability
     assert check_state(Oscilloscope, {**base, "record_data": True}) == []
     assert check_state(Oscilloscope, {**base, "record_data": "yes"}) == ["record_data must be bool, got str"]

@@ -119,8 +119,7 @@ recordings). Its drivers are written in C# (the data rate does not allow a proce
 | `is_running` | `bool` |  |  |
 | `is_recording` | `bool` |  |  |
 | `record_data` | `bool` |  | whether a recording takes this device's raw data (false: it is only watched); set_record_data, not while a recording runs |
-| `sample_rate` | `float` | Hz |  |
-| `fft_frequency` | `float` | Hz | the top of the spectrum, half the sample rate |
+| `sample_rate` | `float` | Hz | per channel; what the hardware took (set_sample_rate asks); the spectrum goes up to half of it |
 | `fft_length` | `int` |  |  |
 | `channels` | list of `OscilloscopeChannel` | | one entry per channel |
 | `ranges` | `list[int]` |  | the ranges set_range takes, smallest first (they depend on the model) |
@@ -129,6 +128,7 @@ Each entry of `channels` (`OscilloscopeChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
+| `name` | `str` |  | what the input is called ("Photodiode"): from the option channel_names, put there by the host |
 | `is_active` | `bool` |  |  |
 | `range` | `int` | mV | the input takes -range to +range (1000: +-1 V) |
 | `coupling` | `Literal['AC', 'DC']` |  |  |
@@ -140,7 +140,7 @@ Each entry of `channels` (`OscilloscopeChannel`):
 - `set_range(channel: int, range: int)`: The range of an input in millivolts (it takes -range to +range); one of `ranges`.
 - `set_active(channel: int, is_active: bool)`: Switches an input on or off.
 - `set_coupling(channel: int, coupling: str)`: AC or DC.
-- `set_fft_frequency(frequency: float)`: The top of the spectrum in Hz; the sample rate is twice that.
+- `set_sample_rate(sample_rate: float)`: Samples per second and channel (the spectrum goes up to half of it); the hardware may take a rate close by, which the state shows.
 - `set_fft_length(length: int)`: The number of samples per FFT (a power of two).
 - `set_record_data(record: bool)` *(optional)*: Whether recordings take this device's raw data; refused while a recording runs.
 
