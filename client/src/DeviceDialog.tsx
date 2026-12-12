@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, Segmented, Select } from './ui';
+import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, IconName, Input, Segmented, Select } from './ui';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { Param, Schema } from './store';
 
@@ -11,6 +11,11 @@ const CATEGORIES: [string, string][] = [
 	['power', 'Power supplies and magnets'], ['io', 'Digital I/O and infrastructure'], ['other', 'Other'], ['example', 'Examples'],
 ];
 const CATEGORY_ORDER = CATEGORIES.map(([key]) => key);
+/** The picture of each kind of instrument in the first step of choosing a driver. */
+const CATEGORY_ICONS: Record<string, IconName> = {
+	workspace: 'code', oscilloscope: 'scope', source: 'wave', optics: 'lens', imaging: 'camera', motion: 'move', vacuum: 'gauge', environment: 'thermometer',
+	electrical: 'meter', power: 'bolt', io: 'chip', other: 'more', example: 'flask',
+};
 const categoryLabel = (key: string) => CATEGORIES.find(([k]) => k === key)?.[1] ?? key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 const SNAKE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
@@ -163,6 +168,62 @@ function OptionField({ param, source, value, secrets, onChange, depends }: { par
 
 /** Add a device (deviceId null) or change one: choose the file, fill in the options the file offers. */
 /** A free id for a copy: gauge -> gauge_2 (gauge_2 -> gauge_3). */
+type DriverChoice = { value: string; title: string; doc: string | null };
+type DriverGroup = { key: string; label: string; items: DriverChoice[] };
+/** The first sentence of a driver's description: enough to tell two drivers of one kind apart. */
+function firstSentence(doc: string | null): string {
+	const paragraph = ((doc ?? '').trim().split(/\n\s*\n/)[0] ?? '').replace(/\s+/g, ' ');
+	return (paragraph.match(/^.*?[.:](\s|$)/)?.[0] ?? paragraph).replace(/[:\s]+$/, '');
+}
+
+/** Choosing a driver in two steps: the kind of instrument (a tile each), then the driver; a search looks through all of them at once. */
+function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (value: string) => void }) {
+	const [category, setCategory] = useState<string | null>(null);
+	const [query, setQuery] = useState('');
+	const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+	const found = words.length === 0 ? [] : groups.flatMap((g) => g.items.map((d) => ({ ...d, group: g.label })))
+		.filter((d) => words.every((w) => `${d.title} ${d.value} ${d.doc ?? ''} ${d.group}`.toLowerCase().includes(w)));
+	const open = groups.find((g) => g.key === category);
+	const row = (d: DriverChoice, group?: string) => (
+		<li key={d.value}>
+			<button type="button" data-testid={`device-option-${d.value}`} className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-hover focus-visible:bg-hover" onClick={() => onChoose(d.value)}>
+				<span className="text-sm text-ink">{d.title}{group && <span className="ml-2 text-xs text-faint">{group}</span>}</span>
+				{d.doc && <span className="line-clamp-2 text-xs text-muted">{firstSentence(d.doc)}</span>}
+			</button>
+		</li>
+	);
+	return (
+		<div className="flex flex-col gap-2" data-testid="device-picker">
+			<div className="relative">
+				<Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+				<Input data-testid="device-search" className="w-full pl-8" placeholder="Search drivers (maker, model, kind)" value={query} onChange={(e) => setQuery(e.target.value)} />
+			</div>
+			{words.length > 0 ? (
+				found.length > 0 ? <ul className="flex flex-col">{found.map((d) => row(d, d.group))}</ul>
+					: <p className="px-1 py-2 text-sm text-muted" data-testid="device-search-empty">No driver matches “{query.trim()}”.</p>
+			) : open ? (
+				<div className="flex flex-col gap-1">
+					<button type="button" data-testid="device-back" className="flex items-center gap-1 self-start rounded px-1 py-0.5 text-xs text-muted hover:text-ink" onClick={() => setCategory(null)}>
+						<Icon name="chevron-left" size={14} />All kinds
+					</button>
+					<div className="flex items-center gap-2 px-1 text-sm font-medium text-ink"><Icon name={CATEGORY_ICONS[open.key] ?? 'more'} />{open.label}</div>
+					<ul className="flex flex-col">{open.items.map((d) => row(d))}</ul>
+				</div>
+			) : (
+				<div className="grid grid-cols-3 gap-2" data-testid="device-categories">
+					{groups.map((g) => (
+						<button key={g.key} type="button" data-testid={`device-category-${g.key}`} className="flex flex-col items-center gap-1.5 rounded-lg border border-line bg-field px-2 py-3 text-center hover:border-accent hover:bg-hover focus-visible:border-accent" onClick={() => setCategory(g.key)}>
+							<Icon name={CATEGORY_ICONS[g.key] ?? 'more'} size={24} className="text-muted" />
+							<span className="text-xs leading-tight text-ink">{g.label}</span>
+							<span className="text-[11px] text-faint tabular-nums">{g.items.length}</span>
+						</button>
+					))}
+				</div>
+			)}
+		</div>
+	);
+}
+
 export function copyId(of: string, taken: readonly string[]): string {
 	const base = of.replace(/_\d+$/, '');
 	for (let n = 2; ; n++) if (!taken.includes(`${base}_${n}`)) return `${base}_${n}`;
@@ -313,13 +374,19 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 		for (const s of shipped) add(s.category, `file:shipped:${s.name}`, s.title, s.name, s.doc);
 		for (const d of drivers) add(d.category, `driver:${d.driver}`, d.title, d.driver, d.doc);
 		const rank = (key: string) => { const i = CATEGORY_ORDER.indexOf(key); return key === 'example' ? 1001 : key === 'other' ? 1000 : i < 0 ? 500 : i; };
-		return [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-			.map(([key, items]) => [categoryLabel(key), items.sort((x, y) => x.title.localeCompare(y.title))] as const);
+		const own = (file === '' || file.startsWith('shipped:') || files.some((f) => f.file === file) ? files : [...files, { file, devices: [] }])
+			.map((f) => ({ value: `file:${f.file}`, title: f.file, doc: f.devices.length > 0 ? `Used by ${f.devices.join(', ')}.` : null }));
+		const sorted: DriverGroup[] = [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+			.map(([key, items]) => ({ key, label: categoryLabel(key), items: items.sort((x, y) => x.title.localeCompare(y.title)) }));
+		return own.length > 0 ? [{ key: 'workspace', label: 'Your Python files', items: own }, ...sorted] : sorted;
 	})();
 	const shownKind = kind === 'file' || kind === 'driver' ? 'device' : kind;
 	/** The choice in the one list: `file:devices/x.py` or `driver:name`. */
 	const choice = kind === 'file' ? (file ? `file:${file}` : '') : kind === 'driver' ? (driver ? `driver:${driver}` : '') : '';
+	const picked = instrumentGroups.flatMap((g) => g.items.map((d) => ({ ...d, key: g.key }))).find((d) => d.value === choice);
+	const [picking, setPicking] = useState(false);
 	function choose(value: string) {
+		setPicking(false);
 		const [which, ...rest] = value.split(':');
 		const name = rest.join(':');
 		if (which === 'driver') { setKind('driver'); setDriver(name); setFile(''); }
@@ -342,17 +409,18 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 						{kind === 'remote' && <p className="text-sm text-muted">The device runs in a worker on another machine. After adding it, create a token for it under “Remote workers”.</p>}
 						{(kind === 'file' || kind === 'driver') && (
 							<FormRow label="Device" htmlFor="device-choice">
-								<Select id="device-choice" data-testid="field-device" value={choice} disabled={editing} onChange={(e) => choose(e.target.value)}>
-									<option value="">choose…</option>
-									<optgroup label="Python files of the workspace">
-										{(file === '' || files.some((f) => f.file === file) ? files : [...files, { file, devices: [] }]).map((f) => <option key={f.file} value={`file:${f.file}`}>{f.file}{f.devices.length > 0 ? `  (used by ${f.devices.join(', ')})` : ''}</option>)}
-									</optgroup>
-									{instrumentGroups.map(([category, items]) => (
-										<optgroup key={category} label={category}>
-											{items.map((d) => <option key={d.value} value={d.value} title={d.doc ?? undefined}>{d.title}</option>)}
-										</optgroup>
-									))}
-								</Select>
+								{choice && !picking ? (
+									<div id="device-choice" data-testid="field-device" data-value={choice} className="flex items-center gap-3 rounded-lg border border-line bg-field px-3 py-2">
+										<Icon name={CATEGORY_ICONS[picked?.key ?? (kind === 'file' && !file.startsWith('shipped:') ? 'workspace' : 'other')] ?? 'more'} size={20} className="text-muted" />
+										<div className="flex min-w-0 flex-1 flex-col">
+											<span className="truncate text-sm text-ink">{picked?.title ?? choice.replace(/^(file|driver):/, '')}</span>
+											{picked?.doc && <span className="truncate text-xs text-muted">{firstSentence(picked.doc)}</span>}
+										</div>
+										{!editing && <Button type="button" data-testid="device-change" onClick={() => setPicking(true)}>Change…</Button>}
+									</div>
+								) : (
+									<DriverPicker groups={instrumentGroups} onChoose={choose} />
+								)}
 								{editing && deviceId && file.startsWith('shipped:') && (
 									<p className="mt-1 text-xs text-muted">This driver comes with LabOrchestra and is updated with it. <button type="button" data-testid="customize-driver" className="text-accent hover:underline" onClick={() => void api.customizeShippedDriver(deviceId).then(onClose, (e: Error) => setError(e.message))}>Make my own copy to change it…</button></p>
 								)}

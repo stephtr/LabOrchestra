@@ -392,6 +392,17 @@ const ICONS = {
 	pin: 'M5.5 2.5h5M6.5 2.5v4L4 9.5h8L9.5 6.5v-4M8 9.5V14',
 	hash: 'M6.5 2.5L5 13.5M11 2.5L9.5 13.5M3 6h10.5M2.5 10h10.5',
 	sidebar: 'M2.5 3.5h11v9h-11zM6.5 3.5v9',
+	// kinds of instruments (the device dialog)
+	scope: 'M2 3.5h12v9H2zM3.5 9.5l2-3 2 4 2-5 2 4h1.5',
+	wave: 'M1.5 8c1-4 2.25-4 3.25 0s2.25 4 3.25 0 2.25-4 3.25 0 2.25 4 3.25 0',
+	lens: 'M1.5 8h3.5M11 8h3.5M8 2.5c1.6 1.6 1.6 9.4 0 11-1.6-1.6-1.6-9.4 0-11z',
+	move: 'M8 2v12M2 8h12M6.5 3.5L8 2l1.5 1.5M6.5 12.5L8 14l1.5-1.5M3.5 6.5L2 8l1.5 1.5M12.5 6.5L14 8l-1.5 1.5',
+	gauge: 'M2.5 11.5a5.5 5.5 0 1 1 11 0M8 11.5l2.5-3.5M2.5 13.5h11',
+	thermometer: 'M7 2.5h2v7.2a2.5 2.5 0 1 1-2 0zM8 7v4.5',
+	meter: 'M3.5 2.5h9v11h-9zM5.5 4.5h5v3h-5zM6 10.5h.01M10 10.5h.01M8 12h.01',
+	bolt: 'M9 1.5L4 9h4l-1 5.5L12 7H8z',
+	chip: 'M4.5 4.5h7v7h-7zM6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14',
+	flask: 'M6.5 2.5h3M7 2.5v4L3.6 12.3a1.1 1.1 0 0 0 1 1.7h6.8a1.1 1.1 0 0 0 1-1.7L9 6.5v-4M5 10.5h6',
 } as const;
 const FILLED = { play: 'M4.5 3v10l8-5z', stop: 'M4 4h8v8H4z', record: 'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z' } as const;
 export type IconName = keyof typeof ICONS | keyof typeof FILLED;

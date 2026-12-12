@@ -70,6 +70,13 @@ function startServer() {
 	servers.push(process_);
 	return process_;
 }
+/** Chooses a driver in the device dialog by its search (the tiles are tested once); `words` is what a person would type, else the driver's value. */
+async function chooseDriver(dialog, value, words = value) {
+	await dialog.getByTestId('device-search').fill(words);
+	await dialog.getByTestId(`device-option-${value}`).click();
+	await dialog.getByTestId('field-device').waitFor();
+}
+
 async function waitForServer() {
 	for (let i = 0; ; i++) {
 		try {
@@ -276,7 +283,13 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await dialog.getByTestId('field-id').waitFor();
 	assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'field-id', 'the focus is in the first field');
 	await dialog.getByTestId('field-id').fill('second_gauge');
-	await dialog.getByTestId('field-device').selectOption('file:devices/demo_pressure.py');
+	// a driver is chosen in two steps: the kind of instrument (a tile), then the driver
+	await dialog.getByTestId('device-category-motion').click();
+	await dialog.getByTestId('device-option-file:shipped:thorlabs_elliptec').waitFor();
+	await dialog.getByTestId('device-back').click();
+	await dialog.getByTestId('device-category-workspace').click();
+	await dialog.getByTestId('device-option-file:devices/demo_pressure.py').click();
+	assert.equal(await dialog.getByTestId('field-device').getAttribute('data-value'), 'file:devices/demo_pressure.py');
 	await dialog.getByTestId('option-noise').waitFor(); // the form comes from the options of the file
 	// the Python of a Python device is under "Advanced" (closed), not in the way
 	assert.equal(await dialog.locator('#device-python').isVisible(), false);
@@ -291,7 +304,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 
 	await page.getByTestId('add-device').click();
 	await dialog.getByTestId('field-id').fill('second_gauge');
-	await dialog.getByTestId('field-device').selectOption('file:devices/demo_pressure.py');
+	await chooseDriver(dialog, 'file:devices/demo_pressure.py');
 	await dialog.getByTestId('option-noise').waitFor();
 	await dialog.getByTestId('save-device').click();
 	await dialog.getByTestId('dialog-error').waitFor();
@@ -448,7 +461,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 
 	// the simulated oscilloscope: a C# driver, added through the dialog, shown with its own widget
 	await page.getByTestId('add-device').click();
-	await dialog.getByTestId('field-device').selectOption('driver:simulated_oscilloscope'); // Python files and drivers are in one list
+	await chooseDriver(dialog, 'driver:simulated_oscilloscope', 'simulated oscilloscope'); // Python files and drivers are found by one search
 	await dialog.getByTestId('field-id').fill('scope');
 	await dialog.getByTestId('option-noise').waitFor(); // the options of the driver
 	await dialog.getByTestId('save-device').click();
@@ -456,7 +469,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	assert.deepEqual(devicesFile().scope, { driver: 'simulated_oscilloscope' });
 	// an option that is picked from a list the driver finds (the connected units): a drop-down, refreshed on request, the choice goes into devices.json
 	await page.getByTestId('add-device').click();
-	await dialog.getByTestId('field-device').selectOption('driver:demo_counter');
+	await chooseDriver(dialog, 'driver:demo_counter');
 	await dialog.getByTestId('choice-unit').locator('option', { hasText: 'Demo unit 2' }).waitFor({ state: 'attached' });
 	assert.equal(await dialog.getByTestId('choice-unit').inputValue(), ''); // empty: the driver's default
 	await dialog.getByTestId('choice-refresh-unit').click();
@@ -473,7 +486,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	ok('device dialog: an option picked from the units the driver finds');
 	// the serial port of a serial driver: a list of the ports of this computer, or a text field to type one when there is none
 	await page.getByTestId('add-device').click();
-	await dialog.getByTestId('field-device').selectOption('file:shipped:thorlabs_elliptec');
+	await chooseDriver(dialog, 'file:shipped:thorlabs_elliptec', 'elliptec');
 	await dialog.getByTestId('choice-port').waitFor();
 	assert.ok(['select', 'input'].includes(await dialog.getByTestId('choice-port').evaluate((el) => el.tagName.toLowerCase())));
 	await dialog.getByTestId('choice-refresh-port').waitFor();

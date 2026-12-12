@@ -15,8 +15,21 @@ These instruments have a driver that comes with LabOrchestra: add the device and
 | Thorlabs Elliptec stages (rotation, linear, slider, iris) | `motion` | Python, `shipped:thorlabs_elliptec` | serial port; several stages on one bus by `address`, moving at the same time; the type of each is read from the stage |
 | SmarAct MCS2 positioner controller | `motion` | Python, `shipped:smaract_mcs2` | SmarAct's MCS2 software installed (the driver calls its library SmarActCTL directly; option **library** if it is not found) |
 | Newport Picomotor 8742 controller (New Focus; four axes, open loop: positions are counted steps) | `motion` | Python, `shipped:newport_picomotor` | USB (on Windows the USB driver of Newport's free Picomotor application; on Linux a udev rule), or network (Ethernet, port 23, option **host**); RS-485 chains are not supported |
+| Thorlabs Kinesis / APT motion controllers: KDC101, TDC001 (DC servo), KBD101 (brushless), K10CR1, KST101/201, LTS150/300, BSC201–203 racks (stepper), KIM101/001 (piezo inertia, counted steps), MFF101/102 flip mount | `motion` | Python, `shipped:thorlabs_kinesis` | USB (a virtual COM port; on Windows the device's "Load VCP" setting must be on); option **stage** says what a motor controller drives (Z825B, MTS50-Z8, PRM1-Z8, …) |
+| Thorlabs FW102C / FW212C motorized filter wheel (6 or 12 positions) | `optics` | Python, `shipped:thorlabs_fw102c` | USB (a virtual COM port) |
+| Attocube ANC300 piezo controller (ANM150/200/300 modules: steps, offset voltage) | `motion` | Python, `shipped:attocube_anc300` | USB or serial port, or network (option **host**, telnet with the controller's password) |
+| Attocube ANC350 closed-loop piezo controller | `motion` | Python, `shipped:attocube_anc350` | USB (raw USB through libusb; on Windows a libusb or WinUSB driver for it) |
+| Physik Instrumente (PI) controllers that speak GCS (C-863, C-884, E-709, E-727, E-754, E-517, E-516, …) | `motion` | Python, `shipped:physik_instrumente_gcs` | serial port / USB, or network (option **host**, port 50000) |
+| Physik Instrumente (PI) E-515 module in an E-500 rack | `motion` | Python, `shipped:physik_instrumente_e515` | serial port |
+| SmarAct SCU positioner controller (SCU3D, SCU1D) | `motion` | Python, `shipped:smaract_scu3d` | SmarAct's SCU3DControl library, installed by you (Windows) |
+| Trinamic TMCM stepper motor modules (TMCM-1110, 3110, 6110, TMCL) | `motion` | Python, `shipped:trinamic_tmcm` | serial port / USB |
+| Standa 8SMC4 / 8SMC5 stepper motor controller | `motion` | Python, `shipped:standa_8smc` | USB (a virtual COM port); one device per controller |
+| Arcus Performax stepper motor controllers (PMX-4EX, PMX-2EX, DMX-J-SA) | `motion` | Python, `shipped:arcus_performax` | RS-485, or USB through Arcus' PerformaxCom.dll (Windows, installed by you) |
 | Pfeiffer TPG 26x / 36x gauge controller (TPG 261, 262, 361, 362, 366; not the MaxiGauge TPG 256 A) | `vacuum` | Python, `shipped:pfeiffer_tpg` | serial port |
 | Pfeiffer turbo pumps (TM 700, TC 110) | `vacuum` | Python, `shipped:pfeiffer_turbo_pump` | RS-485, Pfeiffer Vacuum protocol; pumps on one bus share its `port` and differ by `address` |
+| Leybold ITR 90 gauge (also sold by Pfeiffer and INFICON) | `vacuum` | Python, `shipped:leybold_itr` | serial port (RS-232) |
+| Kurt J. Lesker KJLC 300 convection gauge | `vacuum` | Python, `shipped:kjlc_300` | serial port (RS-232 or RS-485; several gauges on one bus by **addresses**) |
+| Agilent XGS-600 gauge controller | `vacuum` | Python, `shipped:agilent_xgs600` | serial port (RS-232 or RS-485); the gauges are read from the controller |
 | Rohde & Schwarz SMA100B RF generator | `source` | Python, `shipped:rohde_schwarz_sma100b` | network (HiSLIP) |
 | SCPI RF generator (any make) | `source` | Python, `shipped:scpi_frequency_generator` | network, port 5025 |
 | Thorlabs PAX polarimeter | `optics` | Python, `shipped:thorlabs_pax` | VISA |
@@ -27,7 +40,7 @@ These instruments have a driver that comes with LabOrchestra: add the device and
 
 Every Python driver has the option `simulate`, so you can build a dashboard before the instrument is connected. Vendor SDKs are not shipped: you install them yourself. The names of the drivers say maker and product line (`thorlabs_elliptec`); a `devices.json` that still uses an older name (`shipped:elliptec`, `shipped:smaract`, `shipped:rs_sma100b`, `shipped:pfeiffer_pressure`, `shipped:thorlabs_polarimeter`, `gentl`) keeps working, and the next change on the Devices page writes the new one. The oscilloscope acquires continuously; triggered acquisition is planned.
 
-In **Add device…** the same drivers are listed by category. A driver that comes with LabOrchestra is updated with it; "Make my own copy to change it…" copies it into your workspace.
+In **Add device…** the same drivers are grouped by category, a tile each, and **Search drivers** finds one by maker, model or kind. A driver that comes with LabOrchestra is updated with it; "Make my own copy to change it…" copies it into your workspace.
 
 <Aside title="An exchange for drivers is planned">
 Drivers should not have to be rewritten in every lab. We are planning a place where labs can share drivers and find those of others, on top of PyPI for Python packages. Until it exists, a driver you wrote can be shared as a Python package ([Device packages](/docs/guides/device-packages/)) or as a pull request to this repository.

@@ -65,6 +65,8 @@ def config_options(cls: type, base: type) -> list[dict]:
             if callable(value) or isinstance(value, (property, classmethod, staticmethod)):
                 continue
             defaults[name] = value
+    if getattr(cls, "kind", "device") not in ("device", "service"):
+        raise SchemaError(f"'kind' is the framework's (\"device\", or \"service\" for a Service), not {getattr(cls, 'kind')!r}: give the option another name")
     # an option may be picked from a list the server makes when the device is added: option_choices = {"port": "serial_ports"}
     choices = dict(getattr(cls, "option_choices", None) or {})
     for name, kind in choices.items():

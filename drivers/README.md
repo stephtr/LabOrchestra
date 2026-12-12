@@ -15,6 +15,19 @@ Names say maker and product line (`<maker>_<product>.py`, the class is the same 
 | `scpi_frequency_generator.py` | Any RF generator with SCPI over a TCP socket (`FREQ`, `POW`, `OUTP`); offline and reconnecting when the link drops; simulates over a real socket |
 | `smaract_mcs2.py` | SmarAct MCS2 positioners (modes closed loop, voltage, step per channel; `move_by`, `home`, `calibrate`); `stop` ends a move in progress |
 | `newport_picomotor.py` | Newport (New Focus) Picomotor controller 8742 over USB (raw USB through libusb) or Ethernet (four axes, counted steps; `set_position`, `move_by`, `stop`, `set_zero`, `check_motors`); simulates over a real socket |
+| `thorlabs_kinesis.py` | Thorlabs Kinesis / APT controllers (KDC101, TDC001, KBD101, K10CR1, KST, LTS, BSC racks, KIM101, MFF flip mount), APT binary protocol over the virtual COM port |
+| `thorlabs_fw102c.py` | Thorlabs FW102C / FW212C filter wheels (a discrete channel, slots from 1) |
+| `attocube_anc300.py` | Attocube ANC300 (step and offset-voltage modes per module) over serial/USB or telnet |
+| `attocube_anc350.py` | Attocube ANC350 (closed loop and steps) over raw USB |
+| `physik_instrumente_gcs.py` | PI controllers that speak GCS 2.0 (and the E-516), serial or TCP |
+| `physik_instrumente_e515.py` | PI E-515 module (its own SCPI-like commands; no stop) |
+| `smaract_scu3d.py` | SmarAct SCU3D / SCU1D through SCU3DControl with ctypes |
+| `trinamic_tmcm.py` | Trinamic TMCM modules (TMCL binary protocol) |
+| `standa_8smc.py` | Standa 8SMC4 / 8SMC5 (XIMC binary protocol, without libximc) |
+| `arcus_performax.py` | Arcus Performax 4EX / 2EX / DMX-J-SA (ASCII over RS-485, or USB through PerformaxCom.dll) |
+| `leybold_itr.py` | Leybold (Pfeiffer, INFICON) ITR 90 gauge: its 9-byte frames, degas and display unit |
+| `kjlc_300.py` | Kurt J. Lesker KJLC 300 convection gauges, several on one bus |
+| `agilent_xgs600.py` | Agilent XGS-600 gauge controller (boards read from the controller; emission and degas of the ion gauges) |
 | `pfeiffer_tpg.py` | Pfeiffer gauge controllers TPG 261, 262, 361, 362, 366 (not the MaxiGauge TPG 256 A), continuous mode; invalid readings are `None` with a status |
 | `pfeiffer_turbo_pump.py` | Pfeiffer turbo pumps with a TM 700 or TC 110 drive unit, on RS-485 (Pfeiffer Vacuum protocol; several pumps may share one bus) |
 
