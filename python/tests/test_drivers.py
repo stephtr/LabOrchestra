@@ -18,7 +18,7 @@ def drivers_server(tmp_path_factory):
     build_server()
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
     (workspace / "devices").mkdir()
-    for name in ("elliptec.py", "thorlabs_polarimeter.py", "pfeiffer_pressure.py", "smaract.py", "rs_sma100b.py", "scpi_frequency_generator.py", "pfeiffer_turbo_pump.py"):
+    for name in ("elliptec.py", "thorlabs_polarimeter.py", "pfeiffer_pressure.py", "smaract.py", "rs_sma100b.py", "scpi_frequency_generator.py", "pfeiffer_turbo_pump.py", "newport_picomotor.py"):
         shutil.copy(ROOT / "drivers" / name, workspace / "devices" / name)
     for name in ("physics_polarimeter.py", "polarization_lock.py", "switched_off.py"):  # test devices: a lab-internal control loop and some physics
         shutil.copy(DEVICES / name, workspace / "devices" / name)
@@ -34,6 +34,7 @@ def drivers_server(tmp_path_factory):
         "pressure": {"file": "devices/pfeiffer_pressure.py", "config": {"simulate": True}},
         "pressure_faulty": {"file": "devices/pfeiffer_pressure.py", "config": {"simulate": True, "simulate_fault": True}},
         "stage": {"file": "devices/smaract.py", "config": {"simulate": True}},
+        "picomotor": {"file": "devices/newport_picomotor.py", "config": {"simulate": True, "axes": ["linear", "rotation"], "poll_s": 0.2}},
         "rf": {"file": "devices/rs_sma100b.py", "config": {"simulate": True, "poll_s": 0.2}},
         "scpi_rf": {"file": "devices/scpi_frequency_generator.py", "config": {"simulate": True, "poll_s": 0.2, "timeout_s": 0.5}},
         "turbo": {"file": "devices/pfeiffer_turbo_pump.py", "config": {"simulate": True, "poll_s": 0.1, "pumps": [{}, {}], "channel_names": ["Turbo 1", "Turbo 2"]}},
@@ -52,7 +53,7 @@ def drivers_server(tmp_path_factory):
 @pytest.fixture()
 def lab(drivers_server):
     with laborchestra.connect(drivers_server[0], PASSPHRASE) as lab:
-        for name in ("elliptec", "elliptec_linear", "elliptec_quiet", "elliptec_flaky", "tweezer_polarization", "real_polarimeter", "polarization_lock", "pressure", "pressure_faulty", "stage", "rf", "scpi_rf", "turbo"):
+        for name in ("elliptec", "elliptec_linear", "elliptec_quiet", "elliptec_flaky", "tweezer_polarization", "real_polarimeter", "polarization_lock", "pressure", "pressure_faulty", "stage", "picomotor", "rf", "scpi_rf", "turbo"):
             lab[name].wait_ready(30)
         yield lab
 
@@ -351,6 +352,35 @@ def test_smaract_checks_its_arguments(lab):
     for call, text in ((lambda: lab.stage.set_position(7, 1), "no channel 7"), (lambda: lab.stage.set_mode(0, "fast"), "Invalid move mode")):
         with pytest.raises(RemoteError, match=text):
             call()
+
+
+# --- Newport Picomotor 8742 ----------------------------------------------------------------------------------------------
+def test_picomotor_counts_steps_moves_by_and_to_a_count_and_stops(lab):
+    """Open loop: the position is the controller's step count (the profile's step mode), set_position goes to a count, move_by by steps."""
+    motor = lab.picomotor
+    assert motor.state["identity"].startswith("New_Focus 8742")  # the controller's telnet greeting is not part of the reply
+    channel = lambda: motor.state["channels"][0]
+    assert (channel()["unit"], channel()["mode"], channel()["modes"], channel()["motor"]) == ("steps", "step", ["step"], "standard")
+    assert motor.state["channels"][1]["type"] == "rotation"
+    motor.set_velocity(0, 2000)
+    motor.set_zero(0)
+    motor.set_position(0, 400)  # 0.2 s at 2000 steps/s
+    assert channel()["actual_position"] == 400 and channel()["is_moving"] is False
+    motor.move_by(0, -150)
+    assert channel()["target_position"] == 250 and channel()["actual_position"] == 250
+    for call, text in ((lambda: motor.move_by(0, 0.5), "whole steps"), (lambda: motor.set_velocity(0, 5000), "1 to 2000")):
+        with pytest.raises(RemoteError, match=text):
+            call()
+    motor.set_velocity(0, 100)
+    with ThreadPoolExecutor(1) as pool:
+        move = pool.submit(motor.move_by, 0, 10000)  # 100 s at 100 steps/s
+        wait_for(lambda: channel()["is_moving"], 5, "the move to start")
+        motor.stop(0)
+        with pytest.raises(RemoteError, match="stopped"):
+            move.result(10)
+    assert channel()["is_moving"] is False and channel()["target_position"] == channel()["actual_position"] < 10000  # the next move counts from here
+    motor.set_zero(0)
+    assert channel()["actual_position"] == 0
 
 
 # --- Rohde & Schwarz SMA100B ----------------------------------------------------------------------------------------------

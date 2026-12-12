@@ -16,14 +16,16 @@ class FakeScpiServer:
     ``push_error(-113, "Undefined header")`` shows up in ``SYST:ERR?``.
 
     It listens on ``self.host``, ``self.port`` (a free port unless one is given): connect the driver's transport there, for example
-    ``Scpi(Tcp(fake.host, fake.port, termination="\\r\\n"))``. Commands may end with LF or CR LF; replies end with ``termination`` (LF unless
-    given), so give it the termination of the real instrument and the driver uses the same setting for both.
+    ``Scpi(Tcp(fake.host, fake.port, termination="\\r\\n"))``. Commands may end with LF, CR LF or CR; replies end with ``termination`` (LF
+    unless given), so give it the termination of the real instrument and the driver uses the same setting for both. ``greeting`` is sent to
+    every new connection before anything else (some instruments start with a telnet negotiation, which a driver has to cope with).
 
     ``drop()`` closes the current connection (a lost link), ``refuse_for(seconds)`` makes it refuse new ones, ``silent_for(seconds)`` makes it
     stop answering (a timeout), ``stop()`` ends it."""
 
     def __init__(self, handler: Callable[[str], str | None] | None = None, idn: str = "LabOrchestra,Simulated,0,1.0", port: int = 0, host: str = "127.0.0.1",
-                 termination: str = "\n"):
+                 termination: str = "\n", greeting: bytes = b""):
+        self.greeting = greeting
         self.handler = handler or (lambda command: None)
         self.idn = idn
         self.termination = termination
@@ -78,14 +80,19 @@ class FakeScpiServer:
     def _serve(self, c: socket.socket) -> None:
         buf = b""
         try:
+            if self.greeting:
+                c.sendall(self.greeting)
             while self._alive:
                 data = c.recv(4096)
                 if not data:
                     return
                 buf += data
+                buf = buf.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
                 while b"\n" in buf:
                     line, buf = buf.split(b"\n", 1)
                     command = line.decode("ascii", "replace").strip()
+                    if not command:
+                        continue
                     self.commands.append(command)
                     reply = self._answer(command)
                     if reply is not None and time.monotonic() >= self._silent_until:

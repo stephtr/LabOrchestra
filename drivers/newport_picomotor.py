@@ -1,0 +1,304 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+# title: Newport / New Focus Picomotor controller 8742
+# category: motion
+"""Picomotor actuators on a New Focus 8742 controller (four axes), over Ethernet.
+
+A Picomotor has no sensor: its position is the controller's count of steps (`TP?`), counted from where the controller was switched on, reset,
+or told that this is zero (`set_zero`). A step is usually below 30 nm and not exactly the same each time, so the count is not a measurement
+(the Positioner profile's step mode: unit "steps"). The count is lost when the controller is switched off; the actuators keep their place.
+
+* `set_position` moves to a count, `move_by` by a number of steps; both return when the motor has stopped. `stop` ends a move in progress
+  (the interrupted call fails with "stopped"). `set_velocity` in steps per second (at most 2000; 1750 for a "Tiny" Picomotor).
+* `check_motors` lets the controller find out which motors are connected: it moves every axis one step back and forth.
+* The controller is read every `poll_s`. If it cannot be reached, the device goes offline and reconnects by itself.
+* `simulate = True` runs a fake controller on a real socket inside the driver: the same code path as to the hardware.
+
+Ethernet only (the controller's socket interface, `tcp_port` 23, commands end with CR). USB goes through Newport's own driver and is not
+supported here; neither are several controllers chained over RS-485. Written from the 8742 user manual; untested on hardware."""
+
+import re
+import threading
+import time
+
+from laborchestra import Device, action
+from laborchestra.profiles import Positioner
+from laborchestra.testing import FakeScpiServer
+from laborchestra.transport import Tcp
+
+AXES = 4
+MOTOR_TYPES = {0: None, 1: "unknown", 2: "tiny", 3: "standard"}  # QM?
+MAX_VELOCITY = {"tiny": 1750, "standard": 2000, "unknown": 2000}
+
+
+class _FakeController:
+    """A simulated 8742: motors move at their velocity, the step count and the errors behave as the manual says."""
+
+    def __init__(self, connected):
+        self.velocity = [2000] * AXES
+        self.home = [0] * AXES
+        self.motor = [3 if i < connected else 0 for i in range(AXES)]
+        self._move = [(0.0, 0.0, 0.0, 1.0)] * AXES  # (start time, from, to, velocity): a velocity set later is for the next move
+        self.errors = []
+        # the controller starts every connection with a telnet negotiation
+        self.server = FakeScpiServer(self.handle, idn="New_Focus 8742 v2.2 08/01/13 SN00000 (simulated)", termination="\r\n",
+                                     greeting=b"\xff\xfd\x03\xff\xfb\x03\xff\xfb\x01")
+
+    def _where(self, i):
+        t0, a, b, velocity = self._move[i]
+        travelled = (time.monotonic() - t0) * velocity
+        return b if travelled >= abs(b - a) else a + travelled * (1 if b > a else -1)
+
+    def _moving(self, i):
+        return self._where(i) != self._move[i][2]
+
+    def _error(self, code):
+        self.errors.append(code)
+
+    def handle(self, command):
+        m = re.fullmatch(r"\s*(\d*)\s*([A-Za-z]{2})\s*(\?|[+-]?\d*)\s*", command)
+        if not m:
+            return self._error(6)
+        axis, name, arg = m.group(1), m.group(2).upper(), m.group(3)
+        if name == "TB" and arg == "?":
+            code = self.errors.pop(0) if self.errors else 0
+            return f"{code}, {MESSAGES.get(code % 100 if code >= 100 else code, 'ERROR')}"
+        if name == "TE" and arg == "?":
+            return str(self.errors.pop(0) if self.errors else 0)
+        if name == "ST" and not axis:
+            for i in range(AXES):
+                self._stop(i)
+            return None
+        if name == "MC":
+            return None
+        if not axis:
+            return self._error(37)
+        i = int(axis) - 1
+        if not 0 <= i < AXES:
+            return self._error(9)
+        here = round(self._where(i))
+        if arg == "?":
+            return str({"TP": here - self.home[i], "PA": round(self._move[i][2]) - self.home[i], "PR": round(self._move[i][2]) - self.home[i],
+                        "MD": 0 if self._moving(i) else 1, "VA": self.velocity[i], "QM": self.motor[i], "DH": 0}.get(name, ""))
+        if name in ("PA", "PR"):
+            if self._moving(i):
+                return self._error(100 * (i + 1) + 14)
+            if not self.motor[i]:
+                return self._error(100 * (i + 1) + 8)
+            target = int(arg) + (self.home[i] if name == "PA" else here)
+            self._move[i] = (time.monotonic(), here, target, self.velocity[i])
+        elif name == "VA":
+            if not 1 <= int(arg or 0) <= 2000:
+                return self._error(100 * (i + 1) + 1)
+            self.velocity[i] = int(arg)
+        elif name == "DH":
+            self.home[i] = here - int(arg or 0)
+        elif name in ("ST", "AB"):
+            self._stop(i)
+        else:
+            self._error(6)
+        return None
+
+    def _stop(self, i):
+        here = round(self._where(i))
+        self._move[i] = (time.monotonic(), here, here, 1.0)
+
+
+MESSAGES = {0: "NO ERROR DETECTED", 1: "PARAMETER OUT OF RANGE", 6: "COMMAND DOES NOT EXIST", 8: "MOTOR NOT CONNECTED", 9: "AXIS NUMBER OUT OF RANGE",
+            14: "MOTION IN PROGRESS", 37: "AXIS NUMBER MISSING"}
+
+
+def _clean(reply: str) -> str:
+    """Without the telnet negotiation the controller sends when a connection starts (bytes the text decoding cannot read, and control characters)."""
+    return "".join(ch for ch in reply if ch.isprintable() and ch != "�").strip()
+
+
+class NewportPicomotor(Device):
+    """Up to four Picomotors on a New Focus 8742. Positions are steps, counted by the controller."""
+
+    profiles = [Positioner]
+
+    host: str = ""  # address of the controller (not needed when simulating)
+    tcp_port: int = 23
+    axes = ["linear", "linear", "linear", "linear"]  # what each axis (1 to 4) moves: "linear" (an actuator) or "rotation" (the tilt of a mount)
+    simulate = False  # no hardware: a fake controller with motors on the axes listed in `axes`
+    poll_s = 0.5  # how often positions are read
+    timeout_s = 2.0
+    move_timeout_s = 600.0  # a move that lasts longer is stopped and fails (2000 steps per second: 1.2 million steps)
+
+    state = {"simulated": False, "identity": None, "channels": []}
+
+    def connect(self):
+        if not 1 <= len(self.axes) <= AXES or any(t not in ("linear", "rotation") for t in self.axes):
+            raise ValueError(f"'axes' lists one to four axes, each \"linear\" or \"rotation\": {self.axes}")
+        self.state["simulated"] = self.simulate
+        host, port = self.host, self.tcp_port
+        if self.simulate:
+            if getattr(self, "_fake", None) is None:
+                self._fake = _FakeController(len(self.axes))
+            host, port = self._fake.server.host, self._fake.server.port
+        elif not host:
+            raise ValueError("Set the option 'host' (address of the 8742), or 'simulate' to run without hardware")
+        self._link = Tcp(host, port, timeout=self.timeout_s, termination="\r", read_termination="\r\n")
+        self._link.open()
+        self._stopped = [threading.Event() for _ in self.axes]
+        with self.lock:
+            self.state["identity"] = self._query("*IDN?")
+            self._errors()  # whatever an earlier connection left in the controller's error list
+            channels = []
+            for i, kind in enumerate(self.axes):
+                motor = MOTOR_TYPES.get(int(self._query(f"{i + 1}QM?")))
+                target = float(self._query(f"{i + 1}PA?"))  # the controller's, so a restart of the device keeps it
+                channels.append({"type": kind, "unit": "steps", "mode": "step", "modes": ["step"], "target_position": target, "actual_position": target,
+                                 "velocity": float(self._query(f"{i + 1}VA?")), "is_moving": False, "motor": motor,
+                                 "status": "ok" if motor else "no motor connected"})
+            self.state["channels"] = channels
+            self._read()
+
+    # --- talking to the controller ----------------------------------------------------------------
+    def _query(self, command):
+        return _clean(self._link.query(command))
+
+    def _command(self, command, what):
+        """Send a command, then ask the controller whether it refused it (its errors are in a list, read with TB?)."""
+        self._link.write(command)
+        problems = self._errors()
+        if problems:
+            raise ValueError(f"{what}: the controller says {'; '.join(problems)}")
+
+    def _errors(self):
+        problems = []
+        for _ in range(10):  # the list holds at most ten
+            code, _, message = self._query("TB?").partition(",")
+            if code.strip() in ("", "0"):
+                break
+            problems.append(f"{code.strip()} {message.strip()}")
+        return problems
+
+    def _read(self, only=None):
+        for i, channel in enumerate(self.state["channels"]):
+            if only is not None and i != only:
+                continue
+            channel["actual_position"] = float(self._query(f"{i + 1}TP?"))
+            channel["is_moving"] = self._query(f"{i + 1}MD?") == "0"
+        return self.state["channels"][only]["is_moving"] if only is not None else None
+
+    def _channel(self, channel):
+        if not isinstance(channel, int) or isinstance(channel, bool) or not 0 <= channel < len(self.state["channels"]):
+            raise ValueError(f"There is no channel {channel!r} (0 to {len(self.state['channels']) - 1})")
+        return self.state["channels"][channel]
+
+    # --- actions ---------------------------------------------------------------------------------
+    @action
+    def set_position(self, channel: int, position: float):
+        """Moves to a step count (counted from where the controller started or `set_zero` was called) and returns when the motor has stopped."""
+        state = self._channel(channel)
+        if position != int(position):
+            raise ValueError(f"A Picomotor moves in whole steps, not {position}")
+        self._move(channel, state, f"{channel + 1}PA{int(position)}", float(int(position)))
+
+    @action
+    def move_by(self, channel: int, distance: float):
+        """Moves by a number of steps (negative: backwards) from the target and returns when the motor has stopped."""
+        state = self._channel(channel)
+        if distance != int(distance):
+            raise ValueError(f"A Picomotor moves in whole steps, not {distance}")
+        target = state["target_position"] + int(distance)
+        self._move(channel, state, f"{channel + 1}PA{int(target)}", target)  # to a count, so the target never drifts when a step is retried
+
+    def _move(self, channel, state, command, target):
+        self._stopped[channel].clear()
+        with self.lock:
+            self._command(command, f"Moving channel {channel}")
+        state["target_position"] = target
+        end, arrived = time.monotonic() + self.move_timeout_s, False
+        try:
+            while True:
+                with self.lock:
+                    moving = self._read(channel)
+                if self._stopped[channel].is_set():
+                    raise InterruptedError(f"The move of channel {channel} was stopped")
+                if not moving:
+                    arrived = True
+                    return
+                if time.monotonic() > end:
+                    with self.lock:
+                        self._link.write(f"{channel + 1}ST")
+                    raise TimeoutError(f"Channel {channel} did not arrive within {self.move_timeout_s:g} s; stopped")
+                if not self.running:
+                    raise RuntimeError("The device is shutting down")
+                self.sleep(0.02)
+        finally:
+            with self.lock:
+                self._read(channel)
+            if not arrived:  # stopped on the way: the next move_by counts from where it is
+                state["target_position"] = state["actual_position"]
+
+    @action
+    def stop(self, channel: int | None = None):
+        """Stops one channel, or all of them (with the deceleration the controller has); a move in progress there fails with 'stopped'."""
+        for i in [channel] if channel is not None else range(len(self.state["channels"])):
+            self._channel(i)
+            self._stopped[i].set()
+            with self.lock:
+                self._link.write(f"{i + 1}ST")
+
+    @action
+    def set_velocity(self, channel: int, velocity: float):
+        """Steps per second: 1 to 2000 (1750 for a "Tiny" Picomotor). Applies to the next move."""
+        state = self._channel(channel)
+        highest = MAX_VELOCITY.get(state.get("motor") or "unknown", 2000)
+        if velocity != int(velocity) or not 1 <= velocity <= highest:
+            raise ValueError(f"The velocity is a whole number of steps per second, 1 to {highest}")
+        with self.lock:
+            self._command(f"{channel + 1}VA{int(velocity)}", f"Setting the velocity of channel {channel}")
+            state["velocity"] = float(self._query(f"{channel + 1}VA?"))
+
+    @action
+    def set_zero(self, channel: int):
+        """From now on the count of this channel is 0 where the motor is (the controller's home position; nothing moves)."""
+        state = self._channel(channel)
+        with self.lock:
+            self._command(f"{channel + 1}DH0", f"Setting the zero of channel {channel}")
+            state["target_position"] = 0.0
+            self._read(channel)
+
+    @action
+    def check_motors(self):
+        """Lets the controller find out which motors are connected (each axis moves one step back and forth)."""
+        with self.lock:
+            self._command("MC", "Checking the motors")
+            for _ in range(100):  # one step back and forth on each axis, one after the other
+                if all(self._query(f"{i + 1}MD?") == "1" for i in range(len(self.state["channels"]))):
+                    break
+                time.sleep(0.1)
+            for i, channel in enumerate(self.state["channels"]):
+                channel["motor"] = MOTOR_TYPES.get(int(self._query(f"{i + 1}QM?")))
+                channel["status"] = "ok" if channel["motor"] else "no motor connected"
+
+    @action
+    def simulate_connection_loss(self, seconds: float = 3.0):
+        """Only when simulating: the fake controller drops the connection and refuses new ones for a while (to see how the dashboard copes)."""
+        if not self.simulate:
+            raise ValueError("Only available with simulate = True")
+        self._fake.server.refuse_for(seconds)
+        self._fake.server.drop()
+
+    # --- background ------------------------------------------------------------------------------
+    def run(self):
+        while self.running:
+            if self.sleep(self.poll_s):
+                break
+            with self.lock:
+                self._read()  # a lost connection raises here: the device goes offline and comes back by itself
+
+    def close(self):
+        link = getattr(self, "_link", None)
+        if link:
+            link.close()
+        fake = getattr(self, "_fake", None)
+        if fake and not self.running:
+            fake.server.stop()
+            self._fake = None

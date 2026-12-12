@@ -14,6 +14,7 @@ These instruments have a driver that comes with LabOrchestra: add the device and
 | --- | --- | --- | --- |
 | Thorlabs Elliptec stages (rotation, linear, slider) | `motion` | Python, `shipped:elliptec` | serial port |
 | SmarAct MCS2 positioners | `motion` | Python, `shipped:smaract` | SmarAct CTL library (its wheel goes into `vendor/`, see [Vendor libraries](/docs/guides/environments-and-secrets/#vendor-libraries)) |
+| Newport / New Focus Picomotor controller 8742 (four axes, open loop: positions are counted steps) | `motion` | Python, `shipped:newport_picomotor` | network (Ethernet, port 23); USB and RS-485 chains are not supported |
 | Pfeiffer vacuum gauge controller (TPG 36x) | `vacuum` | Python, `shipped:pfeiffer_pressure` | serial port |
 | Pfeiffer turbo pumps (TM 700 drive unit) | `vacuum` | Python, `shipped:pfeiffer_turbo_pump` | serial port per pump |
 | Rohde & Schwarz SMA100B | `source` | Python, `shipped:rs_sma100b` | network (HiSLIP) |
