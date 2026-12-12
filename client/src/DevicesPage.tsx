@@ -17,6 +17,7 @@ export function DevicesPage() {
 	const [creating, setCreating] = useState<'device' | 'service' | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [improving, setImproving] = useState<string | null>(null);
+	const [needing, setNeeding] = useState<string | null>(null);
 	const ids = Object.keys(devices).sort();
 
 	useEffect(() => {
@@ -65,6 +66,17 @@ export function DevicesPage() {
 														onClick={() => setImproving(id)}
 													>
 														{info.schema!.improvements!.length === 1 ? '1 improvement possible' : `${info.schema!.improvements!.length} improvements possible`}
+													</button>
+												)}
+												{(info.missing_packages?.length ?? 0) > 0 && (
+													<button
+														type="button"
+														data-testid={`row-missing-packages-${id}`}
+														className="block text-left text-xs text-warn underline decoration-dotted underline-offset-2 hover:text-ink"
+														title="A library the device needs could not be installed. Click to see where to put it."
+														onClick={() => setNeeding(id)}
+													>
+														needs {info.missing_packages!.join(', ')}
 													</button>
 												)}
 												{info.in_editor && <div data-testid={`row-in-editor-${id}`} className="text-xs text-accent">running in an editor</div>}
@@ -139,6 +151,7 @@ export function DevicesPage() {
 				</div>
 			</main>
 			{improving && devices[improving] && <ImprovementsDialog id={improving} reasons={(devices[improving]!.schema?.improvements ?? []).map((i) => i.reason)} onClose={() => setImproving(null)} />}
+			{needing && devices[needing] && <MissingPackagesDialog id={needing} packages={devices[needing]!.missing_packages ?? []} onClose={() => setNeeding(null)} />}
 			{creating && <NewDeviceDialog key={creating} kind={creating} onClose={() => setCreating(null)} />}
 			{dialog && <DeviceDialog key={dialog.id ?? dialog.copyOf ?? '+'} deviceId={dialog.id} copyOf={dialog.copyOf} takenIds={ids} onClose={() => setDialog(null)} onNewPython={() => { setDialog(null); setCreating('device'); }} />}
 		</>
@@ -148,6 +161,40 @@ export function DevicesPage() {
 const IMPROVE_PROMPT = (id: string) => `Please apply the improvements for the device "${id}" listed in .laborchestra/improvements.md of this workspace (skill laborchestra-improve): change only that device's file, restart the device to check it, and tell me what you changed.`;
 
 /** What an "improvement possible" note is, and what to do with it: nothing is applied by the server, the file works as it is. */
+/** A dependency of the device that no index has: usually a library that comes with the instrument's software. It goes into the workspace's vendor folder,
+ * which every environment looks into; the device then starts with it. */
+function MissingPackagesDialog({ id, packages, onClose }: { id: string; packages: string[]; onClose: () => void }) {
+	const { info } = useStoreFields('info');
+	const [error, setError] = useState<string | null>(null);
+	const workspace = info?.workspace ?? '';
+	const folder = workspace ? `${workspace}${workspace.includes('\\') ? '\\' : '/'}vendor` : 'vendor';
+	const names = packages.join(', ');
+	return (
+		<Dialog title={`${id} needs ${names}`} testId="missing-packages-dialog" onClose={onClose}>
+			{(close) => (
+				<>
+					<DialogBody>
+						<p className="text-sm text-muted">
+							The device&apos;s file names <code>{names}</code> as a dependency, but {packages.length === 1 ? 'it is' : 'they are'} not on PyPI under this name. Libraries like this usually come with the instrument&apos;s software (in its installation folder, as a <code>.whl</code>, a <code>.zip</code> or <code>.tar.gz</code>, or a folder with <code>setup.py</code>).
+						</p>
+						<p className="text-sm text-muted">Put the file into the vendor folder of the workspace:</p>
+						<p className="break-all rounded-md bg-field px-2 py-1.5 font-mono text-xs" data-testid="missing-packages-folder">{folder}</p>
+						<p className="text-sm text-muted">
+							A folder with <code>setup.py</code> or <code>pyproject.toml</code> becomes a wheel there with <code className="break-all">uv build --wheel --out-dir &quot;{folder}&quot; &lt;its folder&gt;</code>. Then try again: the device builds its environment with the library. Check that the vendor&apos;s licence allows keeping the file in your repository.
+						</p>
+						{error && <ErrorText>{error}</ErrorText>}
+					</DialogBody>
+					<DialogFooter>
+						<Button data-testid="missing-packages-show" onClick={() => void api.openFile('vendor', 'folder').then(() => setError(null), (e: Error) => setError(e.message))}>Show folder</Button>
+						<Button data-testid="missing-packages-retry" onClick={() => void api.restartDevice(id).then(close, (e: Error) => setError(e.message))}>Try again</Button>
+						<Button variant="primary" onClick={close}>Close</Button>
+					</DialogFooter>
+				</>
+			)}
+		</Dialog>
+	);
+}
+
 function ImprovementsDialog({ id, reasons, onClose }: { id: string; reasons: string[]; onClose: () => void }) {
 	const [copied, setCopied] = useState(false);
 	return (

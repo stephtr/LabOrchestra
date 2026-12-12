@@ -150,6 +150,8 @@ def test_a_dependency_that_cannot_be_installed_is_reported_and_leaves_nothing_be
     workspace, data, _ = uv_server
     until(lab, "wrong", lambda: lab.wrong.status == "error" and "no-such-package-xyz-123" in (lab.wrong.error or ""), 120, "install error")
     assert "Could not start the worker" in lab.wrong.error
+    # not on PyPI: the dashboard is told which, and the error says where such a library goes
+    assert lab.wrong._device._info.get("missing_packages") == ["no-such-package-xyz-123"] and "vendor" in lab.wrong.error
     assert any(e["logger"] == "uv" and e["level"] == "ERROR" for e in lab.wrong.logs())
     # between two attempts nothing half-built is left in the folder
     wait_for(lambda: all((d / ".ready").exists() for d in (data / "envs").iterdir()), 40, "cleaned up", interval=0.02)
@@ -158,6 +160,7 @@ def test_a_dependency_that_cannot_be_installed_is_reported_and_leaves_nothing_be
     lab.wrong.restart()
     until(lab, "wrong", lambda: lab.wrong.status == "ready", 60, "ready after the fix")
     assert lab.wrong.state["python"] == lab.six_a.state["python"]
+    assert lab.wrong._device._info.get("missing_packages") is None
 
 
 def test_environments_are_listed_and_unused_old_ones_are_cleaned_up(uv_server, lab):

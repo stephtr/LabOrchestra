@@ -388,6 +388,7 @@ public sealed class WorkerSupervisor(
 					lock (_loaded) _loaded[id] = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
 					python = await environments.GetPythonAsync(id, file, device.Python, stop);
 				}
+				registry.SetMissingPackages(id, null);
 				registry.SetStatus(id, "starting");
 				// log records are left out: the worker sends them over the hub (and if it never registers, they are added from the tail below)
 				output = new WorkerOutput(e => { if (!e.Record) logs.Add($"device:{id}", e.Level, "process", e.Message, e.Trace); });
@@ -415,6 +416,7 @@ public sealed class WorkerSupervisor(
 			}
 			catch (Exception e)
 			{
+				if (e is MissingPackagesException missing) registry.SetMissingPackages(id, missing.Packages);
 				registry.SetStatus(id, "error", $"Could not start the worker: {e.Message}");
 				log.LogError("Could not start the worker of {Device}: {Message}", id, e.Message);
 				logs.Add($"device:{id}", "ERROR", "supervisor", $"Could not start the worker: {e.Message}; trying again in {delay.TotalSeconds:0.#} s");

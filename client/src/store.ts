@@ -42,6 +42,8 @@ export type DeviceInfo = {
 	changed?: boolean;
 	/** The file of the device was removed or renamed: it runs on what it loaded and will not start again. */
 	file_missing?: boolean;
+	/** Dependencies its environment could not get (not on PyPI, not in the workspace's vendor folder). */
+	missing_packages?: string[] | null;
 	/** The device runs in somebody's editor (laborchestra dev), not in a worker of the server. */
 	in_editor?: boolean;
 	/** Counts every change on the server; a snapshot that is older than what we have is ignored. */

@@ -345,7 +345,22 @@ public sealed partial class EnvironmentManager(IConfiguration config, string dat
 		lock (output) lines = output.ToArray();
 		foreach (var line in lines) logs.Add(source, process.ExitCode == 0 ? "INFO" : "ERROR", "uv", line);
 		if (process.ExitCode != 0)
+		{
+			// a dependency that no index has: usually a vendor library that comes with the vendor's software, not with PyPI
+			var missing = lines.SelectMany(l => NotFound.Matches(l)).Select(m => m.Groups[1].Value).Distinct().ToList();
+			if (missing.Count > 0)
+				throw new MissingPackagesException(missing, $"{string.Join(", ", missing)} could not be installed: {(missing.Count == 1 ? "it is" : "they are")} not on PyPI under this name. A library that comes with an instrument's software goes into the vendor folder of the workspace: put its wheel (.whl) or source archive (.tar.gz, .zip) into vendor/, then restart the device.");
 			throw new InvalidOperationException($"uv {string.Join(' ', arguments.Take(2))} failed (exit code {process.ExitCode}): {string.Join(" | ", lines.TakeLast(4))}");
+		}
 	}
 
+	/// <summary>uv's words for a package that no index or vendor/ has ("Because smaract-ctl was not found in the package registry and you require ...").</summary>
+	private static readonly System.Text.RegularExpressions.Regex NotFound = new(@"\b([A-Za-z0-9][A-Za-z0-9._-]*) was not found in the (?:package registry|provided package locations)");
+
+}
+
+/// <summary>An environment could not be built because these dependencies are not to be had (not on PyPI, not in vendor/): the dashboard asks for them.</summary>
+public sealed class MissingPackagesException(IReadOnlyList<string> packages, string message) : InvalidOperationException(message)
+{
+	public IReadOnlyList<string> Packages { get; } = packages;
 }
