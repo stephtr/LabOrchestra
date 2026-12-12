@@ -284,8 +284,12 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'field-id', 'the focus is in the first field');
 	await dialog.getByTestId('field-id').fill('second_gauge');
 	// a driver is chosen in two steps: the kind of instrument (a tile), then the driver
+	const pickerHeight = async () => (await dialog.getByTestId('device-picker').boundingBox()).height;
+	await dialog.getByTestId('device-category-motion').waitFor(); // the drivers come from the server
+	const gridHeight = await pickerHeight();
 	await dialog.getByTestId('device-category-motion').click();
 	await dialog.getByTestId('device-option-file:shipped:thorlabs_elliptec').waitFor();
+	assert.equal(await pickerHeight(), gridHeight, 'the list of a kind takes the height of the tiles, so the dialog does not jump');
 	await dialog.getByTestId('device-back').click();
 	await dialog.getByTestId('device-category-workspace').click();
 	await dialog.getByTestId('device-option-file:devices/demo_pressure.py').click();

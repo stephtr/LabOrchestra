@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, IconName, Input, Segmented, Select } from './ui';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { Param, Schema } from './store';
@@ -184,6 +184,13 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 	const found = words.length === 0 ? [] : groups.flatMap((g) => g.items.map((d) => ({ ...d, group: g.label })))
 		.filter((d) => words.every((w) => `${d.title} ${d.value} ${d.doc ?? ''} ${d.group}`.toLowerCase().includes(w)));
 	const open = groups.find((g) => g.key === category);
+	const grid = words.length === 0 && !open;
+	// The grid's height is kept for the list of a kind and the search results (which scroll in it), so the dialog does not jump between the steps.
+	const gridRef = useRef<HTMLDivElement>(null);
+	const [height, setHeight] = useState<number | null>(null);
+	useLayoutEffect(() => {
+		if (grid && gridRef.current && groups.length > 0) setHeight(gridRef.current.getBoundingClientRect().height);
+	}, [grid, groups.length]);
 	const row = (d: DriverChoice, group?: string) => (
 		<li key={d.value}>
 			<button type="button" data-testid={`device-option-${d.value}`} className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-hover focus-visible:bg-hover" onClick={() => onChoose(d.value)}>
@@ -198,6 +205,7 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 				<Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
 				<Input data-testid="device-search" type="search" className="w-full !pl-8" placeholder="Search drivers (maker, model, kind)" value={query} onChange={(e) => setQuery(e.target.value)} />
 			</div>
+			<div className={grid ? undefined : 'overflow-y-auto'} style={grid || !height ? undefined : { height }}>
 			{words.length > 0 ? (
 				found.length > 0 ? <ul className="flex flex-col">{found.map((d) => row(d, d.group))}</ul>
 					: <p className="px-1 py-2 text-sm text-muted" data-testid="device-search-empty">No driver matches “{query.trim()}”.</p>
@@ -210,7 +218,7 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 					<ul className="flex flex-col">{open.items.map((d) => row(d))}</ul>
 				</div>
 			) : (
-				<div className="grid grid-cols-3 gap-2" data-testid="device-categories">
+				<div ref={gridRef} className="grid grid-cols-3 gap-2" data-testid="device-categories">
 					{groups.map((g) => (
 						<button key={g.key} type="button" data-testid={`device-category-${g.key}`} className="flex flex-col items-center gap-1.5 rounded-lg border border-line bg-field px-2 py-3 text-center hover:border-accent hover:bg-hover focus-visible:border-accent" onClick={() => setCategory(g.key)}>
 							<Icon name={CATEGORY_ICONS[g.key] ?? 'more'} size={24} className="text-muted" />
@@ -220,6 +228,7 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 					))}
 				</div>
 			)}
+			</div>
 		</div>
 	);
 }
