@@ -1,0 +1,151 @@
+---
+title: Talk to an instrument
+description: "Sockets, serial ports and VISA from a Python driver: commands and replies, SCPI, binary traces, awkward instruments, a lost link, and simulation."
+sources:
+  - python/src/laborchestra/transport.py
+  - python/src/laborchestra/testing.py
+  - drivers/scpi_frequency_generator.py
+  - drivers/pfeiffer_tpg.py
+  - drivers/pfeiffer_turbo_pump.py
+  - drivers/newport_picomotor.py
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Most instruments are reached in one of three ways: a TCP socket, a serial port (often a USB adapter), or VISA. `laborchestra.transport` gives a Python driver one small interface for all three, so the driver is about the instrument's commands, not about buffers, line endings and timeouts. Every method is listed in the [reference](/docs/reference/python/#instrument-connections); this page shows how to use them. How a driver is put together is in [Write a device](/docs/guides/write-a-device/).
+
+## Choose the link
+
+```python
+from laborchestra.transport import Tcp, Serial, Visa, Scpi
+
+Tcp("192.168.1.20", 5025)                 # a raw socket; no extra packages
+Serial("COM4", 9600)                      # a serial port; needs pyserial in the file's dependencies
+Visa("TCPIP0::192.168.1.20::inst0::INSTR")  # VISA; needs pyvisa (and a VISA library or pyvisa-py)
+```
+
+Use a plain `Tcp` socket where the instrument has one (most SCPI instruments listen on port 5025): it needs nothing installed. A serial port needs `pyserial` in the [dependencies of the file](/docs/guides/environments-and-secrets/); its `port` may also be `socket://host:port` for a serial-to-Ethernet gateway. VISA is for instruments that only speak it (GPIB, USBTMC); prefer the socket otherwise.
+
+To let the person who adds the device choose, give the driver the usual options and `open_transport`, which picks the link by what is set:
+
+```python
+from laborchestra.transport import Scpi, open_transport
+
+class Meter(Device):
+    host: str = ""        # TCP
+    resource: str = ""    # VISA
+    port: str = ""        # serial
+    option_choices = {"port": "serial_ports"}   # the device dialog offers the serial ports
+
+    def connect(self):
+        self.scpi = Scpi(open_transport(host=self.host, resource=self.resource, port=self.port, termination="\r\n")).open()
+```
+
+## Commands and replies
+
+```python
+t = Tcp(host, 5025, termination="\r\n").open()
+t.write("OUTP ON")                    # a command with no reply
+t.query("FREQ?")                      # "1.000000000E+09": the reply line, without its ending
+t.query_float("FREQ?")                # 1000000000.0
+t.query_int("COUNT?")                 # a whole number ("+1.000E+00" counts as 1)
+t.query_bool("OUTP?")                 # 1 / ON / TRUE or 0 / OFF / FALSE
+t.query_list("CHAN:LIST?", int)       # "1,2,4" -> [1, 2, 4]
+t.read()                              # the next line, for an instrument that talks by itself
+```
+
+One message is in flight at a time: the transport has a lock, so actions that run in parallel threads cannot take each other's replies. A sequence that must not be split (a command, then `check_errors`) goes into `with self.lock:` of the device. A reply that is not what was asked for (`query_float` of `"OVERLOAD"`) raises `ValueError` and names the reply.
+
+## SCPI instruments
+
+`Scpi` wraps a transport with what every SCPI instrument has:
+
+```python
+scpi = Scpi(Tcp(host, 5025)).open()
+scpi.idn()                            # "Rohde&Schwarz,SMA100B,1419.8888K02/123456,5.00"
+scpi.write("FREQ 2e9")
+scpi.check_errors("FREQ")             # the instrument's error queue (SYST:ERR?) as a ValueError for the caller
+scpi.write("INIT", wait=True)         # returns when the instrument is done (INIT;*OPC?)
+scpi.opc()                            # waits for the commands before
+```
+
+`check_errors` after a setting is the way to tell the caller that the instrument refused it ("-222, Data out of range"), instead of a value that silently did not change.
+
+## Binary data
+
+Oscilloscopes and analysers send traces as a block: `#`, the number of digits, the length, and the bytes. `query_block` reads one:
+
+```python
+raw = scpi.query_block("CURV?")                     # bytes
+trace = scpi.query_block("TRAC:DATA?", dtype="<f4")  # a numpy array of little-endian floats
+```
+
+The line ending after the block is dropped. `read_bytes(n)` reads a number of bytes that may contain line endings, and `write_raw(data)` sends bytes as they are, with no ending added (a control character, a binary telegram).
+
+## Instruments that need other settings
+
+Every transport takes these:
+
+| Option | Default | For |
+| --- | --- | --- |
+| `timeout` | 2 s | how long a reply may take |
+| `termination` | `"\n"` | what ends a command; many instruments want `"\r\n"` |
+| `read_termination` | `termination` | what ends a reply; a tuple such as `("\r\n", "\r", "\n")` for an instrument that is not consistent |
+| `skip_empty` | off | empty lines are no reply (an instrument that sends extra line endings) |
+| `echo` | off | the instrument sends each command back before its reply; the echo is read and dropped |
+| `min_interval` | 0 | the shortest pause, in s, between two accesses: for an instrument that stops answering when asked too quickly (use it instead of `sleep` calls) |
+| `encoding` | `"ascii"` | the text's encoding |
+
+A serial port also takes its line settings: `Serial("COM3", 9600, bytesize=7, parity="O", stopbits=1)` (8 data bits, no parity, 1 stop bit unless given), flow control `xonxoff`, `rtscts`, `dsrdtr`, and `dtr_rts=False`, which keeps an Arduino from resetting when the port opens. The manual's "interface" chapter has these numbers.
+
+## Late replies and timing
+
+A reply that comes after its query timed out is not lost in the buffer: the transport throws it away before the next command (and counts the bytes in `discarded`), so it is never taken for the answer to the command after it. Without this, one slow reply would shift every later answer by one, and the driver would read the frequency where it asked for the power.
+
+`flush_input()` drops what the instrument sent and nobody read, for a device that sends without being asked.
+
+## When the instrument goes away
+
+A reply that does not come raises `TransportTimeout`, a link that is closed or cannot be opened `ConnectionLost`. They are a `TimeoutError` and a `ConnectionError`, which the framework understands: raised in `connect()` or `run()`, the device becomes **offline** with the reason, keeps its last values, refuses actions with that reason, and connects again by itself (see [Write a device](/docs/guides/write-a-device/#when-the-instrument-goes-away)). Raised in an action, they reach the caller. So a driver usually catches neither.
+
+## Simulate the instrument
+
+`FakeScpiServer` is a fake instrument on a real local socket: with `simulate = True` the driver takes the same path as with hardware, line endings and timeouts included.
+
+```python
+from laborchestra.testing import FakeScpiServer
+
+def connect(self):
+    host, port = self.host, self.tcp_port
+    if self.simulate:
+        values = {"FREQ": "1e9"}
+        def answer(command):                          # the command without its ending; return the reply, or None
+            name, _, arg = command.partition(" ")
+            if name.endswith("?"):
+                return values.get(name[:-1])
+            values[name] = arg
+        self.fake = FakeScpiServer(answer, termination="\r\n")
+        host, port = self.fake.host, self.fake.port
+    self.scpi = Scpi(Tcp(host, port, termination="\r\n")).open()
+```
+
+It answers `*IDN?`, `*OPC?`, `*CLS` and `SYST:ERR?` itself. To see what the driver does when the instrument misbehaves: `push_error(-222, "Data out of range")`, `drop()` (the link is lost), `refuse_for(seconds)` (still switched off), `silent_for(seconds)` (no answers). The shipped driver `scpi_frequency_generator` is a complete example: **Make my own copy to change it…** in its device dialog puts a copy into `devices/`.
+
+## Protocols that are not SCPI
+
+The transport does not assume SCPI. Two of the shipped drivers show other protocols on it:
+
+- **`pfeiffer_tpg`** (a gauge controller): a command is acknowledged with ACK, its answer is fetched with an ENQ byte (`write_raw(b"\x05")`), and in continuous mode the controller sends a line every second, which `read()` takes as it comes, keeping a part of a line for the next call. `min_interval` gives the controller its pause between command and ENQ.
+- **`pfeiffer_turbo_pump`** (turbo pumps on RS-485): telegrams with an address, a parameter number and a checksum, ending with CR. Several pumps on one bus share one `Serial`, whose lock keeps their telegrams apart; a reply from another address is read past.
+
+For a link that is none of the three (a raw USB device, a vendor's DLL that moves bytes), subclass `Transport` and implement `_open`, `_close`, `_send(data)` and `_recv_some(timeout)` (what arrives within the timeout, `b""` if nothing); line endings, timeouts, late replies and the lock then come from the base class. `newport_picomotor` does this for its USB connection.
+
+## Using an existing Python library
+
+If a Python package already talks to your instrument, a driver may use it instead (`dependencies` in the file's header) and only translate between it and LabOrchestra's state and actions. Check two things in its source: what it does on a timeout (some return `None` instead of raising, which a driver must then treat as a failed access), and whether its errors are a `TimeoutError` or `ConnectionError`; raise one of those where the link is lost, so the device goes offline instead of into error.
+
+[pylablib](https://github.com/AlexShkarin/pyLabLib) has drivers for many lab instruments (cameras, stages, lasers, gauges) and can be used this way. Its licence is the GPL 3: a lab's own device files may use it; a driver that you publish and that uses it has to be under a GPL-compatible licence.
+
+<Aside>
+Some ideas of the transport (discarding a late reply, several line endings, binary blocks, `min_interval`, serial line settings) come from reading pylablib's `devio` module. No code of it is in LabOrchestra.
+</Aside>

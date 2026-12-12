@@ -44,6 +44,7 @@ export default defineConfig({
 						'guides/supported-instruments',
 						'guides/ai-workflow', // before the guides for writing code: they point to it
 						'guides/write-a-device',
+						'guides/instrument-connections',
 						'guides/procedures',
 						'guides/widgets',
 						'guides/services',

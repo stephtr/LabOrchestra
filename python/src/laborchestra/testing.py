@@ -45,9 +45,11 @@ class FakeScpiServer:
         threading.Thread(target=self._accept, name="fake-scpi", daemon=True).start()
 
     def push_error(self, code: int, message: str) -> None:
+        """An instrument error that the next ``SYST:ERR?`` reports."""
         self.errors.append(f'{code},"{message}"')
 
     def drop(self) -> None:
+        """Closes the open connections: the link is lost (a cable pulled, the instrument switched off)."""
         for c in list(self._conns):
             try:
                 c.shutdown(socket.SHUT_RDWR)
@@ -57,12 +59,15 @@ class FakeScpiServer:
         self._conns.clear()
 
     def refuse_for(self, seconds: float) -> None:
+        """Refuses new connections for a while (an instrument that is still off)."""
         self._refuse_until = time.monotonic() + seconds
 
     def silent_for(self, seconds: float) -> None:
+        """Answers nothing for a while: queries time out."""
         self._silent_until = time.monotonic() + seconds
 
     def stop(self) -> None:
+        """Ends the fake instrument."""
         self._alive = False
         self.drop()
         self._srv.close()

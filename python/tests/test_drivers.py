@@ -168,15 +168,15 @@ from laborchestra._state import plain
 from laborchestra.worker import coerce_config
 
 
+from laborchestra.transport import Transport
+
+
 class FakeController:
     """What the serial port of a gauge controller does: acknowledges commands, answers ENQ, and in continuous mode sends lines."""
 
     def __init__(self, lines=(), refuse=(), lose_first_reset=False):
-        self.lines, self.refuse, self.written, self.in_waiting = list(lines), set(refuse), [], 0
+        self.lines, self.refuse, self.written = list(lines), set(refuse), []
         self._out, self._continuous, self._lose_reset = b"", False, lose_first_reset
-
-    def reset_input_buffer(self):
-        self._out = b""
 
     def write(self, data):
         self.written.append(data)
@@ -202,18 +202,21 @@ class FakeController:
             time.sleep(0.01)
         return data
 
-    def close(self):
-        pass
-
 
 def pfeiffer(controller, **config):
     spec = importlib.util.spec_from_file_location("pfeiffer_tpg", ROOT / "drivers" / "pfeiffer_tpg.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
+    class Port(Transport):  # the driver's own line settings, on the fake controller instead of a serial port
+        def _open(self): pass
+        def _close(self): pass
+        def _send(self, data): controller.write(data)
+        def _recv_some(self, timeout): return controller.read(64)
+
     class Device(module.PfeifferTpg):
         def _open_port(self):
-            return controller
+            return Port(**module.LINE)
 
     device = Device()
     device._setup("pressure", coerce_config(Device, {"port": "COM1", "silence_s": 0.3, **config}))
@@ -280,6 +283,20 @@ def test_pfeiffer_restarts_a_silent_controller_and_says_so_once():
     run_until(device, lambda: device.state["status"] == "no data" and controller.written.count(b"COM,1\r\n") >= 2)  # restarted more than once
     assert device.state["channels"] == [{"pressure": None, "status": "error"}]  # not the last value, which would be a lie
     assert [w for w in warnings if "silent" in w] == ["The controller is silent; starting it again"]
+
+
+def test_pfeiffer_a_lost_port_makes_the_device_offline():
+    """An unplugged USB adapter: run() raises ConnectionLost (a ConnectionError), which the worker turns into offline and a reconnect."""
+    controller = FakeController(["0,1.0e-06"])
+    device = pfeiffer(controller)
+    device.connect()
+
+    def unplugged(count):
+        raise OSError("device reports readiness to read but returned no data")
+
+    controller.read = unplugged
+    with pytest.raises(ConnectionError):
+        device.run()
 
 
 def test_pfeiffer_without_a_port_says_what_to_set():
@@ -671,6 +688,73 @@ def turbo(units, **config):
     device._setup("turbo", coerce_config(Device, {"pumps": pumps, "poll_s": 0.05, "reconnect_s": 0.2, "attempts": 2, **config}))
     device.connect()
     return device
+
+
+def test_turbo_pumps_speak_the_pfeiffer_protocol_and_share_one_bus():
+    """Two drive units on one RS-485 port (one transport), a third address where nobody answers, a garbled reply that is asked
+    again, and a value the drive unit refuses."""
+    spec = importlib.util.spec_from_file_location("pfeiffer_turbo_pump", ROOT / "drivers" / "pfeiffer_turbo_pump.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert m.telegram(1, m.ACTUAL_SPEED) == "0010030902=?107"  # the example of the drive units' manuals
+
+    class Bus(Transport):
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.units = {a: {m.STANDBY: False, m.PUMPING: False, m.ERROR_CODE: "000000", m.SET_SPEED: 1000, m.ACTUAL_SPEED: 0,
+                              m.CURRENT: 0.25, m.HOURS: 99, m.VOLTAGE: 24.0, m.POWER: 0} for a in (1, 2)}
+            self.out, self.garble, self.sent = b"", 1, []
+
+        def _open(self): pass
+        def _close(self): pass
+
+        def _send(self, data):
+            self.sent.append(data)
+            address, parameter, value = m.answer(data.decode())
+            if address not in self.units:
+                return  # nobody at that address
+            kind, unit = m.TYPES[parameter], self.units[address]
+            if value == "=?":
+                reply = unit[parameter] if kind == "text" else m.encode(kind, unit[parameter])
+            elif parameter == m.SET_SPEED and int(value) > 1200:
+                reply = "_RANGE"
+            else:
+                unit[parameter], reply = m.decode(kind, value), value
+                if parameter == m.PUMPING:
+                    unit[m.ACTUAL_SPEED] = 800 if unit[m.PUMPING] else 0
+            line = m.telegram(address, parameter, reply)
+            if self.garble:
+                self.garble, line = self.garble - 1, line[:-3] + ("001" if line[-3:] != "001" else "002")
+            self.out += (line + "\r").encode()
+
+        def _recv_some(self, timeout):
+            data, self.out = self.out, b""
+            if not data:
+                time.sleep(min(timeout, 0.01))
+            return data
+
+    buses = []
+
+    class Device(m.PfeifferTurboPump):
+        def _open_port(self, name):
+            buses.append(Bus(timeout=0.2, termination="\r", read_termination="\r", min_interval=self.pause_s))
+            return buses[-1]
+
+    device = Device()
+    pumps = [{"port": "COM3", "address": 1}, {"port": "COM3", "address": 2}, {"port": "COM3", "address": 5}]
+    device._setup("turbo", coerce_config(Device, {"pumps": pumps, "pause_s": 0.0}))
+    device.connect()
+    assert len(buses) == 1  # one port for the bus
+    first, second, missing = device.state["channels"]
+    assert first["status"] == "ok" and first["voltage"] == 24.0 and first["current"] == 0.25 and first["error_code"] is None
+    assert second["status"] == "ok" and missing["status"].startswith("not connected") and missing["actual_speed"] is None
+    device.start(1)
+    assert device.state["channels"][1]["is_running"] is True and device.state["channels"][1]["actual_speed"] == 800.0
+    assert buses[0].units[1][m.PUMPING] is False  # the other pump was not touched
+    assert b"0021001006111111" in b"".join(buses[0].sent)  # address 2, set, parameter 010, six characters of yes
+    with pytest.raises(ValueError, match="out of range"):
+        device.set_speed(0, 1400)
+    device.close()
 
 
 def test_a_pump_that_is_not_connected_does_not_stop_the_other_and_is_connected_later():

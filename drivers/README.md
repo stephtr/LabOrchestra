@@ -16,7 +16,7 @@ Names say maker and product line (`<maker>_<product>.py`, the class is the same 
 | `smaract_mcs2.py` | SmarAct MCS2 positioners (modes closed loop, voltage, step per channel; `move_by`, `home`, `calibrate`); `stop` ends a move in progress |
 | `newport_picomotor.py` | Newport (New Focus) Picomotor controller 8742 over USB (raw USB through libusb) or Ethernet (four axes, counted steps; `set_position`, `move_by`, `stop`, `set_zero`, `check_motors`); simulates over a real socket |
 | `pfeiffer_tpg.py` | Pfeiffer gauge controllers TPG 261, 262, 361, 362, 366 (not the MaxiGauge TPG 256 A), continuous mode; invalid readings are `None` with a status |
-| `pfeiffer_turbo_pump.py` | Pfeiffer turbo pumps with a TM 700 or TC 110 drive unit (`drive_unit` per pump), one serial port each |
+| `pfeiffer_turbo_pump.py` | Pfeiffer turbo pumps with a TM 700 or TC 110 drive unit, on RS-485 (Pfeiffer Vacuum protocol; several pumps may share one bus) |
 
 Lab-specific control loops (a polarization lock, a position lock) are not drivers and do not belong here: they live in the
 workspace of the lab that uses them. `python/tests/devices/polarization_lock.py` is one, kept as the test of how devices

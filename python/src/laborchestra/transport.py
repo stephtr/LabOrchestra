@@ -3,9 +3,7 @@
 A driver opens one, then writes and queries; one message is in flight at a time (a lock), so actions that run in parallel threads cannot
 mix up the replies. Failures are two exceptions that the framework understands: :class:`TransportTimeout` (no reply in time; a
 ``TimeoutError``) and :class:`ConnectionLost` (the link is gone; a ``ConnectionError``). Raised in ``run()`` they make the device *offline*
-and it reconnects by itself; raised in an action they reach the caller.
-
-::
+and it reconnects by itself; raised in an action they reach the caller. For example::
 
     from laborchestra.transport import Tcp, Scpi
 
@@ -14,6 +12,8 @@ and it reconnects by itself; raised in an action they reach the caller.
         self.scpi.open()
         self.state["identity"] = self.scpi.idn()
 """
+# Some ideas here (discarding a late reply, several line endings, binary blocks, min_interval, serial line settings) come from
+# reading pylablib's devio module (GPL-3.0); no code of it was taken.
 from __future__ import annotations
 
 import socket
@@ -113,6 +113,7 @@ class Transport:
 
     # interface
     def open(self) -> "Transport":
+        """Opens the link (a second call does nothing) and returns the transport, so ``t = Tcp(host).open()`` works."""
         with self.lock:
             if not self.is_open:
                 self._buf, self._stale = b"", False
@@ -121,6 +122,7 @@ class Transport:
         return self
 
     def close(self) -> None:
+        """Closes the link; errors while closing are ignored. ``with Tcp(host) as t:`` opens and closes it."""
         with self.lock:
             self.is_open = False
             try:
@@ -132,6 +134,15 @@ class Transport:
     def __exit__(self, *exc): self.close()
 
     def write(self, command: str) -> None:
+        """Sends a command with ``termination``; with ``echo`` the echo is read and dropped."""
+        with self.lock:
+            self.write_raw((command + self.termination).encode(self.encoding))
+            if self.echo:
+                self._read(None, command)
+
+    def write_raw(self, data: bytes) -> None:
+        """Send bytes as they are: no termination, no echo to read (a single control character such as ENQ, or a binary telegram).
+        The pause of ``min_interval`` and the discarding of a late reply apply as to ``write``."""
         with self.lock:
             self._need_open()
             if self._stale:
@@ -141,14 +152,14 @@ class Transport:
             if pause > 0:
                 time.sleep(pause)
             try:
-                self._send((command + self.termination).encode(self.encoding))
+                self._send(bytes(data))
             except OSError as e:
                 self._lost(e)
             self._last = time.monotonic()
-            if self.echo:
-                self._read(None, command)
 
     def read(self, timeout: float | None = None) -> str:
+        """The next line the instrument sends, without its ending: for an instrument that talks by itself (a gauge controller in
+        continuous mode), or a second line of a reply. A part of a line that arrived in time is kept for the next call."""
         with self.lock:
             self._need_open()
             return self._read(timeout)
@@ -178,6 +189,7 @@ class Transport:
                 raise
 
     def query_float(self, command: str, timeout: float | None = None) -> float:
+        """The reply as a number; a reply that is not one raises ``ValueError`` and names it."""
         reply = self.query(command, timeout)
         try:
             return float(reply)
@@ -185,6 +197,7 @@ class Transport:
             raise ValueError(f"{command!r} answered {reply!r}, which is not a number") from None
 
     def query_int(self, command: str, timeout: float | None = None) -> int:
+        """The reply as a whole number (``+1.000E+00`` counts as 1)."""
         return int(float(self.query(command, timeout)))
 
     def query_bool(self, command: str, timeout: float | None = None) -> bool:
@@ -477,10 +490,12 @@ class Scpi:
         self.t = transport
 
     def open(self) -> "Scpi":
+        """Opens the transport and returns this, so ``scpi = Scpi(Tcp(host)).open()`` works."""
         self.t.open()
         return self
 
     def close(self) -> None:
+        """Closes the transport."""
         self.t.close()
 
     def write(self, command: str, wait: bool = False, timeout: float | None = None) -> None:
@@ -493,12 +508,24 @@ class Scpi:
         if reply.strip() != "1":
             raise ValueError(f"{command!r} was not confirmed by *OPC? (it answered {reply!r})")
 
-    def query(self, command: str, timeout: float | None = None) -> str: return self.t.query(command, timeout)
-    def query_float(self, command: str, timeout: float | None = None) -> float: return self.t.query_float(command, timeout)
-    def query_int(self, command: str, timeout: float | None = None) -> int: return self.t.query_int(command, timeout)
-    def query_bool(self, command: str, timeout: float | None = None) -> bool: return self.t.query_bool(command, timeout)
+    def query(self, command: str, timeout: float | None = None) -> str:
+        """The reply line, as ``Transport.query``."""
+        return self.t.query(command, timeout)
+
+    def query_float(self, command: str, timeout: float | None = None) -> float:
+        """As ``Transport.query_float``."""
+        return self.t.query_float(command, timeout)
+
+    def query_int(self, command: str, timeout: float | None = None) -> int:
+        """As ``Transport.query_int``."""
+        return self.t.query_int(command, timeout)
+
+    def query_bool(self, command: str, timeout: float | None = None) -> bool:
+        """As ``Transport.query_bool``."""
+        return self.t.query_bool(command, timeout)
 
     def query_list(self, command: str, convert: Callable[[str], object] = float, separator: str = ",", timeout: float | None = None) -> list:
+        """As ``Transport.query_list``."""
         return self.t.query_list(command, convert, separator, timeout)
 
     def query_block(self, command: str, dtype: str | None = None, timeout: float | None = None):
@@ -506,6 +533,7 @@ class Scpi:
         return self.t.query_block(command, dtype, timeout)
 
     def idn(self) -> str:
+        """The instrument's identification (``*IDN?``): maker, model, serial number, firmware."""
         return self.t.query("*IDN?")
 
     def opc(self, timeout: float | None = None) -> bool:
@@ -513,6 +541,7 @@ class Scpi:
         return self.t.query("*OPC?", timeout).strip() == "1"
 
     def clear(self) -> None:
+        """Clears the status and the error queue (``*CLS``)."""
         self.t.write("*CLS")
 
     def errors(self) -> list[str]:

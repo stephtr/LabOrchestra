@@ -20,9 +20,13 @@ import time
 
 from laborchestra import Device
 from laborchestra.profiles import PressureSensor
+from laborchestra.transport import ConnectionLost, Serial, TransportError, TransportTimeout
 
 STATUS = ["ok", "underrange", "overrange", "error", "off", "no sensor", "identification error"]
 ACK, NAK, ENQ = "\x06", "\x15", b"\x05"
+# The controller's serial line: 9600 8N1, commands end with CR LF, and so do its lines. It needs a moment between a command and the
+# ENQ that asks for its answer.
+LINE = dict(timeout=2.0, termination="\r\n", read_termination="\n", min_interval=0.05)
 
 
 class PfeifferTpg(Device):
@@ -39,40 +43,23 @@ class PfeifferTpg(Device):
 
     # --- the serial line -------------------------------------------------------------------------
     def _open_port(self):
-        import serial
-
-        return serial.Serial(self.port, 9600, 8, serial.PARITY_NONE, serial.STOPBITS_ONE, timeout=0.5)
-
-    def _read_line(self, wait: float) -> str | None:
-        """The next complete line within `wait` seconds, or None. Short timeouts keep stopping responsive."""
-        end = time.monotonic() + wait
-        while True:
-            self._buffer += self._serial.read(self._serial.in_waiting or 1)
-            if b"\n" in self._buffer:
-                line, _, self._buffer = self._buffer.partition(b"\n")
-                return line.decode(errors="replace").strip()
-            if time.monotonic() >= end or not self.running:
-                return None
+        return Serial(self.port, 9600, **LINE)
 
     def _send(self, command: str) -> None:
-        self._serial.reset_input_buffer()
-        self._buffer = b""
-        self._serial.write((command + "\r\n").encode())
-        answer = self._read_line(2)
+        """A command, which the controller acknowledges (ACK) or refuses (NAK)."""
+        self._port.flush_input()  # continuous lines that nobody read
+        answer = self._port.query(command)
         if answer == NAK:
             raise OSError(f"The controller refused '{command}': {self._request(None)}")
         if answer != ACK:
             raise OSError(f"The controller answered '{command}' with {answer!r}")
-        self.sleep(0.05)
 
     def _request(self, command: str | None) -> str:
+        """The answer to a command: the controller sends it after an ENQ."""
         if command is not None:
             self._send(command)
-        self._serial.write(ENQ)
-        answer = self._read_line(2)
-        if answer is None:
-            raise OSError("The controller did not answer")
-        return answer
+        self._port.write_raw(ENQ)
+        return self._port.read().strip()
 
     def _start_controller(self) -> None:
         # The controller may already be sending when we connect, and then the answer to the reset arrives late: try again.
@@ -85,8 +72,8 @@ class PfeifferTpg(Device):
                     raise ValueError(f"The controller shows pressures in unit {unit}; set it to mbar or hPa")
                 self._send("COM,1")  # continuous mode
                 return
-            except ValueError:
-                raise
+            except (ValueError, ConnectionLost):
+                raise  # a lost port makes the device offline; it reconnects by itself
             except Exception as e:
                 last = e
         raise OSError(f"The pressure controller does not start ({last})")
@@ -98,8 +85,7 @@ class PfeifferTpg(Device):
             return
         if not self.port:
             raise ValueError("Set the option 'port' (e.g. COM4), or 'simulate' to run without hardware")
-        self._buffer = b""
-        self._serial = self._open_port()
+        self._port = self._open_port().open()
         self._start_controller()
 
     def _publish(self, readings):
@@ -121,11 +107,12 @@ class PfeifferTpg(Device):
         silent_since, complained = time.monotonic(), False
         while self.running:
             try:
-                line = self._read_line(1.0)
-                if line is not None:
-                    self._publish(self._parse(line))
-                    silent_since, complained = time.monotonic(), False
-                    continue
+                self._publish(self._parse(self._port.read(0.25).strip()))  # short waits keep stopping responsive; a partial line is kept
+                silent_since, complained = time.monotonic(), False
+                continue
+            except TransportTimeout:
+                if not self.running:
+                    break
             except ValueError as e:
                 self.log.warning("%s", e)
                 continue
@@ -137,6 +124,8 @@ class PfeifferTpg(Device):
                     self.state["channels"] = [{"pressure": None, "status": "error"} for _ in self.state["channels"]]
                 try:
                     self._start_controller()
+                except ConnectionLost:
+                    raise
                 except OSError as e:
                     self.log.debug("%s", e)
                     self.sleep(1)
@@ -156,8 +145,10 @@ class PfeifferTpg(Device):
             self.sleep(1)
 
     def close(self):
-        if not self.simulate and getattr(self, "_serial", None):
+        if not self.simulate and getattr(self, "_port", None):
             try:
-                self._serial.write(b"COM,0\r\n")  # back to polling, as the controller expects after a program
+                self._port.write("COM,0")  # back to polling, as the controller expects after a program
+            except TransportError:
+                pass  # the port is gone already
             finally:
-                self._serial.close()
+                self._port.close()

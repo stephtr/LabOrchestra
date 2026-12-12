@@ -17,6 +17,7 @@ The `laborchestra` package (`pip install laborchestra`) is the same for all four
 | a script or a notebook that uses the lab | [Scripts](#scripts) | `lab = laborchestra.connect()` |
 | a measurement that runs from the dashboard | [Procedures](#procedures) | `@procedure` on `async def scan(lab, ...)` |
 | an analysis of recorded data | [Recordings](#recordings) | `rec = laborchestra.load_recording(path)` |
+| a driver that talks to an instrument over a socket, a serial port or VISA | [Instrument connections](#instrument-connections) | `Scpi(Tcp(host)).open()` |
 
 The guides show how they fit together: [Write a device](/docs/guides/write-a-device/), [Scripts and notebooks](/docs/getting-started/scripts/), [Procedures](/docs/guides/procedures/). This page lists everything there is.
 
@@ -139,6 +140,413 @@ class PressureUploader(Service):
             ...                          # self.lab["pressure"].state, self.lab["turbo"].start(0)
             self.sleep(60)
 ```
+
+## Instrument connections
+
+```python
+from laborchestra.transport import Tcp, Serial, Visa, Scpi
+```
+
+Transports for instruments: TCP sockets, serial ports and VISA, with one small interface.
+
+A driver opens one, then writes and queries; one message is in flight at a time (a lock), so actions that run in parallel threads cannot
+mix up the replies. Failures are two exceptions that the framework understands: `TransportTimeout` (no reply in time; a
+`TimeoutError`) and `ConnectionLost` (the link is gone; a `ConnectionError`). Raised in `run()` they make the device *offline*
+and it reconnects by itself; raised in an action they reach the caller. For example:
+
+```python
+from laborchestra.transport import Tcp, Scpi
+
+def connect(self):
+    self.scpi = Scpi(Tcp(self.host, self.tcp_port))
+    self.scpi.open()
+    self.state["identity"] = self.scpi.idn()
+```
+
+The guide [Talk to an instrument](/docs/guides/instrument-connections/) shows how to use them.
+
+### Opening a link
+
+#### `Tcp`
+
+```python
+Tcp(host: str, port: int = 5025, **kw)
+```
+
+A raw TCP socket (SCPI-RAW, usually port 5025).
+
+#### `Serial`
+
+```python
+Serial(port: str, baudrate: int = 9600, bytesize: int = 8, parity: str = 'N', stopbits: float = 1, xonxoff: bool = False, rtscts: bool = False, dsrdtr: bool = False, dtr_rts: bool = True, **kw)
+```
+
+A serial port (pyserial; `port` may also be a URL such as `loop://` or `socket://host:port`).
+
+The line settings are pyserial's: `bytesize` (5 to 8), `parity` (`"N"`, `"E"`, `"O"`, `"M"`, `"S"`), `stopbits` (1, 1.5, 2),
+flow control `xonxoff`, `rtscts`, `dsrdtr`. Some instruments need other settings than 8N1 (a Lakeshore 218 wants 7 data bits and odd
+parity). `dtr_rts=False` keeps the DTR and RTS lines low when the port opens (an Arduino then does not reset).
+
+#### `Visa`
+
+```python
+Visa(resource: str, backend: str = '', **kw)
+```
+
+A VISA resource (`TCPIP0::192.168.1.5::inst0::INSTR`, `USB0::...`; needs `pip install pyvisa` and, for hardware, a VISA library
+or `pyvisa-py`). Prefer `Tcp` for a plain socket: it has no dependencies. VISA ends a read at one character: with several
+`read_termination` the first is given to VISA and any of them is taken off the reply.
+
+#### `open_transport()`
+
+```python
+open_transport(*, host: str = '', tcp_port: int = 5025, resource: str = '', port: str = '', baudrate: int = 9600, **kw) -> Transport
+```
+
+The transport that the given options name (a VISA `resource`, a `host` for TCP or a serial `port`), not opened yet.
+
+### `class Transport`
+
+What every transport offers. Subclasses implement `_open`, `_close`, `_send` and `_recv_some` (VISA, which reads whole
+messages, overrides `_recv_line` and `_recv_bytes` as well).
+
+Options of every transport:
+
+* `timeout` (s): how long a reply may take.
+* `termination`: appended to every command (`"\n"`; many instruments want `"\r\n"`).
+* `read_termination`: what ends a reply line, `termination` unless given. A tuple of several (`("\r\n", "\r", "\n")`) for an
+  instrument that is not consistent: a line ends at the first of them, the longest where several start at the same place.
+* `skip_empty`: an empty line is not a reply; read on (for instruments that send extra line endings).
+* `echo`: the instrument sends every command back before its reply; the echo is read and dropped.
+* `min_interval` (s): the shortest pause between the end of one access and the next command, for an instrument that stops
+  answering when it is asked too quickly.
+* `encoding` of the text.
+
+After a query timed out, whatever the instrument still sends (the late reply) is discarded before the next command, so that a reply is
+never taken for the answer to the command after it (`discarded` counts the bytes).
+
+#### Opening and closing the transport
+
+##### `t.open()`
+
+```python
+t.open() -> 'Transport'
+```
+
+Opens the link (a second call does nothing) and returns the transport, so `t = Tcp(host).open()` works.
+
+##### `t.close()`
+
+```python
+t.close() -> None
+```
+
+Closes the link; errors while closing are ignored. `with Tcp(host) as t:` opens and closes it.
+
+#### Commands and replies
+
+One message is in flight at a time: actions that run in parallel threads cannot mix up the replies.
+
+##### `t.write()`
+
+```python
+t.write(command: str) -> None
+```
+
+Sends a command with `termination`; with `echo` the echo is read and dropped.
+
+##### `t.query()`
+
+```python
+t.query(command: str, timeout: float | None = None) -> str
+```
+
+Write a command and return the reply line (without its termination). One message in flight.
+
+##### `t.query_float()`
+
+```python
+t.query_float(command: str, timeout: float | None = None) -> float
+```
+
+The reply as a number; a reply that is not one raises `ValueError` and names it.
+
+##### `t.query_int()`
+
+```python
+t.query_int(command: str, timeout: float | None = None) -> int
+```
+
+The reply as a whole number (`+1.000E+00` counts as 1).
+
+##### `t.query_bool()`
+
+```python
+t.query_bool(command: str, timeout: float | None = None) -> bool
+```
+
+`1`/`ON`/`TRUE` is True, `0`/`OFF`/`FALSE` False (case does not matter).
+
+##### `t.query_list()`
+
+```python
+t.query_list(command: str, convert: Callable[[str], object] = <class 'float'>, separator: str = ',', timeout: float | None = None) -> list
+```
+
+The reply split at `separator`, each part converted (`float` unless given).
+
+##### `t.read()`
+
+```python
+t.read(timeout: float | None = None) -> str
+```
+
+The next line the instrument sends, without its ending: for an instrument that talks by itself (a gauge controller in
+continuous mode), or a second line of a reply. A part of a line that arrived in time is kept for the next call.
+
+##### `t.write_raw()`
+
+```python
+t.write_raw(data: bytes) -> None
+```
+
+Send bytes as they are: no termination, no echo to read (a single control character such as ENQ, or a binary telegram).
+The pause of `min_interval` and the discarding of a late reply apply as to `write`.
+
+#### Binary data and leftovers
+
+Traces and other data that may contain line endings.
+
+##### `t.query_block()`
+
+```python
+t.query_block(command: str, dtype: str | None = None, timeout: float | None = None)
+```
+
+A reply in the binary block format of IEEE 488.2 (`#`, the number of digits, the length, the data), as oscilloscopes and
+analysers send traces: the data as `bytes`, or with `dtype` (numpy's, such as `"<f4"`) a numpy array.
+
+##### `t.read_bytes()`
+
+```python
+t.read_bytes(count: int, timeout: float | None = None) -> bytes
+```
+
+Exactly `count` bytes (binary data, which may contain line endings).
+
+##### `t.flush_input()`
+
+```python
+t.flush_input(wait: float = 0.0) -> int
+```
+
+Discards what the instrument sent that nobody has read, waiting up to `wait` s for something late; returns the bytes dropped.
+
+### `class Scpi`
+
+SCPI conveniences around a transport: identification, operation complete, the error queue. `Scpi(transport)`; `scpi.t` is the transport.
+
+#### Opening and closing the SCPI link
+
+##### `scpi.open()`
+
+```python
+scpi.open() -> 'Scpi'
+```
+
+Opens the transport and returns this, so `scpi = Scpi(Tcp(host)).open()` works.
+
+##### `scpi.close()`
+
+```python
+scpi.close() -> None
+```
+
+Closes the transport.
+
+#### SCPI commands and replies
+
+The same as those of the transport; `write` can wait until the instrument is done.
+
+##### `scpi.write()`
+
+```python
+scpi.write(command: str, wait: bool = False, timeout: float | None = None) -> None
+```
+
+Sends a command; with `wait` it returns when the instrument has carried it out (`command;*OPC?`), for a slow setting
+after which the instrument would ignore the next commands.
+
+##### `scpi.query()`
+
+```python
+scpi.query(command: str, timeout: float | None = None) -> str
+```
+
+The reply line, as `Transport.query`.
+
+##### `scpi.query_float()`
+
+```python
+scpi.query_float(command: str, timeout: float | None = None) -> float
+```
+
+As `Transport.query_float`.
+
+##### `scpi.query_int()`
+
+```python
+scpi.query_int(command: str, timeout: float | None = None) -> int
+```
+
+As `Transport.query_int`.
+
+##### `scpi.query_bool()`
+
+```python
+scpi.query_bool(command: str, timeout: float | None = None) -> bool
+```
+
+As `Transport.query_bool`.
+
+##### `scpi.query_list()`
+
+```python
+scpi.query_list(command: str, convert: Callable[[str], object] = <class 'float'>, separator: str = ',', timeout: float | None = None) -> list
+```
+
+As `Transport.query_list`.
+
+##### `scpi.query_block()`
+
+```python
+scpi.query_block(command: str, dtype: str | None = None, timeout: float | None = None)
+```
+
+A trace in the binary block format (`CURV?`, `TRAC:DATA?`): bytes, or a numpy array with `dtype`.
+
+#### The instrument's status
+
+##### `scpi.idn()`
+
+```python
+scpi.idn() -> str
+```
+
+The instrument's identification (`*IDN?`): maker, model, serial number, firmware.
+
+##### `scpi.opc()`
+
+```python
+scpi.opc(timeout: float | None = None) -> bool
+```
+
+Waits until the instrument has finished the commands before (`*OPC?`).
+
+##### `scpi.clear()`
+
+```python
+scpi.clear() -> None
+```
+
+Clears the status and the error queue (`*CLS`).
+
+##### `scpi.errors()`
+
+```python
+scpi.errors() -> list[str]
+```
+
+Reads and empties the error queue (`SYST:ERR?`); an empty list means no error.
+
+##### `scpi.check_errors()`
+
+```python
+scpi.check_errors(context: str = '') -> None
+```
+
+Raises `ValueError` with the instrument's own messages when its error queue is not empty.
+
+### Transport errors
+
+| Error | Is also a | When |
+| --- | --- | --- |
+| `TransportError` | `Exception` | Base of the transport errors. |
+| `TransportTimeout` | `TimeoutError` | The instrument did not answer in time. |
+| `ConnectionLost` | `ConnectionError` | The link to the instrument is closed or cannot be opened. |
+
+Raised in `run()` or `connect()`, a `TimeoutError` or `ConnectionError` makes the device offline; it reconnects by itself.
+
+### `class FakeScpiServer`
+
+```python
+from laborchestra.testing import FakeScpiServer
+```
+
+```python
+FakeScpiServer(handler: Callable[[str], str | None] | None = None, idn: str = 'LabOrchestra,Simulated,0,1.0', port: int = 0, host: str = '127.0.0.1', termination: str = '\n', greeting: bytes = b'', echo: bool = False)
+```
+
+A fake SCPI instrument on a loopback TCP port, so that `simulate = True` takes the same path as hardware: real sockets, real
+termination, real timeouts.
+
+It answers `*IDN?`, `*OPC?`, `*CLS` and `SYST:ERR?` itself (`*OPC?` also at the end of a command, `FREQ 1e9;*OPC?`). For the
+rest give it `handler(command: str) -> str | bytes | None` (the command without its termination; return the reply, `bytes` for
+binary data such as a block `#41000...`, or `None` for a command that has none; a handler that sleeps answers late). Instrument errors:
+`push_error(-113, "Undefined header")` shows up in `SYST:ERR?`.
+
+It listens on `self.host`, `self.port` (a free port unless one is given): connect the driver's transport there, for example
+`Scpi(Tcp(fake.host, fake.port, termination="\r\n"))`. Commands may end with LF, CR LF or CR; replies end with `termination` (LF
+unless given), so give it the termination of the real instrument and the driver uses the same setting for both. `greeting` is sent to
+every new connection before anything else (some instruments start with a telnet negotiation, which a driver has to cope with). With
+`echo` every command is sent back before its reply, as some serial instruments do.
+
+`drop()` closes the current connection (a lost link), `refuse_for(seconds)` makes it refuse new ones, `silent_for(seconds)` makes it
+stop answering (a timeout), `stop()` ends it.
+
+#### Faults
+
+To see what the driver does when the instrument misbehaves.
+
+##### `fake.push_error()`
+
+```python
+fake.push_error(code: int, message: str) -> None
+```
+
+An instrument error that the next `SYST:ERR?` reports.
+
+##### `fake.drop()`
+
+```python
+fake.drop() -> None
+```
+
+Closes the open connections: the link is lost (a cable pulled, the instrument switched off).
+
+##### `fake.refuse_for()`
+
+```python
+fake.refuse_for(seconds: float) -> None
+```
+
+Refuses new connections for a while (an instrument that is still off).
+
+##### `fake.silent_for()`
+
+```python
+fake.silent_for(seconds: float) -> None
+```
+
+Answers nothing for a while: queries time out.
+
+##### `fake.stop()`
+
+```python
+fake.stop() -> None
+```
+
+Ends the fake instrument.
 
 ## Scripts
 
@@ -706,8 +1114,6 @@ lab.status(text: str) -> None
 A line that says what the run is doing now, shown next to the progress (and in the run's log).
 
 ### Results
-
-
 
 #### `lab.recording()`
 
