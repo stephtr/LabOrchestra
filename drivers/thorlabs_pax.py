@@ -26,7 +26,7 @@ def status_of(flags: int) -> str:
     return next((text for mask, text in FLAGS if flags & mask), "ok")
 
 
-class ThorlabsPolarimeter(Device):
+class ThorlabsPax(Device):
     profiles = [Polarimeter]
 
     device: str = ""  # VISA resource, e.g. "USB0::0x1313::0x8031::M00503241::INSTR"; not needed when simulating

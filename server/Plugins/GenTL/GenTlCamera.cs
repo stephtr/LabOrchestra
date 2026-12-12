@@ -213,8 +213,8 @@ public sealed class GenTlTestOptions : GenTlOptions
 }
 
 /// <summary>A camera with a GenICam description and a data stream, in memory: for trying the generic features and the acquisition without a producer or hardware.</summary>
-[Driver("genicam_test_unit", Title = "GenICam test camera", Category = "example", Description = "A camera in memory that has the features and the data stream of a GigE Vision camera.", Widget = "camera")]
-public sealed class GenTlTestCamera : GenTlCameraBase<GenTlTestOptions>
+[Driver("genicam_test_unit", Title = "GenICam test unit", Category = "example", Description = "A camera in memory that has the features and the data stream of a GigE Vision camera.", Widget = "camera")]
+public sealed class GenicamTestUnit : GenTlCameraBase<GenTlTestOptions>
 {
 	internal override IGenTlSource OpenSource() => new FakeGenTlSource(Options.Width, Options.Height, Options.FrameRate);
 }
@@ -232,8 +232,8 @@ public sealed class GenTlProducerOptions : GenTlOptions
 /// The settings are the camera's GenICam features. <b>Not yet tried with a real camera</b>: the GenICam and GenTL code is tested with an in-memory camera only.</summary>
 [OptionChoices(nameof(GenTlProducerOptions.Producer), nameof(FindProducers))]
 [OptionChoices(nameof(GenTlProducerOptions.Device), nameof(FindDevices), DependsOn = [nameof(GenTlProducerOptions.Producer)])]
-[Driver("gentl", Title = "GenICam camera (GenTL producer)", Category = "imaging", Description = "Any GigE Vision or USB3 Vision camera through the .cti file of its vendor.", Widget = "camera")]
-public sealed class GenTlCamera : GenTlCameraBase<GenTlProducerOptions>
+[Driver("genicam_camera", Title = "GenICam camera (GigE Vision, USB3 Vision)", Category = "imaging", Description = "Any GigE Vision or USB3 Vision camera through the .cti file of its vendor.", Widget = "camera")]
+public sealed class GenicamCamera : GenTlCameraBase<GenTlProducerOptions>
 {
 	private GenTlProducer? _producer;
 

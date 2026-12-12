@@ -12,7 +12,7 @@
 			"driver": "simulated_oscilloscope"
 		},
 		"waveplates": {
-			"file": "shipped:elliptec",
+			"file": "shipped:thorlabs_elliptec",
 			"config": {
 				"simulate": true,
 				"channels": [
@@ -28,7 +28,7 @@
 			}
 		},
 		"rf": {
-			"file": "shipped:rs_sma100b",
+			"file": "shipped:rohde_schwarz_sma100b",
 			"config": {
 				"simulate": true
 			}

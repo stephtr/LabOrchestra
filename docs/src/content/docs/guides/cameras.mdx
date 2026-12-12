@@ -23,7 +23,7 @@ LabOrchestra shows, processes and records monochrome cameras (8 to 16 bits). A c
 
 1. Install the camera vendor's software (Baumer, FLIR Spinnaker, Basler pylon, ...). It brings a **GenTL producer**, a `.cti` file through which any program can talk to its cameras. LabOrchestra does not ship one.
 
-2. On the Devices page click **Add device…** and choose **GenICam camera (GenTL producer)** (under *Cameras and spectrometers*). It works with GigE Vision and USB3 Vision cameras.
+2. On the Devices page click **Add device…** and choose **GenICam camera (GigE Vision, USB3 Vision)** (under *Cameras and spectrometers*; the driver is `genicam_camera`).
 
 3. **producer** lists the `.cti` files the vendors' installers registered (in `GENICAM_GENTL64_PATH`); **device** then lists the cameras that producer sees. Choose the camera's own vendor: a producer may list other vendors' cameras on the network too, and they do not always work through it.
 

@@ -74,7 +74,7 @@ public sealed class DriverCatalog
 	/// <summary>How many unloaded plugins are still in memory, because something refers to them.</summary>
 	public int StillLoaded { get { lock (_lock) { _unloaded.RemoveAll(w => !w.IsAlive); return _unloaded.Count; } } }
 
-	public Type? Find(string name) { lock (_lock) return _drivers.GetValueOrDefault(name); }
+	public Type? Find(string name) { lock (_lock) return _drivers.GetValueOrDefault(Workspace.CurrentName(name)); }
 
 	/// <summary>What to say when a driver is not there: why its plugin is not used, if that is the reason.</summary>
 	public string Missing(string name)

@@ -80,7 +80,7 @@ class _Axis:
         return reply
 
 
-class Elliptec(Device):
+class ThorlabsElliptec(Device):
     """Elliptec stages on one bus. Positions are degrees (rotation), micrometers (linear) or the slot number (slider)."""
 
     profiles = [Positioner]

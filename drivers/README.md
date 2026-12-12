@@ -4,15 +4,19 @@ Single-file devices for the lab's instruments. Copy one into the `devices/` fold
 `devices.json` at it), then add it on the Devices page. Each file names what it needs in its header (PEP 723), so every
 device gets an environment with exactly that.
 
+Names say maker and product line (`<maker>_<product>.py`, the class is the same in PascalCase); a driver for any make says its protocol
+(`scpi_frequency_generator.py`). The `# title:` line is what **Add device** shows.
+
 | File | Device |
 |---|---|
-| `elliptec.py` | Thorlabs Elliptec rotation / linear / slider stages |
-| `thorlabs_polarimeter.py` | Thorlabs PAX polarimeter |
-| `rs_sma100b.py` | Rohde & Schwarz SMA100B RF generator (frequency, power, output) over HiSLIP |
+| `thorlabs_elliptec.py` | Thorlabs Elliptec rotation / linear / slider stages |
+| `thorlabs_pax.py` | Thorlabs PAX polarimeter |
+| `rohde_schwarz_sma100b.py` | Rohde & Schwarz SMA100B RF generator (frequency, power, output) over HiSLIP |
 | `scpi_frequency_generator.py` | Any RF generator with SCPI over a TCP socket (`FREQ`, `POW`, `OUTP`); offline and reconnecting when the link drops; simulates over a real socket |
-| `smaract.py` | SmarAct MCS2 positioners (modes closed loop, voltage, step per channel; `move_by`, `home`, `calibrate`); `stop` ends a move in progress |
-| `newport_picomotor.py` | Newport / New Focus Picomotor controller 8742 over USB (raw USB through libusb) or Ethernet (four axes, counted steps; `set_position`, `move_by`, `stop`, `set_zero`, `check_motors`); simulates over a real socket |
-| `pfeiffer_pressure.py` | Pfeiffer vacuum gauge controller (TPG 36x), continuous mode; invalid readings are `None` with a status |
+| `smaract_mcs2.py` | SmarAct MCS2 positioners (modes closed loop, voltage, step per channel; `move_by`, `home`, `calibrate`); `stop` ends a move in progress |
+| `newport_picomotor.py` | Newport (New Focus) Picomotor controller 8742 over USB (raw USB through libusb) or Ethernet (four axes, counted steps; `set_position`, `move_by`, `stop`, `set_zero`, `check_motors`); simulates over a real socket |
+| `pfeiffer_tpg.py` | Pfeiffer gauge controllers TPG 261, 262, 361, 362, 366 (not the MaxiGauge TPG 256 A), continuous mode; invalid readings are `None` with a status |
+| `pfeiffer_turbo_pump.py` | Pfeiffer turbo pumps with a TM 700 or TC 110 drive unit (`drive_unit` per pump), one serial port each |
 
 Lab-specific control loops (a polarization lock, a position lock) are not drivers and do not belong here: they live in the
 workspace of the lab that uses them. `python/tests/devices/polarization_lock.py` is one, kept as the test of how devices

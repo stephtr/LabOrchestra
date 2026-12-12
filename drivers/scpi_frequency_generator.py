@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-# title: RF generator over SCPI (any make)
+# title: SCPI RF generator (any make)
 # category: source
 """An RF signal generator that speaks plain SCPI over a TCP socket (port 5025): Rohde & Schwarz SMA100B/SMB100, Keysight, Anritsu and others.
 

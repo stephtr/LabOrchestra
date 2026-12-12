@@ -473,7 +473,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	ok('device dialog: an option picked from the units the driver finds');
 	// the serial port of a serial driver: a list of the ports of this computer, or a text field to type one when there is none
 	await page.getByTestId('add-device').click();
-	await dialog.getByTestId('field-device').selectOption('file:shipped:elliptec');
+	await dialog.getByTestId('field-device').selectOption('file:shipped:thorlabs_elliptec');
 	await dialog.getByTestId('choice-port').waitFor();
 	assert.ok(['select', 'input'].includes(await dialog.getByTestId('choice-port').evaluate((el) => el.tagName.toLowerCase())));
 	await dialog.getByTestId('choice-refresh-port').waitFor();
@@ -917,12 +917,12 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	ok('recording bar: record, stop, snapshot');
 
 	// stage and RF generator widgets, with the simulated drivers
-	for (const f of ['elliptec.py', 'rs_sma100b.py', 'pfeiffer_turbo_pump.py']) fs.copyFileSync(path.join(root, 'drivers', f), path.join(dir, 'workspace/devices', f));
+	for (const f of ['thorlabs_elliptec.py', 'rohde_schwarz_sma100b.py', 'pfeiffer_turbo_pump.py']) fs.copyFileSync(path.join(root, 'drivers', f), path.join(dir, 'workspace/devices', f));
 	const devicesJson = path.join(dir, 'workspace/devices.json');
 	const current = JSON.parse(fs.readFileSync(devicesJson, 'utf8'));
-	current.devices.stages = { file: 'devices/elliptec.py', config: { simulate: true, channels: [{ type: 'rotation', address: '0' }, { type: 'rotation', address: '1' }] } };
+	current.devices.stages = { file: 'devices/thorlabs_elliptec.py', config: { simulate: true, channels: [{ type: 'rotation', address: '0' }, { type: 'rotation', address: '1' }] } };
 	current.devices.turbo = { file: 'devices/pfeiffer_turbo_pump.py', config: { simulate: true, poll_s: 0.2, pumps: [{}, {}], channel_names: ['Turbo 1', 'Turbo 2'] } };
-	current.devices.rf = { file: 'devices/rs_sma100b.py', config: { simulate: true } };
+	current.devices.rf = { file: 'devices/rohde_schwarz_sma100b.py', config: { simulate: true } };
 	fs.writeFileSync(devicesJson, JSON.stringify(current));
 	await page.getByTestId('edit-toggle').click();
 	await addWidget('positioner', 'stages', 1);

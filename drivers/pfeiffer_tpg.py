@@ -2,14 +2,17 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyserial"]
 # ///
-# title: Pfeiffer vacuum gauge controller (TPG 36x)
+# title: Pfeiffer TPG 26x / 36x gauge controller
 # category: vacuum
-"""Pfeiffer vacuum gauge controller (TPG 36x series and compatible) on a serial port. Pressures are in mbar (the controller's
-unit 0, or 4 = hPa, which is the same number).
+"""Pfeiffer vacuum gauge controller on a serial port: SingleGauge and DualGauge TPG 261, 262, 361, 362, and the TPG 366 (six
+gauges); they share the commands used here (`RES`, `UNI`, `COM`). Not the MaxiGauge TPG 256 A, which has no continuous mode.
+Pressures are in mbar (the controller's unit 0, or 4 = hPa, which is the same number).
 
 The controller is put into continuous mode and then sends one line per second, `status,pressure,status,pressure,...`, one
 pair per gauge. A reading that is not valid (under range, over range, error, gauge off) is `None` with the status saying why,
-never 0. If the controller falls silent the driver says so once and starts it again."""
+never 0. Sockets without a gauge at the end of the line (the second pair of a TPG 261) are left out; an empty socket between
+two gauges stays a channel with the status "no sensor", so the numbering does not change. If the controller falls silent the
+driver says so once and starts it again."""
 
 import math
 import random
@@ -22,7 +25,7 @@ STATUS = ["ok", "underrange", "overrange", "error", "off", "no sensor", "identif
 ACK, NAK, ENQ = "\x06", "\x15", b"\x05"
 
 
-class PfeifferPressure(Device):
+class PfeifferTpg(Device):
     profiles = [PressureSensor]
 
     port: str = ""  # e.g. "COM4"; not needed when simulating
@@ -100,9 +103,11 @@ class PfeifferPressure(Device):
         self._start_controller()
 
     def _publish(self, readings):
-        """readings: [(status, pressure)]; a pressure only counts when the status is ok."""
+        """readings: [(status, pressure)]; a pressure only counts when the status is ok. Empty sockets at the end are no channels."""
+        while len(readings) > 1 and readings[-1][0] == "no sensor":
+            readings = readings[:-1]
         self.state["channels"] = [{"pressure": p if s == "ok" else None, "status": s} for s, p in readings]
-        self.state["status"] = "ok" if all(s == "ok" for s, _ in readings) else "check gauges"
+        self.state["status"] = "ok" if all(s in ("ok", "no sensor") for s, _ in readings) else "check gauges"
 
     def _parse(self, line: str):
         fields = line.split(",")

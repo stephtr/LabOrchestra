@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-# title: SmarAct MCS2 positioners
+# title: SmarAct MCS2 positioner controller
 # category: motion
 """SmarAct positioners on an MCS2 controller (SmarAct CTL library).
 
@@ -270,7 +270,7 @@ class _Hardware:
         self.ctl.close(self.handle)
 
 
-class Smaract(Device):
+class SmaractMcs2(Device):
     profiles = [Positioner]
 
     locator: str = ""  # e.g. "usb:ix:0" or "network:sn:MCS2-00001234"; not needed when simulating

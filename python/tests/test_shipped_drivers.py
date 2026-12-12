@@ -16,19 +16,27 @@ def test_shipped_python_drivers_are_listed_used_in_place_and_copied_on_request(t
         with laborchestra.connect(url, PASSPHRASE) as lab:
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
             names = {d["name"]: d["doc"] for d in call("list_shipped_drivers")}
-            assert {"elliptec", "scpi_frequency_generator"} <= set(names)
-            assert names["elliptec"] and "Elliptec" in names["elliptec"]
+            assert {"thorlabs_elliptec", "scpi_frequency_generator"} <= set(names) and "elliptec" not in names  # old names are not offered
+            assert names["thorlabs_elliptec"] and "Elliptec" in names["thorlabs_elliptec"]
             plugins = call("list_plugins")["plugins"]
             assert plugins and all(p["builtin"] for p in plugins)  # the server's own plugins/ folder: shown as "come with LabOrchestra", not as the lab's plugins
-            schema = call("describe_device_file", "shipped:elliptec")
-            assert schema.get("class") == "Elliptec" or schema.get("name") == "Elliptec" or "Elliptec" in str(schema)
+            schema = call("describe_device_file", "shipped:thorlabs_elliptec")
+            assert schema.get("class") == "ThorlabsElliptec"
             options = {o["name"]: o for o in schema["config"]}
             assert options["port"]["choices"] == "serial_ports" and "choices" not in options["poll_seconds"]  # the dialog offers the serial ports for "port"
             ports = call("list_serial_ports")
             assert isinstance(ports, list) and all(set(p) == {"value", "label"} for p in ports)
-            call("add_device", "stages", {"file": "shipped:elliptec", "config": {"simulate": True}})
-            assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"]["file"] == "shipped:elliptec"
+            call("add_device", "stages", {"file": "shipped:thorlabs_elliptec", "config": {"simulate": True}})
+            assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"]["file"] == "shipped:thorlabs_elliptec"
             assert not (workspace / "devices").exists()  # nothing was copied
+            # a devices.json written before the drivers were renamed keeps working: the old name is read as the new one and saved so
+            call("add_device", "old_stages", {"file": "shipped:elliptec", "config": {"simulate": True}})
+            call("add_device", "old_camera", {"driver": "gentl", "config": {"producer": str(tmp_path / "missing.cti")}})
+            saved = json.loads((workspace / "devices.json").read_text())["devices"]
+            assert saved["old_stages"]["file"] == "shipped:thorlabs_elliptec" and saved["old_camera"]["driver"] == "genicam_camera"
+            lab.old_stages.wait_ready(60)
+            call("remove_device", "old_stages")
+            call("remove_device", "old_camera")
             lab.stages.wait_ready(60)
             assert call("get_devices")["stages"]["file_missing"] is False
             try:
@@ -37,8 +45,8 @@ def test_shipped_python_drivers_are_listed_used_in_place_and_copied_on_request(t
             except Exception as e:
                 assert "no shipped driver" in str(e)
             own = call("customize_shipped_driver", "stages")
-            assert own == "devices/elliptec.py" and (workspace / "devices" / "elliptec.py").exists()
-            assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"]["file"] == "devices/elliptec.py"
+            assert own == "devices/thorlabs_elliptec.py" and (workspace / "devices" / "thorlabs_elliptec.py").exists()
+            assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"]["file"] == "devices/thorlabs_elliptec.py"
             lab.stages.wait_ready(60)
     finally:
         stop_server(process, log, workspace, url)

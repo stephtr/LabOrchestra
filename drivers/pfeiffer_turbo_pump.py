@@ -2,9 +2,11 @@
 # requires-python = ">=3.11"
 # dependencies = ["pfeiffer-turbo"]
 # ///
-# title: Pfeiffer turbo pumps (TM 700 drive unit)
+# title: Pfeiffer turbo pumps (TM 700, TC 110)
 # category: vacuum
-"""Pfeiffer turbo pumps with a TM 700 drive unit, one serial port per pump (the library is `pfeiffer-turbo`).
+"""Pfeiffer turbo pumps with a TM 700 or TC 110 drive unit, one serial port per pump (the library is `pfeiffer-turbo`). Both speak
+Pfeiffer's RS-485 protocol with the same parameters for what is read here; set `drive_unit` per pump ("TM700", the default, or "TC110").
+Other drive units of the same protocol (TC 400, TC 1200) are likely to work as "TC110" but have not been tried.
 
 Every pump is a channel. A pump that cannot be reached does not stop the others: its channel says why (`status`), its values are
 `None`, and the driver tries to connect again every `reconnect_s`. A reading that fails is tried `attempts` times (the drive unit
@@ -20,6 +22,7 @@ from laborchestra.profiles import TurboPump
 
 SLOW_EVERY = 10  # polls
 NO_ERROR = ("", "0", "000000")
+DRIVE_UNITS = ("TM700", "TC110")  # the classes of pfeiffer-turbo
 
 
 class _Simulated:
@@ -57,12 +60,12 @@ class _Simulated:
 
 
 class _DriveUnit:
-    """A real TM 700 on a serial port."""
+    """A real drive unit on a serial port."""
 
-    def __init__(self, port, address, pause_s):
-        from pfeiffer_turbo import TM700
+    def __init__(self, port, address, pause_s, model="TM700"):
+        import pfeiffer_turbo
 
-        self._unit, self._pause = TM700.from_serial(port, address=address), pause_s
+        self._unit, self._pause = getattr(pfeiffer_turbo, model).from_serial(port, address=address), pause_s
 
     def _get(self, name):
         for attempt in range(3):
@@ -116,7 +119,7 @@ class PfeifferTurboPump(Device):
 
     profiles = [TurboPump]
 
-    pumps = [{"port": "", "address": 1}]  # one entry per pump: serial port (e.g. "COM7"), drive unit address; the names of the pumps are the option channel_names
+    pumps = [{"port": "", "address": 1, "drive_unit": "TM700"}]  # one entry per pump: serial port (e.g. "COM7"), drive unit address, drive unit ("TM700" or "TC110"); the names of the pumps are the option channel_names
     simulate = False  # no hardware: pumps that run up and down
     max_speed = 1500  # Hz, the highest speed set_speed accepts
     poll_s = 0.5
@@ -130,6 +133,9 @@ class PfeifferTurboPump(Device):
         bad = [p for p in self.pumps if not isinstance(p, dict) or (not self.simulate and not p.get("port"))]
         if bad:
             raise ValueError(f"Every pump needs a port (or set 'simulate'): {bad}")
+        unknown = [p for p in self.pumps if p.get("drive_unit", "TM700") not in DRIVE_UNITS]
+        if unknown:
+            raise ValueError(f"drive_unit must be one of {', '.join(DRIVE_UNITS)}: {unknown}")
         self.state["simulated"] = self.simulate
         self._units = [None] * len(self.pumps)
         self._failures = [0] * len(self.pumps)
@@ -143,7 +149,7 @@ class PfeifferTurboPump(Device):
     def _open(self, channel: int):
         config = self.pumps[channel]
         try:
-            self._units[channel] = _Simulated() if self.simulate else _DriveUnit(config["port"], int(config.get("address", 1)), self.pause_s)
+            self._units[channel] = _Simulated() if self.simulate else _DriveUnit(config["port"], int(config.get("address", 1)), self.pause_s, config.get("drive_unit", "TM700"))
             self._poll(channel, slow=True)
         except Exception as e:
             self._units[channel] = None

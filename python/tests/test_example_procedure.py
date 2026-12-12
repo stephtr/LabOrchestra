@@ -16,9 +16,9 @@ def server(tmp_path_factory):
     workspace, data = root / "workspace", root / "data"
     (workspace / "devices").mkdir(parents=True)
     (workspace / "procedures").mkdir()
-    shutil.copy(ROOT / "drivers" / "rs_sma100b.py", workspace / "devices" / "rs_sma100b.py")
+    shutil.copy(ROOT / "drivers" / "rohde_schwarz_sma100b.py", workspace / "devices" / "rohde_schwarz_sma100b.py")
     shutil.copy(ROOT / "workspace" / "procedures" / "detuning_scan.py", workspace / "procedures" / "detuning_scan.py")
-    (workspace / "devices.json").write_text(json.dumps({"devices": {"rf": {"file": "devices/rs_sma100b.py", "config": {"simulate": True, "poll_s": 0.2}}}}))
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"rf": {"file": "devices/rohde_schwarz_sma100b.py", "config": {"simulate": True, "poll_s": 0.2}}}}))
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url, env={"LABORCHESTRA_ABORT_GRACE_S": "5"})
     try:

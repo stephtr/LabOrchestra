@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyusb>=1.2", "libusb-package"]  # for USB only: raw USB through libusb (Ethernet needs neither)
 # ///
-# title: Newport / New Focus Picomotor controller 8742
+# title: Newport Picomotor 8742 controller
 # category: motion
 """Picomotor actuators on a New Focus 8742 controller (four axes), over USB or Ethernet.
 

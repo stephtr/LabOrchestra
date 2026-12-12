@@ -332,7 +332,7 @@ def gen_server(tmp_path_factory):
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
     devices = {
         "gen": {"driver": "genicam_test_unit", "config": {"width": 320, "height": 240, "frame_rate": 100}},
-        "nocti": {"driver": "gentl", "config": {"producer": str(workspace / "missing.cti")}},
+        "nocti": {"driver": "genicam_camera", "config": {"producer": str(workspace / "missing.cti")}},
     }
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
     # where vendors register their producers: one folder with a .cti file in it (not a real producer: only the list is tested with it)
@@ -424,17 +424,17 @@ def test_a_producer_that_does_not_exist_is_an_error_that_says_what_to_set(gen_se
 
 def test_the_producers_are_offered_from_their_registered_folders_and_the_cameras_of_the_chosen_one(gen_server):
     with laborchestra.connect(gen_server, PASSPHRASE) as lab:
-        producers = lab.list_choices("gentl", "producer")
+        producers = lab.list_choices("genicam_camera", "producer")
         assert [os.path.basename(c["value"]) for c in producers] == ["vendor_gige.cti"] and "vendor_gige" in producers[0]["label"]
         # the cameras depend on the producer: the dialog sends it along, and looks again when it changes
-        device = next(o for o in lab.describe_driver("gentl")["config"] if o["name"] == "device")
+        device = next(o for o in lab.describe_driver("genicam_camera")["config"] if o["name"] == "device")
         assert device["choices"] and device["choices_depend_on"] == ["producer"]
         with pytest.raises(laborchestra.RemoteError, match="Choose the producer first"):
-            lab.list_choices("gentl", "device", {})
+            lab.list_choices("genicam_camera", "device", {})
         with pytest.raises(laborchestra.RemoteError, match="does not exist"):
-            lab.list_choices("gentl", "device", {"producer": "/nowhere/x.cti"})
+            lab.list_choices("genicam_camera", "device", {"producer": "/nowhere/x.cti"})
         with pytest.raises(laborchestra.RemoteError, match="could not be loaded"):
-            lab.list_choices("gentl", "device", {"producer": producers[0]["value"]})  # a file that is not a producer: said, not a crash
+            lab.list_choices("genicam_camera", "device", {"producer": producers[0]["value"]})  # a file that is not a producer: said, not a crash
 
 
 def test_a_fixed_frame_rate_and_free_running_are_two_settings_and_the_measured_rate_is_a_third(lab):

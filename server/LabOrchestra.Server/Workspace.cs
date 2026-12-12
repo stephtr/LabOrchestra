@@ -47,8 +47,33 @@ public sealed partial class Workspace : IDisposable
 	/// <summary>The full path of a device's Python file: relative to the workspace, or a shipped driver in <c>python-drivers/</c> next to the server.</summary>
 	public static string ResolveFile(string workspaceFolder, string file) =>
 		file.StartsWith(ShippedPrefix, StringComparison.Ordinal)
-			? System.IO.Path.Combine(AppContext.BaseDirectory, "python-drivers", System.IO.Path.GetFileName(file[ShippedPrefix.Length..]) + ".py")
+			? System.IO.Path.Combine(AppContext.BaseDirectory, "python-drivers", System.IO.Path.GetFileName(CurrentName(file)[ShippedPrefix.Length..]) + ".py")
 			: System.IO.Path.GetFullPath(file, workspaceFolder);
+
+	/// <summary>Shipped Python drivers by their names before 2026-12-12 (maker and product line in every name since): devices.json may still use them.</summary>
+	public static readonly IReadOnlyDictionary<string, string> RenamedShipped = new Dictionary<string, string>
+	{
+		["elliptec"] = "thorlabs_elliptec",
+		["thorlabs_polarimeter"] = "thorlabs_pax",
+		["smaract"] = "smaract_mcs2",
+		["rs_sma100b"] = "rohde_schwarz_sma100b",
+		["pfeiffer_pressure"] = "pfeiffer_tpg",
+	};
+
+	/// <summary>C# drivers by their names before 2026-12-12.</summary>
+	public static readonly IReadOnlyDictionary<string, string> RenamedDrivers = new Dictionary<string, string> { ["gentl"] = "genicam_camera" };
+
+	/// <summary>A "file" or "driver" with its current name: <c>shipped:elliptec</c> is <c>shipped:thorlabs_elliptec</c>, <c>gentl</c> is <c>genicam_camera</c>; anything else as it is.</summary>
+	public static string CurrentName(string name) =>
+		name.StartsWith(ShippedPrefix, StringComparison.Ordinal) && RenamedShipped.TryGetValue(name[ShippedPrefix.Length..], out var file) ? ShippedPrefix + file
+		: RenamedDrivers.GetValueOrDefault(name, name);
+
+	/// <summary>The entry with the current names of a renamed driver: an old devices.json keeps working, and the next save writes the new name.</summary>
+	private static DeviceConfig WithCurrentNames(DeviceConfig device) => device with
+	{
+		File = device.File is { } file ? CurrentName(file) : null,
+		Driver = device.Driver is { } driver ? CurrentName(driver) : null,
+	};
 	public IReadOnlyDictionary<string, DeviceConfig> Devices { get; private set; }
 	public event Action? Changed;
 	/// <summary>The device list was changed through <see cref="Update"/> (the UI, a script), not by editing the file: nothing needs reloading, but those who care (the widgets of packages) can look again.</summary>
@@ -89,7 +114,7 @@ public sealed partial class Workspace : IDisposable
 			var kinds = (string.IsNullOrWhiteSpace(device.File) ? 0 : 1) + (string.IsNullOrWhiteSpace(device.Driver) ? 0 : 1) + (device.Remote == true ? 1 : 0) + (string.IsNullOrWhiteSpace(device.Package) ? 0 : 1);
 			if (kinds != 1)
 				throw new InvalidOperationException($"{file}: device '{id}' needs exactly one of \"file\" (Python), \"package\" (an installed Python package), \"driver\" (C#) or \"remote\": true (a worker on another machine)");
-			devices[id] = device;
+			devices[id] = WithCurrentNames(device);
 		}
 		return devices;
 	}
@@ -101,6 +126,7 @@ public sealed partial class Workspace : IDisposable
 		{
 			var next = new Dictionary<string, DeviceConfig>(Devices);
 			change(next);
+			foreach (var id in next.Keys.ToList()) next[id] = WithCurrentNames(next[id]);
 			var file = System.IO.Path.Combine(Path, "devices.json");
 			Directory.CreateDirectory(Path);
 			var temporary = file + ".tmp";

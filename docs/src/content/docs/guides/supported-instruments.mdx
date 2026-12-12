@@ -10,24 +10,24 @@ import { Aside } from '@astrojs/starlight/components';
 
 These instruments have a driver that comes with LabOrchestra: add the device and fill in how it is connected (some need the vendor's library, see the last column). The drivers come from the lab where LabOrchestra was developed, so the list follows the instruments that lab owns, not a plan of what matters most. If your instrument is missing, that means nobody has written the driver yet, not that it cannot be done: a driver is a Python file of a few dozen lines, see [Write a device](/docs/guides/write-a-device/).
 
-| Instrument | Category | Driver | Needs |
+| Instrument (as in **Add device…**) | Category | Driver | Needs |
 | --- | --- | --- | --- |
-| Thorlabs Elliptec stages (rotation, linear, slider) | `motion` | Python, `shipped:elliptec` | serial port |
-| SmarAct MCS2 positioners | `motion` | Python, `shipped:smaract` | SmarAct's MCS2 software installed (the driver calls its library SmarActCTL directly; option **library** if it is not found) |
-| Newport / New Focus Picomotor controller 8742 (four axes, open loop: positions are counted steps) | `motion` | Python, `shipped:newport_picomotor` | USB (on Windows the USB driver of Newport's free Picomotor application; on Linux a udev rule), or network (Ethernet, port 23, option **host**); RS-485 chains are not supported |
-| Pfeiffer vacuum gauge controller (TPG 36x) | `vacuum` | Python, `shipped:pfeiffer_pressure` | serial port |
-| Pfeiffer turbo pumps (TM 700 drive unit) | `vacuum` | Python, `shipped:pfeiffer_turbo_pump` | serial port per pump |
-| Rohde & Schwarz SMA100B | `source` | Python, `shipped:rs_sma100b` | network (HiSLIP) |
-| Any RF generator that speaks SCPI over TCP | `source` | Python, `shipped:scpi_frequency_generator` | network, port 5025 |
-| Thorlabs PAX polarimeter | `optics` | Python, `shipped:thorlabs_polarimeter` | VISA |
-| PicoScope 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E series | `oscilloscope` | C# plugin: `picoscope` (finds the series by itself; also a frequency generator when the unit has one; the 6000E and 3000E run at 8 bit and are not yet tried on a unit) | PicoSDK, installed by you; with several units, pick one by serial number in the dialog (**Serial**, a list of the connected ones) |
-| **GenICam cameras** (GigE Vision and USB3 Vision) | `imaging` | C# plugin: `gentl` (reads the camera's own GenICam description, so exposure, region of interest and every other feature are there) | the camera vendor's **GenTL producer** (a `.cti` file, installed with the vendor's software; pick it and the camera in the dialog) |
+| Thorlabs Elliptec stages (rotation, linear, slider) | `motion` | Python, `shipped:thorlabs_elliptec` | serial port |
+| SmarAct MCS2 positioner controller | `motion` | Python, `shipped:smaract_mcs2` | SmarAct's MCS2 software installed (the driver calls its library SmarActCTL directly; option **library** if it is not found) |
+| Newport Picomotor 8742 controller (New Focus; four axes, open loop: positions are counted steps) | `motion` | Python, `shipped:newport_picomotor` | USB (on Windows the USB driver of Newport's free Picomotor application; on Linux a udev rule), or network (Ethernet, port 23, option **host**); RS-485 chains are not supported |
+| Pfeiffer TPG 26x / 36x gauge controller (TPG 261, 262, 361, 362, 366; not the MaxiGauge TPG 256 A) | `vacuum` | Python, `shipped:pfeiffer_tpg` | serial port |
+| Pfeiffer turbo pumps (TM 700, TC 110) | `vacuum` | Python, `shipped:pfeiffer_turbo_pump` | serial port per pump; `drive_unit` per pump (`TM700` or `TC110`) |
+| Rohde & Schwarz SMA100B RF generator | `source` | Python, `shipped:rohde_schwarz_sma100b` | network (HiSLIP) |
+| SCPI RF generator (any make) | `source` | Python, `shipped:scpi_frequency_generator` | network, port 5025 |
+| Thorlabs PAX polarimeter | `optics` | Python, `shipped:thorlabs_pax` | VISA |
+| PicoScope oscilloscope (any series): 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E | `oscilloscope` | C# plugin: `picoscope` (finds the series by itself; also a frequency generator when the unit has one; the 6000E and 3000E run at 8 bit and are not yet tried on a unit) | PicoSDK, installed by you; with several units, pick one by serial number in the dialog (**Serial**, a list of the connected ones) |
+| **GenICam camera (GigE Vision, USB3 Vision)** | `imaging` | C# plugin: `genicam_camera` (reads the camera's own GenICam description, so exposure, region of interest and every other feature are there) | the camera vendor's **GenTL producer** (a `.cti` file, installed with the vendor's software; pick it and the camera in the dialog) |
 | Simulated camera | `imaging` | C# plugin, `simulated_camera` | nothing |
 | Simulated oscilloscope | `oscilloscope` | C# plugin, `simulated_oscilloscope` | nothing |
 
-Every Python driver has the option `simulate`, so you can build a dashboard before the instrument is connected. Vendor SDKs are not shipped: you install them yourself. The oscilloscope acquires continuously; triggered acquisition is planned.
+Every Python driver has the option `simulate`, so you can build a dashboard before the instrument is connected. Vendor SDKs are not shipped: you install them yourself. The names of the drivers say maker and product line (`thorlabs_elliptec`); a `devices.json` that still uses an older name (`shipped:elliptec`, `shipped:smaract`, `shipped:rs_sma100b`, `shipped:pfeiffer_pressure`, `shipped:thorlabs_polarimeter`, `gentl`) keeps working, and the next change on the Devices page writes the new one. The oscilloscope acquires continuously; triggered acquisition is planned.
 
-In **Add device…** the same drivers are listed by category (some under slightly different names). A driver that comes with LabOrchestra is updated with it; "Make my own copy to change it…" copies it into your workspace.
+In **Add device…** the same drivers are listed by category. A driver that comes with LabOrchestra is updated with it; "Make my own copy to change it…" copies it into your workspace.
 
 <Aside title="An exchange for drivers is planned">
 Drivers should not have to be rewritten in every lab. We are planning a place where labs can share drivers and find those of others, on top of PyPI for Python packages. Until it exists, a driver you wrote can be shared as a Python package ([Device packages](/docs/guides/device-packages/)) or as a pull request to this repository.

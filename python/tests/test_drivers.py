@@ -18,28 +18,28 @@ def drivers_server(tmp_path_factory):
     build_server()
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
     (workspace / "devices").mkdir()
-    for name in ("elliptec.py", "thorlabs_polarimeter.py", "pfeiffer_pressure.py", "smaract.py", "rs_sma100b.py", "scpi_frequency_generator.py", "pfeiffer_turbo_pump.py", "newport_picomotor.py"):
+    for name in ("thorlabs_elliptec.py", "thorlabs_pax.py", "pfeiffer_tpg.py", "smaract_mcs2.py", "rohde_schwarz_sma100b.py", "scpi_frequency_generator.py", "pfeiffer_turbo_pump.py", "newport_picomotor.py"):
         shutil.copy(ROOT / "drivers" / name, workspace / "devices" / name)
     for name in ("physics_polarimeter.py", "polarization_lock.py", "switched_off.py"):  # test devices: a lab-internal control loop and some physics
         shutil.copy(DEVICES / name, workspace / "devices" / name)
     devices = {
-        "elliptec": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS, "poll_seconds": 1}},
-        "elliptec_quiet": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600}},
-        "elliptec_linear": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": [{"type": "linear", "address": "7"}, {"type": "rotation", "address": "A"}], "poll_seconds": 3600}},
-        "elliptec_flaky": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600, "simulate_timeouts": 2, "attempts": 3, "retry_delay_s": 0.01}},
-        "elliptec_hopeless": {"file": "devices/elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "simulate_timeouts": 3, "attempts": 2, "retry_delay_s": 0.01}},
+        "elliptec": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS, "poll_seconds": 1}},
+        "elliptec_quiet": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600}},
+        "elliptec_linear": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": [{"type": "linear", "address": "7"}, {"type": "rotation", "address": "A"}], "poll_seconds": 3600}},
+        "elliptec_flaky": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600, "simulate_timeouts": 2, "attempts": 3, "retry_delay_s": 0.01}},
+        "elliptec_hopeless": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "simulate_timeouts": 3, "attempts": 2, "retry_delay_s": 0.01}},
         "tweezer_polarization": {"file": "devices/physics_polarimeter.py"},
-        "real_polarimeter": {"file": "devices/thorlabs_polarimeter.py", "config": {"simulate": True}},
+        "real_polarimeter": {"file": "devices/thorlabs_pax.py", "config": {"simulate": True}},
         "polarization_lock": {"file": "devices/polarization_lock.py"},
-        "pressure": {"file": "devices/pfeiffer_pressure.py", "config": {"simulate": True}},
-        "pressure_faulty": {"file": "devices/pfeiffer_pressure.py", "config": {"simulate": True, "simulate_fault": True}},
-        "stage": {"file": "devices/smaract.py", "config": {"simulate": True}},
+        "pressure": {"file": "devices/pfeiffer_tpg.py", "config": {"simulate": True}},
+        "pressure_faulty": {"file": "devices/pfeiffer_tpg.py", "config": {"simulate": True, "simulate_fault": True}},
+        "stage": {"file": "devices/smaract_mcs2.py", "config": {"simulate": True}},
         "picomotor": {"file": "devices/newport_picomotor.py", "config": {"simulate": True, "axes": ["linear", "rotation"], "poll_s": 0.2}},
-        "rf": {"file": "devices/rs_sma100b.py", "config": {"simulate": True, "poll_s": 0.2}},
+        "rf": {"file": "devices/rohde_schwarz_sma100b.py", "config": {"simulate": True, "poll_s": 0.2}},
         "scpi_rf": {"file": "devices/scpi_frequency_generator.py", "config": {"simulate": True, "poll_s": 0.2, "timeout_s": 0.5}},
         "turbo": {"file": "devices/pfeiffer_turbo_pump.py", "config": {"simulate": True, "poll_s": 0.1, "pumps": [{}, {}], "channel_names": ["Turbo 1", "Turbo 2"]}},
         "switched_off": {"file": "devices/switched_off.py", "config": {"switch_file": str(tmp_path_factory.getbasetemp() / "switch_on")}},
-        "no_hardware": {"file": "devices/elliptec.py"},  # neither a port nor simulate
+        "no_hardware": {"file": "devices/thorlabs_elliptec.py"},  # neither a port nor simulate
     }
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
     url = f"http://127.0.0.1:{free_port()}"
@@ -207,11 +207,11 @@ class FakeController:
 
 
 def pfeiffer(controller, **config):
-    spec = importlib.util.spec_from_file_location("pfeiffer_pressure", ROOT / "drivers" / "pfeiffer_pressure.py")
+    spec = importlib.util.spec_from_file_location("pfeiffer_tpg", ROOT / "drivers" / "pfeiffer_tpg.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    class Device(module.PfeifferPressure):
+    class Device(module.PfeifferTpg):
         def _open_port(self):
             return controller
 
@@ -239,6 +239,19 @@ def test_pfeiffer_reads_the_continuous_lines_and_never_reports_zero_for_a_bad_ga
     run_until(device, lambda: device.state["channels"] and device.state["channels"][1]["status"] == "error")
     assert device.state["channels"] == [{"pressure": 1.6e-07, "status": "ok"}, {"pressure": None, "status": "error"}]
     assert device.state["status"] == "check gauges"
+
+
+def test_pfeiffer_leaves_out_empty_sockets_at_the_end_and_keeps_the_numbering():
+    """A TPG 261 sends a second pair for the gauge it does not have (status 5, no sensor): one channel, and the controller is fine."""
+    device = pfeiffer(FakeController(["0,1.5e-07,5,2.0e-02"]))
+    device.connect()
+    run_until(device, lambda: device.state["channels"])
+    assert device.state["channels"] == [{"pressure": 1.5e-07, "status": "ok"}] and device.state["status"] == "ok"
+    device = pfeiffer(FakeController(["5,2.0e-02,0,3.0e-05"]))  # an empty socket before a gauge stays a channel: gauge 2 is still channel 1
+    device.connect()
+    run_until(device, lambda: device.state["channels"])
+    assert device.state["channels"] == [{"pressure": None, "status": "no sensor"}, {"pressure": 3.0e-05, "status": "ok"}]
+    assert device.state["status"] == "ok"
 
 
 def test_pfeiffer_refuses_a_controller_that_shows_another_unit_and_says_what_to_do():
@@ -399,7 +412,7 @@ def test_smaract_calls_smaractctl_as_its_header_declares_it(tmp_path):
     library = tmp_path / ("libsmaractctl.dylib" if sys.platform == "darwin" else "libsmaractctl.so")
     (tmp_path / "fake.c").write_text(FAKE_SMARACTCTL)
     subprocess.run([compiler, "-shared", "-fPIC", "-o", str(library), str(tmp_path / "fake.c")], check=True)
-    driver = load_file(ROOT / "drivers" / "smaract.py", "lab_test_smaract")
+    driver = load_file(ROOT / "drivers" / "smaract_mcs2.py", "lab_test_smaract")
     with pytest.raises(ConnectionError, match="device not found"):  # the controller is not there: offline, tried again
         driver._Hardware("network:sn:MCS2-0", str(library))
     hardware = driver._Hardware("usb:ix:0", str(library))
@@ -510,7 +523,7 @@ def test_the_generator_takes_frequency_power_and_output_and_says_what_the_instru
 
 
 def test_the_generator_follows_changes_made_at_the_instrument_and_reports_a_lost_connection_once():
-    spec = importlib.util.spec_from_file_location("rs_sma100b", ROOT / "drivers" / "rs_sma100b.py")
+    spec = importlib.util.spec_from_file_location("rohde_schwarz_sma100b", ROOT / "drivers" / "rohde_schwarz_sma100b.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     instrument = module._Simulated()
@@ -539,7 +552,7 @@ def test_the_generator_follows_changes_made_at_the_instrument_and_reports_a_lost
 
 
 def test_the_generator_without_an_address_says_what_to_set():
-    spec = importlib.util.spec_from_file_location("rs_sma100b", ROOT / "drivers" / "rs_sma100b.py")
+    spec = importlib.util.spec_from_file_location("rohde_schwarz_sma100b", ROOT / "drivers" / "rohde_schwarz_sma100b.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     device = module.RohdeSchwarzSma100b()
@@ -709,7 +722,7 @@ def test_a_reply_without_a_position_from_the_elliptec_library_is_a_failed_access
     """The library returns None, without raising, when the bus times out: that has to be tried again, not taken for done."""
     import types
 
-    spec = importlib.util.spec_from_file_location("elliptec_driver", ROOT / "drivers" / "elliptec.py")
+    spec = importlib.util.spec_from_file_location("elliptec_driver", ROOT / "drivers" / "thorlabs_elliptec.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     replies = []
@@ -786,7 +799,7 @@ def test_the_elliptec_driver_builds_each_kind_of_axis_against_the_library(tmp_pa
         return Motor
 
     library = types.SimpleNamespace(Rotator=motor("angle"), Linear=motor("distance"), Slider=motor("slot"))
-    driver = load_file(ROOT / "drivers" / "elliptec.py", "lab_test_elliptec")
+    driver = load_file(ROOT / "drivers" / "thorlabs_elliptec.py", "lab_test_elliptec")
     for kind in ("rotation", "linear", "slider"):
         axis = driver._Axis(library, None, kind, "0")
         assert axis.move(3) == 3 and axis.read() == 3, kind

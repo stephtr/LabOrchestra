@@ -203,7 +203,7 @@ If your device is a pressure gauge, a stage, a generator, a pump or a polarimete
 
 ## Show it in the Add device list
 
-A driver that is to come with LabOrchestra (a pull request to `drivers/`) says what it is in two comment lines within its first 20 lines: the name a person looks for and a short category. Files in your own `devices/` folder are listed by their file name.
+A driver that is to come with LabOrchestra (a pull request to `drivers/`) says what it is in two comment lines within its first 20 lines: the name a person looks for and a short category. Files in your own `devices/` folder are listed by their file name. Name such a driver after maker and product line, the class the same in PascalCase (`thorlabs_elliptec.py`, `class ThorlabsElliptec`), and its title maker, product line and kind of instrument; a driver for any make says its protocol (`scpi_frequency_generator.py`, "SCPI RF generator (any make)").
 
 ```python
 # title: Thorlabs Elliptec stages
