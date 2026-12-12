@@ -5,11 +5,11 @@
 # title: Thorlabs PAX polarimeter
 # category: optics
 """Thorlabs PAX polarimeter. theta and eta (the polarization ellipse) are in radians, dop is the degree of polarization,
-power in watts."""
+power in watts. The wavelength (nm) sets the calibration: `wavelength_nm` at the first start, then the one set last with `set_wavelength`."""
 
 import random
 
-from laborchestra import Device
+from laborchestra import Device, action
 from laborchestra.profiles import Polarimeter
 
 FLAGS = [  # first match wins, as in the manual
@@ -30,13 +30,16 @@ class ThorlabsPolarimeter(Device):
     profiles = [Polarimeter]
 
     device: str = ""  # VISA resource, e.g. "USB0::0x1313::0x8031::M00503241::INSTR"; not needed when simulating
-    wavelength_nm = 1550.0
+    wavelength_nm = 1550.0  # at the first start; set_wavelength changes it and it is remembered
     simulate = False  # no hardware: a polarization that hardly changes
 
-    state = {"simulated": False, "status": "not found", "theta": 0.0, "eta": 0.0, "dop": 0.0, "power": 0.0}
+    state = {"simulated": False, "status": "not found", "theta": 0.0, "eta": 0.0, "dop": 0.0, "power": 0.0, "wavelength": None}
+    persist = ["wavelength"]
 
     def connect(self):
         self.state["simulated"] = self.simulate
+        wavelength = float(self.state["wavelength"] or self.wavelength_nm)  # the one set last, else the option
+        self.state["wavelength"] = wavelength  # what it is meant to be until the instrument says what it took
         if self.simulate:
             return
         if not self.device:
@@ -47,8 +50,28 @@ class ThorlabsPolarimeter(Device):
         identity = self._instrument.query("*IDN?")
         if not identity.startswith("THORLABS,PAX"):
             raise ValueError(f"This is not a Thorlabs polarimeter: {identity.strip()}")
-        for command in ("SENS:CALC:MODE F1024", f"SENS:CORR:WAV {self.wavelength_nm * 1e-9:e}", "SENS:POW:RANG:AUTO ON", "INP:ROT:STAT ON"):
+        for command in ("SENS:CALC:MODE F1024", "SENS:POW:RANG:AUTO ON", "INP:ROT:STAT ON"):
             self._instrument.write(command)
+        self._apply_wavelength(wavelength)
+
+    def _apply_wavelength(self, nm: float):
+        """Sets the calibration wavelength and keeps what the instrument took (it has a range of its own, depending on the model)."""
+        with self.lock:
+            self._instrument.write(f"SENS:CORR:WAV {nm * 1e-9:e}")
+            taken = float(self._instrument.query("SENS:CORR:WAV?")) * 1e9
+        self.state["wavelength"] = round(taken, 3)
+        if abs(taken - nm) > 0.5:
+            raise ValueError(f"The polarimeter took {taken:.1f} nm instead of {nm:g} nm (outside its range?)")
+
+    @action
+    def set_wavelength(self, wavelength: float):
+        """The wavelength of the light in nanometres (the polarimeter's calibration depends on it)."""
+        if not 100 <= wavelength <= 5000:
+            raise ValueError(f"{wavelength:g} nm is not a wavelength a polarimeter measures (in nanometres)")
+        if self.simulate:
+            self.state["wavelength"] = float(wavelength)
+            return
+        self._apply_wavelength(wavelength)
 
     def _read(self):
         # revs, timestamp, mode, flags, tia range, adc min, adc max, rev time, misadjustment, theta, eta, dop, power
@@ -62,7 +85,8 @@ class ThorlabsPolarimeter(Device):
                 if self.simulate:
                     status, theta, eta, dop, power = "ok", 0.04 + random.gauss(0, 1e-4), 0.07 + random.gauss(0, 1e-4), 0.95, 1e-5
                 else:
-                    status, theta, eta, dop, power = self._read()
+                    with self.lock:
+                        status, theta, eta, dop, power = self._read()
                 failing = False
             except Exception as e:
                 if not failing:  # say it once, not three times a second

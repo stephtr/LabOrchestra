@@ -355,6 +355,16 @@
         "type": "float",
         "unit": "Hz"
        },
+       "frequency_max": {
+        "required": false,
+        "type": "float",
+        "unit": "Hz"
+       },
+       "frequency_min": {
+        "required": false,
+        "type": "float",
+        "unit": "Hz"
+       },
        "is_on": {
         "required": true,
         "type": "bool"
@@ -367,6 +377,16 @@
         "required": true,
         "type": "float",
         "unit": "dBm"
+       },
+       "power_max": {
+        "required": false,
+        "type": "float",
+        "unit": "dBm"
+       },
+       "power_min": {
+        "required": false,
+        "type": "float",
+        "unit": "dBm"
        }
       },
       "type": "object"
@@ -376,7 +396,11 @@
    },
    "units": {
     "channels.*.frequency": "Hz",
-    "channels.*.power": "dBm"
+    "channels.*.frequency_max": "Hz",
+    "channels.*.frequency_min": "Hz",
+    "channels.*.power": "dBm",
+    "channels.*.power_max": "dBm",
+    "channels.*.power_min": "dBm"
    },
    "version": 1
   },
@@ -429,7 +453,19 @@
      ]
     },
     {
-     "doc": "The full range of an input, in millivolts.",
+     "doc": "The number of samples per FFT (a power of two).",
+     "name": "set_fft_length",
+     "optional": false,
+     "params": [
+      {
+       "name": "length",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "The range of an input in millivolts (it takes -range to +range); one of ``ranges``.",
      "name": "set_range",
      "optional": false,
      "params": [
@@ -511,6 +547,14 @@
     "is_running": {
      "type": "bool"
     },
+    "ranges": {
+     "items": {
+      "type": "int",
+      "unit": "mV"
+     },
+     "optional": true,
+     "type": "list"
+    },
     "record_data": {
      "optional": true,
      "type": "bool"
@@ -523,12 +567,26 @@
    "units": {
     "channels.*.range": "mV",
     "fft_frequency": "Hz",
+    "ranges.*": "mV",
     "sample_rate": "Hz"
    },
    "version": 1
   },
   "polarimeter": {
-   "actions": [],
+   "actions": [
+    {
+     "doc": "The wavelength of the light in nanometres (the polarimeter's calibration depends on it).",
+     "name": "set_wavelength",
+     "optional": true,
+     "params": [
+      {
+       "name": "wavelength",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    }
+   ],
    "doc": "Polarization of a light beam: the ellipse (theta, eta), the degree of polarization and the power.",
    "name": "polarimeter",
    "state": {
@@ -554,13 +612,19 @@
      "nullable": true,
      "type": "float",
      "unit": "rad"
+    },
+    "wavelength": {
+     "optional": true,
+     "type": "float",
+     "unit": "nm"
     }
    },
    "units": {
     "dop": "1",
     "eta": "rad",
     "power": "W",
-    "theta": "rad"
+    "theta": "rad",
+    "wavelength": "nm"
    },
    "version": 1
   },

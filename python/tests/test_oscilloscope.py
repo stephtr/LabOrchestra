@@ -33,7 +33,7 @@ def lab(osc_server):
     with laborchestra.connect(osc_server[0], PASSPHRASE) as lab:
         lab.osc.wait_ready(30)
         lab.osc.set_display_mode("fft")
-        lab.osc.set_fft_bin_count(8192)
+        lab.osc.set_fft_length(8192)
         lab.osc.set_active(2, False)
         yield lab
 
@@ -64,7 +64,7 @@ def test_the_oscilloscope_fits_its_profiles(lab):
 def test_the_spectrum_shows_the_tones_where_they_are(lab):
     schema = lab.osc.schema
     assert schema["class"] == "SimulatedOscilloscope" and schema["streams"] == ["display"]
-    assert {"start", "stop", "set_range", "set_active", "set_coupling", "set_fft_frequency", "set_fft_bin_count",
+    assert {"start", "stop", "set_range", "set_active", "set_coupling", "set_fft_frequency", "set_fft_length",
             "set_averaging_mode", "set_fft_averaging_duration", "set_fft_window_function", "set_display_mode",
             "reset_fft_storage", "get_fft"} <= {a["name"] for a in schema["actions"]}
     wait_for(lambda: lab.osc.state["is_running"] and lab.osc.state["sample_rate"] == 2e6, 20, "running at 2 MS/s")
@@ -130,7 +130,7 @@ def test_the_level_meter_remembers_a_clipped_signal(lab):
 
 
 def test_controls_change_the_pipeline_and_mistakes_are_explained(lab):
-    lab.osc.set_fft_bin_count(1024)
+    lab.osc.set_fft_length(1024)
     with lab._stream("osc", "display", NO_DECIMATION) as frames:
         frame = frame_with(frames, lambda f: f.meta["fft_length"] == 1024)
         assert frame.meta["length"] == 513
@@ -138,7 +138,7 @@ def test_controls_change_the_pipeline_and_mistakes_are_explained(lab):
         assert frame_with(frames, lambda f: f.meta["channels"] == [0, 1, 2]).meta["channels"] == [0, 1, 2]
         lab.osc.set_active(2, False)
     with pytest.raises(RemoteError, match="power of two") as e:
-        lab.osc.set_fft_bin_count(1000)
+        lab.osc.set_fft_length(1000)
     assert e.value.type == "ValueError"
     with pytest.raises(RemoteError, match="Unknown window function 'nope'"):
         lab.osc.set_fft_window_function("nope")
@@ -146,6 +146,9 @@ def test_controls_change_the_pipeline_and_mistakes_are_explained(lab):
         lab.osc.set_active(9, True)
     with pytest.raises(RemoteError, match="Invalid coupling"):
         lab.osc.set_coupling(0, "XX")
+    assert lab.osc.state["ranges"] == [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]  # a driver that names none: the default ones
+    with pytest.raises(RemoteError, match=r"range 300 mV does not exist on this oscilloscope; use one of 50, 100"):
+        lab.osc.set_range(0, 300)
     lab.osc.set_fft_window_function("hann")
     assert lab.osc.state["fft_window_function"] == "hann"
     lab.osc.set_fft_window_function("blackman")
@@ -154,7 +157,7 @@ def test_controls_change_the_pipeline_and_mistakes_are_explained(lab):
 def test_the_fft_agrees_with_a_plain_dft_and_get_fft_returns_the_spectrum(lab):
     assert lab.osc.state["fft_engine"] == ("managed" if os.environ.get("LABORCHESTRA_MANAGED_FFT") else "pffft")  # CI must build the native library
     assert lab.osc.fft_self_test() < 1e-3
-    lab.osc.set_fft_bin_count(8192)
+    lab.osc.set_fft_length(8192)
     wait_for(lambda: lab.osc.get_fft(0, 90e3, 110e3)[0].size, 10, "a spectrum")
     time.sleep(0.8)
     f, psd = lab.osc.get_fft(0, 90e3, 110e3)
@@ -257,8 +260,9 @@ def test_the_oscilloscope_fits_its_profile_and_names_the_units_of_its_fields(lab
     schema = lab.osc.schema
     # an oscilloscope with a signal generator: two profiles, the second one with its state under "generator" (both have "channels")
     assert sorted(schema["profiles"], key=lambda p: p["name"]) == [{"name": "frequency_generator", "version": 1, "at": "generator"}, {"name": "oscilloscope", "version": 1}]
-    assert schema["units"] == {"fft_frequency": "Hz", "sample_rate": "Hz", "channels.*.range": "mV",
-                               "generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}
+    assert schema["units"] == {"fft_frequency": "Hz", "sample_rate": "Hz", "channels.*.range": "mV", "ranges.*": "mV",
+                               "generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm",
+                               **{f"generator.channels.*.{k}": u for k, u in (("frequency_min", "Hz"), ("frequency_max", "Hz"), ("power_min", "dBm"), ("power_max", "dBm"))}}
     problems = check_schema(Oscilloscope, schema, lab.osc.state)
     assert not problems, "\n".join(problems)  # every action of the profile, with its parameters, and the typed state
     problems = check_schema(FrequencyGenerator.at("generator"), schema, lab.osc.state)
@@ -331,7 +335,7 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         osc.set_coupling(1, "DC")
         osc.set_active(3, True)
         osc.set_active(0, False)
-        osc.set_fft_bin_count(4096)
+        osc.set_fft_length(4096)
         osc.set_fft_window_function("hann")
         osc.set_averaging_mode("prefer-display")
         osc.set_fft_averaging_duration(500)
@@ -417,6 +421,11 @@ def test_the_picoscope_driver_takes_the_channels_from_the_model_and_streams(tmp_
             for name, channels in (("four", 4), ("two", 2), ("eight", 8)):
                 getattr(lab, name).wait_ready(30)
                 assert len(getattr(lab, name).state["channels"]) == channels, name
+            # the ranges are the unit's (the fake 3406B lists them), else the series' table
+            assert lab.four.state["ranges"] == [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]
+            assert lab.two.state["ranges"] == [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000]
+            with pytest.raises(Exception, match="range 10 mV does not exist"):
+                lab.four.set_range(0, 10)
             assert [c["value"] for c in lab.list_choices("picoscope_test_unit", "serial")] == ["MODEL-3406B", "MODEL-3204A", "MODEL-6824E"]
             two = lab.two
             two.set_active(0, True)

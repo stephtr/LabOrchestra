@@ -44,8 +44,10 @@ public static class DriverSchema
 			foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
 			{
 				var path = prefix + Wire.Name(p.Name);
-				if (p.GetCustomAttribute<UnitAttribute>() is { } unit) found[path] = unit.Symbol;
 				var t = p.PropertyType;
+				var listOfValues = t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>) && (!t.GetGenericArguments()[0].IsClass || t.GetGenericArguments()[0] == typeof(string));
+				// a list of numbers carries the unit of its items ("ranges.*": "mV"), as a profile writes it
+				if (p.GetCustomAttribute<UnitAttribute>() is { } unit) found[listOfValues ? path + ".*" : path] = unit.Symbol;
 				if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>) && t.GetGenericArguments()[0].IsClass && t.GetGenericArguments()[0] != typeof(string))
 					Walk(t.GetGenericArguments()[0], path + ".*.", depth + 1);
 				else if (t.IsClass && t != typeof(string) && !t.IsGenericType)

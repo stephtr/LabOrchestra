@@ -111,7 +111,12 @@ def test_simulated_polarimeter_says_it_is_simulated(lab):
     state = lab.real_polarimeter.state
     assert state["simulated"] is True and state["status"] == "ok" and state["dop"] == 0.95
     assert abs(state["theta"] - 0.04) < 0.01
-    assert [a["name"] for a in lab.real_polarimeter.schema["actions"]] == []
+    assert state["wavelength"] == 1550.0  # the option at the first start
+    lab.real_polarimeter.set_wavelength(1064)
+    assert lab.real_polarimeter.state["wavelength"] == 1064.0
+    with pytest.raises(RemoteError, match="nanometres"):
+        lab.real_polarimeter.set_wavelength(1.064e-6)  # metres by mistake
+    lab.real_polarimeter.set_wavelength(1550)
 
 
 def test_the_lock_brings_the_polarization_to_zero_and_its_actions_are_attributed(drivers_server, lab):
@@ -406,7 +411,7 @@ def test_every_running_device_with_a_profile_fits_it_and_says_so_in_its_schema(l
         assert not [e for e in lab[device].logs() if "does not fit the profile" in e["message"]], device
     assert checked == 8
     assert lab.pressure.schema["units"] == {"channels.*.pressure": "mbar"}
-    assert lab.rf.schema["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm"}
+    assert lab.rf.schema["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm", **{f"channels.*.{k}": u for k, u in (("frequency_min", "Hz"), ("frequency_max", "Hz"), ("power_min", "dBm"), ("power_max", "dBm"))}}
 
 
 def test_positions_have_the_unit_of_the_profile_whatever_the_library_speaks(lab):
@@ -580,7 +585,8 @@ def test_scpi_generator_goes_offline_when_the_link_drops_and_comes_back(lab):
     rf.set_frequency(0, 2.5e9)
     rf.set_power(0, -12.5)
     rf.set_on(0, True)
-    assert rf.state["channels"][0] == {"name": "Channel 0", "frequency": 2.5e9, "power": -12.5, "is_on": True}
+    assert rf.state["channels"][0] == {"name": "Channel 0", "frequency": 2.5e9, "power": -12.5, "is_on": True,
+                                       "frequency_min": 9e3, "frequency_max": 6e9, "power_min": -120.0, "power_max": 25.0}  # the optional limits
     with pytest.raises(RemoteError, match="outside"):
         rf.set_frequency(0, 1e12)
     rf.simulate_connection_loss(3.0)

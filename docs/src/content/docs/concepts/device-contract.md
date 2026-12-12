@@ -65,5 +65,10 @@ actions (`@optional` marks a capability a driver may leave out; `optional_fields
 - Conformance: `check_driver(profile, DriverClass)` (actions) and `check_state(profile, state)`; the tests run both on every driver of
   `drivers/` and on the running simulated devices.
 - New profiles are plain classes with a `name` and a `version`; changes to a published profile need a new version.
+- **What a profile does not cover needs no new profile.** A driver adds its own state fields and actions next to the profile's, and a widget
+  of the workspace (or of its package) shows them; the profile's widgets keep working, since extra fields are ignored. Example: a camera's
+  gain. A GenICam camera has it already as the feature `Gain` (pin it in the camera widget); a driver of its own may add `gain` to its state,
+  an action `set_gain`, and a small widget beside the camera widget. A field joins a profile only when several drivers have it and a shared
+  widget or a script needs it, and then as an optional field or action (an addition, so version 1 stays).
 
 C# drivers (which cannot subclass a Python class) name the profile with `[Profile("oscilloscope", 1)]` and the units with `[Unit("Hz")]` on state properties; the profile `Oscilloscope` is the definition they are checked against (`check_schema`). Not yet: `requires_confirmation`, per-field recording rates.

@@ -74,6 +74,8 @@ class ScpiFrequencyGenerator(Device):
         self._scpi = Scpi(Tcp(host, port, timeout=self.timeout_s))
         self._scpi.open()
         self.state["identity"] = self._scpi.idn()
+        (low, high), (weakest, strongest) = self.frequency_range, self.power_range  # what the widget may offer (the profile's optional limits)
+        self.state["channels"][0].update(frequency_min=low, frequency_max=high, power_min=weakest, power_max=strongest)
         with self.lock:  # restore what was chosen; the output is left alone
             if self.state["saved_frequency"] is not None:
                 self._scpi.write(f"FREQ {self.state['saved_frequency']!r}")

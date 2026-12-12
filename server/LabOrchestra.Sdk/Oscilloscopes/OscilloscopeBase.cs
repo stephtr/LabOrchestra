@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Numerics;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using LabOrchestra.Sdk;
 using Microsoft.Extensions.Logging;
 
@@ -27,6 +28,15 @@ public sealed class GeneratorChannelState
 	[Unit("dBm")]
 	public double Power { get; set; }
 	public bool IsOn { get; set; }
+	/// <summary>What the output can do, where the driver knows it (left out of the state when not known).</summary>
+	[Unit("Hz"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double? FrequencyMin { get; set; }
+	[Unit("Hz"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double? FrequencyMax { get; set; }
+	[Unit("dBm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double? PowerMin { get; set; }
+	[Unit("dBm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double? PowerMax { get; set; }
 }
 
 /// <summary>The signal generator of an oscilloscope that has one (the <c>frequency_generator</c> profile, mounted at <c>generator</c>).</summary>
@@ -60,6 +70,16 @@ public sealed class OscilloscopeState
 	public long Overruns { get; set; }
 	public long RecordingOverruns { get; set; }
 	public List<ChannelState> Channels { get; set; } = [];
+	/// <summary>The ranges <c>set_range</c> takes, smallest first (they depend on the model; a driver sets them with <c>SetRanges</c>).</summary>
+	[Unit("mV")]
+	public List<int> Ranges { get; set; } = [.. OscilloscopeRanges.Default];
+}
+
+/// <summary>Input ranges of oscilloscopes in millivolts (an input takes -range to +range).</summary>
+public static class OscilloscopeRanges
+{
+	/// <summary>What an oscilloscope offers when its driver says nothing else.</summary>
+	public static readonly IReadOnlyList<int> Default = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 }
 
 /// <summary>What the acquisition (the hardware, or a simulation) gets to deliver samples with.</summary>
@@ -138,9 +158,11 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	protected virtual void ValidateGenerator(double? frequency, double? power) { }
 
 	/// <summary>A driver with a signal generator calls this when it connects; it also declares the frequency_generator profile and the
-	/// three actions (<see cref="SetGenerator"/> does the work), so that drivers without one do not offer them.</summary>
-	protected void EnableGenerator(double frequency, double power, bool isOn) =>
-		Update(s => s.Generator = new GeneratorState { Channels = [new GeneratorChannelState { Frequency = frequency, Power = power, IsOn = isOn }] });
+	/// three actions (<see cref="SetGenerator"/> does the work), so that drivers without one do not offer them.
+	/// The limits (null: not known) go into the state for widgets and are checked before <see cref="ValidateGenerator"/>.</summary>
+	protected void EnableGenerator(double frequency, double power, bool isOn, double? frequencyMin = null, double? frequencyMax = null, double? powerMin = null, double? powerMax = null) =>
+		Update(s => s.Generator = new GeneratorState { Channels = [new GeneratorChannelState { Frequency = frequency, Power = power, IsOn = isOn,
+			FrequencyMin = frequencyMin, FrequencyMax = frequencyMax, PowerMin = powerMin, PowerMax = powerMax }] });
 
 	protected void SetGenerator(int channel, double? frequency = null, double? power = null, bool? isOn = null)
 	{
@@ -148,6 +170,11 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		if (count == 0) throw new NotSupportedException("This oscilloscope has no signal generator");
 		if (channel < 0 || channel >= count) throw new ArgumentException($"There is no generator channel {channel} (0 to {count - 1})");
 		if (frequency is <= 0 or double.NaN) throw new ArgumentException("The frequency must be positive");
+		var limits = Read(s => s.Generator!.Channels[channel]);
+		if (frequency < limits.FrequencyMin || frequency > limits.FrequencyMax)
+			throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The frequency {frequency:g} Hz is outside what the generator can do ({limits.FrequencyMin ?? 0:g} to {limits.FrequencyMax?.ToString("g", System.Globalization.CultureInfo.InvariantCulture) ?? "any"} Hz)"));
+		if (power < limits.PowerMin || power > limits.PowerMax)
+			throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The power {power:g} dBm is outside what the generator can do ({limits.PowerMin?.ToString("g", System.Globalization.CultureInfo.InvariantCulture) ?? "any"} to {limits.PowerMax?.ToString("g", System.Globalization.CultureInfo.InvariantCulture) ?? "any"} dBm)"));
 		ValidateGenerator(frequency, power);
 		Update(s =>
 		{
@@ -274,7 +301,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			Update(s => s.FftFrequency = frequency);
 		});
 		Restore("record_data", saved, v => Update(s => s.RecordData = v.GetBoolean()));
-		Restore("fft_length", saved, v => SetFftBinCount(v.GetInt32()));
+		Restore("fft_length", saved, v => SetFftLength(v.GetInt32()));
 		Restore("fft_window_function", saved, v => SetFftWindowFunction(v.GetString()!));
 		// fft_averaging_mode is not restored: the dashboard no longer offers it, so a saved "prefer-display" would stay without anyone seeing it
 		// ("prefer-data", the precise mode, is fast enough; the action stays for scripts)
@@ -348,6 +375,26 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		if (!Restarting) Update(s => { s.IsRunning = false; s.FftsPerSecond = 0; });
 	}
 
+	/// <summary>The ranges this unit has (millivolts; an input takes -range to +range). A channel whose range is not among them is put on the
+	/// nearest one that is not smaller (else the largest), so that it never clips more than the user asked for.</summary>
+	protected void SetRanges(IEnumerable<int> millivolts)
+	{
+		var ranges = millivolts.Where(r => r > 0).Distinct().Order().ToList();
+		if (ranges.Count == 0) throw new ArgumentException("An oscilloscope needs at least one range");
+		var changed = new List<int>();
+		Update(s =>
+		{
+			s.Ranges = ranges;
+			for (var c = 0; c < s.Channels.Count; c++)
+			{
+				if (ranges.Contains(s.Channels[c].Range)) continue;
+				s.Channels[c].Range = ranges.FirstOrDefault(r => r >= s.Channels[c].Range, ranges[^1]);
+				changed.Add(c);
+			}
+		});
+		foreach (var c in changed) _rangeVolts[c] = Read(s => s.Channels[c].Range) / 1000f;
+	}
+
 	/// <summary>Whether at least one channel is switched on (without one there is nothing to acquire).</summary>
 	protected bool AnyChannelActive => _active.Any(a => a);
 
@@ -359,6 +406,8 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	public void SetRange(int channel, int range)
 	{
 		if (range <= 0) throw new ArgumentException("The range must be positive");
+		var ranges = Read(s => s.Ranges.ToArray());
+		if (ranges.Length > 0 && !ranges.Contains(range)) throw new ArgumentException($"The range {range} mV does not exist on this oscilloscope; use one of {string.Join(", ", ranges)} (mV)");
 		Update(s => s.Channels[CheckChannel(channel)].Range = range);
 		_rangeVolts[channel] = range / 1000f;
 		_clippedAt[channel] = 0; // a new range: what clipped before says nothing about it
@@ -395,7 +444,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	}
 
 	[Action]
-	public void SetFftBinCount(int length)
+	public void SetFftLength(int length)
 	{
 		if (length < 64 || length > (1 << 22) || (length & (length - 1)) != 0) throw new ArgumentException("The length must be a power of two between 64 and 4194304");
 		RebuildFft(length, Read(s => s.FftWindowFunction));

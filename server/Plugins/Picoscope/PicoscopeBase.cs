@@ -34,6 +34,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	protected override Task OpenHardwareAsync(CancellationToken cancel)
 	{
 		PicoLibrary.Install();
+		int[] ranges;
 		try
 		{
 			lock (_device)
@@ -50,14 +51,19 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 				_buffers = Enumerable.Range(0, channels).Select(_ => GC.AllocateArray<short>((int)BufferLength, pinned: true)).ToArray();
 				var after = Api.AfterOpen(_handle);
 				if (after != PicoOk) Log.LogWarning("The unit did not accept the resolution setting (PicoSDK status 0x{Status:X}); it keeps its default", after);
+				// the ranges are a fact of the model: asked from the unit, else the series' table (where a model may refuse the extremes)
+				var told = Api.Ranges(_handle);
+				if (told is null) Log.LogInformation("The unit did not list its input ranges; offering those of the series");
+				ranges = told ?? Api.SeriesRanges;
 			}
 		}
 		catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
 		{
 			throw PicoLibrary.Missing(Api.LibraryName, e);
 		}
+		SetRanges(ranges);
 		for (var c = 0; c < ChannelCount; c++) ApplyChannel(c);
-		if (UseGenerator) EnableGenerator(frequency: 100_000, power: Math.Round(ToDbm(0.8), 2), isOn: false); // off until asked: never output a signal unasked
+		if (UseGenerator) EnableGenerator(frequency: 100_000, power: Math.Round(ToDbm(0.8), 2), isOn: false, frequencyMax: MaxGeneratorHz, powerMax: Math.Round(ToDbm(MaxPeakToPeakVolts), 2)); // off until asked: never output a signal unasked
 		else if (DeclaresGenerator) Update(s => s.Generator = new GeneratorState()); // no generator on this unit: none to offer, the profile still fits
 		return Task.CompletedTask;
 	}

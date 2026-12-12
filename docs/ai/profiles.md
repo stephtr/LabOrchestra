@@ -42,6 +42,11 @@ Each entry of `channels` (`PressureChannel`):
 | `eta` | `float \| None` | rad | ellipticity angle |
 | `dop` | `float \| None` | 1 | degree of polarization, 0 to 1 |
 | `power` | `float \| None` | W |  |
+| `wavelength` | `float` | nm | what the polarimeter is calibrated for; set_wavelength |
+
+**Actions**
+
+- `set_wavelength(wavelength: float)` *(optional)*: The wavelength of the light in nanometres (the polarimeter's calibration depends on it).
 
 ## Positioner
 
@@ -90,6 +95,10 @@ Each entry of `channels` (`FrequencyChannel`):
 | `frequency` | `float` | Hz |  |
 | `power` | `float` | dBm |  |
 | `is_on` | `bool` |  |  |
+| `frequency_min` | `NotRequired[float]` | Hz |  |
+| `frequency_max` | `NotRequired[float]` | Hz |  |
+| `power_min` | `NotRequired[float]` | dBm |  |
+| `power_max` | `NotRequired[float]` | dBm |  |
 
 **Actions**
 
@@ -114,23 +123,25 @@ recordings). Its drivers are written in C# (the data rate does not allow a proce
 | `fft_frequency` | `float` | Hz | the top of the spectrum, half the sample rate |
 | `fft_length` | `int` |  |  |
 | `channels` | list of `OscilloscopeChannel` | | one entry per channel |
+| `ranges` | `list[int]` |  | the ranges set_range takes, smallest first (they depend on the model) |
 
 Each entry of `channels` (`OscilloscopeChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
 | `is_active` | `bool` |  |  |
-| `range` | `int` | mV | the full range of the input |
+| `range` | `int` | mV | the input takes -range to +range (1000: +-1 V) |
 | `coupling` | `Literal['AC', 'DC']` |  |  |
 
 **Actions**
 
 - `start()`: Starts the acquisition.
 - `stop()`: Stops it.
-- `set_range(channel: int, range: int)`: The full range of an input, in millivolts.
+- `set_range(channel: int, range: int)`: The range of an input in millivolts (it takes -range to +range); one of `ranges`.
 - `set_active(channel: int, is_active: bool)`: Switches an input on or off.
 - `set_coupling(channel: int, coupling: str)`: AC or DC.
 - `set_fft_frequency(frequency: float)`: The top of the spectrum in Hz; the sample rate is twice that.
+- `set_fft_length(length: int)`: The number of samples per FFT (a power of two).
 - `set_record_data(record: bool)` *(optional)*: Whether recordings take this device's raw data; refused while a recording runs.
 
 ## TurboPump

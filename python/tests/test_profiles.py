@@ -36,8 +36,9 @@ def test_the_standard_profiles_export_json_derived_from_the_code():
     positioner = describe(Positioner)
     assert [(a["name"], a["optional"]) for a in positioner["actions"]] == [("set_position", False), ("stop", True)]
     assert positioner["actions"][0]["params"] == [{"name": "channel", "type": "int", "required": True}, {"name": "position", "type": "float", "required": True}]
-    assert describe(FrequencyGenerator)["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm"}
-    assert units(Polarimeter) == {"theta": "rad", "eta": "rad", "dop": "1", "power": "W"}
+    assert describe(FrequencyGenerator)["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm", "channels.*.frequency_min": "Hz",
+                                                     "channels.*.frequency_max": "Hz", "channels.*.power_min": "dBm", "channels.*.power_max": "dBm"}
+    assert units(Polarimeter) == {"theta": "rad", "eta": "rad", "dop": "1", "power": "W", "wavelength": "nm"}
     assert {p.name for p in STANDARD} == {"pressure_sensor", "polarimeter", "positioner", "frequency_generator", "oscilloscope", "turbo_pump", "camera"}
 
 
@@ -161,7 +162,7 @@ def test_every_driver_that_names_a_profile_fits_it(filename, driver):
 def test_a_profile_can_be_mounted_under_a_key_so_that_two_profiles_with_the_same_field_names_fit_one_device():
     generator = FrequencyGenerator.at("generator")
     assert generator.name == "frequency_generator" and generator.mount == "generator" and FrequencyGenerator.mount is None
-    assert units(generator) == {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}
+    assert units(generator) == {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm", **{f"generator.channels.*.{k}": u for k, u in (("frequency_min", "Hz"), ("frequency_max", "Hz"), ("power_min", "dBm"), ("power_max", "dBm"))}}
     assert describe(generator)["at"] == "generator" and "at" not in describe(FrequencyGenerator)
     assert {a["name"] for a in describe(generator)["actions"]} == {"set_frequency", "set_power", "set_on"}  # the actions are inherited
     good = {"generator": {"channels": [{"name": "RF", "frequency": 1e5, "power": 0.0, "is_on": True}]}, "channels": [{"is_active": True}]}

@@ -23,11 +23,17 @@ class Polarimeter(Profile):
 
     name = "polarimeter"
     version = 1
+    optional_fields = ("wavelength",)
     status: str  # "ok", or why the values are not valid (power too low, ...)
     theta: Annotated[float | None, Unit("rad")]  # azimuth of the ellipse
     eta: Annotated[float | None, Unit("rad")]  # ellipticity angle
     dop: Annotated[float | None, Unit("1")]  # degree of polarization, 0 to 1
     power: Annotated[float | None, Unit("W")]
+    wavelength: Annotated[float, Unit("nm")]  # what the polarimeter is calibrated for; set_wavelength
+
+    @optional
+    def set_wavelength(self, wavelength: float):
+        """The wavelength of the light in nanometres (the polarimeter's calibration depends on it)."""
 
 
 class PositionerChannel(TypedDict):
@@ -71,6 +77,11 @@ class FrequencyChannel(TypedDict):
     frequency: Annotated[float, Unit("Hz")]
     power: Annotated[float, Unit("dBm")]
     is_on: bool
+    # what the output can do, where the driver knows it (a widget refuses a value outside before it is sent; the driver still checks)
+    frequency_min: NotRequired[Annotated[float, Unit("Hz")]]
+    frequency_max: NotRequired[Annotated[float, Unit("Hz")]]
+    power_min: NotRequired[Annotated[float, Unit("dBm")]]
+    power_max: NotRequired[Annotated[float, Unit("dBm")]]
 
 
 class FrequencyGenerator(Profile):
@@ -127,7 +138,7 @@ class TurboPump(Profile):
 
 class OscilloscopeChannel(TypedDict):
     is_active: bool
-    range: Annotated[int, Unit("mV")]  # the full range of the input
+    range: Annotated[int, Unit("mV")]  # the input takes -range to +range (1000: +-1 V)
     coupling: Literal["AC", "DC"]
 
 
@@ -138,7 +149,7 @@ class Oscilloscope(Profile):
 
     name = "oscilloscope"
     version = 1
-    optional_fields = ("record_data",)
+    optional_fields = ("record_data", "ranges")
     is_running: bool
     is_recording: bool
     record_data: bool  # whether a recording takes this device's raw data (false: it is only watched); set_record_data, not while a recording runs
@@ -146,6 +157,7 @@ class Oscilloscope(Profile):
     fft_frequency: Annotated[float, Unit("Hz")]  # the top of the spectrum, half the sample rate
     fft_length: int
     channels: list[OscilloscopeChannel]
+    ranges: list[Annotated[int, Unit("mV")]]  # the ranges set_range takes, smallest first (they depend on the model)
 
     def start(self):
         """Starts the acquisition."""
@@ -154,7 +166,7 @@ class Oscilloscope(Profile):
         """Stops it."""
 
     def set_range(self, channel: int, range: int):
-        """The full range of an input, in millivolts."""
+        """The range of an input in millivolts (it takes -range to +range); one of ``ranges``."""
 
     def set_active(self, channel: int, is_active: bool):
         """Switches an input on or off."""
@@ -164,6 +176,9 @@ class Oscilloscope(Profile):
 
     def set_fft_frequency(self, frequency: float):
         """The top of the spectrum in Hz; the sample rate is twice that."""
+
+    def set_fft_length(self, length: int):
+        """The number of samples per FFT (a power of two)."""
 
     @optional
     def set_record_data(self, record: bool):

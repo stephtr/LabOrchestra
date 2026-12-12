@@ -26,6 +26,10 @@ internal interface IPicoApi
 	uint GetLatestValues(short handle, StreamingReady callback);
 	uint Stop(short handle);
 	uint Close(short handle);
+	/// <summary>The input ranges this unit has (millivolts), as the unit says; null when it cannot say (then the series' table is used).</summary>
+	int[]? Ranges(short handle);
+	/// <summary>The ranges of the series that the adapter can program (millivolts): used when the unit does not say.</summary>
+	int[] SeriesRanges { get; }
 	/// <summary>Whether the unit has a built-in signal generator.</summary>
 	bool HasSignalGenerator { get; }
 	/// <summary>Signal of the given frequency and peak-to-peak voltage (microvolts; 0 switches the output off) on the generator output.</summary>
@@ -53,11 +57,35 @@ internal static class PicoModels
 	}
 }
 
+/// <summary>Asks a unit for its input ranges: <c>psXGetChannelInformation(handle, CI_RANGES, probe 0, ranges, ref length, channel A)</c>, the same
+/// call in the 2000a, 3000a, 4000a and 5000a libraries. It returns the series' range numbers (the index in <see cref="PicoRanges.Millivolts"/>).
+/// Anything unexpected (no such function, a status, a number outside the table) gives null, and the series' table is used.</summary>
+internal static class PicoChannelInfo
+{
+	public delegate uint Call(short handle, int info, int probe, int[] ranges, ref int length, int channels);
+
+	public static int[]? Ranges(short handle, Call call, int highest)
+	{
+		try
+		{
+			var indices = new int[32];
+			var length = indices.Length;
+			if (call(handle, 0, 0, indices, ref length, 0) != 0 || length <= 0 || length > indices.Length) return null;
+			var found = indices.Take(length).ToArray();
+			return found.All(i => i >= 0 && i <= highest) ? [.. found.Distinct().Order().Select(i => PicoRanges.Millivolts[i])] : null;
+		}
+		catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException) { return null; }
+	}
+}
+
 internal delegate void StreamingReady(int sampleCount, uint startIndex, bool autoStop);
 
 internal static class PicoRanges
 {
 	public static readonly int[] Millivolts = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000];
+
+	/// <summary>The ranges a series' enum has, from the smallest up to <paramref name="highest"/> (an index).</summary>
+	public static int[] UpTo(int highest) => [.. Millivolts.Take(highest + 1)];
 
 	public static int Index(int millivolts, int highest)
 	{

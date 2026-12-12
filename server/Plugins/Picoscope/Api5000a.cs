@@ -53,6 +53,12 @@ internal sealed class Api5000a : IPicoApi
 	public uint Stop(short handle) => Imports.Stop(handle);
 	public uint Close(short handle) => Imports.CloseUnit(handle);
 
+	[System.Runtime.InteropServices.DllImport("ps5000a", EntryPoint = "ps5000aGetChannelInformation")]
+	private static extern uint GetChannelInformation(short handle, int info, int probe, [System.Runtime.InteropServices.Out] int[] ranges, ref int length, int channels);
+
+	public int[]? Ranges(short handle) => PicoChannelInfo.Ranges(handle, GetChannelInformation, 10);
+	public int[] SeriesRanges => PicoRanges.UpTo(10);
+
 	public bool HasSignalGenerator => true;
 
 	// The waveform is the one the legacy dashboard used for its test signal (Gaussian pulses), not a sine.

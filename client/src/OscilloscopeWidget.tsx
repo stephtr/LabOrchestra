@@ -20,6 +20,7 @@ const averagingText = (ms: number) => (ms < 0 ? '∞' : ms === 0 ? 'off' : ms < 
 const CLIP_MEMORY_S = 30;
 /** The vertical axis of the spectrum in dB (the old version showed -80 to +10). */
 const FFT_DB: [number, number] = [-90, 10];
+/** The ranges of a driver that does not list its own (`ranges` in the state, from the model). */
 const RANGES = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 
 
@@ -470,7 +471,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					);
 				})}
 				{channelPanel && channels[channelPanel.channel] && (
-					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} anchor={channelPanel.anchor} ready={ready} call={call} volts={volts} onClose={() => setChannelPanel(null)} />
+					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} offered={Array.isArray(state.ranges) && state.ranges.length > 0 ? (state.ranges as number[]) : RANGES} anchor={channelPanel.anchor} ready={ready} call={call} volts={volts} onClose={() => setChannelPanel(null)} />
 				)}
 				{instanceId && dock?.render(instanceId)}
 			</div>
@@ -555,7 +556,7 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 			<div className="text-sm font-semibold">FFT settings</div>
 			<Slider showLabel label="Frequency" testId="osc-fft-frequency" disabled={!ready} values={FREQUENCIES} value={state.fft_frequency ?? 1e6} format={(f) => formatSI(f, 'Hz')} marks={[1e3, 1e6]} onCommit={(f) => call('set_fft_frequency', f)} />
 			<Slider showLabel label="Averaging duration" testId="osc-fft-averaging" disabled={!ready} values={AVERAGING} value={state.fft_averaging_duration_ms ?? 200} format={averagingText} marks={[0, 100, 1000, 10000, -1]} onCommit={(ms) => call('set_fft_averaging_duration', ms)} />
-			<Slider showLabel label="Bin count" testId="osc-fft-length" disabled={!ready} values={FFT_LENGTHS} value={state.fft_length ?? 8192} format={(n) => String(n)} onCommit={(n) => call('set_fft_bin_count', n)} />
+			<Slider showLabel label="Bin count" testId="osc-fft-length" disabled={!ready} values={FFT_LENGTHS} value={state.fft_length ?? 8192} format={(n) => String(n)} onCommit={(n) => call('set_fft_length', n)} />
 			<label className="flex flex-col gap-1 text-sm">
 				Window function
 				<Select aria-label="Window function" disabled={!ready} value={state.fft_window_function ?? 'blackman'} onChange={(e) => void call('set_fft_window_function', e.target.value)}>
@@ -568,10 +569,10 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 
 
 /** The settings of one channel, beside its button (as in the old version): range and coupling. On the page's body, so the channel column does not clip it. */
-function ChannelSettings({ channel, ch, anchor, ready, call, volts, onClose }: { channel: number; ch: { range: number; coupling?: string }; anchor: DOMRect; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; volts: (mV: number) => string; onClose: () => void }) {
+function ChannelSettings({ channel, ch, offered, anchor, ready, call, volts, onClose }: { channel: number; ch: { range: number; coupling?: string }; offered: number[]; anchor: DOMRect; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; volts: (mV: number) => string; onClose: () => void }) {
 	const panel = useRef<HTMLDivElement>(null);
 	useCloseOnOutside(panel, '[data-channel-settings]', onClose);
-	const ranges = RANGES.includes(ch.range) ? RANGES : [...RANGES, ch.range].sort((a, b) => a - b);
+	const ranges = offered.includes(ch.range) ? offered : [...offered, ch.range].sort((a, b) => a - b);
 	return createPortal(
 		<div ref={panel} role="dialog" aria-label={`Settings of channel ${channel + 1}`} data-testid={`osc-channel-settings-${channel}`}
 			style={{ position: 'fixed', left: anchor.right + 6, top: Math.min(anchor.top, window.innerHeight - 190) }}

@@ -69,6 +69,9 @@ internal sealed class FakePicoApi : IPicoApi
 
 	public uint Stop(short handle) => 0;
 	public uint Close(short handle) => 0;
+	// a 3406B lists its ranges (20 mV to 20 V, as the real one does), the other models say nothing (the series' table is used)
+	public int[]? Ranges(short handle) => _model == "3406B" ? [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000] : null;
+	public int[] SeriesRanges => PicoRanges.UpTo(11);
 	public bool HasSignalGenerator => false;
 	public uint SetSignal(short handle, double frequency, uint peakToPeakMicrovolts) => throw new NotSupportedException();
 }

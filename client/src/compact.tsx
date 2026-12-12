@@ -78,11 +78,13 @@ export function PositionerWidget(p: WidgetProps) {
 export function FrequencyWidget(p: WidgetProps) {
 	const channel = channelOf(p);
 	const { run, error } = useRun(p.device);
-	const channels = (profileState(p.info, 'frequency_generator').channels ?? []) as { name?: string; frequency: number; power: number; is_on: boolean }[];
+	const channels = (profileState(p.info, 'frequency_generator').channels ?? []) as { name?: string; frequency: number; power: number; is_on: boolean; frequency_min?: number; frequency_max?: number }[];
 	const c = channels[channel];
+	// what the output can do, where the driver says it (optional in the profile)
+	const span = c && (c.frequency_min !== undefined || c.frequency_max !== undefined) ? `${c.frequency_min !== undefined ? formatSI(c.frequency_min, 'Hz') : '…'} to ${c.frequency_max !== undefined ? formatSI(c.frequency_max, 'Hz') : '…'}` : undefined;
 	return (
 		<Tile label={labelOf(p, c?.name, channel, channels.length > 1)} testId={`frequency-${p.device}-${channel}`} problem={error ?? (!c ? `no channel ${channel}` : null)}>
-			<div className="flex items-center gap-1">
+			<div className="flex items-center gap-1" title={span ? `This output takes ${span}` : undefined}>
 				<Field value={c?.frequency} format={(v) => formatSI(v, 'Hz')} parse={parseFrequency} onCommit={(v) => run('set_frequency', channel, v)} testId={`frequency-input-${p.device}-${channel}`} label="Frequency" />
 				<Button
 					data-testid={`frequency-on-${p.device}-${channel}`}
@@ -104,7 +106,7 @@ export function PolarimeterWidget(p: WidgetProps) {
 	const deg = (v: unknown) => (typeof v === 'number' ? `${Number(((v * 180) / Math.PI).toFixed(1))}°` : '—');
 	return (
 		<Tile label={labelOf(p, undefined, 0, false)} testId={`polarimeter-${p.device}`} problem={s.status && s.status !== 'ok' ? String(s.status) : null}>
-			<div className="flex gap-3 whitespace-nowrap text-sm tabular-nums">
+			<div className="flex gap-3 whitespace-nowrap text-sm tabular-nums" title={typeof s.wavelength === 'number' ? `Calibrated for ${s.wavelength} nm` : undefined}>
 				<span title="azimuth">θ {deg(s.theta)}</span>
 				<span title="ellipticity">η {deg(s.eta)}</span>
 				<span title="degree of polarization">{typeof s.dop === 'number' ? `${Math.round(s.dop * 100)} %` : '—'}</span>

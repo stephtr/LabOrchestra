@@ -49,6 +49,12 @@ internal sealed class Api4000a : IPicoApi
 	public uint Stop(short handle) => Imports.Stop(handle);
 	public uint Close(short handle) => Imports.CloseUnit(handle);
 
+	[System.Runtime.InteropServices.DllImport("ps4000a", EntryPoint = "ps4000aGetChannelInformation")]
+	private static extern uint GetChannelInformation(short handle, int info, int probe, [System.Runtime.InteropServices.Out] int[] ranges, ref int length, int channels);
+
+	public int[]? Ranges(short handle) => PicoChannelInfo.Ranges(handle, GetChannelInformation, 13);
+	public int[] SeriesRanges => PicoRanges.UpTo(13);
+
 	public bool HasSignalGenerator => false; // the 4000a series has no built-in signal generator
 	public uint SetSignal(short handle, double frequency, uint peakToPeakMicrovolts) => throw new NotSupportedException("The 4000a series has no built-in signal generator");
 }

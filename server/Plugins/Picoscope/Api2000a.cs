@@ -49,6 +49,12 @@ internal sealed class Api2000a : IPicoApi
 	public uint Stop(short handle) => Imports.Stop(handle);
 	public uint Close(short handle) => Imports.CloseUnit(handle);
 
+	[System.Runtime.InteropServices.DllImport("ps2000a", EntryPoint = "ps2000aGetChannelInformation")]
+	private static extern uint GetChannelInformation(short handle, int info, int probe, [System.Runtime.InteropServices.Out] int[] ranges, ref int length, int channels);
+
+	public int[]? Ranges(short handle) => PicoChannelInfo.Ranges(handle, GetChannelInformation, 11);
+	public int[] SeriesRanges => PicoRanges.UpTo(11);
+
 	public bool HasSignalGenerator => true;
 
 	public uint SetSignal(short handle, double frequency, uint peakToPeakMicrovolts) =>

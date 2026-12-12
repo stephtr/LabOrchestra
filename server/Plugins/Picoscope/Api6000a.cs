@@ -134,6 +134,10 @@ internal sealed unsafe class Api6000a : IPicoApi
 	public uint Stop(short handle) => (uint)PS6000a.Stop(handle);
 	public uint Close(short handle) => (uint)PS6000a.CloseUnit(handle);
 
+	// the 6000a library has no GetChannelInformation (as far as the wrapper shows); 6000E units take 10 mV to 20 V at 1 MOhm
+	public int[]? Ranges(short handle) => null;
+	public int[] SeriesRanges => PicoRanges.UpTo(10);
+
 	public bool HasSignalGenerator => false;
 	public uint SetSignal(short handle, double frequency, uint peakToPeakMicrovolts) => throw new NotSupportedException("The signal generator of the 6000a series is not supported");
 }
