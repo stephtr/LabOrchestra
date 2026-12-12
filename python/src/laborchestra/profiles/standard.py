@@ -36,20 +36,33 @@ class Polarimeter(Profile):
         """The wavelength of the light in nanometres (the polarimeter's calibration depends on it)."""
 
 
+PositionerMode = Literal["closed_loop", "voltage", "step"]
+
+
 class PositionerChannel(TypedDict):
     name: str  # what the stage is called ("QWP")
     type: Literal["rotation", "linear", "slider", "unknown"]  # unknown: the controller has a channel that this driver cannot move
-    unit: Literal["deg", "um", "slot", "percent", "steps", "none"]  # follows the type (and the mode of a stage that has modes)
+    unit: Literal["deg", "um", "slot", "V", "percent", "steps", "none"]  # follows the type, and the mode of a stage that has modes
     target_position: float | None
     actual_position: float | None
     status: str  # "ok", or why the position is not known
     is_moving: NotRequired[bool]  # a stage that knows whether it is under way (the SmarAct does); the others leave it out
+    # a stage that can be driven in more than one way (the SmarAct: closed loop with its sensor, the piezo voltage, single steps);
+    # one without modes leaves both out and moves to positions in the unit of its type
+    mode: NotRequired[PositionerMode]
+    modes: NotRequired[list[PositionerMode]]  # what this channel can do (another channel of the same controller may differ)
+    is_referenced: NotRequired[bool]  # a stage that has to find its reference mark before its positions mean anything (``home``)
+    velocity: NotRequired[float]  # in the unit of the positions per second (steps per second in step mode)
 
 
 class Positioner(Profile):
     """Motorized stages, one channel each: rotation (degrees), linear (micrometers), sliders (slot number). The unit of a channel is in its
-    ``unit`` field and follows its type; the driver converts. A stage with modes (SmarAct) uses "percent" (scan range) or "steps" (open
-    loop) while it is in such a mode."""
+    ``unit`` field and follows its type; the driver converts.
+
+    A stage that can be driven in more than one way says so per channel in ``modes`` and ``mode``, and the unit follows the mode:
+    ``closed_loop`` (the stage's sensor: degrees or micrometers), ``voltage`` (the piezo's voltage: "V", or "percent" of the range where
+    the driver does not know the voltage), ``step`` (single steps, no sensor: "steps", counted from where the mode was set, so a position
+    in steps is relative to that). ``set_position`` and ``move_by`` work in every mode, in its unit."""
 
     name = "positioner"
     version = 1
@@ -57,19 +70,42 @@ class Positioner(Profile):
 
     @classmethod
     def validate(cls, state: dict) -> list[str]:
-        allowed = {"rotation": {"deg", "percent", "steps"}, "linear": {"um", "percent", "steps"}, "slider": {"slot"}, "unknown": {"none"}}
-        return [
-            f"channels[{i}] is a {c['type']}, so its unit must be one of {sorted(allowed[c['type']])}, not {c['unit']}"
-            for i, c in enumerate(state["channels"])
-            if c["unit"] not in allowed[c["type"]]
-        ]
+        allowed = {"rotation": {"deg", "V", "percent", "steps"}, "linear": {"um", "V", "percent", "steps"}, "slider": {"slot"}, "unknown": {"none"}}
+        by_mode = {"closed_loop": {"deg", "um"}, "voltage": {"V", "percent"}, "step": {"steps"}}
+        problems = []
+        for i, c in enumerate(state["channels"]):
+            if c["unit"] not in allowed[c["type"]]:
+                problems.append(f"channels[{i}] is a {c['type']}, so its unit must be one of {sorted(allowed[c['type']])}, not {c['unit']}")
+            mode = c.get("mode")
+            if mode is not None and c["unit"] not in by_mode[mode] and c["type"] != "unknown":
+                problems.append(f"channels[{i}] is in {mode} mode, so its unit must be one of {sorted(by_mode[mode])}, not {c['unit']}")
+            if mode is not None and "modes" in c and mode not in c["modes"]:
+                problems.append(f"channels[{i}] is in {mode} mode, which is not one of its modes {c['modes']}")
+        return problems
 
     def set_position(self, channel: int, position: float):
-        """Moves a channel to a position and returns when it is there."""
+        """Moves a channel to a position (in its unit) and returns when it is there."""
+
+    @optional
+    def move_by(self, channel: int, distance: float):
+        """Moves a channel by a distance from its target (negative: backwards) and returns when it is there; a stage that moves
+        only in steps (a Picomotor) has this and no absolute position of its own."""
 
     @optional
     def stop(self, channel: int | None = None):
-        """Stops a move in progress (one channel, or all); the interrupted set_position fails with InterruptedError."""
+        """Stops a move in progress (one channel, or all); the interrupted move fails with InterruptedError."""
+
+    @optional
+    def set_mode(self, channel: int, mode: str):
+        """One of the channel's ``modes``; the unit, target and velocity follow it."""
+
+    @optional
+    def home(self, channel: int):
+        """Moves to the stage's reference mark and returns when it is there (``is_referenced`` is then true)."""
+
+    @optional
+    def set_velocity(self, channel: int, velocity: float):
+        """In the unit of the positions per second (steps per second in step mode)."""
 
 
 class FrequencyChannel(TypedDict):

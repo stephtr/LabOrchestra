@@ -7,7 +7,7 @@ import { RecordingFolderDialog } from './RecordingFolderDialog';
 import { timedPresets, usePresets } from './presets';
 import { api } from './api';
 import { callAction, invokeHub, useStoreFields } from './store';
-import { Button, Checkbox, Field, Icon, IconButton, Input, SplitButton, StatusDot, Tile, type Tone } from './ui';
+import { Button, Checkbox, Field, Icon, IconButton, Input, Select, SplitButton, StatusDot, Tile, type Tone } from './ui';
 import { profileState, type WidgetProps } from './widgets';
 
 /** The compact widgets: small, for the strip, bound to profiles (so any driver of the profile works) and to one channel each. */
@@ -53,23 +53,37 @@ export function PressureWidget(p: WidgetProps) {
 	);
 }
 
-const POSITION_UNIT: Record<string, string> = { deg: '°', um: 'µm', slot: '', percent: '%', steps: 'steps', none: '' };
+const POSITION_UNIT: Record<string, string> = { deg: '°', um: 'µm', slot: '', V: 'V', percent: '%', steps: 'steps', none: '' };
+const MODE_LABEL: Record<string, string> = { closed_loop: 'Closed loop', voltage: 'Voltage', step: 'Steps' };
+/** What the + and - buttons move when the widget has no step of its own: a sensible amount of each unit. */
+const DEFAULT_STEP: Record<string, number> = { um: 10, steps: 100 };
 
 export function PositionerWidget(p: WidgetProps) {
 	const channel = channelOf(p);
 	const { run, error } = useRun(p.device);
-	const channels = (profileState(p.info, 'positioner').channels ?? []) as { name?: string; type: string; unit: string; target_position: number | null; actual_position: number | null; status: string }[];
+	const channels = (profileState(p.info, 'positioner').channels ?? []) as { name?: string; type: string; unit: string; target_position: number | null; actual_position: number | null; status: string; mode?: string; modes?: string[] }[];
 	const c = channels[channel];
-	const step = typeof p.props.step === 'number' ? p.props.step : c?.unit === 'um' ? 10 : 1;
+	// the widget's own step is for the unit it was set up in; another mode (volts, steps) takes the default of its unit
+	const step = typeof p.props.step === 'number' && (c?.unit === 'um' || c?.unit === 'deg' || c?.unit === 'slot') ? p.props.step : DEFAULT_STEP[c?.unit ?? ''] ?? 1;
 	const position = c?.actual_position ?? c?.target_position ?? null;
+	const canMoveBy = p.info.schema?.actions.some((a) => a.name === 'move_by') ?? false;
 	const move = (to: number) => run('set_position', channel, to);
+	const nudge = (by: number) => (canMoveBy ? run('move_by', channel, by) : move((c?.target_position ?? position ?? 0) + by));
 	const problem = error ?? (!c ? `no channel ${channel}` : c.status !== 'ok' ? c.status : null);
+	const modes = c?.modes ?? [];
 	return (
 		<Tile label={labelOf(p, c?.name, channel, channels.length > 1)} testId={`positioner-${p.device}-${channel}`} problem={problem}>
-			<div className="flex items-center">
-				<IconButton icon="minus" label="Step down" small variant="default" className="!h-7 rounded-r-none" disabled={!c} onClick={() => move((c?.target_position ?? position ?? 0) - step)} />
-				<Field value={position} format={(v) => String(Number(v.toFixed(3)))} parse={Number} onCommit={move} testId={`positioner-input-${p.device}-${channel}`} label="Position" suffix={POSITION_UNIT[c?.unit ?? 'none']} className="w-20 border-x-0" />
-				<IconButton icon="plus" label="Step up" small variant="default" className="!h-7 rounded-l-none" disabled={!c} onClick={() => move((c?.target_position ?? position ?? 0) + step)} />
+			<div className="flex items-center gap-1">
+				<div className="flex items-center">
+					<IconButton icon="minus" label="Step down" small variant="default" className="!h-7 rounded-r-none" disabled={!c} onClick={() => nudge(-step)} />
+					<Field value={position} format={(v) => String(Number(v.toFixed(3)))} parse={Number} onCommit={move} testId={`positioner-input-${p.device}-${channel}`} label="Position" suffix={POSITION_UNIT[c?.unit ?? 'none']} className="w-20 border-x-0" />
+					<IconButton icon="plus" label="Step up" small variant="default" className="!h-7 rounded-l-none" disabled={!c} onClick={() => nudge(step)} />
+				</div>
+				{modes.length > 1 && (
+					<Select aria-label="Mode" title="How the stage is driven" data-testid={`positioner-mode-${p.device}-${channel}`} className="w-28 [&>select]:!h-7" value={c?.mode ?? ''} onChange={(e) => run('set_mode', channel, e.target.value)}>
+						{modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m] ?? m}</option>)}
+					</Select>
+				)}
 			</div>
 		</Tile>
 	);

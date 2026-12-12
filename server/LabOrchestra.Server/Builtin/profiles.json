@@ -630,7 +630,53 @@
   "positioner": {
    "actions": [
     {
-     "doc": "Moves a channel to a position and returns when it is there.",
+     "doc": "Moves to the stage's reference mark and returns when it is there (``is_referenced`` is then true).",
+     "name": "home",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "Moves a channel by a distance from its target (negative: backwards) and returns when it is there; a stage that moves\nonly in steps (a Picomotor) has this and no absolute position of its own.",
+     "name": "move_by",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "distance",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "One of the channel's ``modes``; the unit, target and velocity follow it.",
+     "name": "set_mode",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "mode",
+       "required": true,
+       "type": "str"
+      }
+     ]
+    },
+    {
+     "doc": "Moves a channel to a position (in its unit) and returns when it is there.",
      "name": "set_position",
      "optional": false,
      "params": [
@@ -647,7 +693,24 @@
      ]
     },
     {
-     "doc": "Stops a move in progress (one channel, or all); the interrupted set_position fails with InterruptedError.",
+     "doc": "In the unit of the positions per second (steps per second in step mode).",
+     "name": "set_velocity",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "velocity",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "Stops a move in progress (one channel, or all); the interrupted move fails with InterruptedError.",
      "name": "stop",
      "optional": true,
      "params": [
@@ -659,7 +722,7 @@
      ]
     }
    ],
-   "doc": "Motorized stages, one channel each: rotation (degrees), linear (micrometers), sliders (slot number). The unit of a channel is in its\n``unit`` field and follows its type; the driver converts. A stage with modes (SmarAct) uses \"percent\" (scan range) or \"steps\" (open\nloop) while it is in such a mode.",
+   "doc": "Motorized stages, one channel each: rotation (degrees), linear (micrometers), sliders (slot number). The unit of a channel is in its\n``unit`` field and follows its type; the driver converts.\n\nA stage that can be driven in more than one way says so per channel in ``modes`` and ``mode``, and the unit follows the mode:\n``closed_loop`` (the stage's sensor: degrees or micrometers), ``voltage`` (the piezo's voltage: \"V\", or \"percent\" of the range where\nthe driver does not know the voltage), ``step`` (single steps, no sensor: \"steps\", counted from where the mode was set, so a position\nin steps is relative to that). ``set_position`` and ``move_by`` work in every mode, in its unit.",
    "name": "positioner",
    "state": {
     "channels": {
@@ -673,6 +736,31 @@
        "is_moving": {
         "required": false,
         "type": "bool"
+       },
+       "is_referenced": {
+        "required": false,
+        "type": "bool"
+       },
+       "mode": {
+        "required": false,
+        "type": "enum",
+        "values": [
+         "closed_loop",
+         "voltage",
+         "step"
+        ]
+       },
+       "modes": {
+        "items": {
+         "type": "enum",
+         "values": [
+          "closed_loop",
+          "voltage",
+          "step"
+         ]
+        },
+        "required": false,
+        "type": "list"
        },
        "name": {
         "required": true,
@@ -704,10 +792,15 @@
          "deg",
          "um",
          "slot",
+         "V",
          "percent",
          "steps",
          "none"
         ]
+       },
+       "velocity": {
+        "required": false,
+        "type": "float"
        }
       },
       "type": "object"

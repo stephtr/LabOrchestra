@@ -55,8 +55,12 @@ Each entry of `channels` (`PressureChannel`):
 ## Positioner
 
 `positioner`, version 1. Motorized stages, one channel each: rotation (degrees), linear (micrometers), sliders (slot number). The unit of a channel is in its
-`unit` field and follows its type; the driver converts. A stage with modes (SmarAct) uses "percent" (scan range) or "steps" (open
-loop) while it is in such a mode.
+`unit` field and follows its type; the driver converts.
+
+A stage that can be driven in more than one way says so per channel in `modes` and `mode`, and the unit follows the mode:
+`closed_loop` (the stage's sensor: degrees or micrometers), `voltage` (the piezo's voltage: "V", or "percent" of the range where
+the driver does not know the voltage), `step` (single steps, no sensor: "steps", counted from where the mode was set, so a position
+in steps is relative to that). `set_position` and `move_by` work in every mode, in its unit.
 
 **State**
 
@@ -70,16 +74,25 @@ Each entry of `channels` (`PositionerChannel`):
 | --- | --- | --- | --- |
 | `name` | `str` |  | what the stage is called ("QWP") |
 | `type` | `Literal['rotation', 'linear', 'slider', 'unknown']` |  | unknown: the controller has a channel that this driver cannot move |
-| `unit` | `Literal['deg', 'um', 'slot', 'percent', 'steps', 'none']` |  | follows the type (and the mode of a stage that has modes) |
+| `unit` | `Literal['deg', 'um', 'slot', 'V', 'percent', 'steps', 'none']` |  | follows the type, and the mode of a stage that has modes |
 | `target_position` | `float \| None` |  |  |
 | `actual_position` | `float \| None` |  |  |
 | `status` | `str` |  | "ok", or why the position is not known |
 | `is_moving` | `NotRequired[bool]` |  | a stage that knows whether it is under way (the SmarAct does); the others leave it out |
+| `mode` | `NotRequired[Literal['closed_loop', 'voltage', 'step']]` |  |  |
+| `modes` | `NotRequired[list[Literal['closed_loop', 'voltage', 'step']]]` |  | what this channel can do (another channel of the same controller may differ) |
+| `is_referenced` | `NotRequired[bool]` |  | a stage that has to find its reference mark before its positions mean anything (``home``) |
+| `velocity` | `NotRequired[float]` |  | in the unit of the positions per second (steps per second in step mode) |
 
 **Actions**
 
-- `set_position(channel: int, position: float)`: Moves a channel to a position and returns when it is there.
-- `stop(channel: int | None = None)` *(optional)*: Stops a move in progress (one channel, or all); the interrupted set_position fails with InterruptedError.
+- `set_position(channel: int, position: float)`: Moves a channel to a position (in its unit) and returns when it is there.
+- `move_by(channel: int, distance: float)` *(optional)*: Moves a channel by a distance from its target (negative: backwards) and returns when it is there; a stage that moves
+only in steps (a Picomotor) has this and no absolute position of its own.
+- `stop(channel: int | None = None)` *(optional)*: Stops a move in progress (one channel, or all); the interrupted move fails with InterruptedError.
+- `set_mode(channel: int, mode: str)` *(optional)*: One of the channel's `modes`; the unit, target and velocity follow it.
+- `home(channel: int)` *(optional)*: Moves to the stage's reference mark and returns when it is there (`is_referenced` is then true).
+- `set_velocity(channel: int, velocity: float)` *(optional)*: In the unit of the positions per second (steps per second in step mode).
 
 ## FrequencyGenerator
 

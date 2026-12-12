@@ -44,6 +44,11 @@ class _Simulated:
         self.position = float(target)
         return self.position
 
+    def home(self):
+        self._access()
+        time.sleep(0.05)
+        self.position = 0.0
+
 
 class _Axis:
     """One axis of the real controller."""
@@ -51,6 +56,7 @@ class _Axis:
     def __init__(self, library, controller, kind, address):
         cls, quantity = {"rotation": (library.Rotator, "angle"), "linear": (library.Linear, "distance"), "slider": (library.Slider, "slot")}[kind]
         motor = cls(controller, address, False)
+        self._motor = motor
         # only the methods of this kind: a Rotator has no get_distance
         self._read = getattr(motor, f"get_{quantity}")
         self._move = getattr(motor, f"set_{quantity}")
@@ -60,6 +66,10 @@ class _Axis:
 
     def move(self, target):
         return self._position(self._move(target))
+
+    def home(self):
+        if self._motor.home() is None:  # replies with a status, not a position: read it afterwards
+            raise TimeoutError("no reply to the homing (the bus timed out)")
 
     @staticmethod
     def _position(reply):
@@ -130,6 +140,21 @@ class Elliptec(Device):
                 axis = self._axes[channel]
                 scale = SCALE[state["type"]]
                 state["actual_position"] = self._attempt(f"Channel {channel}: move", lambda: axis.move(position / scale)) * scale
+            state["status"] = "ok"
+        except Exception:
+            state["status"] = "error"
+            raise
+
+    @action
+    def home(self, channel: int):
+        """Moves a channel to its home position (0) and returns when it is there."""
+        state = self._channel(channel)
+        state["target_position"] = 0.0
+        try:
+            with self.lock:
+                axis = self._axes[channel]
+                self._attempt(f"Channel {channel}: homing", axis.home)
+                state["actual_position"] = self._attempt(f"Channel {channel}: reading the position", axis.read) * SCALE[state["type"]]
             state["status"] = "ok"
         except Exception:
             state["status"] = "error"

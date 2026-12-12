@@ -286,7 +286,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 
 def test_smaract_returns_when_the_stage_has_arrived_and_the_state_says_so(lab):
-    lab.stage.set_mode(0, "closed-loop")
+    lab.stage.set_mode(0, "closed_loop")
     lab.stage.set_velocity(0, 2000)
     lab.stage.set_position(0, 0)
     started = time.monotonic()
@@ -298,7 +298,7 @@ def test_smaract_returns_when_the_stage_has_arrived_and_the_state_says_so(lab):
 
 
 def test_stop_ends_a_move_in_progress_and_the_move_fails_with_stopped(lab):
-    lab.stage.set_mode(1, "closed-loop")
+    lab.stage.set_mode(1, "closed_loop")
     lab.stage.set_velocity(1, 10)
     lab.stage.set_position(1, 0)
     with ThreadPoolExecutor(1) as pool:
@@ -317,23 +317,32 @@ def test_stop_ends_a_move_in_progress_and_the_move_fails_with_stopped(lab):
 
 
 def test_smaract_modes_have_their_own_moves_and_units(lab):
-    lab.stage.set_mode(0, "open-loop")
-    assert lab.stage.state["channels"][0]["mode"] == "open-loop" and lab.stage.state["channels"][0]["target_position"] == 0
-    lab.stage.move_steps(0, 50)
-    lab.stage.move_steps(0, -20)
-    assert lab.stage.state["channels"][0]["target_position"] == 30  # steps taken since the mode was set
-    for call, text in ((lambda: lab.stage.set_position(0, 5), "move_steps"), (lambda: lab.stage.set_velocity(0, 5), "no velocity")):
-        with pytest.raises(RemoteError, match=text):
-            call()
-    lab.stage.set_mode(0, "scan")
-    with pytest.raises(RemoteError, match="between 0 and 100"):
+    """The modes of the Positioner profile: closed loop (the sensor), voltage (the piezo), step (counted); set_position and move_by in each."""
+    channel = lambda: lab.stage.state["channels"][0]
+    assert channel()["modes"] == ["closed_loop", "voltage", "step"] and channel()["unit"] == "um" and channel()["is_referenced"] is False
+    assert lab.stage.state["channels"][1]["unit"] == "deg"  # a rotary axis in closed loop
+    lab.stage.set_mode(0, "step")
+    assert channel()["unit"] == "steps" and channel()["target_position"] == 0  # counted from where the mode was set
+    lab.stage.move_by(0, 50)
+    lab.stage.move_by(0, -20)
+    assert channel()["target_position"] == 30 and channel()["actual_position"] == 30
+    lab.stage.set_position(0, 100)  # to a step count
+    assert channel()["target_position"] == 100
+    with pytest.raises(RemoteError, match="20000"):
+        lab.stage.set_velocity(0, 50000)
+    lab.stage.set_mode(0, "voltage")
+    assert channel()["unit"] == "V"
+    with pytest.raises(RemoteError, match="between 0 and 100 V"):
         lab.stage.set_position(0, 120)
     lab.stage.set_velocity(0, 500)
     lab.stage.set_position(0, 50)
-    assert lab.stage.state["channels"][0]["actual_position"] == pytest.approx(50, abs=0.5)
-    with pytest.raises(RemoteError, match="move_steps|open-loop"):
-        lab.stage.move_steps(0, 1)
-    lab.stage.set_mode(0, "closed-loop")
+    lab.stage.move_by(0, -10)
+    assert channel()["actual_position"] == pytest.approx(40, abs=0.5)
+    lab.stage.set_mode(0, "closed_loop")
+    assert channel()["unit"] == "um"
+    lab.stage.set_position(0, 30)
+    lab.stage.home(0)  # finds the reference mark
+    assert channel()["is_referenced"] is True and channel()["actual_position"] == pytest.approx(0, abs=0.01)
 
 
 def test_smaract_checks_its_arguments(lab):
@@ -424,10 +433,10 @@ def test_positions_have_the_unit_of_the_profile_whatever_the_library_speaks(lab)
     lab.elliptec_linear.set_position(1, 33.0)  # degrees stay degrees
     lab.elliptec_linear.update_positions()
     assert lab.elliptec_linear.state["channels"][1]["actual_position"] == pytest.approx(33.0)
-    assert [c["unit"] for c in lab.stage.state["channels"]] in (["um", "deg"], ["steps", "deg"], ["percent", "deg"])  # a stage with modes follows its mode
-    lab.stage.set_mode(0, "scan")
-    assert lab.stage.state["channels"][0]["unit"] == "percent"
-    lab.stage.set_mode(0, "closed-loop")
+    assert [c["unit"] for c in lab.stage.state["channels"]] in (["um", "deg"], ["steps", "deg"], ["V", "deg"])  # a stage with modes follows its mode
+    lab.stage.set_mode(0, "voltage")
+    assert lab.stage.state["channels"][0]["unit"] == "V"
+    lab.stage.set_mode(0, "closed_loop")
     assert lab.stage.state["channels"][0]["unit"] == "um"
 
 
@@ -625,6 +634,10 @@ def test_the_elliptec_driver_builds_each_kind_of_axis_against_the_library(tmp_pa
             def __init__(self, controller, address, debug):
                 self.where = 0
 
+            def home(self, clockwise=True):  # every motor of the library has it
+                self.where = 0
+                return {"status": "ok"}
+
         setattr(Motor, f"get_{quantity}", lambda self: self.where)
         setattr(Motor, f"set_{quantity}", lambda self, value: setattr(self, "where", value) or value)
         return Motor
@@ -634,3 +647,5 @@ def test_the_elliptec_driver_builds_each_kind_of_axis_against_the_library(tmp_pa
     for kind in ("rotation", "linear", "slider"):
         axis = driver._Axis(library, None, kind, "0")
         assert axis.move(3) == 3 and axis.read() == 3, kind
+        axis.home()
+        assert axis.read() == 0, kind

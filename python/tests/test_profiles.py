@@ -34,8 +34,9 @@ def test_the_standard_profiles_export_json_derived_from_the_code():
     assert channel["pressure"] == {"type": "float", "nullable": True, "unit": "mbar", "required": True}  # None, never 0, when the status is not ok
     assert description["units"] == {"channels.*.pressure": "mbar"}
     positioner = describe(Positioner)
-    assert [(a["name"], a["optional"]) for a in positioner["actions"]] == [("set_position", False), ("stop", True)]
-    assert positioner["actions"][0]["params"] == [{"name": "channel", "type": "int", "required": True}, {"name": "position", "type": "float", "required": True}]
+    assert [(a["name"], a["optional"]) for a in positioner["actions"]] == [
+        ("home", True), ("move_by", True), ("set_mode", True), ("set_position", False), ("set_velocity", True), ("stop", True)]  # sorted by name
+    assert positioner["actions"][3]["params"] == [{"name": "channel", "type": "int", "required": True}, {"name": "position", "type": "float", "required": True}]
     assert describe(FrequencyGenerator)["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm", "channels.*.frequency_min": "Hz",
                                                      "channels.*.frequency_max": "Hz", "channels.*.power_min": "dBm", "channels.*.power_max": "dBm"}
     assert units(Polarimeter) == {"theta": "rad", "eta": "rad", "dop": "1", "power": "W", "wavelength": "nm"}
@@ -121,6 +122,13 @@ def test_optional_state_fields_are_a_capability_that_may_be_left_out_but_must_fi
     assert check_state(Positioner, stage) == []
     stage["channels"][0]["is_moving"] = 1
     assert check_state(Positioner, stage) == ["channels[0].is_moving must be bool, got int"]
+    # a stage with modes: the unit follows the mode
+    stage["channels"][0].update(is_moving=False, mode="voltage", modes=["closed_loop", "voltage"], unit="V")
+    assert check_state(Positioner, stage) == []
+    stage["channels"][0]["unit"] = "um"
+    assert check_state(Positioner, stage) == ["channels[0] is in voltage mode, so its unit must be one of ['V', 'percent'], not um"]
+    stage["channels"][0].update(mode="step", unit="steps")
+    assert check_state(Positioner, stage) == ["channels[0] is in step mode, which is not one of its modes ['closed_loop', 'voltage']"]
     with pytest.raises(SchemaError, match="no such state field"):
         class Bad(Profile):
             name = "bad"
