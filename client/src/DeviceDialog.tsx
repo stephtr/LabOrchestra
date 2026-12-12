@@ -196,7 +196,7 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 		<div className="flex flex-col gap-2" data-testid="device-picker">
 			<div className="relative">
 				<Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
-				<Input data-testid="device-search" className="w-full pl-8" placeholder="Search drivers (maker, model, kind)" value={query} onChange={(e) => setQuery(e.target.value)} />
+				<Input data-testid="device-search" type="search" className="w-full !pl-8" placeholder="Search drivers (maker, model, kind)" value={query} onChange={(e) => setQuery(e.target.value)} />
 			</div>
 			{words.length > 0 ? (
 				found.length > 0 ? <ul className="flex flex-col">{found.map((d) => row(d, d.group))}</ul>
