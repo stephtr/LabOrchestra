@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, IconName, Input, Segmented, Select } from './ui';
+import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, IconButton, IconName, Input, Segmented, Select } from './ui';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { Param, Schema } from './store';
 
@@ -170,10 +170,17 @@ function OptionField({ param, source, value, secrets, onChange, depends }: { par
 /** A free id for a copy: gauge -> gauge_2 (gauge_2 -> gauge_3). */
 type DriverChoice = { value: string; title: string; doc: string | null };
 type DriverGroup = { key: string; label: string; items: DriverChoice[] };
-/** The first sentence of a driver's description: enough to tell two drivers of one kind apart. */
+/** The first sentence of a driver's description, without the marks of Markdown: enough to tell two drivers of one kind apart. */
 function firstSentence(doc: string | null): string {
-	const paragraph = ((doc ?? '').trim().split(/\n\s*\n/)[0] ?? '').replace(/\s+/g, ' ');
+	const paragraph = ((doc ?? '').trim().split(/\n\s*\n/)[0] ?? '').replace(/\s+/g, ' ').replace(/`+|\*\*|__/g, '');
 	return (paragraph.match(/^.*?[.:](\s|$)/)?.[0] ?? paragraph).replace(/[:\s]+$/, '');
+}
+/** The line under a driver's title, or null when it only says the title again ("Attocube ANC300 piezo motion controller"). */
+function subtitle(title: string, doc: string | null): string | null {
+	const text = firstSentence(doc);
+	const words = (t: string) => t.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
+	const own = words(text), named = new Set(words(title).map((w) => w.replace(/s$/, '')));
+	return own.length === 0 || own.filter((w) => named.has(w.replace(/s$/, ''))).length >= 0.75 * own.length ? null : text;
 }
 
 /** Choosing a driver in two steps: the kind of instrument (a tile each), then the driver; a search looks through all of them at once. */
@@ -181,8 +188,8 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 	const [category, setCategory] = useState<string | null>(null);
 	const [query, setQuery] = useState('');
 	const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-	const found = words.length === 0 ? [] : groups.flatMap((g) => g.items.map((d) => ({ ...d, group: g.label })))
-		.filter((d) => words.every((w) => `${d.title} ${d.value} ${d.doc ?? ''} ${d.group}`.toLowerCase().includes(w)));
+	const found = words.length === 0 ? [] : groups.flatMap((g) => g.items.map((d) => ({ ...d, group: g })))
+		.filter((d) => words.every((w) => `${d.title} ${d.value} ${d.doc ?? ''} ${d.group.label}`.toLowerCase().includes(w)));
 	const open = groups.find((g) => g.key === category);
 	const grid = words.length === 0 && !open;
 	// The grid's height is kept for the list of a kind and the search results (which scroll in it), so the dialog does not jump between the steps.
@@ -191,11 +198,23 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 	useLayoutEffect(() => {
 		if (grid && gridRef.current && groups.length > 0) setHeight(gridRef.current.getBoundingClientRect().height);
 	}, [grid, groups.length]);
-	const row = (d: DriverChoice, group?: string) => (
+	// The keyboard follows the steps: into the list of a kind, and back onto its tile.
+	const listRef = useRef<HTMLDivElement>(null);
+	const left = useRef<string | null>(null);
+	useEffect(() => {
+		if (open) listRef.current?.querySelector<HTMLElement>('[data-testid="device-back"]')?.focus();
+		else if (grid && left.current) gridRef.current?.querySelector<HTMLElement>(`[data-testid="device-category-${left.current}"]`)?.focus();
+	}, [open, grid]);
+	const back = () => { left.current = category; setCategory(null); };
+	const row = (d: DriverChoice, group?: DriverGroup) => (
 		<li key={d.value}>
-			<button type="button" data-testid={`device-option-${d.value}`} className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-hover focus-visible:bg-hover" onClick={() => onChoose(d.value)}>
-				<span className="text-sm text-ink">{d.title}{group && <span className="ml-2 text-xs text-faint">{group}</span>}</span>
-				{d.doc && <span className="line-clamp-2 text-xs text-muted">{firstSentence(d.doc)}</span>}
+			<button type="button" data-testid={`device-option-${d.value}`} className="group flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-accent/50" onClick={() => onChoose(d.value)}>
+				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+					<span className="text-sm text-ink">{d.title}</span>
+					{subtitle(d.title, d.doc) && <span className="line-clamp-2 text-xs text-muted">{subtitle(d.title, d.doc)}</span>}
+				</span>
+				{group && <span className="flex shrink-0 items-center gap-1 text-xs text-faint"><Icon name={CATEGORY_ICONS[group.key] ?? 'more'} size={14} />{group.label}</span>}
+				<Icon name="chevron-right" size={14} className="shrink-0 text-faint opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
 			</button>
 		</li>
 	);
@@ -203,27 +222,34 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 		<div className="flex flex-col gap-2" data-testid="device-picker">
 			<div className="relative">
 				<Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
-				<Input data-testid="device-search" type="search" className="w-full !pl-8" placeholder="Search drivers (maker, model, kind)" value={query} onChange={(e) => setQuery(e.target.value)} />
+				<Input data-testid="device-search" className="w-full !pl-8 !pr-8" placeholder="Search drivers (maker, model, kind)" value={query} onChange={(e) => setQuery(e.target.value)}
+					onKeyDown={(e) => {
+						if (e.key === 'Enter') { e.preventDefault(); if (found[0]) onChoose(found[0].value); }
+						if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); setQuery(''); } // clears the search, does not close the dialog
+					}} />
+				{query && <IconButton icon="close" label="Clear the search" small className="absolute right-1 top-1/2 -translate-y-1/2" onClick={() => setQuery('')} />}
 			</div>
-			<div className={grid ? undefined : 'overflow-y-auto'} style={grid || !height ? undefined : { height }}>
+			<div ref={listRef} className={grid ? undefined : 'overflow-y-auto'} style={grid || !height ? undefined : { height }}>
 			{words.length > 0 ? (
 				found.length > 0 ? <ul className="flex flex-col">{found.map((d) => row(d, d.group))}</ul>
-					: <p className="px-1 py-2 text-sm text-muted" data-testid="device-search-empty">No driver matches “{query.trim()}”.</p>
+					: <p className="px-2.5 py-2 text-sm text-muted" data-testid="device-search-empty">No driver matches “{query.trim()}”.</p>
 			) : open ? (
 				<div className="flex flex-col gap-1">
-					<button type="button" data-testid="device-back" className="flex items-center gap-1 self-start rounded px-1 py-0.5 text-xs text-muted hover:text-ink" onClick={() => setCategory(null)}>
-						<Icon name="chevron-left" size={14} />All kinds
-					</button>
-					<div className="flex items-center gap-2 px-1 text-sm font-medium text-ink"><Icon name={CATEGORY_ICONS[open.key] ?? 'more'} />{open.label}</div>
+					<div className="flex items-center gap-2 border-b border-line pb-2">
+						<IconButton icon="chevron-left" label="All kinds" small data-testid="device-back" onClick={back} />
+						<Icon name={CATEGORY_ICONS[open.key] ?? 'more'} className="text-muted" />
+						<span className="flex-1 text-sm font-medium text-ink">{open.label}</span>
+						<span className="text-xs text-faint tabular-nums">{open.items.length === 1 ? '1 driver' : `${open.items.length} drivers`}</span>
+					</div>
 					<ul className="flex flex-col">{open.items.map((d) => row(d))}</ul>
 				</div>
 			) : (
-				<div ref={gridRef} className="grid grid-cols-3 gap-2" data-testid="device-categories">
+				<div ref={gridRef} className="grid grid-cols-2 gap-2" data-testid="device-categories">
 					{groups.map((g) => (
-						<button key={g.key} type="button" data-testid={`device-category-${g.key}`} className="flex flex-col items-center gap-1.5 rounded-lg border border-line bg-field px-2 py-3 text-center hover:border-accent hover:bg-hover focus-visible:border-accent" onClick={() => setCategory(g.key)}>
-							<Icon name={CATEGORY_ICONS[g.key] ?? 'more'} size={24} className="text-muted" />
-							<span className="text-xs leading-tight text-ink">{g.label}</span>
-							<span className="text-[11px] text-faint tabular-nums">{g.items.length}</span>
+						<button key={g.key} type="button" data-testid={`device-category-${g.key}`} className="flex min-h-14 items-center gap-3 rounded-lg border border-line bg-field px-3 py-2 text-left outline-none transition-colors hover:border-accent/60 hover:bg-hover focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30" onClick={() => setCategory(g.key)}>
+							<span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-raised text-muted"><Icon name={CATEGORY_ICONS[g.key] ?? 'more'} size={20} /></span>
+							<span className="min-w-0 flex-1 text-sm leading-tight text-ink">{g.label}</span>
+							<span className="shrink-0 rounded-full bg-raised px-1.5 text-[11px] text-muted tabular-nums">{g.items.length}</span>
 						</button>
 					))}
 				</div>
@@ -423,7 +449,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 										<Icon name={CATEGORY_ICONS[picked?.key ?? (kind === 'file' && !file.startsWith('shipped:') ? 'workspace' : 'other')] ?? 'more'} size={20} className="text-muted" />
 										<div className="flex min-w-0 flex-1 flex-col">
 											<span className="truncate text-sm text-ink">{picked?.title ?? choice.replace(/^(file|driver):/, '')}</span>
-											{picked?.doc && <span className="truncate text-xs text-muted">{firstSentence(picked.doc)}</span>}
+											{picked && subtitle(picked.title, picked.doc) && <span className="truncate text-xs text-muted">{subtitle(picked.title, picked.doc)}</span>}
 										</div>
 										{!editing && <Button type="button" data-testid="device-change" onClick={() => setPicking(true)}>Change…</Button>}
 									</div>
@@ -433,8 +459,17 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 								{editing && deviceId && file.startsWith('shipped:') && (
 									<p className="mt-1 text-xs text-muted">This driver comes with LabOrchestra and is updated with it. <button type="button" data-testid="customize-driver" className="text-accent hover:underline" onClick={() => void api.customizeShippedDriver(deviceId).then(onClose, (e: Error) => setError(e.message))}>Make my own copy to change it…</button></p>
 								)}
-								{!editing && <p className="mt-1 text-xs text-muted">These are the drivers written so far. Your instrument is not here? Write a driver for it: a Python file is enough.</p>}
-								{!editing && onNewPython && <button type="button" data-testid="new-python-driver" className="mt-1 self-start text-xs text-accent hover:underline" onClick={onNewPython}>Write a new Python driver instead…</button>}
+								{!editing && choice && picking && (
+									<button type="button" data-testid="device-keep" className="mt-1 self-start text-xs text-accent hover:underline" onClick={() => setPicking(false)}>
+										Keep {picked?.title ?? choice.replace(/^(file|driver):/, '')}
+									</button>
+								)}
+								{!editing && (!choice || picking) && (
+									<p className="mt-1 text-xs text-muted">
+										Your instrument is not listed? A driver for it is a Python file.{' '}
+										{onNewPython && <button type="button" data-testid="new-python-driver" className="text-accent hover:underline" onClick={onNewPython}>Write a new Python driver…</button>}
+									</p>
+								)}
 							</FormRow>
 						)}
 						{kind === 'package' && (
@@ -460,7 +495,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 							</>
 						)}
 						{describing && <p className="text-sm text-muted" data-testid="describing">Loading what {kind === 'package' ? 'the package' : 'the file'} offers… (the first time it may need to set up an environment)</p>}
-						{schema && (
+						{schema && !picking && (
 							<fieldset className="flex flex-col gap-3 rounded-lg border border-line p-4">
 								<legend className="px-1.5 text-xs text-muted">Options</legend>
 								{schema.doc && <p className="text-sm text-muted">{schema.doc}</p>}
@@ -476,7 +511,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 						<FormRow label="Description (optional)" htmlFor="device-description">
 							<Input id="device-description" value={description} onChange={(e) => setDescription(e.target.value)} />
 						</FormRow>
-						{isPython && (schema || editing) && (
+						{isPython && (schema || editing) && !picking && (
 							<details data-testid="advanced" className="group rounded-lg border border-line">
 								<summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm text-muted hover:text-ink">
 									<Icon name="chevron-right" size={14} className="transition-transform group-open:rotate-90" />
@@ -496,7 +531,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 					</DialogBody>
 					<DialogFooter>
 						<Button type="button" variant="ghost" onClick={close}>Cancel</Button>
-						<Button variant="primary" data-testid="save-device" disabled={saving || describing || (kind !== 'remote' && !schema)}>{editing ? 'Save' : 'Add device'}</Button>
+						<Button variant="primary" data-testid="save-device" disabled={saving || describing || picking || (kind !== 'remote' && !schema)}>{editing ? 'Save' : 'Add device'}</Button>
 					</DialogFooter>
 				</form>
 			)}
