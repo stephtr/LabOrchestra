@@ -26,8 +26,8 @@ def drivers_server(tmp_path_factory):
         "elliptec": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS, "poll_seconds": 1}},
         "elliptec_quiet": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600}},
         "elliptec_linear": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": [{"type": "linear", "address": "7"}, {"type": "rotation", "address": "A"}], "poll_seconds": 3600}},
-        "elliptec_flaky": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600, "simulate_timeouts": 2, "attempts": 3, "retry_delay_s": 0.01}},
-        "elliptec_hopeless": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "simulate_timeouts": 3, "attempts": 2, "retry_delay_s": 0.01}},
+        "elliptec_flaky": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600, "simulate_timeouts": 2, "attempts": 3, "retry_delay_s": 0.01, "timeout_s": 0.2}},
+        "elliptec_hopeless": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "simulate_timeouts": 3, "attempts": 2, "retry_delay_s": 0.01, "timeout_s": 0.2}},
         "tweezer_polarization": {"file": "devices/physics_polarimeter.py"},
         "real_polarimeter": {"file": "devices/thorlabs_pax.py", "config": {"simulate": True}},
         "polarization_lock": {"file": "devices/polarization_lock.py"},
@@ -61,7 +61,8 @@ def lab(drivers_server):
 def test_elliptec_moves_channels_and_keeps_its_state_honest(lab):
     state = lab.elliptec.state
     assert state["simulated"] is True and [c["type"] for c in state["channels"]] == ["rotation", "rotation", "discrete"]  # Thorlabs' slider is a discrete channel
-    assert set(state["channels"][0]) == {"name", "type", "unit", "target_position", "actual_position", "status"}
+    assert set(state["channels"][0]) == {"name", "type", "unit", "target_position", "actual_position", "status", "is_moving", "model", "serial_number", "speed"}
+    assert [c["model"] for c in state["channels"]] == ["ELL14", "ELL14", "ELL9"]  # what each stage said it is
     assert [c["name"] for c in state["channels"]] == ["Channel 0", "Channel 1", "Channel 2"]  # the framework's default: the driver does not have to say anything
 
     assert lab.elliptec.set_position(0, 12.5) is None  # returns when the stage got there
@@ -84,24 +85,24 @@ def test_the_bus_is_not_asked_after_every_move_unless_requested(lab):
     # the Elliptec bus times out when it is asked too often: by default only the poll reads positions
     lab.elliptec_quiet.set_position(0, 12.5)  # never polled again here: the position is the one in the move's reply
     channel = lab.elliptec_quiet.state["channels"][0]
-    assert (channel["target_position"], channel["actual_position"]) == (12.5, 12.5)
+    assert channel["target_position"] == 12.5 and channel["actual_position"] == pytest.approx(12.5, abs=0.01)  # the stage's own steps
 
 
 def test_timeouts_of_the_bus_are_ridden_out_and_counted(lab):
     # every access to this simulated bus times out twice before it works; three attempts are enough
-    # at the start: reading the positions (2 timeouts) and the first poll (2 more)
-    wait_for(lambda: lab.elliptec_flaky.state["timeouts"] == 4, message="start finished")
-    start = 4
+    # at the start: asking who it is, its speed and its position (2 timeouts each), and the first poll (2 more)
+    wait_for(lambda: lab.elliptec_flaky.state["timeouts"] == 8, message="start finished")
+    start = 8
     lab.elliptec_flaky.set_position(0, 9.0)  # works although the move timed out twice
     assert lab.elliptec_flaky.state["channels"][0]["target_position"] == 9.0 and lab.elliptec_flaky.state["channels"][0]["status"] == "ok"
     assert lab.elliptec_flaky.state["timeouts"] == start + 2
     lab.elliptec_flaky.update_positions()
-    assert lab.elliptec_flaky.state["channels"][0]["actual_position"] == 9.0 and lab.elliptec_flaky.state["timeouts"] == start + 4
+    assert lab.elliptec_flaky.state["channels"][0]["actual_position"] == pytest.approx(9.0, abs=0.01) and lab.elliptec_flaky.state["timeouts"] == start + 4
     assert not lab.elliptec_flaky.logs(level="WARNING")  # nothing to complain about: the attempts did their job
 
     # too many timeouts for the attempts: the bus does not answer, so the device is offline (it tries again by itself), and says why
     wait_for(lambda: lab.elliptec_hopeless.status == "offline", 20, "offline status")
-    assert "simulated timeout" in lab.elliptec_hopeless.error
+    assert "No answer from the stage at address A" in lab.elliptec_hopeless.error
 
 
 def test_a_driver_that_cannot_work_says_what_to_set(lab):
@@ -596,16 +597,16 @@ def test_every_running_device_with_a_profile_fits_it_and_says_so_in_its_schema(l
     assert lab.rf.schema["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm", **{f"channels.*.{k}": u for k, u in (("frequency_min", "Hz"), ("frequency_max", "Hz"), ("power_min", "dBm"), ("power_max", "dBm"))}}
 
 
-def test_positions_have_the_unit_of_the_profile_whatever_the_library_speaks(lab):
+def test_positions_have_the_unit_of_the_profile_whatever_the_stage_counts_in(lab):
     linear, rotation = lab.elliptec_linear.state["channels"]
     assert (linear["unit"], rotation["unit"]) == ("um", "deg")
-    lab.elliptec_linear.set_position(0, 12500.0)  # micrometers; the simulated bus is given 12.5 mm, like the real library
+    lab.elliptec_linear.set_position(0, 12500.0)  # micrometres; the stage counts pulses per millimetre
     lab.elliptec_linear.update_positions()
     assert lab.elliptec_linear.state["channels"][0]["actual_position"] == pytest.approx(12500.0)
     assert lab.elliptec_linear.state["channels"][0]["target_position"] == 12500.0
     lab.elliptec_linear.set_position(1, 33.0)  # degrees stay degrees
     lab.elliptec_linear.update_positions()
-    assert lab.elliptec_linear.state["channels"][1]["actual_position"] == pytest.approx(33.0)
+    assert lab.elliptec_linear.state["channels"][1]["actual_position"] == pytest.approx(33.0, abs=0.01)  # in the stage's own steps
     assert [c["unit"] for c in lab.stage.state["channels"]] in (["um", "deg"], ["steps", "deg"], ["V", "deg"])  # a stage with modes follows its mode
     lab.stage.set_mode(0, "voltage")
     assert lab.stage.state["channels"][0]["unit"] == "V"
@@ -802,32 +803,6 @@ def test_channel_names_come_from_the_framework_and_the_driver_knows_nothing_abou
     assert [c["name"] for c in snapshot["channels"]] == ["Fore vacuum", "Chamber"]
 
 
-def test_a_reply_without_a_position_from_the_elliptec_library_is_a_failed_access():
-    """The library returns None, without raising, when the bus times out: that has to be tried again, not taken for done."""
-    import types
-
-    spec = importlib.util.spec_from_file_location("elliptec_driver", ROOT / "drivers" / "thorlabs_elliptec.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    replies = []
-
-    class Motor:
-        def __init__(self, controller, address, debug):
-            pass
-
-        def __getattr__(self, name):
-            return lambda *args: replies.pop(0)
-
-    axis = module._Axis(types.SimpleNamespace(Rotator=Motor, Linear=Motor, Slider=Motor), None, "rotation", "0")
-    replies.extend([12.5, None, 0.0, None])
-    assert axis.move(12.5) == 12.5
-    with pytest.raises(TimeoutError, match="no position in the reply"):
-        axis.move(30.0)
-    assert axis.read() == 0.0, "zero is a position"
-    with pytest.raises(TimeoutError):
-        axis.read()
-
-
 def test_scpi_generator_goes_offline_when_the_link_drops_and_comes_back(lab):
     rf = lab.scpi_rf
     assert rf.state["simulated"] is True and rf.state["identity"].startswith("Simulated")
@@ -862,30 +837,76 @@ def test_an_instrument_that_is_off_at_start_is_offline_not_an_error_and_starts_w
     assert device.get_value() == 1.0
 
 
-def test_the_elliptec_driver_builds_each_kind_of_axis_against_the_library(tmp_path):
-    """The simulation never builds the real axes. Each class of the `elliptec` library has only the methods of its kind (a Rotator has no
-    get_distance), as in elliptec 0.1.0; a driver that asked for all of them failed with every real stage."""
-    import types
+def elliptec(channels, **config):
+    spec = importlib.util.spec_from_file_location("thorlabs_elliptec", ROOT / "drivers" / "thorlabs_elliptec.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    device = module.ThorlabsElliptec()
+    device._setup("stages", coerce_config(module.ThorlabsElliptec, {"simulate": True, "channels": channels, "retry_delay_s": 0.01, "min_interval_s": 0.0, **config}))
+    device.connect()
+    return module, device
 
-    from laborchestra._load import load_file
 
-    def motor(quantity):
-        class Motor:
-            def __init__(self, controller, address, debug):
-                self.where = 0
+def test_elliptec_speaks_the_ellx_protocol_and_reports_the_stages_errors():
+    """The simulated stages answer the protocol as the real ones do, so this runs the driver's own protocol code."""
+    module, device = elliptec([{"address": "a"}, {"type": "linear", "address": "3"}, {"type": "slider", "address": "9"}, {"type": "iris", "address": "F"}])
+    assert [(c["type"], c["model"]) for c in device.state["channels"]] == [("rotation", "ELL14"), ("linear", "ELL20"), ("discrete", "ELL9"), ("linear", "ELL15")]  # a type left out comes from the model
+    assert module.hex32(-1) == "FFFFFFFF" and module.signed32("FFFFFFFF") == -1  # positions are signed 32-bit
+    assert module.parse_info("0E11400123201717000168" + "00023000")["pulses"] == 143360
 
-            def home(self, clockwise=True):  # every motor of the library has it
-                self.where = 0
-                return {"status": "ok"}
+    device.set_position(0, 90.0)
+    assert device.state["channels"][0]["actual_position"] == pytest.approx(90.0, abs=0.01) and device.state["channels"][0]["is_moving"] is False
+    device.move_by(0, -100.0)  # a rotation stage goes on from 360
+    assert device.state["channels"][0]["actual_position"] == pytest.approx(350.0, abs=0.01)
+    device.set_position(1, 12500.0)
+    device.home(1)
+    assert device.state["channels"][1]["actual_position"] == 0.0 and device.state["channels"][1]["target_position"] == 0.0
+    device.set_position(2, 4)
+    assert device.state["channels"][2]["actual_position"] == 4.0
+    with pytest.raises(ValueError, match="slots 1 to 4"):
+        device.set_position(2, 5)
+    device.move_by(2, -1)  # a slider goes a slot back
+    assert device.state["channels"][2]["actual_position"] == 3.0 and device.state["channels"][2]["target_position"] == 3.0
+    with pytest.raises(ValueError, match="whole number"):
+        device.move_by(2, 0.5)
+    device.set_position(3, 5360.0)  # the ELL15's guide: "Move device to 5.36 mm" is ma000014F0
+    assert device._transport.stages["F"]["position"] == 0x14F0 and device.state["channels"][3]["actual_position"] == 5360.0
+    with pytest.raises(ValueError, match="1000 to 11500 um"):
+        device.set_position(3, 500.0)  # the aperture closes to Ø1 mm, no further
+    with pytest.raises(ValueError, match="1000 to 11500 um"):
+        device.move_by(3, 7000.0)
+    device.set_speed(0, 60)
+    assert device.state["channels"][0]["speed"] == 60
 
-        setattr(Motor, f"get_{quantity}", lambda self: self.where)
-        setattr(Motor, f"set_{quantity}", lambda self, value: setattr(self, "where", value) or value)
-        return Motor
+    bus = device._transport
+    bus.fail_next["A"] = 4  # value out of range: a refusal, the stage is fine
+    with pytest.raises(ValueError, match="status 4: value out of range"):
+        device.set_position(0, 10.0)
+    assert device.state["channels"][0]["status"] == "ok"
+    bus.fail_next["A"] = 11  # a motor error: the caller and the channel say so
+    with pytest.raises(RuntimeError, match="motor error"):
+        device.set_position(0, 10.0)
+    assert device.state["channels"][0]["status"].startswith("error: ") and "motor error" in device.state["channels"][0]["status"]
+    device.set_position(0, 10.0)
+    assert device.state["channels"][0]["status"] == "ok"
 
-    library = types.SimpleNamespace(Rotator=motor("angle"), Linear=motor("distance"), Slider=motor("slot"))
-    driver = load_file(ROOT / "drivers" / "thorlabs_elliptec.py", "lab_test_elliptec")
-    for kind in ("rotation", "linear", "slider"):
-        axis = driver._Axis(library, None, kind, "0")
-        assert axis.move(3) == 3 and axis.read() == 3, kind
-        axis.home()
-        assert axis.read() == 0, kind
+    bus._out = b"3PO00000010\r\nAB\r\n"  # another stage's line and noise before the answer: read past
+    device.update_positions()
+    assert device.state["channels"][0]["actual_position"] == pytest.approx(10.0, abs=0.01)
+    device.close()
+
+
+def test_elliptec_drops_a_late_reply_and_refuses_a_type_that_does_not_fit_the_stage():
+    module, device = elliptec([{"type": "rotation", "address": "0"}], move_timeout_s=0.01, attempts=1)
+    with pytest.raises(TimeoutError, match="No answer from the stage at address 0 to 'ma'"):
+        device.set_position(0, 45.0)  # the stage needs longer than that: its reply comes late
+    time.sleep(0.1)
+    device.update_positions()  # not answered by the late reply of the move, which is thrown away first
+    assert device.state["channels"][0]["actual_position"] == pytest.approx(45.0, abs=0.01) and device.state["channels"][0]["status"] == "ok"
+    assert device._transport.discarded > 0
+
+    bus = module._Bus(module._FakeBus({"5": "rotation"}, timeout=0.5, termination="", read_termination="\r\n").open(), lambda what, access, attempts=None: access())
+    with pytest.raises(ValueError, match="ELL14 \\(rotation\\), not linear"):
+        module._Stage(bus, "5", "linear", 1.0, "Channel 0")
+
+

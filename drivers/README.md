@@ -9,7 +9,7 @@ Names say maker and product line (`<maker>_<product>.py`, the class is the same 
 
 | File | Device |
 |---|---|
-| `thorlabs_elliptec.py` | Thorlabs Elliptec rotation / linear / slider stages |
+| `thorlabs_elliptec.py` | Thorlabs Elliptec rotation / linear / slider stages and the iris, on one serial bus (ELLx protocol) |
 | `thorlabs_pax.py` | Thorlabs PAX polarimeter |
 | `rohde_schwarz_sma100b.py` | Rohde & Schwarz SMA100B RF generator (frequency, power, output) over HiSLIP |
 | `scpi_frequency_generator.py` | Any RF generator with SCPI over a TCP socket (`FREQ`, `POW`, `OUTP`); offline and reconnecting when the link drops; simulates over a real socket |

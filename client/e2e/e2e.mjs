@@ -932,13 +932,15 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	const positionInput = page.getByTestId('positioner-input-stages-1');
 	await positionInput.fill('42.5');
 	await positionInput.press('Enter');
-	await page.waitForFunction(() => document.querySelector('[data-testid="positioner-input-stages-1"]')?.value === '42.5').catch((e) => {
+	// the stage reports where it got to, in its own steps (an ELL14 has 143360 per turn): 42.4989, not 42.5
+	const near = (target) => page.waitForFunction((t) => Math.abs(Number(document.querySelector('[data-testid="positioner-input-stages-1"]')?.value) - t) < 0.01, target);
+	await near(42.5).catch((e) => {
 		console.log('the stage, when its widget did not show the new position:', script('print(lab.stages.state)'), script("print(lab.events('stages', 'action')[-3:])"));
 		throw e;
 	});
 	assert.equal(script("print(lab.stages.state['channels'][1]['target_position'])"), '42.5');
 	await page.getByLabel('Step up').click();
-	await page.waitForFunction(() => document.querySelector('[data-testid="positioner-input-stages-1"]')?.value === '43.5');
+	await near(43.5);
 	ok('stage widget: typed position and step buttons move the channel');
 
 	const frequencyInput = page.getByTestId('frequency-input-rf-0');

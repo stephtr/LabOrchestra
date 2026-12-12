@@ -12,7 +12,7 @@ These instruments have a driver that comes with LabOrchestra: add the device and
 
 | Instrument (as in **Add device…**) | Category | Driver | Needs |
 | --- | --- | --- | --- |
-| Thorlabs Elliptec stages (rotation, linear, slider) | `motion` | Python, `shipped:thorlabs_elliptec` | serial port |
+| Thorlabs Elliptec stages (rotation, linear, slider, iris) | `motion` | Python, `shipped:thorlabs_elliptec` | serial port; several stages on one bus by `address`; the type of each is read from the stage |
 | SmarAct MCS2 positioner controller | `motion` | Python, `shipped:smaract_mcs2` | SmarAct's MCS2 software installed (the driver calls its library SmarActCTL directly; option **library** if it is not found) |
 | Newport Picomotor 8742 controller (New Focus; four axes, open loop: positions are counted steps) | `motion` | Python, `shipped:newport_picomotor` | USB (on Windows the USB driver of Newport's free Picomotor application; on Linux a udev rule), or network (Ethernet, port 23, option **host**); RS-485 chains are not supported |
 | Pfeiffer TPG 26x / 36x gauge controller (TPG 261, 262, 361, 362, 366; not the MaxiGauge TPG 256 A) | `vacuum` | Python, `shipped:pfeiffer_tpg` | serial port |

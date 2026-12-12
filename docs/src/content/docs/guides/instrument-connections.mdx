@@ -8,6 +8,7 @@ sources:
   - drivers/pfeiffer_tpg.py
   - drivers/pfeiffer_turbo_pump.py
   - drivers/newport_picomotor.py
+  - drivers/thorlabs_elliptec.py
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -133,9 +134,10 @@ It answers `*IDN?`, `*OPC?`, `*CLS` and `SYST:ERR?` itself. To see what the driv
 
 ## Protocols that are not SCPI
 
-The transport does not assume SCPI. Two of the shipped drivers show other protocols on it:
+The transport does not assume SCPI. Three of the shipped drivers show other protocols on it:
 
 - **`pfeiffer_tpg`** (a gauge controller): a command is acknowledged with ACK, its answer is fetched with an ENQ byte (`write_raw(b"\x05")`), and in continuous mode the controller sends a line every second, which `read()` takes as it comes, keeping a part of a line for the next call. `min_interval` gives the controller its pause between command and ENQ.
+- **`thorlabs_elliptec`** (Elliptec stages on one bus): commands with no line ending (`termination=""`), replies that start with the stage's address, error statuses that reach the caller, and a fake bus for `simulate` that answers the same protocol.
 - **`pfeiffer_turbo_pump`** (turbo pumps on RS-485): telegrams with an address, a parameter number and a checksum, ending with CR. Several pumps on one bus share one `Serial`, whose lock keeps their telegrams apart; a reply from another address is read past.
 
 For a link that is none of the three (a raw USB device, a vendor's DLL that moves bytes), subclass `Transport` and implement `_open`, `_close`, `_send(data)` and `_recv_some(timeout)` (what arrives within the timeout, `b""` if nothing); line endings, timeouts, late replies and the lock then come from the base class. `newport_picomotor` does this for its USB connection.
