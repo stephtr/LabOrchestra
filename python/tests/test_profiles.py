@@ -40,7 +40,7 @@ def test_the_standard_profiles_export_json_derived_from_the_code():
     assert describe(FrequencyGenerator)["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm", "channels.*.frequency_min": "Hz",
                                                      "channels.*.frequency_max": "Hz", "channels.*.power_min": "dBm", "channels.*.power_max": "dBm"}
     assert units(Polarimeter) == {"theta": "rad", "eta": "rad", "dop": "1", "power": "W", "wavelength": "nm"}
-    assert {p.name for p in STANDARD} == {"pressure_sensor", "polarimeter", "positioner", "frequency_generator", "oscilloscope", "turbo_pump", "camera"}
+    assert {p.name for p in STANDARD} == {"pressure_sensor", "polarimeter", "positioner", "frequency_generator", "function_generator", "power_supply", "oscilloscope", "turbo_pump", "camera"}
 
 
 def test_state_is_checked_against_a_profile_and_the_problems_are_named():

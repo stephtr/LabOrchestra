@@ -404,6 +404,250 @@
    },
    "version": 1
   },
+  "function_generator": {
+   "actions": [
+    {
+     "doc": "Volts peak to peak, into the load the output is set for.",
+     "name": "set_amplitude",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "amplitude",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "Percent, of a square or pulse.",
+     "name": "set_duty_cycle",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "duty_cycle",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "Hz.",
+     "name": "set_frequency",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "frequency",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "sine, square, ramp, pulse, noise, dc or arb (one of the channel's ``functions`` where it has them).",
+     "name": "set_function",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "function",
+       "required": true,
+       "type": "str"
+      }
+     ]
+    },
+    {
+     "doc": "The load the output is set for, in ohms (50); None: high impedance. The amplitude the instrument puts out follows it.",
+     "name": "set_load",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "load",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "Volts.",
+     "name": "set_offset",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "offset",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "Switches the output on or off.",
+     "name": "set_on",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "is_on",
+       "required": true,
+       "type": "bool"
+      }
+     ]
+    },
+    {
+     "doc": "Degrees.",
+     "name": "set_phase",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "phase",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    }
+   ],
+   "doc": "A function generator (an \"AWG\" in many catalogues): standard waveforms with frequency, amplitude and offset on one or more outputs.\nAn RF source with a frequency and a power in dBm is a ``FrequencyGenerator`` instead. No restart switches an output on.",
+   "name": "function_generator",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "amplitude": {
+        "required": true,
+        "type": "float",
+        "unit": "Vpp"
+       },
+       "amplitude_max": {
+        "required": false,
+        "type": "float",
+        "unit": "Vpp"
+       },
+       "amplitude_min": {
+        "required": false,
+        "type": "float",
+        "unit": "Vpp"
+       },
+       "duty_cycle": {
+        "required": false,
+        "type": "float",
+        "unit": "%"
+       },
+       "frequency": {
+        "required": true,
+        "type": "float",
+        "unit": "Hz"
+       },
+       "frequency_max": {
+        "required": false,
+        "type": "float",
+        "unit": "Hz"
+       },
+       "frequency_min": {
+        "required": false,
+        "type": "float",
+        "unit": "Hz"
+       },
+       "function": {
+        "required": true,
+        "type": "enum",
+        "values": [
+         "sine",
+         "square",
+         "ramp",
+         "pulse",
+         "noise",
+         "dc",
+         "arb"
+        ]
+       },
+       "functions": {
+        "items": {
+         "type": "str"
+        },
+        "required": false,
+        "type": "list"
+       },
+       "is_on": {
+        "required": true,
+        "type": "bool"
+       },
+       "load": {
+        "nullable": true,
+        "required": false,
+        "type": "float",
+        "unit": "ohm"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "offset": {
+        "required": true,
+        "type": "float",
+        "unit": "V"
+       },
+       "phase": {
+        "required": false,
+        "type": "float",
+        "unit": "deg"
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    }
+   },
+   "units": {
+    "channels.*.amplitude": "Vpp",
+    "channels.*.amplitude_max": "Vpp",
+    "channels.*.amplitude_min": "Vpp",
+    "channels.*.duty_cycle": "%",
+    "channels.*.frequency": "Hz",
+    "channels.*.frequency_max": "Hz",
+    "channels.*.frequency_min": "Hz",
+    "channels.*.load": "ohm",
+    "channels.*.offset": "V",
+    "channels.*.phase": "deg"
+   },
+   "version": 1
+  },
   "oscilloscope": {
    "actions": [
     {
@@ -809,6 +1053,169 @@
     }
    },
    "units": {},
+   "version": 1
+  },
+  "power_supply": {
+   "actions": [
+    {
+     "doc": "Clears a protection that switched the output off (the output stays off).",
+     "name": "clear_trip",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "The current limit in amperes.",
+     "name": "set_current_limit",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "current",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "Switches the output on or off.",
+     "name": "set_on",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "is_on",
+       "required": true,
+       "type": "bool"
+      }
+     ]
+    },
+    {
+     "doc": "The over-voltage protection in volts; None switches it off where the instrument allows that.",
+     "name": "set_over_voltage_limit",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "voltage",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "The target voltage in volts.",
+     "name": "set_voltage",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "voltage",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    }
+   ],
+   "doc": "A DC power supply with one or more outputs, each with a voltage and a current limit. No restart switches an output on.",
+   "name": "power_supply",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "actual_current": {
+        "required": true,
+        "type": "float",
+        "unit": "A"
+       },
+       "actual_voltage": {
+        "required": true,
+        "type": "float",
+        "unit": "V"
+       },
+       "current_limit": {
+        "required": true,
+        "type": "float",
+        "unit": "A"
+       },
+       "current_max": {
+        "required": false,
+        "type": "float",
+        "unit": "A"
+       },
+       "is_on": {
+        "required": true,
+        "type": "bool"
+       },
+       "is_tripped": {
+        "required": false,
+        "type": "bool"
+       },
+       "mode": {
+        "nullable": true,
+        "required": false,
+        "type": "enum",
+        "values": [
+         "constant_voltage",
+         "constant_current"
+        ]
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "over_voltage_limit": {
+        "nullable": true,
+        "required": false,
+        "type": "float",
+        "unit": "V"
+       },
+       "target_voltage": {
+        "required": true,
+        "type": "float",
+        "unit": "V"
+       },
+       "voltage_max": {
+        "required": false,
+        "type": "float",
+        "unit": "V"
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    }
+   },
+   "units": {
+    "channels.*.actual_current": "A",
+    "channels.*.actual_voltage": "V",
+    "channels.*.current_limit": "A",
+    "channels.*.current_max": "A",
+    "channels.*.over_voltage_limit": "V",
+    "channels.*.target_voltage": "V",
+    "channels.*.voltage_max": "V"
+   },
    "version": 1
   },
   "pressure_sensor": {

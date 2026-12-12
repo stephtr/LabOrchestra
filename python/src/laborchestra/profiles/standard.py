@@ -141,6 +141,100 @@ class FrequencyGenerator(Profile):
         """Switches the output on or off."""
 
 
+class FunctionChannel(TypedDict):
+    name: str  # what the output is called ("Modulation"): from the option channel_names, put there by the host
+    function: Literal["sine", "square", "ramp", "pulse", "noise", "dc", "arb"]  # "arb": the waveform stored in the instrument
+    frequency: Annotated[float, Unit("Hz")]
+    amplitude: Annotated[float, Unit("Vpp")]  # peak to peak, into the load the output is set for (``load``)
+    offset: Annotated[float, Unit("V")]
+    is_on: bool
+    # optional: what the instrument has, and what the output can do where the driver knows it
+    functions: NotRequired[list[str]]  # the functions this output offers
+    phase: NotRequired[Annotated[float, Unit("deg")]]
+    duty_cycle: NotRequired[Annotated[float, Unit("%")]]  # of a square or pulse
+    load: NotRequired[Annotated[float | None, Unit("ohm")]]  # what the instrument assumes is connected (50); None: high impedance
+    frequency_min: NotRequired[Annotated[float, Unit("Hz")]]
+    frequency_max: NotRequired[Annotated[float, Unit("Hz")]]
+    amplitude_min: NotRequired[Annotated[float, Unit("Vpp")]]
+    amplitude_max: NotRequired[Annotated[float, Unit("Vpp")]]
+
+
+class FunctionGenerator(Profile):
+    """A function generator (an "AWG" in many catalogues): standard waveforms with frequency, amplitude and offset on one or more outputs.
+    An RF source with a frequency and a power in dBm is a ``FrequencyGenerator`` instead. No restart switches an output on."""
+
+    name = "function_generator"
+    version = 1
+    channels: list[FunctionChannel]
+
+    def set_function(self, channel: int, function: str):
+        """sine, square, ramp, pulse, noise, dc or arb (one of the channel's ``functions`` where it has them)."""
+
+    def set_frequency(self, channel: int, frequency: float):
+        """Hz."""
+
+    def set_amplitude(self, channel: int, amplitude: float):
+        """Volts peak to peak, into the load the output is set for."""
+
+    def set_offset(self, channel: int, offset: float):
+        """Volts."""
+
+    def set_on(self, channel: int, is_on: bool):
+        """Switches the output on or off."""
+
+    @optional
+    def set_phase(self, channel: int, phase: float):
+        """Degrees."""
+
+    @optional
+    def set_duty_cycle(self, channel: int, duty_cycle: float):
+        """Percent, of a square or pulse."""
+
+    @optional
+    def set_load(self, channel: int, load: float | None):
+        """The load the output is set for, in ohms (50); None: high impedance. The amplitude the instrument puts out follows it."""
+
+
+class PowerSupplyChannel(TypedDict):
+    name: str  # what the output is called ("Heater"): from the option channel_names, put there by the host
+    target_voltage: Annotated[float, Unit("V")]  # what the output regulates to while the current stays below the limit
+    current_limit: Annotated[float, Unit("A")]  # above it the output regulates the current instead
+    actual_voltage: Annotated[float, Unit("V")]  # measured at the output
+    actual_current: Annotated[float, Unit("A")]
+    is_on: bool
+    # optional, where the instrument has it
+    mode: NotRequired[Literal["constant_voltage", "constant_current"] | None]  # what it regulates now; None while the output is off
+    voltage_max: NotRequired[Annotated[float, Unit("V")]]  # the highest target_voltage it takes
+    current_max: NotRequired[Annotated[float, Unit("A")]]
+    over_voltage_limit: NotRequired[Annotated[float | None, Unit("V")]]  # the protection switches the output off above it; None: off
+    is_tripped: NotRequired[bool]  # a protection switched the output off; clear_trip before it can go on again
+
+
+class PowerSupply(Profile):
+    """A DC power supply with one or more outputs, each with a voltage and a current limit. No restart switches an output on."""
+
+    name = "power_supply"
+    version = 1
+    channels: list[PowerSupplyChannel]
+
+    def set_voltage(self, channel: int, voltage: float):
+        """The target voltage in volts."""
+
+    def set_current_limit(self, channel: int, current: float):
+        """The current limit in amperes."""
+
+    def set_on(self, channel: int, is_on: bool):
+        """Switches the output on or off."""
+
+    @optional
+    def set_over_voltage_limit(self, channel: int, voltage: float | None):
+        """The over-voltage protection in volts; None switches it off where the instrument allows that."""
+
+    @optional
+    def clear_trip(self, channel: int):
+        """Clears a protection that switched the output off (the output stays off)."""
+
+
 class TurboPumpChannel(TypedDict):
     name: str  # what the pump is called ("Turbo 1"): from the option channel_names, put there by the host
     status: str  # "ok", or why the values are not valid (not connected, no answer, ...)

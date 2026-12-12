@@ -239,9 +239,9 @@ def test_pfeiffer_reads_the_continuous_lines_and_never_reports_zero_for_a_bad_ga
     controller = FakeController(["0,1.5e-07,2,1.0e+03", "0,1.6e-07,3,0.0e+00"], lose_first_reset=True)  # also rides out a lost first reset
     device = pfeiffer(controller)
     device.connect()
-    assert controller.written[:1] == [b"RES\r\n"] and b"COM,1\r\n" in controller.written
+    assert b"RES\r\n" in controller.written and controller.written[-1] == b"COM,1\r\n"
     run_until(device, lambda: device.state["channels"] and device.state["channels"][1]["status"] == "error")
-    assert device.state["channels"] == [{"pressure": 1.6e-07, "status": "ok"}, {"pressure": None, "status": "error"}]
+    assert [(c["pressure"], c["status"]) for c in device.state["channels"]] == [(1.6e-07, "ok"), (None, "error")]
     assert device.state["status"] == "check gauges"
 
 
@@ -250,28 +250,32 @@ def test_pfeiffer_leaves_out_empty_sockets_at_the_end_and_keeps_the_numbering():
     device = pfeiffer(FakeController(["0,1.5e-07,5,2.0e-02"]))
     device.connect()
     run_until(device, lambda: device.state["channels"])
-    assert device.state["channels"] == [{"pressure": 1.5e-07, "status": "ok"}] and device.state["status"] == "ok"
+    assert [(c["pressure"], c["status"]) for c in device.state["channels"]] == [(1.5e-07, "ok")] and device.state["status"] == "ok"
     device = pfeiffer(FakeController(["5,2.0e-02,0,3.0e-05"]))  # an empty socket before a gauge stays a channel: gauge 2 is still channel 1
     device.connect()
     run_until(device, lambda: device.state["channels"])
-    assert device.state["channels"] == [{"pressure": None, "status": "no sensor"}, {"pressure": 3.0e-05, "status": "ok"}]
+    assert [(c["pressure"], c["status"]) for c in device.state["channels"]] == [(None, "no sensor"), (3.0e-05, "ok")]
     assert device.state["status"] == "ok"
 
 
-def test_pfeiffer_refuses_a_controller_that_shows_another_unit_and_says_what_to_do():
-    controller = FakeController()
-    controller.read = FakeController.read.__get__(controller)
+def test_pfeiffer_converts_torr_and_refuses_volts_naming_the_unit():
+    unit = ["1"]  # 1 = Torr
+    controller = FakeController(["0,1.0000E-06"])
     original = controller.write
 
-    def write(data):  # unit 1 = Torr
+    def write(data):
         original(data)
         if data.strip() == b"UNI":
-            controller._answer = "1"
+            controller._answer = unit[0]
 
     controller.write = write
     device = pfeiffer(controller)
-    with pytest.raises(ValueError, match="unit 1"):
-        device.connect()
+    device.connect()
+    run_until(device, lambda: device.state["channels"])
+    assert device.state["channels"][0]["pressure"] == pytest.approx(1.33322368e-06) and device.state["display_unit"] == "Torr"
+    unit[0] = "5"  # volts (a TPG 36x)
+    with pytest.raises(ValueError, match=r"unit 5 \(V\)"):
+        pfeiffer(controller).connect()
 
 
 def test_pfeiffer_restarts_a_silent_controller_and_says_so_once():
@@ -279,10 +283,10 @@ def test_pfeiffer_restarts_a_silent_controller_and_says_so_once():
     device = pfeiffer(controller)
     device.connect()
     warnings = []
-    device.log = type("Log", (), {"warning": lambda self, *a: warnings.append(a[0]), "debug": lambda self, *a: None})()
+    device.log = type("Log", (), {"warning": lambda self, *a: warnings.append(a[0]), "debug": lambda self, *a: None, "info": lambda self, *a: None})()
     controller.written.clear()
     run_until(device, lambda: device.state["status"] == "no data" and controller.written.count(b"COM,1\r\n") >= 2)  # restarted more than once
-    assert device.state["channels"] == [{"pressure": None, "status": "error"}]  # not the last value, which would be a lie
+    assert [(c["pressure"], c["status"]) for c in device.state["channels"]] == [(None, "error")]  # not the last value, which would be a lie
     assert [w for w in warnings if "silent" in w] == ["The controller is silent; starting it again"]
 
 
@@ -311,7 +315,7 @@ def test_pfeiffer_simulated_runs_in_the_server_and_a_fault_is_none(lab):
     wait_for(lambda: len(lab.pressure.state["channels"]) == 2, 10, "readings")
     assert all(c["status"] == "ok" and c["pressure"] > 0 for c in lab.pressure.state["channels"])
     wait_for(lambda: len(lab.pressure_faulty.state["channels"]) == 2, 10, "readings")
-    assert lab.pressure_faulty.state["channels"][1] == {"name": "Channel 1", "pressure": None, "status": "error"}  # named by the framework on its way out
+    assert lab.pressure_faulty.state["channels"][1] == {"name": "Channel 1", "pressure": None, "status": "error", "gauge": "TPR", "is_on": None}  # named by the framework on its way out
     assert lab.pressure_faulty.state["status"] == "check gauges"
 
 

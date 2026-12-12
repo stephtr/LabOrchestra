@@ -13,6 +13,9 @@ Names say maker and product line (`<maker>_<product>.py`, the class is the same 
 | `thorlabs_pax.py` | Thorlabs PAX polarimeter |
 | `rohde_schwarz_sma100b.py` | Rohde & Schwarz SMA100B RF generator (frequency, power, output) over HiSLIP |
 | `scpi_frequency_generator.py` | Any RF generator with SCPI over a TCP socket (`FREQ`, `POW`, `OUTP`); offline and reconnecting when the link drops; simulates over a real socket |
+| `scpi_function_generator.py` | Function generators (Keysight 33500/33200, Rigol DG, Tektronix AFG, GW Instek AFG, Siglent SDG; profile FunctionGenerator); family from `*IDN?`; simulates a 33522B |
+| `scpi_power_supply.py` | DC power supplies (Rigol DP800/DP1116A, Keysight E3631A/E36300/E36100, R&S HMC804x/NGE100, Siglent SPD3303X, Aim-TTi; profile PowerSupply); simulates a DP832 with a load |
+| `elektro_automatik_ps2000b.py` | Elektro-Automatik PS 2000 B (EA's binary telegram protocol) |
 | `smaract_mcs2.py` | SmarAct MCS2 positioners (modes closed loop, voltage, step per channel; `move_by`, `home`, `calibrate`); `stop` ends a move in progress |
 | `newport_picomotor.py` | Newport (New Focus) Picomotor controller 8742 over USB (raw USB through libusb) or Ethernet (four axes, counted steps; `set_position`, `move_by`, `stop`, `set_zero`, `check_motors`); simulates over a real socket |
 | `thorlabs_kinesis.py` | Thorlabs Kinesis / APT controllers (KDC101, TDC001, KBD101, K10CR1, KST, LTS, BSC racks, KIM101, MFF flip mount), APT binary protocol over the virtual COM port |
@@ -28,7 +31,8 @@ Names say maker and product line (`<maker>_<product>.py`, the class is the same 
 | `leybold_itr.py` | Leybold (Pfeiffer, INFICON) ITR 90 gauge: its 9-byte frames, degas and display unit |
 | `kjlc_300.py` | Kurt J. Lesker KJLC 300 convection gauges, several on one bus |
 | `agilent_xgs600.py` | Agilent XGS-600 gauge controller (boards read from the controller; emission and degas of the ion gauges) |
-| `pfeiffer_tpg.py` | Pfeiffer gauge controllers TPG 261, 262, 361, 362, 366 (not the MaxiGauge TPG 256 A), continuous mode; invalid readings are `None` with a status |
+| `pfeiffer_tpg.py` | Pfeiffer gauge controllers TPG 261, 262, 361, 362, 366 (continuous mode) and the MaxiGauge TPG 256 A (polled); readings converted to mbar, gauge type, `set_gauge_on`, relays, the controller's error list; invalid readings are `None` with a status |
+| `pfeiffer_dpg.py` | Pfeiffer DigiLine gauges (CPT/PPT/RPT/HPT/MPT) on RS-485 or through a DPG 202 (Pfeiffer Vacuum protocol) |
 | `pfeiffer_turbo_pump.py` | Pfeiffer turbo pumps with a TM 700 or TC 110 drive unit, on RS-485 (Pfeiffer Vacuum protocol; several pumps may share one bus) |
 
 Lab-specific control loops (a polarization lock, a position lock) are not drivers and do not belong here: they live in the

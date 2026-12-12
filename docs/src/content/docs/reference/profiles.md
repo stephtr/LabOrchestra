@@ -124,6 +124,81 @@ Each entry of `channels` (`FrequencyChannel`):
 - `set_power(channel: int, power: float)`: dBm.
 - `set_on(channel: int, is_on: bool)`: Switches the output on or off.
 
+## FunctionGenerator
+
+`function_generator`, version 1. A function generator (an "AWG" in many catalogues): standard waveforms with frequency, amplitude and offset on one or more outputs.
+An RF source with a frequency and a power in dBm is a `FrequencyGenerator` instead. No restart switches an output on.
+
+**State**
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `channels` | list of `FunctionChannel` | | one entry per channel |
+
+Each entry of `channels` (`FunctionChannel`):
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` |  | what the output is called ("Modulation"): from the option channel_names, put there by the host |
+| `function` | `Literal['sine', 'square', 'ramp', 'pulse', 'noise', 'dc', 'arb']` |  | "arb": the waveform stored in the instrument |
+| `frequency` | `float` | Hz |  |
+| `amplitude` | `float` | Vpp | peak to peak, into the load the output is set for (``load``) |
+| `offset` | `float` | V |  |
+| `is_on` | `bool` |  |  |
+| `functions` | `NotRequired[list[str]]` |  | the functions this output offers |
+| `phase` | `NotRequired[float]` | deg |  |
+| `duty_cycle` | `NotRequired[float]` | % | of a square or pulse |
+| `load` | `NotRequired[float \| None]` | ohm | what the instrument assumes is connected (50); None: high impedance |
+| `frequency_min` | `NotRequired[float]` | Hz |  |
+| `frequency_max` | `NotRequired[float]` | Hz |  |
+| `amplitude_min` | `NotRequired[float]` | Vpp |  |
+| `amplitude_max` | `NotRequired[float]` | Vpp |  |
+
+**Actions**
+
+- `set_function(channel: int, function: str)`: sine, square, ramp, pulse, noise, dc or arb (one of the channel's `functions` where it has them).
+- `set_frequency(channel: int, frequency: float)`: Hz.
+- `set_amplitude(channel: int, amplitude: float)`: Volts peak to peak, into the load the output is set for.
+- `set_offset(channel: int, offset: float)`: Volts.
+- `set_on(channel: int, is_on: bool)`: Switches the output on or off.
+- `set_phase(channel: int, phase: float)` *(optional)*: Degrees.
+- `set_duty_cycle(channel: int, duty_cycle: float)` *(optional)*: Percent, of a square or pulse.
+- `set_load(channel: int, load: float | None)` *(optional)*: The load the output is set for, in ohms (50); None: high impedance. The amplitude the instrument puts out follows it.
+
+## PowerSupply
+
+`power_supply`, version 1. A DC power supply with one or more outputs, each with a voltage and a current limit. No restart switches an output on.
+
+**State**
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `channels` | list of `PowerSupplyChannel` | | one entry per channel |
+
+Each entry of `channels` (`PowerSupplyChannel`):
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` |  | what the output is called ("Heater"): from the option channel_names, put there by the host |
+| `target_voltage` | `float` | V | what the output regulates to while the current stays below the limit |
+| `current_limit` | `float` | A | above it the output regulates the current instead |
+| `actual_voltage` | `float` | V | measured at the output |
+| `actual_current` | `float` | A |  |
+| `is_on` | `bool` |  |  |
+| `mode` | `NotRequired[Literal['constant_voltage', 'constant_current'] \| None]` |  | what it regulates now; None while the output is off |
+| `voltage_max` | `NotRequired[float]` | V | the highest target_voltage it takes |
+| `current_max` | `NotRequired[float]` | A |  |
+| `over_voltage_limit` | `NotRequired[float \| None]` | V | the protection switches the output off above it; None: off |
+| `is_tripped` | `NotRequired[bool]` |  | a protection switched the output off; clear_trip before it can go on again |
+
+**Actions**
+
+- `set_voltage(channel: int, voltage: float)`: The target voltage in volts.
+- `set_current_limit(channel: int, current: float)`: The current limit in amperes.
+- `set_on(channel: int, is_on: bool)`: Switches the output on or off.
+- `set_over_voltage_limit(channel: int, voltage: float | None)` *(optional)*: The over-voltage protection in volts; None switches it off where the instrument allows that.
+- `clear_trip(channel: int)` *(optional)*: Clears a protection that switched the output off (the output stays off).
+
 ## Oscilloscope
 
 `oscilloscope`, version 1. An oscilloscope that streams samples to a pipeline on the server (spectrum and trace as the `display` stream, raw channels into
