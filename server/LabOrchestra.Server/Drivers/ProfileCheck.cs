@@ -1,5 +1,4 @@
 using System.Text.Json;
-using LabOrchestra.Sdk;
 
 namespace LabOrchestra.Server.Drivers;
 
@@ -19,26 +18,29 @@ public static class ProfileCheck
 	public static JsonElement? StateOf(string profile) =>
 		Profiles.Value.ValueKind == JsonValueKind.Object && Profiles.Value.TryGetProperty(profile, out var p) && p.TryGetProperty("state", out var state) ? state : null;
 
-	/// <summary>The names of the actions of a profile (empty when unknown): which channel list an action of a mounted profile addresses.</summary>
+	/// <summary>The names of the actions of a profile (empty when unknown).</summary>
 	public static IReadOnlySet<string> ActionsOf(string profile) =>
 		Profiles.Value.ValueKind == JsonValueKind.Object && Profiles.Value.TryGetProperty(profile, out var p)
 			? p.GetProperty("actions").EnumerateArray().Select(a => a.GetProperty("name").GetString()!).ToHashSet()
 			: new HashSet<string>();
 
-	/// <summary>Problems of a device's state (already in wire form, snake_case) and actions against its profiles; empty when it conforms.</summary>
-	public static List<string> Check(IEnumerable<ProfileAttribute> claimed, IDictionary<string, object?> state, IEnumerable<string> actionNames, Func<string, IReadOnlyList<string>> parameterNames)
+	/// <summary>Problems of a device's state (already in wire form, snake_case) and actions against its profiles; empty when it conforms.
+	/// A profile with a mount (<c>at</c>, a part of the device) is checked against the state at its mount and the actions <c>at.x</c>; one
+	/// without against the whole state and the actions without a dot.</summary>
+	public static List<string> Check(IEnumerable<(string Name, string? At)> claimed, IDictionary<string, object?> state, IEnumerable<string> actionNames, Func<string, IReadOnlyList<string>> parameterNames)
 	{
 		var problems = new List<string>();
 		if (Profiles.Value.ValueKind != JsonValueKind.Object) return problems;
-		var actions = actionNames.ToHashSet();
-		foreach (var attribute in claimed)
+		var allActions = actionNames.ToList();
+		foreach (var (profileName, at) in claimed)
 		{
-			if (!Profiles.Value.TryGetProperty(attribute.Name, out var profile)) { problems.Add($"{attribute.Name}: there is no such profile"); continue; }
-			var prefix = attribute.At is null ? "" : Wire.Name(attribute.At) + ".";
+			if (!Profiles.Value.TryGetProperty(profileName, out var profile)) { problems.Add($"{profileName}: there is no such profile"); continue; }
+			var prefix = at is null ? "" : at + ".";
+			var actions = at is null ? allActions.Where(a => !a.Contains('.')).ToHashSet() : allActions.Where(a => a.StartsWith(prefix, StringComparison.Ordinal)).Select(a => a[prefix.Length..]).ToHashSet();
 			var part = state;
-			if (attribute.At is not null)
+			if (at is not null)
 			{
-				if (!state.TryGetValue(Wire.Name(attribute.At), out var mountedValue) || mountedValue is not IDictionary<string, object?> mounted) { problems.Add($"{attribute.Name}: {Wire.Name(attribute.At)} is missing"); part = null!; }
+				if (!state.TryGetValue(at, out var mountedValue) || mountedValue is not IDictionary<string, object?> mounted) { problems.Add($"{profileName}: {at} is missing"); part = null!; }
 				else part = mounted;
 			}
 			if (part is not null)
@@ -47,24 +49,24 @@ public static class ProfileCheck
 					if (!part.TryGetValue(field.Name, out var value))
 					{
 						// a capability the driver may leave out (the schema says "optional")
-						if (!(field.Value.TryGetProperty("optional", out var optionalField) && optionalField.GetBoolean())) problems.Add($"{attribute.Name}: {prefix}{field.Name} is missing");
+						if (!(field.Value.TryGetProperty("optional", out var optionalField) && optionalField.GetBoolean())) problems.Add($"{profileName}: {prefix}{field.Name} is missing");
 					}
-					else foreach (var problem in CheckValue(value, field.Value, prefix + field.Name)) problems.Add($"{attribute.Name}: {problem}");
+					else foreach (var problem in CheckValue(value, field.Value, prefix + field.Name)) problems.Add($"{profileName}: {problem}");
 				}
 			foreach (var action in profile.GetProperty("actions").EnumerateArray())
 			{
 				var name = action.GetProperty("name").GetString()!;
 				if (!actions.Contains(name))
 				{
-					if (!action.GetProperty("optional").GetBoolean()) problems.Add($"{attribute.Name}: the action {name} is missing");
+					if (!action.GetProperty("optional").GetBoolean()) problems.Add($"{profileName}: the action {prefix}{name} is missing");
 					continue;
 				}
-				var have = parameterNames(name);
+				var have = parameterNames(prefix + name);
 				var i = 0;
 				foreach (var parameter in action.GetProperty("params").EnumerateArray())
 				{
 					var wanted = parameter.GetProperty("name").GetString();
-					if (i >= have.Count || have[i] != wanted) { problems.Add($"{attribute.Name}: {name}: parameter {i + 1} must be called '{wanted}'"); break; }
+					if (i >= have.Count || have[i] != wanted) { problems.Add($"{profileName}: {prefix}{name}: parameter {i + 1} must be called '{wanted}'"); break; }
 					i++;
 				}
 			}

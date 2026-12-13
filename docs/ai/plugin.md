@@ -133,7 +133,7 @@ public sealed class SimulatedCryoController : Device<Options, State>
 - **Names:** C# stays PascalCase; on the wire everything is `snake_case` (`TimeConstantS` becomes `time_constant_s`, `SetSetpoint` becomes `set_setpoint`). Keep the acronym rule: `Fft`, not `FFT`.
 - **Actions** are public methods with `[Action]`; `Task` and `void` and returning a value work; parameters with defaults are optional. **They run in parallel** (a long move and a `stop` at the same time): guard the hardware with your own lock, and make a long action interruptible as above. A thrown exception reaches the caller with its message (`ArgumentException` and its subclasses appear as `ValueError` and are logged as a refusal at INFO level, `InvalidOperationException` and others as themselves with a warning and a traceback; tracebacks show file name and line only); say what is wrong and what is allowed. When an action returns, its effects are in the state the caller sees (use `Update`).
 - **Doc comments:** a `/// <summary>` on an action or on the class is shown as its description when the project writes the XML file (the scaffold's `.csproj` does: `GenerateDocumentationFile`).
-- **State:** public properties, for current values only: settings and readings, a few dozen numbers. Every change goes to every open dashboard, into recordings and the event log. A waveform, an image or a spectrum that comes again and again is never state: it is a **stream** (below). `double?` is fine and means "no reading" (`null`, never 0). Units come from `[Unit("K")]`. Do not write a name or label into a channel: the host adds both (`label` from `channel_names` in `devices.json`, `name` made from it). An action of your own that takes a channel on a device with several channel lists says which: `[Action(Channels = "outputs")]`.
+- **State:** public properties, for current values only: settings and readings, a few dozen numbers. Every change goes to every open dashboard, into recordings and the event log. A waveform, an image or a spectrum that comes again and again is never state: it is a **stream** (below). `double?` is fine and means "no reading" (`null`, never 0). Units come from `[Unit("K")]`. Do not write a name or label into a channel: the host adds both (`label` from `channel_names` in `devices.json`, `name` made from it). An action whose first parameter is `channel` addresses the `channels` list of its owner: the device's top-level `channels`, or for an action of a part (below) the part's `<mount>.channels`.
 - **Numbers in messages** use the machine's culture (`$"{x:F2}"` prints `20,00` on a German computer): write `x.ToString("F2", CultureInfo.InvariantCulture)` (`using System.Globalization;`) for what a caller or a log reader should see the same everywhere.
 - **Errors:** an exception in `ConnectAsync` or `RunAsync` is logged with its traceback, shown as the device's error, and the device restarts with growing pauses (`get_problems`, `get_logs source=device:<id>`). A lost link (`IOException`, `TimeoutException`, `SocketException`, `HttpRequestException`, `ConnectionLostException`) makes it `offline` instead (see below); let it throw. Use `Log` (an `ILogger`) for messages.
 - **Profiles:** `[Profile("positioner", 1)]` on the class says that the state and the actions follow that profile (skill `laborchestra-profiles` lists each profile's fields and actions; it is written for Python, the same names apply). The server checks it, as it does for Python devices: a state that does not fit is logged as an **error** (`The state does not fit the profile (positioner: channels[0].unit is missing)`, visible in `get_problems` and `get_logs`), the device keeps running. Types: `float` is `double` (or `double?` where the profile allows `None`), `int` is `int`, `str` and `Literal[...]` are `string` (one of the listed values), a list of objects is `List<YourClass>`, `bool` is `bool`; property names are the field names in PascalCase (`ActualPosition`). Every field of the profile must be there; extra fields and actions are fine; an optional action (like `stop`) may be left out, but if you have it, its parameters must be called as in the profile. **Units are fixed by the profile**, you convert: a linear stage reports `unit = "um"` and micrometres even if the instrument speaks millimetres; a rotation stage degrees. Rules that need code (a `unit` that must fit the stage's `type`) are not checked in C#, the Python check knows them. The host fills in `Name` of each channel; do not set it.
@@ -191,6 +191,38 @@ public sealed class SimulatedGenerator : Device<Options, State>
 	[Action] public void SetFrequency(int channel, double frequency) => Update(s => s.Channels[channel].Frequency = frequency);
 	[Action] public void SetPower(int channel, double power) => Update(s => s.Channels[channel].Power = power);
 	[Action] public void SetOn(int channel, bool isOn) => Update(s => s.Channels[channel].IsOn = isOn);
+}
+```
+
+- **Parts.** A class may say several `[Profile]`s when their channels, if they have any, are the same channels (each channel fits both profiles). A profile of other channels (a DAQ's outputs next to its inputs, an oscilloscope's signal generator next to its inputs) goes into a **part**, and the device class keeps its main profile: a nested class derived from `Part<TDevice, TState>` with its own `[Profile]`, `[Action]` methods and state, offered as a public read-only property of the device. The property's name in snake_case is the **mount**: the part's state appears there in the device's state (its units get the prefix; the device's own state must not have a property of that name), its settings are saved under it (`SaveSettings`/`LoadSettings` on the part, as on a device), and its actions are called `<mount>.<action>` on the wire (`outputs.set_voltage`, in scripts `lab.daq.outputs[0].set_voltage(1.5)`). The part changes its state with `Update(...)` and reads it with `Read(...)`; the device does the same through the property (`Outputs.Update(...)`); both take the device's lock. Inside the part, `Device` is the device (`Device.Log`, the hardware). An oscilloscope gets its generator from the SDK: `public SignalGenerator Generator { get; }`, `Generator = new(this)` in the constructor, and `EnableGenerator(...)` when it connects.
+
+```csharp
+using LabOrchestra.Sdk;
+
+namespace DaqPlugin;
+
+public sealed class Options { }
+public sealed class Input { [Unit("V")] public double? Voltage { get; set; } public string Status { get; set; } = "ok"; }
+public sealed class Output { [Unit("V")] public double TargetVoltage { get; set; } }
+public sealed class OutputState { public List<Output> Channels { get; set; } = new() { new(), new() }; }
+public sealed class State { public List<Input> Channels { get; set; } = new() { new(), new(), new(), new() }; }   // the inputs: the device's own profile
+
+[Driver("simulated_daq")]
+[Profile("analog_input", 1)]
+public sealed class SimulatedDaq : Device<Options, State>
+{
+	/// <summary>The voltage outputs (mounted at outputs).</summary>
+	public AnalogOutputs Outputs { get; }
+
+	public SimulatedDaq() => Outputs = new(this);
+
+	[Profile("analog_output", 1)]
+	public sealed class AnalogOutputs(SimulatedDaq device) : Part<SimulatedDaq, OutputState>(device)   // its state appears at "outputs"
+	{
+		/// <summary>Sets an output in volts (outputs.set_voltage; the channel counts in outputs.channels).</summary>
+		[Action]
+		public void SetVoltage(int channel, double voltage) => Update(s => s.Channels[channel].TargetVoltage = voltage);
+	}
 }
 ```
 

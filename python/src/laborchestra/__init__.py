@@ -1,6 +1,6 @@
 """LabOrchestra: one control layer for all instruments of an experiment."""
 
-from .device import Device, Service, action
+from .device import Device, Part, Service, action
 from .errors import AuthError, LabOrchestraError, RemoteError, SchemaError, ServerConnectionLost
 from .lab import AsyncLab, Lab, connect, connect_async
 from .procedures import procedure
@@ -11,6 +11,7 @@ __version__ = "0.1.3"  # PEP 440; the server and the release say 0.1.3, the same
 from ._hub import PROTOCOL  # noqa: E402
 __all__ = [
     "Device",
+    "Part",
     "Service",
     "action",
     "procedure",

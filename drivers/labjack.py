@@ -7,11 +7,11 @@
 # category: io
 """Analog inputs and outputs of a LabJack U6 (USB) or T4, T7, T8 (USB, Ethernet, WiFi); needs LabJack's LJM library or, for the U6, the UD driver / Exodriver.
 
-Reads the analog inputs named in `inputs` (AIN numbers) every `poll_seconds` and sets the analog outputs named in `outputs` (DAC
-numbers). The device is two profiles, mounted: `AnalogInput` under `inputs` and `AnalogOutput` under `outputs`, so the state is
-`{"inputs": {"channels": [...]}, "outputs": {"channels": [...]}}` and a channel index of an action counts in that profile's own list
-(`set_voltage(0, ...)` is the first entry of `outputs`, `set_range(1, ...)` the second entry of `inputs`). Name the channels with
-`channel_names = {"inputs.channels": ["photodiode", ...], "outputs.channels": ["piezo", ...]}` in devices.json.
+Reads the analog inputs named in `ains` (AIN numbers) every `poll_seconds` and sets the analog outputs named in `dacs` (DAC numbers).
+The device has two parts: `inputs` (profile `AnalogInput`) and `outputs` (`AnalogOutput`), so the state is
+`{"inputs": {"channels": [...]}, "outputs": {"channels": [...]}}` and a script reaches them as `lab.<device>.inputs[1]` and
+`lab.<device>.outputs[0].set_voltage(1.5)` (an index counts in that part's list), or by the channels' names. Name the channels with
+`channel_names = {"inputs.channels": ["Photodiode", ...], "outputs.channels": ["Piezo", ...]}` in devices.json.
 
 **Models and libraries** (both MIT licensed, from LabJack, installed into the device's environment):
 * T4, T7, T8 (and T7-Pro) through `labjack-ljm`, which needs LabJack's LJM library (the "LJM software" installer, Windows, macOS,
@@ -34,7 +34,7 @@ changes an input's setting, never an output. A reading beyond 1.02 x the range i
 do not say where the converter saturates); a failed read is `None` with status `error: ...`, logged once.
 
 **Outputs:** DAC0 and DAC1 on every model: 0 to 5 V (U6: from about 0.02 V; T4, T7), T8 0 to 10 V (LabJack: about -0.1 to 10 V).
-`output_limits` narrows them per output (`[[0, 2.5], [0, 5]]`, in the order of `outputs`), and `set_voltage` refuses a value outside,
+`output_limits` narrows them per output (`[[0, 2.5], [0, 5]]`, in the order of `dacs`), and `set_voltage` refuses a value outside,
 it never clamps. **No (re)start writes an output:** a T-series DAC is read back at the start (a read of `DAC#` returns the last value
 written, LabJack's T-series datasheet), so `target_voltage` is what the device puts out. A U6 cannot report its DACs through
 LabJackPython: its `target_voltage` is the value this device set last (remembered over restarts) and `is_read_back` is false; before
@@ -57,7 +57,7 @@ import random
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, Part, action
 from laborchestra.profiles import AnalogInput, AnalogOutput
 from laborchestra.transport import ConnectionLost
 
@@ -361,25 +361,69 @@ class _FakeU6Module:
 
 
 # --- the device -------------------------------------------------------------------------------------------------------------------
+class Inputs(Part):
+    """The analog inputs (`ains`), as `lab.<device>.inputs[0]` or by name."""
+
+    profiles = [AnalogInput]
+    state = {"channels": []}
+
+    @action
+    def set_range(self, channel: int, range: float):
+        """The range of an input in volts, ±; one of its `ranges`. Remembered over restarts."""
+        device = self.device
+        state = device._channel("inputs", channel)
+        if "ranges" not in state:
+            raise ValueError(f"The {device.state['model']} has fixed input ranges: AIN{state['ain']} cannot be set")
+        wanted = next((r for r in state["ranges"] if math.isclose(r, float(range), rel_tol=1e-6)), None)
+        if wanted is None:
+            raise ValueError(f"AIN{state['ain']} takes the ranges {state['ranges']} (±V), not {range:g}")
+        with self.lock:
+            device._labjack.write_range(state["ain"], wanted)
+            value = device._labjack.read_input(state["ain"])  # so that the reading in the state is one of the new range
+        state["range"] = wanted
+        device.state["saved_ranges"][str(state["ain"])] = wanted
+        device._store(state, value)
+
+
+class Outputs(Part):
+    """The analog outputs (`dacs`), as `lab.<device>.outputs[0]` or by name."""
+
+    profiles = [AnalogOutput]
+    state = {"channels": []}
+
+    @action
+    def set_voltage(self, channel: int, voltage: float):
+        """Sets an output to a voltage in volts, within its voltage_min and voltage_max."""
+        device = self.device
+        state = device._channel("outputs", channel)
+        voltage = float(voltage)
+        if not state["voltage_min"] <= voltage <= state["voltage_max"]:
+            raise ValueError(f"DAC{state['dac']} takes {state['voltage_min']:g} to {state['voltage_max']:g} V, so {voltage:g} V is out of range")
+        with self.lock:
+            device._labjack.write_output(state["dac"], voltage)
+        state["target_voltage"] = voltage
+        device.state["saved_outputs"][str(state["dac"])] = voltage
+
+
 class Labjack(Device):
     """Analog inputs and outputs of a LabJack U6, T4, T7 or T8."""
 
-    profiles = [AnalogInput.at("inputs"), AnalogOutput.at("outputs")]
+    inputs = Inputs()
+    outputs = Outputs()
     option_choices = {"model": "models", "identifier": "find_devices"}
 
     model: str = "any"  # U6, T4, T7, T8, or any (the first T-series device LJM finds, else the first U6)
     connection: str = "any"  # T-series: any, usb, ethernet or wifi; a U6 is always usb
     identifier: str = ""  # serial number, IP address or device name (T-series), serial number (U6); empty: the first one found
-    inputs: list = [0, 1, 2, 3]  # AIN numbers to read, in this order (the channels of `inputs`)
-    outputs: list = [0, 1]  # DAC numbers (0, 1), in this order (the channels of `outputs`)
+    ains: list = [0, 1, 2, 3]  # AIN numbers to read, in this order (the channels of `inputs`)
+    dacs: list = [0, 1]  # DAC numbers (0, 1), in this order (the channels of `outputs`)
     output_limits: list = []  # [[min, max], ...] in V per output, within the model's range; empty: the model's range
     poll_seconds = 0.5  # how often the inputs are read
     simulate = False  # no hardware: a stand-in for the library (a T7, or the model named)
 
     persist = ["saved_ranges", "saved_outputs"]
     state = {"simulated": False, "model": None, "serial_number": None, "connection": None,
-             "saved_ranges": {}, "saved_outputs": {},  # the input ranges set with set_range (AIN number: ±V), the outputs set (DAC number: V)
-             "inputs": {"channels": []}, "outputs": {"channels": []}}
+             "saved_ranges": {}, "saved_outputs": {}}  # the input ranges set with set_range (AIN number: ±V), the outputs set (DAC number: V)
 
     @staticmethod
     def models():
@@ -412,15 +456,15 @@ class Labjack(Device):
     def _prepare(self, lj):
         """Checks the options against the model found and reads what the LabJack has; writes nothing to an output."""
         count, ranges, (dac_low, dac_high) = MODELS[lj.model]
-        for name, numbers, top in (("inputs", self.inputs, count - 1), ("outputs", self.outputs, 1)):
+        for name, numbers, top in (("ains", self.ains, count - 1), ("dacs", self.dacs, 1)):
             bad = [n for n in numbers if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= top]
             if bad or len(set(numbers)) != len(numbers):
-                raise ValueError(f"'{name}' lists {'AIN' if name == 'inputs' else 'DAC'} numbers of the {lj.model}, 0 to {top}, each once, not {numbers}")
+                raise ValueError(f"'{name}' lists {'AIN' if name == 'ains' else 'DAC'} numbers of the {lj.model}, 0 to {top}, each once, not {numbers}")
         limits = self._limits(lj.model, dac_low, dac_high)
         self.state.update(simulated=self.simulate, model=lj.model, serial_number=lj.serial, connection=lj.connection)
         with self.lock:
             channels = []
-            for ain in self.inputs:
+            for ain in self.ains:
                 channel = {"ain": ain, "voltage": None, "status": "starting"}
                 if ranges:
                     saved = self.state["saved_ranges"].get(str(ain))
@@ -430,7 +474,7 @@ class Labjack(Device):
                     channel["ranges"] = list(ranges)
                 channels.append(channel)
             outputs = []
-            for i, dac in enumerate(self.outputs):
+            for i, dac in enumerate(self.dacs):
                 here = lj.read_output(dac)  # nothing is written to an output here
                 saved = self.state["saved_outputs"].get(str(dac))
                 target = here if here is not None else (saved if saved is not None else 0.0)
@@ -474,11 +518,11 @@ class Labjack(Device):
     def _limits(self, model, low, high):
         given = self.output_limits
         if not given:
-            return [(low, high)] * len(self.outputs)
-        if len(given) != len(self.outputs) or not all(isinstance(p, list) and len(p) == 2 for p in given):
-            raise ValueError(f"'output_limits' is a [min, max] pair per output ({len(self.outputs)}), not {given}")
+            return [(low, high)] * len(self.dacs)
+        if len(given) != len(self.dacs) or not all(isinstance(p, list) and len(p) == 2 for p in given):
+            raise ValueError(f"'output_limits' is a [min, max] pair per output ({len(self.dacs)}), not {given}")
         pairs = [(float(a), float(b)) for a, b in given]
-        for dac, (a, b) in zip(self.outputs, pairs):
+        for dac, (a, b) in zip(self.dacs, pairs):
             if not low <= a < b <= high:
                 raise ValueError(f"'output_limits' of DAC{dac}: [{a:g}, {b:g}] V is not within what the {model} puts out, {low:g} to {high:g} V")
         return pairs
@@ -533,34 +577,6 @@ class Labjack(Device):
         if isinstance(channel, bool) or not isinstance(channel, int) or not 0 <= channel < len(channels):
             raise ValueError(f"There is no {profile[:-1]} channel {channel!r} (0 to {len(channels) - 1})")
         return channels[channel]
-
-    @action
-    def set_voltage(self, channel: int, voltage: float):
-        """Sets an output (the channel's index in `outputs`) to a voltage in volts, within its voltage_min and voltage_max."""
-        state = self._channel("outputs", channel)
-        voltage = float(voltage)
-        if not state["voltage_min"] <= voltage <= state["voltage_max"]:
-            raise ValueError(f"DAC{state['dac']} takes {state['voltage_min']:g} to {state['voltage_max']:g} V, so {voltage:g} V is out of range")
-        with self.lock:
-            self._labjack.write_output(state["dac"], voltage)
-        state["target_voltage"] = voltage
-        self.state["saved_outputs"][str(state["dac"])] = voltage
-
-    @action
-    def set_range(self, channel: int, range: float):
-        """The range of an input (the channel's index in `inputs`) in volts, ±; one of its `ranges`. Remembered over restarts."""
-        state = self._channel("inputs", channel)
-        if "ranges" not in state:
-            raise ValueError(f"The {self.state['model']} has fixed input ranges: AIN{state['ain']} cannot be set")
-        wanted = next((r for r in state["ranges"] if math.isclose(r, float(range), rel_tol=1e-6)), None)
-        if wanted is None:
-            raise ValueError(f"AIN{state['ain']} takes the ranges {state['ranges']} (±V), not {range:g}")
-        with self.lock:
-            self._labjack.write_range(state["ain"], wanted)
-            value = self._labjack.read_input(state["ain"])  # so that the reading in the state is one of the new range
-        state["range"] = wanted
-        self.state["saved_ranges"][str(state["ain"])] = wanted
-        self._store(state, value)
 
     @action
     def simulate_unplug(self, seconds: float = 3.0):

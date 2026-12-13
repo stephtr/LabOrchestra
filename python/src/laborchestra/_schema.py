@@ -53,6 +53,8 @@ def _json_default(value: Any) -> Any:
 
 def config_options(cls: type, base: type) -> list[dict]:
     """Options are class attributes: annotated without default = required, with default = optional."""
+    from .device import Part
+
     annotations: dict[str, Any] = {}
     defaults: dict[str, Any] = {}
     for klass in reversed(cls.__mro__):
@@ -62,9 +64,19 @@ def config_options(cls: type, base: type) -> list[dict]:
         for name, value in vars(klass).items():
             if name.startswith("_") or name in RESERVED:
                 continue
-            if callable(value) or isinstance(value, (property, classmethod, staticmethod)):
+            if isinstance(value, Part) and name in annotations:
+                raise SchemaError(f"{cls.__name__}.{name} is a part and an option of the same name: rename the option")
+            if callable(value) or isinstance(value, (property, classmethod, staticmethod, Part)):  # a part is no option
                 continue
             defaults[name] = value
+    for mount, value in ((n, inspect.getattr_static(cls, n)) for n in dir(cls) if not n.startswith("_")):
+        if not isinstance(value, Part):
+            continue
+        # an annotated attribute reads like an option, and a part has none: the devices.json entry belongs to the device
+        declared = [n for klass in type(value).__mro__ if klass not in (object, Part) for n in inspect.get_annotations(klass) if not n.startswith("_")]
+        if declared:
+            raise SchemaError(f"The part {type(value).__name__} ({cls.__name__}.{mount}) declares {', '.join(declared)}: a part has no options. "
+                              f"Declare the option on {cls.__name__} and read it in the part as self.device.{declared[0]}")
     if getattr(cls, "kind", "device") not in ("device", "service"):
         raise SchemaError(f"'kind' is the framework's (\"device\", or \"service\" for a Service), not {getattr(cls, 'kind')!r}: give the option another name")
     # an option may be picked from a list the server makes when the device is added: option_choices = {"port": "serial_ports"}
@@ -91,8 +103,10 @@ def config_options(cls: type, base: type) -> list[dict]:
             option["choices"] = choices[name] if choices[name] in CHOICE_KINDS else "lookup"  # "lookup": the driver finds them (list_choices)
         options.append(option)
     # a device with channels can name them (the framework puts the names into the state, see Device.channel_names): no driver has to say so
-    state = getattr(cls, "state", None)
-    has_channels = isinstance(state, dict) and ("channels" in state or any(isinstance(v, dict) and "channels" in v for v in state.values()))  # also under a mount
+    from .device import parts
+
+    states = [getattr(cls, "state", None), *(type(p)._initial_state for p in parts(cls).values())]  # also a part's
+    has_channels = any(isinstance(state, dict) and ("channels" in state or any(isinstance(v, dict) and "channels" in v for v in state.values())) for state in states)
     if has_channels and getattr(cls, "kind", "device") != "service" and not any(o["name"] == "channel_names" for o in options):
         options.append({"name": "channel_names", "type": "json", "default": _json_default(list(getattr(cls, "channel_names", []) or [])), "required": False})
     return options
@@ -128,14 +142,26 @@ def list_choices(cls: type, option: str) -> list[dict[str, str]]:
 
 
 def action_methods(cls: type) -> dict[str, Callable]:
-    found = {}
-    for name in dir(cls):
-        if name.startswith("_"):
-            continue
-        value = inspect.getattr_static(cls, name)
-        if inspect.isfunction(value) and getattr(value, "__lab_action__", False):
-            check_name(name, "Action")
-            found[name] = value
+    """The actions of a device class by their name on the wire: its own methods marked ``@action``, and those of its parts as
+    ``<mount>.<name>`` (``generator.set_frequency``)."""
+    from .device import Part, parts
+
+    def own(klass: type) -> dict[str, Callable]:
+        found = {}
+        for name in dir(klass):
+            if name.startswith("_"):
+                continue
+            value = inspect.getattr_static(klass, name)
+            if inspect.isfunction(value) and getattr(value, "__lab_action__", False):
+                check_name(name, "Action")
+                found[name] = value
+        return found
+
+    found = own(cls)
+    if not (isinstance(cls, type) and issubclass(cls, Part)):
+        for mount, part in parts(cls).items():
+            check_name(mount, "Part")
+            found.update({f"{mount}.{name}": fn for name, fn in own(type(part)).items()})
     return found
 
 
@@ -149,6 +175,24 @@ def _parameters(fn: Callable) -> list[inspect.Parameter]:
 
 
 def action_schema(name: str, fn: Callable) -> dict:
+    """The schema of one action. ``of_channel`` is true for an action of one channel: its first parameter is ``channel`` (the only place the
+    word may be); every consumer (the server's channel addressing, the stubs, the dashboard, scripts) reads this flag."""
+    from ._channels import CHANNEL_MEMBERS, DEVICE_MEMBERS, PART_MEMBERS
+
+    names = [p.name for p in _parameters(fn)]
+    mount, dot, short = name.rpartition(".")
+    # a script reaches an action as an attribute of its owner (and of each channel, for a channel's action): where the owner has a member of
+    # that name, the member wins and the action could never be called that way
+    owner, members = (f"lab.<device>.{mount}", PART_MEMBERS) if dot else ("lab.<device>", DEVICE_MEMBERS)
+    if names[:1] == ["channel"]:
+        members = members | CHANNEL_MEMBERS
+    if short in members:
+        where = f"lab.<device>.<channel>.{short}" if short in CHANNEL_MEMBERS and names[:1] == ["channel"] else f"{owner}.{short}"
+        raise SchemaError(f"Action '{name}': {where} is LabOrchestra's own in a script, so this action could not be called by its name there: "
+                          f"choose another name (taken: {', '.join(sorted(members))})")
+    if "channel" in names[1:]:
+        raise SchemaError(f"Action '{fn.__name__}': 'channel' is the framework's word for the channel an action addresses and must be the first parameter "
+                          f"(callers name the channel apart: lab.<device>.<channel>.{fn.__name__}(...)); call this one something else")
     params = [
         {
             "name": p.name,
@@ -158,13 +202,7 @@ def action_schema(name: str, fn: Callable) -> dict:
         }
         for p in _parameters(fn)
     ]
-    found = {"name": name, "doc": inspect.getdoc(fn), "params": params}
-    channels = getattr(fn, "__lab_channels__", None)
-    if channels is not None:
-        if not params or params[0]["name"] != "channel":
-            raise SchemaError(f"Action '{name}' names its channel list ({channels!r}) but has no first parameter 'channel'")
-        found["channels"] = channels
-    return found
+    return {"name": name, "doc": inspect.getdoc(fn), "of_channel": names[:1] == ["channel"], "params": params}
 
 
 def validate_state(value: Any, path: str = "state") -> None:

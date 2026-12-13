@@ -19,6 +19,11 @@ from typing import Any
 #: channels of a mounted profile (``lab.osc.generator``).
 DEVICE_MEMBERS = frozenset({"id", "state", "status", "schema", "changed", "error", "call", "channels", "wait_for", "wait_ready", "restart", "logs"})
 
+#: What a part has in a script (``lab.osc.generator.<this>``) and what a channel has (``lab.osc.photodiode.<this>``): an action of that name
+#: would be hidden by them (real members win), so none may be called like that (``_schema.action_schema``).
+PART_MEMBERS = frozenset({"state", "channels", "call", "wait_for"})
+CHANNEL_MEMBERS = frozenset({"name", "label", "index", "state", "call", "wait_for"})
+
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 
 
@@ -68,7 +73,8 @@ def name_channels(state: dict, names: list | dict | None = None, reserved: set[s
 
     walk(state, "")
     members = set(DEVICE_MEMBERS) | {path.removesuffix(".channels").replace(".", "_") for path, _ in lists if path != "channels"}
-    reserved_all = members | set(reserved)
+    # an action of a part (aom.set_on) reserves its mount (lab.laser.aom) and its own name (lab.laser.aom.set_on is the action, never a channel)
+    reserved_all = members | {r.split(".")[0] for r in reserved} | {r.rsplit(".", 1)[-1] for r in reserved}
     # the defaults first, so that a given name cannot take the default of a channel that comes later
     defaults = {(path, i): default_name(path, i) for path, channels in lists for i in range(len(channels))}
     used = set(defaults.values())
@@ -115,29 +121,22 @@ def channel_lists(state: dict) -> dict[str, list[dict]]:
     return found
 
 
-def action_lists(schema: dict, state: dict) -> dict[str, str | None]:
-    """For every action of one channel (first parameter ``channel``): the path of the channel list it addresses, as the server decides it
-    (``ChannelAddress.cs``): the list the driver names (``@action(channels="outputs")``), else that of the mounted profile the action belongs
-    to, else the top-level ``channels``, else the only list; ``None`` when nothing says which."""
-    from .profiles import STANDARD
-    from .profiles._machinery import profile_actions
+def is_channel_action(spec: dict) -> bool:
+    """True for an action of one channel: the schema's ``of_channel`` flag (a worker pinned to an older ``laborchestra`` does not send it:
+    then its first parameter is looked at, as the flag is computed)."""
+    if "of_channel" in spec:
+        return bool(spec["of_channel"])
+    return (spec.get("params") or [{}])[0].get("name") == "channel"
 
-    lists = channel_lists(state)
-    by_profile: dict[str, str] = {}
-    for mounted in schema.get("profiles") or []:
-        at = mounted.get("at")
-        profile = next((p for p in STANDARD if p.name == mounted.get("name")), None)
-        if at and profile is not None:
-            for action in profile_actions(profile):
-                by_profile[action] = f"{at}.channels"
-    fallback = "channels" if "channels" in lists else next(iter(lists)) if len(lists) == 1 else None
-    found: dict[str, str | None] = {}
+
+def action_lists(schema: dict, state: dict | None = None) -> dict[str, str]:
+    """For every action of one channel (first parameter ``channel``): the path of the channel list it addresses, as the server decides it
+    (``ChannelAddress.cs``): a part's action (``generator.set_on``) the part's ``generator.channels``, the device's own the top-level
+    ``channels``."""
+    found: dict[str, str] = {}
     for spec in schema.get("actions") or []:
-        if (spec.get("params") or [{}])[0].get("name") != "channel":
+        if not is_channel_action(spec):
             continue
-        declared = spec.get("channels")
-        if declared:
-            found[spec["name"]] = declared if declared == "channels" or declared.endswith(".channels") else f"{declared}.channels"
-        else:
-            found[spec["name"]] = by_profile.get(spec["name"], fallback)
+        mount, dot, _ = spec["name"].rpartition(".")
+        found[spec["name"]] = f"{mount}.channels" if dot else "channels"
     return found

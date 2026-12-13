@@ -8,20 +8,94 @@ from typing import Any, Callable
 from ._state import TrackedDict
 
 
-def action(fn: Callable | None = None, *, channels: str | None = None) -> Callable:
+def action(fn: Callable | None = None) -> Callable:
     """Mark a method as callable from the dashboard, scripts and other devices: ``@action``.
 
-    An action of one channel has ``channel`` as its first parameter; callers name the channel apart (``lab.laser.pump.set_power(0.05)``)
-    and the server puts its index there. On a device with several channel lists (``inputs.channels`` and ``outputs.channels``) an action
-    that no profile claims says which list it addresses: ``@action(channels="outputs")`` (``"channels"`` for the top-level list)."""
+    An action of one channel has ``channel`` as its first parameter; callers name the channel apart (``lab.laser.pump.set_power(0.05)``,
+    ``lab.laser[0].set_power(0.05)``) and the server puts its index there. It is a channel of the list of the class the method is in:
+    the device's ``channels``, or a part's (``generator.channels``, see :class:`Part`). Where there is only one channel a caller may leave
+    it out, with exactly the required arguments (``lab.laser.set_power(0.05)``): the channel is never an argument."""
 
     def mark(f: Callable) -> Callable:
         f.__lab_action__ = True
-        if channels is not None:
-            f.__lab_channels__ = channels
         return f
 
     return mark(fn) if fn is not None else mark
+
+
+class Part:
+    """A part of a device that is a second thing at once: an oscilloscope's signal generator, the inputs and the outputs of a DAQ device, the
+    AOM driver of a laser. A device may follow several profiles (``profiles = [A, B]``) when their channels, if they have any, are the same
+    channels; a profile of other channels is a part, mounted on the device under the name of the class attribute it is assigned to::
+
+        class Aom(Part):
+            profiles = [FrequencyGenerator]
+            state = {"channels": [{"frequency": 80e6, "power": 0.0, "is_on": False}]}
+
+            @action
+            def set_on(self, channel: int, is_on: bool):  # lab.seed.aom.set_on(True): a channel of the AOM
+                with self.lock:  # the device's lock
+                    self.device.send(f"AOM:ON {int(is_on)}")  # what the device opened in connect
+                    self.state["channels"][channel]["is_on"] = is_on
+
+            ...  # set_frequency and set_power, as the profile asks
+
+
+        class SeedLaser(Device):
+            profiles = [Laser]
+            aom = Aom()
+            ...
+
+    Everything of a part is under its name: its state at ``state["aom"]`` (``self.state`` in the part, ``self.aom.state`` in the device),
+    its actions as ``aom.set_on`` (the dashboard, MCP and the event log show that name), its units with the prefix. ``channel`` in a part's
+    action counts in the part's own ``channels``; ``persist`` lists keys of the part's state to keep over restarts. A part has no
+    connect, run or close and no options: the device has those (``self.device.<option>``) and may write the part's state; the part
+    reaches the device through ``self.device``. In a script a part works like a device: ``lab.seed.aom.set_on(True)`` (one channel: no
+    need to say which), ``lab.seed.aom[0]``, the channel by its name, ``lab.seed.aom.state``. Two outputs of the same kind are one part
+    with two channels, not two parts with the same profile."""
+
+    profiles: list = []  # the profiles of this part (one, usually)
+    units: dict = {}  # units of the part's own fields, relative to it ({"channels.*.temperature": "K"})
+    persist: list = []  # keys of the part's state that are saved and restored after a restart, as Device.persist
+    _initial_state: dict = {}  # a subclass's `state = {...}`: the part's initial state, at state[<mount>] of the device
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        initial = cls.__dict__.get("state")
+        if isinstance(initial, dict):  # the class attribute is the initial state; on an instance, `state` is the live part of the device's
+            cls._initial_state = initial
+            cls.state = Part.__dict__["state"]
+
+    # set by the device ----------------------------------------------------------------------
+    device: "Device"
+    name: str  # the mount: the attribute of the device
+
+    @property
+    def state(self) -> dict:
+        return self.device.state[self.name]
+
+    @state.setter
+    def state(self, value: dict) -> None:
+        self.device.state[self.name] = value
+
+    @property
+    def lock(self):
+        """The device's lock (one for the hardware the device and its parts share)."""
+        return self.device.lock
+
+    @property
+    def log(self) -> logging.Logger:
+        return self.device.log
+
+    def __repr__(self) -> str:
+        return f"<part {getattr(self, 'name', '?')} of {getattr(getattr(self, 'device', None), 'id', '?')}>"
+
+
+def parts(cls: type) -> dict[str, "Part"]:
+    """The parts a device class declares, by mount (``aom = Aom()``)."""
+    import inspect
+
+    return {name: value for name in dir(cls) if not name.startswith("_") and isinstance(value := inspect.getattr_static(cls, name), Part)}
 
 
 class Device:
@@ -58,6 +132,12 @@ class Device:
         for name, value in config.items():
             setattr(self, name, value)
         self.state = copy.deepcopy(type(self).state)
+        for mount, declared in parts(type(self)).items():  # each device has its own parts, their state under their mount
+            part = copy.copy(declared)
+            part.device, part.name = self, mount
+            object.__setattr__(self, mount, part)
+            if mount not in self.state:
+                self.state[mount] = copy.deepcopy(type(declared)._initial_state)
         object.__setattr__(self, "_setup_done", True)
 
     # names the framework sets on every device and relies on: a driver that assigns one of them breaks the device in a way that is hard to find

@@ -99,7 +99,7 @@ export type PropSpec = {
 
 **`useDevice(id)`**: A device by id; undefined while it does not exist. The component renders again only when this device changes. With an id the editor knows (a device of the workspace, written as text), state and actions are typed; with any other string they are not.
 
-**`useDevice(id, profile)`**: A device as one of its profiles: `state` and `units` are that profile's part, also where the profile is mounted under a key (an oscilloscope's frequency generator is under `generator`). A widget with `meta.profile` reads its device this way.
+**`useDevice(id, profile)`**: A device as one of its profiles: `state`, `units` and the actions are those of the part that has the profile (an oscilloscope's frequency generator is its part `generator`: `action('set_frequency', ...)` calls `generator.set_frequency`), or of the device where it has the profile itself. A widget with `meta.profile` reads its device this way.
 
 **`Device`**: What `useDevice` and `useDevices` give for a device.
 

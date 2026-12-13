@@ -19,16 +19,15 @@ public sealed class DriverAttribute(string name) : Attribute
 	public string? Widget { get; init; }
 }
 
-/// <summary>Says that a driver fits a profile (see the Python package, laborchestra.profiles: the profiles are written once, in Python; the
-/// schema of the device names them and the tests check the device against them).</summary>
+/// <summary>Says that a driver, or a <see cref="Part"/> of it, fits a profile (see the Python package, laborchestra.profiles: the profiles
+/// are written once, in Python; the schema of the device names them and the server checks the device against them). A class may say several
+/// profiles when their channels, if they have any, are the same channels; a profile of other channels (an oscilloscope's generator) is a
+/// part.</summary>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class ProfileAttribute(string name, int version = 1) : Attribute
 {
 	public string Name { get; } = name;
 	public int Version { get; } = version;
-	/// <summary>The state property under which the fields of this profile live (snake_case on the wire), for a device that conforms to
-	/// two profiles whose field names clash: an oscilloscope (<c>channels</c>) with a signal generator (<c>generator.channels</c>).</summary>
-	public string? At { get; set; }
 }
 
 /// <summary>One entry of a list the user picks from when setting up a device: the <see cref="Value"/> goes into the option, the <see cref="Label"/> is shown.</summary>
@@ -56,14 +55,73 @@ public sealed class UnitAttribute(string symbol) : Attribute
 	public string Symbol { get; } = symbol;
 }
 
-/// <summary>Makes a public method callable from the dashboard, scripts and other devices (as snake_case: SetFftLength -> set_fft_length).</summary>
+/// <summary>Makes a public method callable from the dashboard, scripts and other devices (as snake_case: SetFftLength -> set_fft_length).
+/// An action whose first parameter is <c>channel</c> addresses one entry of the <c>channels</c> list of its owner: the device's top-level
+/// <c>channels</c>, or for an action of a <see cref="Part"/> the <c>channels</c> under the part's mount.</summary>
 [AttributeUsage(AttributeTargets.Method)]
-public sealed class ActionAttribute : Attribute
+public sealed class ActionAttribute : Attribute { }
+
+/// <summary>
+/// A further profile of a device, in a class of its own. A device keeps its main profile on its own class (<c>[Profile]</c>); each further
+/// profile goes into a part: a class derived from <see cref="Part{TDevice, TState}"/> with its own <c>[Profile]</c>, <c>[Action]</c> methods
+/// and state, offered by the device as a public read-only property. The property's name in snake_case is the <b>mount</b>: the part's state
+/// appears at the mount in the device's state (an oscilloscope's <c>Generator</c> part has its state at <c>generator</c>, its channels at
+/// <c>generator.channels</c>), its units are written with that prefix, its settings are saved under the mount, and its actions are called
+/// <c>mount.action</c> (<c>generator.set_frequency</c>); an action of the part that takes a <c>channel</c> addresses <c>mount.channels</c>.
+/// </summary>
+public abstract class Part
 {
-	/// <summary>For an action of one channel (its first parameter is <c>channel</c>) on a device with several channel lists and no profile that
-	/// says which: the mount of the list it addresses (<c>"outputs"</c> for <c>outputs.channels</c>; <c>"channels"</c> for the top-level list).
-	/// A profile's actions and the actions of a device with one list need nothing.</summary>
-	public string? Channels { get; init; }
+	/// <summary>The part's state (the server reads it under the device's <see cref="Device.StateLock"/>).</summary>
+	public abstract object StateObject { get; }
+
+	/// <summary>As <see cref="Device.SaveSettings"/>, for the part: saved under its mount, null for none.</summary>
+	public virtual object? SaveSettings() => null;
+
+	/// <summary>As <see cref="Device.LoadSettings"/>, for the part: what <see cref="SaveSettings"/> returned earlier (called after the device's).</summary>
+	public virtual void LoadSettings(System.Text.Json.JsonElement saved) { }
+}
+
+/// <summary>A part of a device of type <typeparamref name="TDevice"/> with its own state <typeparamref name="TState"/> (see <see cref="Part"/>).
+/// Write it as a nested class of the device: then it may use the device's protected members (<c>Device.Log</c>, the hardware), and the device
+/// changes the part's state with <c>Generator.Update(...)</c> as its own with <c>Update(...)</c>. Both lock the same <see cref="Device.StateLock"/>.</summary>
+/// <example><code>
+/// public sealed class Outputs { public List&lt;Output&gt; Channels { get; set; } = []; }
+///
+/// [Driver("my_scope"), Profile("oscilloscope", 1)]
+/// public sealed class MyScope : Device&lt;Options, ScopeState&gt;
+/// {
+///     public SignalGenerator Generator { get; }                    // mounted at "generator"
+///     public MyScope() => Generator = new(this);
+///
+///     [Profile("frequency_generator", 1)]
+///     public sealed class SignalGenerator(MyScope device) : Part&lt;MyScope, Outputs&gt;(device)
+///     {
+///         [Action]                                                 // generator.set_frequency, channel of generator.channels
+///         public void SetFrequency(int channel, double frequency) =&gt; Update(s =&gt; s.Channels[channel].Frequency = frequency);
+///     }
+/// }
+/// </code></example>
+public abstract class Part<TDevice, TState>(TDevice device) : Part where TDevice : Device where TState : class, new()
+{
+	/// <summary>The device this part belongs to.</summary>
+	protected TDevice Device { get; } = device;
+
+	/// <summary>The part's state; change it with <see cref="Update"/>.</summary>
+	public TState State { get; } = new();
+
+	public sealed override object StateObject => State;
+
+	/// <summary>Change the part's state (under the device's lock) and publish the change.</summary>
+	public void Update(Action<TState> change)
+	{
+		lock (Device.StateLock) change(State);
+		Device.RaiseChanged();
+	}
+
+	public T Read<T>(Func<TState, T> read)
+	{
+		lock (Device.StateLock) return read(State);
+	}
 }
 
 /// <summary>
@@ -144,6 +202,8 @@ public abstract class Device
 	public virtual Task OnRecordingStopAsync(IRecordingSession session) => Task.CompletedTask;
 
 	protected void NotifyChanged() => StateChanged?.Invoke();
+
+	internal void RaiseChanged() => NotifyChanged();
 }
 
 /// <summary>The instrument cannot be reached. Throw it from <see cref="Device.ConnectAsync"/>, <see cref="Device.RunAsync"/> or an action when the

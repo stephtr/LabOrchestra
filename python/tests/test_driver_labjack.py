@@ -7,7 +7,7 @@ import pytest
 
 from helpers import ROOT
 from laborchestra._channels import name_channels
-from laborchestra.profiles import AnalogInput, AnalogOutput, check_state
+from laborchestra.profiles import check_state, device_profiles
 from laborchestra.transport import ConnectionLost
 from laborchestra.worker import coerce_config
 
@@ -29,7 +29,9 @@ def load():
 def fits(device):
     state = json.loads(json.dumps(device.state))
     name_channels(state)  # the host's part
-    return check_state(AnalogInput.at("inputs"), state) + check_state(AnalogOutput.at("outputs"), state)
+    profiles = device_profiles(type(device))
+    assert [(p.name, p.mount) for p in profiles] == [("analog_input", "inputs"), ("analog_output", "outputs")]  # the parts
+    return [problem for profile in profiles for problem in check_state(profile, state)]
 
 
 def test_t7_reads_inputs_sets_outputs_within_limits_and_changes_ranges():
@@ -40,19 +42,19 @@ def test_t7_reads_inputs_sets_outputs_within_limits_and_changes_ranges():
     assert [c["range"] for c in (ain0, ain3)] == [10.0, 10.0] and ain3["ranges"] == [10.0, 1.0, 0.1, 0.01]
     assert ain3["voltage"] == pytest.approx(2.0, abs=0.01) and ain3["status"] == "ok" and abs(ain2["voltage"]) <= 0.51
 
-    device.set_voltage(0, 1.5)  # looped back to AIN0
+    device.outputs.set_voltage(0, 1.5)  # looped back to AIN0
     device._poll()
     dac0 = device.state["outputs"]["channels"][0]
     assert dac0["target_voltage"] == 1.5 and ain0["voltage"] == pytest.approx(1.5, abs=0.01)
-    for bad in (lambda: device.set_voltage(0, 3.0), lambda: device.set_voltage(1, -0.1), lambda: device.set_voltage(2, 1.0)):
+    for bad in (lambda: device.outputs.set_voltage(0, 3.0), lambda: device.outputs.set_voltage(1, -0.1), lambda: device.outputs.set_voltage(2, 1.0)):
         with pytest.raises(ValueError):
             bad()  # beyond output_limits, below 0 V, no such output: refused, never clamped
     assert device._hardware.dacs == [1.5, 0.0]
 
-    device.set_range(3, 1)  # 2 V on ±1 V: the reading is no value, with its reason
+    device.inputs.set_range(3, 1)  # 2 V on ±1 V: the reading is no value, with its reason
     assert ain3["range"] == 1.0 and ain3["voltage"] is None and ain3["status"] == "overrange"
     with pytest.raises(ValueError, match="ranges"):
-        device.set_range(3, 5)
+        device.inputs.set_range(3, 5)
     with pytest.raises(ValueError, match="within what the T7"):
         labjack(model="T7", output_limits=[[0, 6], [0, 5]]).connect()
     device.close()
@@ -61,8 +63,8 @@ def test_t7_reads_inputs_sets_outputs_within_limits_and_changes_ranges():
 def test_a_restart_reads_the_outputs_back_and_writes_none_of_them():
     device = labjack(model="T7")
     device.connect()
-    device.set_voltage(1, 3.25)
-    device.set_range(2, 0.1)
+    device.outputs.set_voltage(1, 3.25)
+    device.inputs.set_range(2, 0.1)
     saved = {k: dict(device.state[k]) for k in device.persist}
     hardware = device._hardware
     device.close()
@@ -79,20 +81,20 @@ def test_a_restart_reads_the_outputs_back_and_writes_none_of_them():
 
 
 def test_u6_reads_with_its_gain_and_remembers_outputs_it_cannot_read_back():
-    device = labjack(model="U6", inputs=[0, 3], outputs=[0])
+    device = labjack(model="U6", ains=[0, 3], dacs=[0])
     device.connect()
     assert fits(device) == [] and device.state["serial_number"] == 360012345
     dac0 = device.state["outputs"]["channels"][0]
     assert dac0["is_read_back"] is False and dac0["target_voltage"] == 0.0
-    device.set_voltage(0, 2.0)
-    device.set_range(1, 1.0)  # AIN3 (2 V) on ±1 V
+    device.outputs.set_voltage(0, 2.0)
+    device.inputs.set_range(1, 1.0)  # AIN3 (2 V) on ±1 V
     device._poll()
     ain0, ain3 = device.state["inputs"]["channels"]
     assert ain0["voltage"] == pytest.approx(2.0, abs=0.01) and ain3["status"] == "overrange"
     saved, hardware = {k: dict(device.state[k]) for k in device.persist}, device._hardware
     device.close()
     hardware.writes.clear()
-    device = labjack(saved, model="U6", inputs=[0, 3], outputs=[0])
+    device = labjack(saved, model="U6", ains=[0, 3], dacs=[0])
     device._hardware = hardware
     device.connect()
     assert device.state["outputs"]["channels"][0]["target_voltage"] == 2.0 and hardware.writes == []

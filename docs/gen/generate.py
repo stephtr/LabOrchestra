@@ -28,7 +28,7 @@ os.environ["COLUMNS"] = "100"  # argparse wraps its help to the terminal: the sa
 
 import laborchestra  # noqa: E402
 from laborchestra import profiles  # noqa: E402
-from laborchestra.lab import AsyncDevice, AsyncLab, SyncDevice  # noqa: E402
+from laborchestra.lab import AsyncChannel, AsyncDevice, AsyncLab, AsyncPart, SyncChannel, SyncDevice, SyncPart  # noqa: E402
 from laborchestra.procedures import Run  # noqa: E402
 from laborchestra.recording import Recording  # noqa: E402
 from laborchestra import testing, transport  # noqa: E402
@@ -143,9 +143,19 @@ LAB_GROUPS = [
 SCRIPT_DEVICE_GROUPS = [
     ("A device's state", "`device` here is what `lab.vacuum_gauge` gives. Its state is pushed by the server: reading it costs no round trip.",
      ["state", "status", "error", "changed", "schema"]),
-    ("Calling a device", "An action is a method of the device (`lab.vacuum_gauge.set_pressure(1e-3)`), and an action of a channel a method of the channel (`lab.vacuum_gauge.chamber.set_pressure(1e-3)`, or `lab.vacuum_gauge.channels[1]`); it returns when the device is done, and its effects are in `state` by then.",
+    ("Calling a device", "You call an action on what it belongs to: the device (`lab.daq.close_all()`), a part of it (`lab.osc.generator.state`, see below), or a channel (`lab.vacuum_gauge[1].set_pressure(1e-3)`, `lab.vacuum_gauge.chamber.set_pressure(1e-3)` by its name). Where there is only one channel it may be left out, with exactly the required arguments (`lab.rf.set_frequency(1e6)`); the channel is never an argument. A call returns when the device is done, and its effects are in `state` by then.",
      ["call", "channels", "wait_for", "wait_ready"]),
     ("Looking after a device", "Its log and a restart, as on the Devices page.", ["logs", "restart"]),
+]
+
+PART_GROUPS = [
+    ("A part of a device", "`part` here is what `lab.osc.generator` or `lab.daq.inputs` gives: a second thing the device is, with its own state, actions (`lab.osc.generator.set_frequency(1e6)`) and channels. It works like a device: `part[0]` and `part[\"name\"]` are channels, `len(part)` counts them.",
+     ["state", "channels", "call", "wait_for"]),
+]
+
+CHANNEL_GROUPS = [
+    ("A channel", "`channel` here is what `lab.stage[0]`, `lab.stage.qwp` or `lab.daq.inputs[2]` gives. Its actions are the ones of its list, called without the channel: `channel.set_position(45.0)`.",
+     ["name", "label", "index", "state", "call", "wait_for"]),
 ]
 
 RUN_GROUPS = [
@@ -198,7 +208,7 @@ def python_page() -> str:
       "[Procedures](/docs/guides/procedures/). This page lists everything there is.\n")
 
     w("## Devices\n")
-    w("```python\nfrom laborchestra import Device, Service, action\n```\n")
+    w("```python\nfrom laborchestra import Device, Part, Service, action\n```\n")
     w(f"### `class Device`\n\nThe base class of every Python device. A driver sets class attributes and overrides a few methods:\n")
     w("| Attribute | Meaning |\n| --- | --- |")
     for name, meaning in [
@@ -215,6 +225,7 @@ def python_page() -> str:
       "that must not overlap: actions run in parallel threads).\n")
     w(grouped(laborchestra.Device, "self.", DEVICE_GROUPS, skip=("state", "persist", "widget", "profiles", "units", "channel_names", "kind")))
     w(f"### `@action`\n\n{clean(laborchestra.action.__doc__)} The type hints of its parameters are checked and make the form in the dashboard.\n")
+    w(f"### `class Part`\n\n{clean(laborchestra.Part.__doc__)}\n")
     w(f"### `class Service(Device)`\n\n{clean(laborchestra.Service.__doc__)}\n")
 
     w("## Instrument connections\n")
@@ -250,6 +261,8 @@ def python_page() -> str:
     render = lambda cls, prefix, groups, fallback: "\n".join(f"### {t}\n\n{i}\n\n" + "\n".join(member_entry(cls, n, prefix, fallback) for n in names) for t, i, names in groups)  # noqa: E731
     w(render(laborchestra.Lab, "lab.", first, AsyncLab))
     w(grouped(SyncDevice, "device.", SCRIPT_DEVICE_GROUPS, fallback=AsyncDevice))
+    w(grouped(SyncPart, "part.", PART_GROUPS, fallback=AsyncPart))
+    w(grouped(SyncChannel, "channel.", CHANNEL_GROUPS, fallback=AsyncChannel))
     w(render(laborchestra.Lab, "lab.", rest, AsyncLab))
 
     w("## Procedures\n")
@@ -305,7 +318,7 @@ def fields_table(cls, unit_prefix: str, units: dict[str, str]) -> list[str]:
 def profiles_body() -> str:
     b = io.StringIO()
     w = lambda s="": b.write(s + "\n")  # noqa: E731
-    w("A profile is the common shape of devices of one kind: the state fields, their units, and the actions. A driver says which profiles it follows (`profiles = [PressureSensor]`); the dashboard and scripts then know how to show and use it, whoever wrote the driver. Units are fixed per field: drivers convert to them. Channels are counted from 0. A device that is two things at once follows one of its profiles under a key: an oscilloscope with a signal generator is an `Oscilloscope` and `FrequencyGenerator.at(\"generator\")`, so the generator's channels are `generator.channels` in its state (C#: `[Profile(\"frequency_generator\", 1, At = \"generator\")]`). See also the [device contract](/docs/concepts/device-contract/#profiles-additive-to-version-1).\n")
+    w("A profile is the common shape of devices of one kind: the state fields, their units, and the actions. A driver says which profiles it follows (`profiles = [PressureSensor]`); the dashboard and scripts then know how to show and use it, whoever wrote the driver. Units are fixed per field: drivers convert to them. Channels are counted from 0. A device may follow several profiles (`profiles = [A, B]`) when their channels, if they have any, are the same channels: each channel fits both. A profile of other channels is a part of the device, under the part's name: an oscilloscope with a signal generator is an `Oscilloscope` with the part `generator`, a `FrequencyGenerator`, so the generator's state is `generator` in the device's state (`generator.channels`), its actions are `generator.set_frequency` and so on, and a script calls `lab.osc.generator.set_frequency(1e6)` (Python: `class Generator(Part)`, `generator = Generator()`; C#: a property of a `Part<TDevice, TState>` type). See also the [device contract](/docs/concepts/device-contract/#profiles-additive-to-version-1).\n")
     w("```python\nfrom laborchestra.profiles import PressureSensor\n```\n")
     for profile in profiles.STANDARD:
         d = profiles.describe(profile)

@@ -8,7 +8,7 @@ import threading
 from typing import Any
 
 from ._arrays import decode as decode_arrays
-from ._channels import action_lists, channel_lists
+from ._channels import action_lists, channel_lists, is_channel_action
 from ._hub import Hub
 from ._local import resolve
 from ._patch import PatchError, apply_patch
@@ -78,26 +78,45 @@ class AsyncDevice:
 
     @property
     def channels(self) -> "AsyncChannels":
-        """The device's channels (its own ``channels`` list): ``lab.stage.channels[1]`` by index, ``lab.stage.channels["qwp"]`` by name (the
-        same as ``lab.stage.qwp``), ``for channel in lab.stage.channels``, ``len(...)``. A mounted profile's list is reached by its mount
-        (``lab.osc.generator[0]``, ``lab.daq.inputs[10]``)."""
+        """The device's own channels: ``lab.stage.channels[1]`` by index, ``lab.stage.channels["qwp"]`` by name, ``for channel in
+        lab.stage.channels``, ``len(...)``. Short: ``lab.stage[1]``, ``lab.stage["qwp"]``, ``lab.stage.qwp``. A part has the same
+        (``lab.daq.inputs.channels[2]``, ``lab.daq.inputs[2]``)."""
         return AsyncChannels(self, "channels")
+
+    def __getitem__(self, key: int | str) -> "AsyncChannel":
+        """``lab.stage[1]``, ``lab.stage["qwp"]``: short for ``lab.stage.channels[...]``, as on a part (``lab.daq.inputs[2]``)."""
+        return self.channels[key]
+
+    def __len__(self) -> int:
+        return len(self.channels)
+
+    def __iter__(self):
+        return iter(self.channels)
+
+    def __bool__(self) -> bool:
+        return True  # a device without channels has len() 0 and is still there
 
     def __getattr__(self, name: str):
         if name.startswith("_"):
             raise AttributeError(name)
         names = [a["name"] for a in (self._info.get("schema") or {}).get("actions", [])]
         if name not in names:
+            mounts = _mounts(self._info)
+            if name in mounts:
+                return AsyncPart(self, name)  # lab.laser.aom, lab.osc.generator
             lists = channel_lists(self._info.get("state") or {})
-            if f"{name}.channels" in lists:
-                return AsyncChannels(self, f"{name}.channels")  # a mounted profile's channels: lab.osc.generator[0]
             channels = [c.get("name") for found in lists.values() for c in found]
             if name in channels:
                 return AsyncChannel(self, name)
-            mounts = [path.removesuffix(".channels") for path in lists if path != "channels"]
-            raise AttributeError(f"Device '{self.id}' has no action or channel '{name}' (actions: {', '.join(names)}"
-                                 + (f"; channels: {', '.join(map(str, channels))}" if channels else "")
-                                 + (f"; lists of channels: channels, {', '.join(mounts)}" if mounts else "") + ")")
+            own = [n for n in names if "." not in n]
+            moved = [n for n in names if n.rpartition(".")[2] == name]
+            if moved:  # an action of a part, called on the device (an oscilloscope's set_frequency is its generator's)
+                where = " or ".join(f"lab.{self.id}.{n}(...)" for n in moved)
+                raise AttributeError(f"'{name}' is an action of the part{'s' if len(moved) > 1 else ''} "
+                                     f"{', '.join(repr(n.rpartition('.')[0]) for n in moved)} of '{self.id}': call {where}")
+            raise AttributeError(f"Device '{self.id}' has no action, part or channel '{name}' (actions: {', '.join(own)}"
+                                 + (f"; parts: {', '.join(mounts)}" if mounts else "")
+                                 + (f"; channels: {', '.join(map(str, channels))}" if channels else "") + ")")
 
         async def call(*args: Any) -> Any:
             return await self._lab._call(self.id, name, args)
@@ -107,6 +126,15 @@ class AsyncDevice:
 
     def __repr__(self) -> str:
         return f"<device {self.id}>"
+
+
+def _mounts(info: dict) -> list[str]:
+    """The parts of a device (``aom`` of ``lab.laser.aom``): from its actions (``aom.set_on``), its profiles (``at``) and its channel lists."""
+    schema = info.get("schema") or {}
+    found = [a["name"].split(".")[0] for a in schema.get("actions") or [] if "." in a["name"]]
+    found += [p["at"] for p in schema.get("profiles") or [] if p.get("at")]
+    found += [path.removesuffix(".channels") for path in channel_lists(info.get("state") or {}) if path != "channels"]
+    return list(dict.fromkeys(found))
 
 
 def _no_list(device: str, path: str, lists: dict) -> str:
@@ -124,7 +152,14 @@ class AsyncChannels:
         self._device, self._path, self._before = device, path, before
 
     def _list(self) -> list[dict] | None:
-        return channel_lists(self._device._info.get("state") or {}).get(self._path)
+        state = self._device._info.get("state") or {}
+        found = channel_lists(state).get(self._path)
+        if found is None:  # an empty list (a part with no channel: a PicoScope without a generator) is still a list
+            node: Any = state
+            for key in self._path.split("."):
+                node = node.get(key) if isinstance(node, dict) else None
+            return node if node == [] else None
+        return found
 
     def __getitem__(self, key: int | str) -> "AsyncChannel":
         if isinstance(key, bool) or not isinstance(key, (int, str)):
@@ -148,6 +183,76 @@ class AsyncChannels:
         return f"<channels {', '.join(str(c.get('name')) for c in self._list() or [])} of {self._device.id}>"
 
 
+class AsyncPart(AsyncChannels):
+    """A part of a device (``lab.laser.aom``, ``lab.osc.generator``, ``lab.daq.inputs``): its own state and actions, and its channels by
+    index or name (``lab.daq.inputs[2]``, ``lab.daq.inputs["supply_voltage"]``), iterated and counted."""
+
+    def __init__(self, device: AsyncDevice, mount: str, before=None):
+        super().__init__(device, f"{mount}.channels", before)
+        self._mount = mount
+
+    @property
+    def state(self) -> dict:
+        """The part's state (``state[<mount>]`` of the device)."""
+        return self._device.state.get(self._mount) or {}
+
+    @property
+    def channels(self) -> "AsyncChannels":
+        """The part's channels, as a device's: ``lab.daq.inputs.channels[2]`` is ``lab.daq.inputs[2]``."""
+        return AsyncChannels(self._device, self._path, self._before)
+
+    def _actions(self) -> list[str]:
+        prefix = f"{self._mount}."
+        return [a["name"][len(prefix):] for a in (self._device._info.get("schema") or {}).get("actions", [])
+                if a["name"].startswith(prefix) and not is_channel_action(a)]
+
+    async def call(self, action: str, *args: Any) -> Any:
+        """Calls an action of the part by its name (the same as ``part.<action>(...)``)."""
+        if self._before is not None:
+            await self._before()
+        return await self._device._lab._call(self._device.id, f"{self._mount}.{action}", args)
+
+    async def wait_for(self, predicate, timeout: float = 30) -> dict:
+        """Wait until the device is ready and ``predicate(part_state)`` is true; returns the part's state."""
+        state = await self._device.wait_for(lambda s: predicate(s.get(self._mount) or {}), timeout)
+        return state.get(self._mount) or {}
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if name not in self._actions():
+            channels = [c.get("name") for c in self._list() or []]
+            if name in channels:
+                return AsyncChannel(self._device, name, self._before, self._path)
+            schema = self._device._info.get("schema") or {}
+            if name in _short(action_lists(schema), self._path) and len(channels) <= 1:  # one channel: no need to say which, as on a device
+                async def single(*args: Any) -> Any:
+                    if self._before is not None:
+                        await self._before()
+                    return await self._device._lab._call(self._device.id, f"{self._mount}.{name}", args)
+
+                single.__name__ = name
+                return single
+            if name in _short(action_lists(schema), self._path):
+                example = f"{self._mount}[0].{name}(...)" if channels else f"{self._mount}.<channel>.{name}(...)"
+                raise AttributeError(f"'{name}' is an action of each channel of part '{self._mount}' of '{self._device.id}': call {example}")
+            if schema:
+                raise AttributeError(f"Part '{self._mount}' of '{self._device.id}' has no action or channel '{name}' (actions: "
+                                     f"{', '.join(self._actions()) or 'none'}" + (f"; channels: {', '.join(map(str, channels))}" if channels else "") + ")")
+
+        async def call(*args: Any) -> Any:
+            return await self.call(name, *args)
+
+        call.__name__ = name
+        return call
+
+    def __bool__(self) -> bool:
+        return True  # a part without channels has len() 0 and is still there
+
+    def __repr__(self) -> str:
+        return f"<part {self._mount} of {self._device.id}>"
+
+
 class AsyncChannel:
     """One channel of a device (``lab.laser.pump``, ``lab.laser.channels[0]``): the device's actions that take a channel, called without
     it, and the channel's state. The server finds the channel by its name at every call, in the list of channels that the action addresses
@@ -157,9 +262,20 @@ class AsyncChannel:
         self._device, self._channel, self._before, self._path = device, channel, before, path
 
     @property
-    def id(self) -> int | str:
-        """The name or index this channel was asked for by."""
-        return self._channel
+    def name(self) -> str:
+        """The channel's name in scripts (``pump`` of ``lab.laser.pump``), made from its label."""
+        return self.state.get("name") or str(self._channel)
+
+    @property
+    def label(self) -> str:
+        """What the lab calls the channel ("Pump"), as the dashboard shows it."""
+        return self.state.get("label") or self.name
+
+    @property
+    def index(self) -> int:
+        """The channel's place in its list, counted from 0 (``lab.laser.channels[index]``)."""
+        path, channel = self._locate(self._device.state)
+        return next(i for i, c in enumerate(channel_lists(self._device.state)[path]) if c is channel)
 
     @property
     def state(self) -> dict:
@@ -205,7 +321,14 @@ class AsyncChannel:
         """Calls an action of the channel by its name (the same as ``channel.<action>(...)``)."""
         if self._before is not None:
             await self._before()
-        return await self._device._lab._call(self._device.id, action, args, self._address())
+        address = self._address()
+        state = self._device._info.get("state") or {}
+        try:
+            path = self._locate(state)[0]
+        except LabOrchestraError:
+            path = self._path
+        full = _short(action_lists(self._device._info.get("schema") or {}, state), path).get(action, action)  # set_on -> aom.set_on
+        return await self._device._lab._call(self._device.id, full, args, address)
 
     async def wait_for(self, predicate, timeout: float = 30) -> dict:
         """Wait until the device is ready and ``predicate(channel_state)`` is true; returns the channel's state."""
@@ -221,8 +344,8 @@ class AsyncChannel:
             path = self._locate(state)[0]
         except LabOrchestraError:
             path = self._path  # not known yet: the server says what is wrong at the call
-        # the actions of this channel's list (an output of a DAQ device has set_voltage, not the inputs' set_range)
-        actions = [a for a, at in addressed.items() if path is None or at in (path, None)]
+        # the actions of this channel's list (an output of a DAQ device has set_voltage, not the inputs' set_range), without the part's name
+        actions = _short(addressed, path)
         if name not in actions:
             raise AttributeError(f"A channel of '{self._device.id}' has no action '{name}' (actions of a channel: {', '.join(actions)})")
 
@@ -234,6 +357,12 @@ class AsyncChannel:
 
     def __repr__(self) -> str:
         return f"<channel {self._channel} of {self._device.id}>"
+
+
+def _short(addressed: dict[str, str], path: str | None) -> dict[str, str]:
+    """The actions of a channel in the list at ``path``, by the name a channel calls them (``set_frequency``) to the name on the wire
+    (``generator.set_frequency``)."""
+    return {a.rpartition(".")[2]: a for a, at in addressed.items() if path is None or at == path}
 
 
 class AsyncLab:
@@ -654,9 +783,23 @@ class SyncDevice:
 
     @property
     def channels(self) -> "SyncChannels":
-        """The device's channels: ``lab.stage.channels[1]`` by index, ``lab.stage.channels["qwp"]`` by name (the same as ``lab.stage.qwp``),
-        ``for channel in lab.stage.channels``; a mounted profile's by its mount (``lab.osc.generator[0]``, ``lab.daq.inputs[10]``)."""
+        """The device's own channels: ``lab.stage.channels[1]`` by index, ``lab.stage.channels["qwp"]`` by name, ``for channel in
+        lab.stage.channels``, ``len(...)``. Short: ``lab.stage[1]``, ``lab.stage["qwp"]``, ``lab.stage.qwp``. A part has the same
+        (``lab.daq.inputs.channels[2]``, ``lab.daq.inputs[2]``)."""
         return SyncChannels(self._lab, self._device.channels)
+
+    def __getitem__(self, key: int | str) -> "SyncChannel":
+        """``lab.stage[1]``, ``lab.stage["qwp"]``: short for ``lab.stage.channels[...]``, as on a part (``lab.daq.inputs[2]``)."""
+        return self.channels[key]
+
+    def __len__(self) -> int:
+        return len(self._device)
+
+    def __iter__(self):
+        return iter(self.channels)
+
+    def __bool__(self) -> bool:
+        return True
 
     def __getattr__(self, name: str):
         if name.startswith("_"):
@@ -664,8 +807,8 @@ class SyncDevice:
         async_call = getattr(self._device, name)
         if isinstance(async_call, AsyncChannel):
             return SyncChannel(self._lab, async_call)
-        if isinstance(async_call, AsyncChannels):
-            return SyncChannels(self._lab, async_call)
+        if isinstance(async_call, AsyncPart):
+            return SyncPart(self._lab, async_call)
 
         def call(*args: Any) -> Any:
             return self._lab._run(async_call(*args))
@@ -696,13 +839,51 @@ class SyncChannels:
         return repr(self._channels)
 
 
+class SyncPart(SyncChannels):
+    """A part of a device (``lab.laser.aom``, ``lab.daq.inputs``), blocking: see ``AsyncPart``."""
+
+    _channels: AsyncPart
+
+    state = property(lambda self: self._channels.state)
+
+    @property
+    def channels(self) -> "SyncChannels":
+        """The part's channels, as a device's: ``lab.daq.inputs.channels[2]`` is ``lab.daq.inputs[2]``."""
+        return SyncChannels(self._lab, self._channels.channels)
+
+    def call(self, action: str, *args: Any) -> Any:
+        return self._lab._run(self._channels.call(action, *args))
+
+    def wait_for(self, predicate, timeout: float = 30) -> dict:
+        """Wait until the device is ready and ``predicate(part_state)`` is true; returns the part's state."""
+        return self._lab._run(self._channels.wait_for(predicate, timeout))
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        found = getattr(self._channels, name)
+        if isinstance(found, AsyncChannel):
+            return SyncChannel(self._lab, found)
+
+        def call(*args: Any) -> Any:
+            return self._lab._run(found(*args))
+
+        call.__name__ = name
+        return call
+
+    def __bool__(self) -> bool:
+        return True
+
+
 class SyncChannel:
     """One channel of a device (``lab.laser.pump``), blocking: see ``AsyncChannel``."""
 
     def __init__(self, lab: "Lab", channel: AsyncChannel):
         self._lab, self._channel = lab, channel
 
-    id = property(lambda self: self._channel.id)
+    name = property(lambda self: self._channel.name)
+    label = property(lambda self: self._channel.label)
+    index = property(lambda self: self._channel.index)
     state = property(lambda self: self._channel.state)
 
     def call(self, action: str, *args: Any) -> Any:

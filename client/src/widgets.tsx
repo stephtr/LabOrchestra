@@ -70,9 +70,12 @@ function Summary({ device, info, props }: WidgetProps) {
 
 const hasProfile = (info: DeviceInfo, name: string) => info.schema?.profiles?.some((p) => p.name === name) ?? false;
 
+/** The part of the device that has a profile (its mount: `generator` of an oscilloscope), or undefined where the device itself has it. */
+export const profileAt = (info: DeviceInfo, name: string): string | undefined => info.schema?.profiles?.find((p) => p.name === name)?.at ?? undefined;
+
 /** The part of a device's state that belongs to a profile: at the top, or under the key the profile is mounted at. */
 export function profileState(info: DeviceInfo, name: string): Record<string, unknown> {
-	const at = info.schema?.profiles?.find((p) => p.name === name)?.at;
+	const at = profileAt(info, name);
 	const state = info.state ?? {};
 	return at ? ((state[at] as Record<string, unknown> | null) ?? {}) : state;
 }

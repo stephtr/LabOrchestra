@@ -508,8 +508,8 @@ class AnalogInputChannel(TypedDict):
 
 
 class AnalogInput(Profile):
-    """Voltage inputs (a DAQ device such as a LabJack): one reading per channel. Mount it (``AnalogInput.at("inputs")``) on a device that also
-    has outputs."""
+    """Voltage inputs (a DAQ device such as a LabJack): one reading per channel. On a device that also has outputs, both are parts
+    (``inputs = Inputs()`` with ``profiles = [AnalogInput]``, see :class:`laborchestra.Part`)."""
 
     name = "analog_input"
     version = 1

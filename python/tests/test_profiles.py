@@ -194,7 +194,12 @@ def test_a_state_that_does_not_fit_the_profile_is_logged_as_an_error_once(caplog
     from laborchestra.profiles import PressureSensor
     from laborchestra.worker import Worker
 
-    fake = SimpleNamespace(device=SimpleNamespace(profiles=[PressureSensor]), _profile_problems=set())
+    from laborchestra import Device
+
+    class Gauge(Device):
+        profiles = [PressureSensor]
+
+    fake = SimpleNamespace(device=Gauge(), _profile_problems=set())
     bad = {"channels": [{"pressure": 1e-7}]}
     with caplog.at_level(logging.WARNING, logger="laborchestra.worker"):
         Worker._check_profiles(fake, bad)

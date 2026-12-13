@@ -24,7 +24,7 @@ The guides show how they fit together: [Write a device](/docs/guides/write-a-dev
 ## Devices
 
 ```python
-from laborchestra import Device, Service, action
+from laborchestra import Device, Part, Service, action
 ```
 
 ### `class Device`
@@ -122,9 +122,44 @@ True between `offline` and `online` (the instrument cannot be reached).
 
 Mark a method as callable from the dashboard, scripts and other devices: `@action`.
 
-An action of one channel has `channel` as its first parameter; callers name the channel apart (`lab.laser.pump.set_power(0.05)`)
-and the server puts its index there. On a device with several channel lists (`inputs.channels` and `outputs.channels`) an action
-that no profile claims says which list it addresses: `@action(channels="outputs")` (`"channels"` for the top-level list). The type hints of its parameters are checked and make the form in the dashboard.
+An action of one channel has `channel` as its first parameter; callers name the channel apart (`lab.laser.pump.set_power(0.05)`,
+`lab.laser[0].set_power(0.05)`) and the server puts its index there. It is a channel of the list of the class the method is in:
+the device's `channels`, or a part's (`generator.channels`, see `Part`). Where there is only one channel a caller may leave
+it out, with exactly the required arguments (`lab.laser.set_power(0.05)`): the channel is never an argument. The type hints of its parameters are checked and make the form in the dashboard.
+
+### `class Part`
+
+A part of a device that is a second thing at once: an oscilloscope's signal generator, the inputs and the outputs of a DAQ device, the
+AOM driver of a laser. A device may follow several profiles (`profiles = [A, B]`) when their channels, if they have any, are the same
+channels; a profile of other channels is a part, mounted on the device under the name of the class attribute it is assigned to:
+
+```python
+class Aom(Part):
+    profiles = [FrequencyGenerator]
+    state = {"channels": [{"frequency": 80e6, "power": 0.0, "is_on": False}]}
+
+    @action
+    def set_on(self, channel: int, is_on: bool):  # lab.seed.aom.set_on(True): a channel of the AOM
+        with self.lock:  # the device's lock
+            self.device.send(f"AOM:ON {int(is_on)}")  # what the device opened in connect
+            self.state["channels"][channel]["is_on"] = is_on
+
+    ...  # set_frequency and set_power, as the profile asks
+
+
+class SeedLaser(Device):
+    profiles = [Laser]
+    aom = Aom()
+    ...
+```
+
+Everything of a part is under its name: its state at `state["aom"]` (`self.state` in the part, `self.aom.state` in the device),
+its actions as `aom.set_on` (the dashboard, MCP and the event log show that name), its units with the prefix. `channel` in a part's
+action counts in the part's own `channels`; `persist` lists keys of the part's state to keep over restarts. A part has no
+connect, run or close and no options: the device has those (`self.device.<option>`) and may write the part's state; the part
+reaches the device through `self.device`. In a script a part works like a device: `lab.seed.aom.set_on(True)` (one channel: no
+need to say which), `lab.seed.aom[0]`, the channel by its name, `lab.seed.aom.state`. Two outputs of the same kind are one part
+with two channels, not two parts with the same profile.
 
 ### `class Service(Device)`
 
@@ -613,7 +648,7 @@ What the device offers: options, actions with their parameters, units, profiles.
 
 ### Calling a device
 
-An action is a method of the device (`lab.vacuum_gauge.set_pressure(1e-3)`), and an action of a channel a method of the channel (`lab.vacuum_gauge.chamber.set_pressure(1e-3)`, or `lab.vacuum_gauge.channels[1]`); it returns when the device is done, and its effects are in `state` by then.
+You call an action on what it belongs to: the device (`lab.daq.close_all()`), a part of it (`lab.osc.generator.state`, see below), or a channel (`lab.vacuum_gauge[1].set_pressure(1e-3)`, `lab.vacuum_gauge.chamber.set_pressure(1e-3)` by its name). Where there is only one channel it may be left out, with exactly the required arguments (`lab.rf.set_frequency(1e6)`); the channel is never an argument. A call returns when the device is done, and its effects are in `state` by then.
 
 #### `device.call()`
 
@@ -625,8 +660,9 @@ Calls an action by its name (the same as `device.<action>(...)`); returns when t
 
 #### `device.channels`
 
-The device's channels: `lab.stage.channels[1]` by index, `lab.stage.channels["qwp"]` by name (the same as `lab.stage.qwp`),
-`for channel in lab.stage.channels`; a mounted profile's by its mount (`lab.osc.generator[0]`, `lab.daq.inputs[10]`).
+The device's own channels: `lab.stage.channels[1]` by index, `lab.stage.channels["qwp"]` by name, `for channel in
+lab.stage.channels`, `len(...)`. Short: `lab.stage[1]`, `lab.stage["qwp"]`, `lab.stage.qwp`. A part has the same
+(`lab.daq.inputs.channels[2]`, `lab.daq.inputs[2]`).
 
 #### `device.wait_for()`
 
@@ -663,6 +699,70 @@ device.restart() -> None
 ```
 
 Stop the worker of this device and start it again.
+
+### A part of a device
+
+`part` here is what `lab.osc.generator` or `lab.daq.inputs` gives: a second thing the device is, with its own state, actions (`lab.osc.generator.set_frequency(1e6)`) and channels. It works like a device: `part[0]` and `part["name"]` are channels, `len(part)` counts them.
+
+#### `part.state`
+
+The part's state (`state[<mount>]` of the device).
+
+#### `part.channels`
+
+The part's channels, as a device's: `lab.daq.inputs.channels[2]` is `lab.daq.inputs[2]`.
+
+#### `part.call()`
+
+```python
+part.call(action: str, *args: Any) -> Any
+```
+
+Calls an action of the part by its name (the same as `part.<action>(...)`).
+
+#### `part.wait_for()`
+
+```python
+part.wait_for(predicate, timeout: float = 30) -> dict
+```
+
+Wait until the device is ready and `predicate(part_state)` is true; returns the part's state.
+
+### A channel
+
+`channel` here is what `lab.stage[0]`, `lab.stage.qwp` or `lab.daq.inputs[2]` gives. Its actions are the ones of its list, called without the channel: `channel.set_position(45.0)`.
+
+#### `channel.name`
+
+The channel's name in scripts (`pump` of `lab.laser.pump`), made from its label.
+
+#### `channel.label`
+
+What the lab calls the channel ("Pump"), as the dashboard shows it.
+
+#### `channel.index`
+
+The channel's place in its list, counted from 0 (`lab.laser.channels[index]`).
+
+#### `channel.state`
+
+The channel's part of the device's state (`{"name": "pump", "is_on": ..., ...}`).
+
+#### `channel.call()`
+
+```python
+channel.call(action: str, *args: Any) -> Any
+```
+
+Calls an action of the channel by its name (the same as `channel.<action>(...)`).
+
+#### `channel.wait_for()`
+
+```python
+channel.wait_for(predicate, timeout: float = 30) -> dict
+```
+
+Wait until the device is ready and `predicate(channel_state)` is true; returns the channel's state.
 
 ### Logs, events and history
 

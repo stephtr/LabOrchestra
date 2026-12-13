@@ -78,6 +78,54 @@ def test_mistakes_of_a_device_are_errors_that_say_what(tmp_path, capsys, source,
     assert expected in messages(found["devices/gauge.py"])
 
 
+def test_parts_are_checked_and_a_misnamed_channel_parameter_is_noted(tmp_path, capsys):
+    source = '''
+from laborchestra import Device, Part, action
+from laborchestra.profiles import AnalogOutput
+
+
+class Outputs(Part):
+    profiles = [AnalogOutput]
+    state = {"channels": [{"target_voltage": 0.0}]}
+
+    @action
+    def set_voltage(self, channel: int, voltage: float):
+        self.state["channels"][channel]["target_voltage"] = voltage
+
+    @action
+    def ramp(self, ch: int, to: float):
+        pass
+
+
+class Laser(Device):
+    simulate = True
+    outputs = Outputs()
+    more_outputs = Outputs()
+    state = {"simulated": True}
+
+    @action
+    def set_power(self, channel: int, power: float):
+        pass
+'''
+    ws = workspace(tmp_path, {"devices/laser.py": source})
+    code, found = results(capsys, ws / "devices/laser.py")
+    text = messages(found["devices/laser.py"])
+    assert code == 0 and "fits analog_output" in found["devices/laser.py"]["summary"], text  # the part's profile, at its mount
+    assert "warning: Laser.set_power: its first parameter 'channel'" in text and "cannot be called" in text  # no channels of its own
+    assert "note: Laser.outputs.ramp: its first parameter 'ch' looks like a channel" in text
+    assert "warning: Laser: the profile analog_output is declared 2 times (more_outputs, outputs)" in text, text  # widgets would show only the first
+
+    # an annotated attribute on a part reads like an option and is none: an error that says where it belongs
+    ws = workspace(tmp_path / "b", {"devices/laser.py": source.replace("    profiles = [AnalogOutput]", "    profiles = [AnalogOutput]\n    gain: float = 2.0")})
+    code, found = results(capsys, ws / "devices/laser.py")
+    assert code == 1 and "a part has no options" in messages(found["devices/laser.py"]) and "self.device.gain" in messages(found["devices/laser.py"])
+
+    # `channel` is the first parameter or nothing: anywhere else it would silently be an ordinary argument
+    ws = workspace(tmp_path / "c", {"devices/laser.py": source.replace("def set_voltage(self, channel: int, voltage: float):", "def set_voltage(self, voltage: float, channel: int):")})
+    code, found = results(capsys, ws / "devices/laser.py")
+    assert code == 1 and "must be the first parameter" in messages(found["devices/laser.py"]), messages(found["devices/laser.py"])
+
+
 def test_a_file_that_does_not_load_names_the_line_and_a_missing_library_the_header(tmp_path, capsys):
     ws = workspace(tmp_path, {"devices/broken.py": "from laborchestra import Device\n\nclass Broken(Device)\n    pass\n",
                               "devices/needs.py": "import no_such_library_here\n", "devices/fails.py": "x = 1\nraise RuntimeError('opened the port at import')\n"})

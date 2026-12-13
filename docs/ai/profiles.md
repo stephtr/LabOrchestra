@@ -5,7 +5,7 @@ description: "The shape of the state and the actions of each standard profile (p
 
 Rules for every profile: **Do not put `name` or `label` into your channel dicts**: the server adds the channel's `label` (from `channel_names` in `devices.json`, else "Channel <index>") and `name` (made from the label: `chamber`, else `channel_<index>`). A value with no valid reading is `None` and the channel's `status` says why (`"ok"` otherwise): never `0`. An action marked *(optional)* may be left out; one that is there must have these parameter names. A state that does not fit is logged as an error (`get_problems` shows it) and the device keeps running; extra fields and actions are fine. A stop pattern for stages: keep one `threading.Event` per channel (your own name, not `_stop`), move in small steps and check it between them, and raise `InterruptedError("move stopped")` in the interrupted `set_position`; set the channel's target to where it stopped.
 
-A profile is the common shape of devices of one kind: the state fields, their units, and the actions. A driver says which profiles it follows (`profiles = [PressureSensor]`); the dashboard and scripts then know how to show and use it, whoever wrote the driver. Units are fixed per field: drivers convert to them. Channels are counted from 0. A device that is two things at once follows one of its profiles under a key: an oscilloscope with a signal generator is an `Oscilloscope` and `FrequencyGenerator.at("generator")`, so the generator's channels are `generator.channels` in its state (C#: `[Profile("frequency_generator", 1, At = "generator")]`).
+A profile is the common shape of devices of one kind: the state fields, their units, and the actions. A driver says which profiles it follows (`profiles = [PressureSensor]`); the dashboard and scripts then know how to show and use it, whoever wrote the driver. Units are fixed per field: drivers convert to them. Channels are counted from 0. A device may follow several profiles (`profiles = [A, B]`) when their channels, if they have any, are the same channels: each channel fits both. A profile of other channels is a part of the device, under the part's name: an oscilloscope with a signal generator is an `Oscilloscope` with the part `generator`, a `FrequencyGenerator`, so the generator's state is `generator` in the device's state (`generator.channels`), its actions are `generator.set_frequency` and so on, and a script calls `lab.osc.generator.set_frequency(1e6)` (Python: `class Generator(Part)`, `generator = Generator()`; C#: a property of a `Part<TDevice, TState>` type).
 
 ```python
 from laborchestra.profiles import PressureSensor
@@ -246,8 +246,8 @@ Each entry of `channels` (`LaserChannel`):
 
 ## AnalogInput
 
-`analog_input`, version 1. Voltage inputs (a DAQ device such as a LabJack): one reading per channel. Mount it (`AnalogInput.at("inputs")`) on a device that also
-has outputs.
+`analog_input`, version 1. Voltage inputs (a DAQ device such as a LabJack): one reading per channel. On a device that also has outputs, both are parts
+(`inputs = Inputs()` with `profiles = [AnalogInput]`, see `laborchestra.Part`).
 
 **State**
 

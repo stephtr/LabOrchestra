@@ -106,7 +106,7 @@ def test_errors_reach_the_caller(lab):
     with pytest.raises(RemoteError) as e:
         lab.pressure.set_pressure("a", 1.0)
     assert e.value.type == "TypeError" and "channel" in e.value.message
-    with pytest.raises(AttributeError, match="no action or channel 'nope'"):
+    with pytest.raises(AttributeError, match="no action, part or channel 'nope'"):
         lab.pressure.nope
     with pytest.raises(RemoteError) as e:
         lab.pressure.call("nope")
@@ -463,27 +463,51 @@ def test_a_channel_is_part_of_the_address_not_an_argument(server, lab, reset_dev
     lab.lamp.set_power(0)  # one channel: no channel needed, and 0 is the power
     lab.lamp.set_power(0.5)
     assert lab.lamp.channel_0.state["power"] == 0.5
+    # without a channel a call takes exactly the required arguments: (0, 0.5) could be channel 0, or power 0 with a ramp of 0.5 s
+    with pytest.raises(RemoteError, match=r"takes 1 argument \(power\) when no channel is named, 2 given.*lab.lamp\[0\].set_power"):
+        lab.lamp.set_power(0, 0.5)
+    lab.lamp[0].set_power(0.25, 2.0)  # on the channel, the optional argument too; lab.lamp[0] is lab.lamp.channels[0]
+    assert (lab.lamp[0].state["power"], lab.lamp.state["ramp_s"]) == (0.25, 2.0)
+    assert (lab.lamp[0].name, lab.lamp[0].label, lab.lamp.channel_0.index, len(lab.lamp)) == ("channel_0", "Channel 0", 0, 1)
+    assert [c.name for c in lab.pressure] == ["fore_vacuum", "chamber"] and lab.pressure["chamber"].index == 1
     lab.lamp.stop()  # an optional channel left out: the driver's default
     assert lab.lamp.state["stopped"] in ("all", 0)
 
-    # several lists of channels: one set of names, the action decides the list, an index counts in the list it is taken from
+    # parts: each with its own state, actions and channels; one set of channel names across the device; an index counts in its part's list
     shutil.copy(DEVICES / "daq.py", server.workspace / "devices" / "daq.py")
     labels = {"inputs.channels": ["Photodiode", "PMT"], "outputs.channels": ["Piezo X"]}
     write_devices(server, {**BASE_DEVICES, "lamp": {"file": "devices/lamp.py"}, "daq": {"file": "devices/daq.py", "config": {"channel_names": labels}}})
     wait_for(lambda: "daq" in lab.devices and lab.daq.status == "ready", 40, "daq ready")
     assert [(c["name"], c["label"]) for c in lab.daq.state["inputs"]["channels"]] == [("photodiode", "Photodiode"), ("pmt", "PMT")]
+    assert [p.get("at") for p in lab.daq.schema["profiles"]] == ["inputs", "outputs"]
     lab.daq.piezo_x.set_voltage(1.5)
-    lab.daq.piezo_x.ramp(2.0)  # the driver names the list of its own action
+    lab.daq.piezo_x.ramp(2.0)
     assert lab.daq.piezo_x.state["target_voltage"] == 2.0
+    lab.daq.outputs.set_voltage(1.0)  # the part has one output: no need to say which
+    assert lab.daq.outputs.state["channels"][0]["target_voltage"] == 1.0
     with pytest.raises(AttributeError, match="no action 'set_voltage'"):
         lab.daq.photodiode.set_voltage  # an input offers the inputs' actions
-    with pytest.raises(RemoteError, match="photodiode is a channel of daq's inputs.channels, which set_voltage does not address"):
-        lab.daq.photodiode.call("set_voltage", 1.0)
-    with pytest.raises(RemoteError, match="does not say which of the device's channel lists"):
-        lab.daq.pmt.zero()
-    lab.daq.outputs[0].set_voltage(0.5)  # an index counts in its own list (sent as the channel's name)
-    assert lab.daq.piezo_x.state["target_voltage"] == 0.5
-    assert [c.state["name"] for c in lab.daq.inputs] == [c["name"] for c in lab.daq.state["inputs"]["channels"]]
+    with pytest.raises(AttributeError, match="'set_range' is an action of each channel of part 'inputs'"):
+        lab.daq.inputs.set_range  # two inputs: say which
+    with pytest.raises(RemoteError, match="photodiode is a channel of daq's inputs.channels, which outputs.set_voltage does not address"):
+        lab.daq.photodiode.call("outputs.set_voltage", 1.0)
+    lab.daq.inputs["pmt"].set_range(2.0)
+    lab.daq.inputs[0].set_range(5.0)  # an index counts in its part's list (sent as the channel's name)
+    assert [c.state["range"] for c in lab.daq.inputs] == [5.0, 2.0] and len(lab.daq.inputs) == 2
+    assert lab.daq.inputs.channels[1].name == "pmt" and lab.daq.inputs.pmt.index == 1  # a part has what a device has
+    lab.daq.shutter.set_open(True)  # a part without channels: lab.laser.aom.set_on(True)
+    assert lab.daq.shutter.state["is_open"] is True and lab.daq.shutter.wait_for(lambda s: s["is_open"], 5)["is_open"] is True
+    with pytest.raises(AttributeError, match=r"'set_open' is an action of the part 'shutter' of 'daq': call lab.daq.shutter.set_open"):
+        lab.daq.set_open
+    lab.daq.shutter.set_delay(2.5)  # a part's own persist list: kept over a restart, the rest starts anew
+    lab.restart_device("daq")
+    wait_for(lambda: lab.daq.status == "ready" and lab.daq.shutter.state.get("is_open") is False, 40, "daq again")
+    assert lab.daq.shutter.state["delay_ms"] == 2.5 and "shutter.delay_ms" in lab.daq.schema["persist"]
+    lab.daq.shutter.set_open(True)
+    lab.daq.close_all()
+    assert lab.daq.shutter.state["is_open"] is False and lab.daq.piezo_x.state["target_voltage"] == 0.0
+    with pytest.raises(RemoteError, match="daq.zero needs a channel, and daq has no channels of its own"):
+        lab.daq.zero()
     with pytest.raises(laborchestra.LabOrchestraError, match=r"no channels of its own \(its lists: inputs, outputs\)"):
         lab.daq.channels[0]
     with pytest.raises(RemoteError, match="something a script's lab already has"):

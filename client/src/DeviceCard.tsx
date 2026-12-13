@@ -8,6 +8,7 @@ import {
 	ActionSchema,
 	callAction,
 	DeviceInfo,
+	isChannelAction,
 	Param,
 	RemoteError,
 	useStore,
@@ -69,7 +70,7 @@ function ActionRow({ device, action }: { device: string; action: ActionSchema })
 		try {
 			const args = action.params.map((p) => toArgument(p, values[p.name] ?? ''));
 			// an action of a channel: the channel goes apart from the arguments (its index; empty: the device's only channel, or the driver's default)
-			const onChannel = action.params[0]?.name === 'channel';
+			const onChannel = isChannelAction(action);
 			const channel = onChannel && args[0] !== undefined && args[0] !== null && args[0] !== '' ? (args[0] as number | string) : undefined;
 			const result = await callAction(device, action.name, onChannel ? args.slice(1) : args, channel);
 			setOutcome({ ok: true, text: result == null ? 'done' : JSON.stringify(result) });

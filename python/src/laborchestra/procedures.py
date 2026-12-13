@@ -34,7 +34,7 @@ from typing import Any, Callable, Iterable
 from ._load import load_file
 from ._schema import _json_default, coerce
 from .errors import LabOrchestraError, SchemaError
-from .lab import AsyncChannel, AsyncChannels, AsyncDevice, AsyncLab
+from .lab import AsyncChannel, AsyncChannels, AsyncDevice, AsyncLab, AsyncPart
 
 # --- declaring a procedure ----------------------------------------------------------------------------------------------
 #: The events a procedure can be started by (``on=``). The server publishes them; the event itself is passed as the parameter ``event`` if the procedure has one.
@@ -265,14 +265,26 @@ class _Device:
         wait while paused. A mounted profile's are reached by its mount (``lab.osc.generator[0]``)."""
         return AsyncChannels(self._device, "channels", before=self._run.checkpoint)
 
+    def __getitem__(self, key: int | str) -> AsyncChannel:
+        return self.channels[key]
+
+    def __len__(self) -> int:
+        return len(self.channels)
+
+    def __iter__(self):
+        return iter(self.channels)
+
+    def __bool__(self) -> bool:
+        return True
+
     def __getattr__(self, name: str):
         if name.startswith("_"):
             raise AttributeError(name)
         action = getattr(self._device, name)
         if isinstance(action, AsyncChannel):
             return AsyncChannel(self._device, name, before=self._run.checkpoint)
-        if isinstance(action, AsyncChannels):
-            return AsyncChannels(self._device, action._path, before=self._run.checkpoint)
+        if isinstance(action, AsyncPart):
+            return AsyncPart(self._device, action._mount, before=self._run.checkpoint)
 
         async def call(*args: Any) -> Any:
             await self._run.checkpoint()

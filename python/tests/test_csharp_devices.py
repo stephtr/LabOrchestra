@@ -47,6 +47,7 @@ def test_a_csharp_device_registers_with_the_same_schema_as_a_python_one(lab):
     actions = {a["name"]: a for a in schema["actions"]}
     assert sorted(actions) == ["fail", "increment", "set_channel", "wait"]
     assert [(p["name"], p["type"], p["required"]) for p in actions["set_channel"]["params"]] == [("channel", "int", True), ("value", "float", True)]
+    assert [a["of_channel"] for a in actions.values()] == [False, False, True, False]  # fail, increment, set_channel, wait: the schema says which are a channel's
     assert [p["name"] for p in actions["wait"]["params"]] == ["seconds"]  # the cancellation token is not a parameter
     assert actions["fail"]["params"][0]["default"] == "failed on purpose"
     assert lab.demo.state["channels"] == [{"name": "channel_0", "label": "Channel 0", "value": 1.5, "status": "ok"}, {"name": "channel_1", "label": "Channel 1", "value": 0.0, "status": "ok"}]  # named by the host

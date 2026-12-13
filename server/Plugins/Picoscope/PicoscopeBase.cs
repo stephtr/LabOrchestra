@@ -20,8 +20,11 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	internal abstract IPicoApi Api { get; }
 	/// <summary>Whether the signal generator is offered (the driver classes that declare the profile and its actions).</summary>
 	protected virtual bool UseGenerator => Api.HasSignalGenerator;
-	/// <summary>The class declares the generator profile and actions although the unit may have none (the driver that finds the series by itself): the state then has a generator without channels.</summary>
-	protected virtual bool DeclaresGenerator => false;
+	/// <summary>The signal generator (a frequency generator, mounted at generator). Always offered, also for a unit without one (the series is
+	/// known only when a unit is opened): the state then has a generator without channels, so the profile fits and its actions say "no signal generator".</summary>
+	public SignalGenerator Generator { get; }
+
+	protected PicoscopeBase() => Generator = new(this);
 
 	private readonly object _device = new();
 	private short _handle;
@@ -64,7 +67,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 		SetRanges(ranges);
 		for (var c = 0; c < ChannelCount; c++) ApplyChannel(c);
 		if (UseGenerator) EnableGenerator(frequency: 100_000, power: Math.Round(ToDbm(0.8), 2), isOn: false, frequencyMax: MaxGeneratorHz, powerMax: Math.Round(ToDbm(MaxPeakToPeakVolts), 2)); // off until asked: never output a signal unasked
-		else if (DeclaresGenerator) Update(s => s.Generator = new GeneratorState()); // no generator on this unit: none to offer, the profile still fits
+		else Generator.Update(g => g.Channels = []); // no generator on this unit: none to offer, the profile still fits
 		return Task.CompletedTask;
 	}
 
@@ -145,7 +148,7 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 
 	protected override void ApplyGenerator()
 	{
-		var (frequency, power, isOn) = Read(s => (s.Generator!.Channels[0].Frequency, s.Generator.Channels[0].Power, s.Generator.Channels[0].IsOn));
+		var (frequency, power, isOn) = Generator.Read(g => (g.Channels[0].Frequency, g.Channels[0].Power, g.Channels[0].IsOn));
 		lock (_device)
 		{
 			if (!_open) return;
@@ -254,7 +257,6 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 }
 
 [OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
-[Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
 [Driver("picoscope", Title = "PicoScope oscilloscope (any series)", Maker = "Pico Technology", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E: the series is found by itself (needs the PicoSDK installed). The signal generator is offered when the unit has one.", Widget = "oscilloscope")]
 public sealed class Picoscope : PicoscopeBase
 {
@@ -273,16 +275,6 @@ public sealed class Picoscope : PicoscopeBase
 
 	private IPicoApi _api = new Api5000a();
 	internal override IPicoApi Api => _api;
-	protected override bool DeclaresGenerator => true;
-
-	[Action]
-	public void SetFrequency(int channel, double frequency) => SetGenerator(channel, frequency: frequency);
-
-	[Action]
-	public void SetPower(int channel, double power) => SetGenerator(channel, power: power);
-
-	[Action]
-	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
 
 	protected override async Task OpenHardwareAsync(CancellationToken cancel)
 	{

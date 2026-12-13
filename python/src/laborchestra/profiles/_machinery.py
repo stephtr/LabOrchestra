@@ -7,6 +7,7 @@ may add fields and actions of their own. JSON Schema is never written by hand: `
 
 from __future__ import annotations
 
+import functools
 import inspect
 import types
 import typing
@@ -45,9 +46,8 @@ class Profile:
 
     @classmethod
     def at(cls, key: str) -> "type[Profile]":
-        """This profile with its state fields under ``key`` (``FrequencyGenerator.at("generator")``): for a device that is two things at
-        once, e.g. an oscilloscope (``channels`` are its inputs) with a signal generator (``generator.channels`` are its outputs). The
-        actions keep their names, so they must not clash with the other profile's."""
+        """This profile mounted under ``key``: its state fields at ``state[key]``, its actions named ``<key>.<action>``. A driver does not call
+        this: a further profile of a device is a :class:`laborchestra.Part`, and the framework mounts it under the part's name."""
         check_name(key, "Mount of the profile " + cls.name)
         return type(cls.__name__, (cls,), {"name": cls.name, "version": cls.version, "mount": key, "__module__": cls.__module__})
 
@@ -243,15 +243,27 @@ def check_state(profile: type[Profile], state: dict) -> list[str]:
     return problems if problems else profile.validate(state)
 
 
-def _signatures_of_class(device_class: type) -> dict[str, list[tuple[str, str, bool]]]:
+def _own(name: str, mount: str | None) -> str | None:
+    """An action's name as its profile knows it: ``generator.set_on`` is ``set_on`` of the profile mounted at ``generator``; the device's own
+    actions (no dot) belong to its unmounted profiles. None: not this profile's."""
+    owner, dot, short = name.rpartition(".")
+    return (short if owner == mount else None) if dot else (name if mount is None else None)
+
+
+def _signatures_of_class(device_class: type, mount: str | None = None) -> dict[str, list[tuple[str, str, bool]]]:
     return {
-        name: [(p.name, base_type(p.annotation, p.default), p.default is p.empty) for p in _parameters(fn)]
+        short: [(p.name, base_type(p.annotation, p.default), p.default is p.empty) for p in _parameters(fn)]
         for name, fn in action_methods(device_class).items()
+        if (short := _own(name, mount)) is not None
     }
 
 
-def _signatures_of_schema(schema: dict) -> dict[str, list[tuple[str, str, bool]]]:
-    return {a["name"]: [(p["name"], p["type"], bool(p["required"])) for p in a["params"]] for a in schema.get("actions", [])}
+def _signatures_of_schema(schema: dict, mount: str | None = None) -> dict[str, list[tuple[str, str, bool]]]:
+    return {
+        short: [(p["name"], p["type"], bool(p["required"])) for p in a["params"]]
+        for a in schema.get("actions", [])
+        if (short := _own(a["name"], mount)) is not None
+    }
 
 
 def _check_signatures(profile: type[Profile], have: dict[str, list[tuple[str, str, bool]]]) -> list[str]:
@@ -277,14 +289,30 @@ def _check_signatures(profile: type[Profile], have: dict[str, list[tuple[str, st
 def check_actions(profile: type[Profile], device_class: type) -> list[str]:
     """Problems of a driver's actions against the profile: every required action there, with the profile's parameters first (same names
     and types); parameters the driver adds must have defaults."""
-    return _check_signatures(profile, _signatures_of_class(device_class))
+    return _check_signatures(profile, _signatures_of_class(device_class, profile.mount))
 
 
 def check_schema(profile: type[Profile], schema: dict, state: dict | None = None) -> list[str]:
     """The same for a device that is not a Python class here (a C# driver): its schema as the server has it, and optionally its state."""
-    return _check_signatures(profile, _signatures_of_schema(schema)) + (check_state(profile, state) if state is not None else [])
+    return _check_signatures(profile, _signatures_of_schema(schema, profile.mount)) + (check_state(profile, state) if state is not None else [])
 
 
 def check_driver(profile: type[Profile], device_class: type) -> list[str]:
     """What can be said about a driver without running it: its actions (the state is checked when it runs, see ``check_state``)."""
     return check_actions(profile, device_class)
+
+
+@functools.lru_cache(maxsize=None)  # asked at every state update: mounting makes a class each time
+def device_profiles(device_class: type) -> list[type[Profile]]:
+    """Every profile of a device: its own (``profiles``), and each part's mounted under the part's name. A profile mounted by hand in the
+    device's ``profiles`` (``FrequencyGenerator.at("generator")``) is refused: that is a part now."""
+    from ..device import parts
+
+    for p in device_class.profiles:
+        if p.mount:
+            raise SchemaError(f"{device_class.__name__}.profiles mounts {p.name} at '{p.mount}': a further profile is a part of the device now "
+                              f"(class Generator(Part): profiles = [{p.__name__}], then {p.mount} = Generator(); see laborchestra.Part)")
+    found = list(device_class.profiles)
+    for mount, part in parts(device_class).items():
+        found += [p.at(mount) for p in type(part).profiles]
+    return found

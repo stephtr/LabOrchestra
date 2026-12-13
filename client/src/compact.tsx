@@ -8,17 +8,19 @@ import { timedPresets, usePresets } from './presets';
 import { api } from './api';
 import { callAction, invokeHub, useStoreFields } from './store';
 import { Button, Checkbox, Field, Icon, IconButton, Input, Select, SplitButton, StatusDot, Tile, type Tone } from './ui';
-import { profileState, type WidgetProps } from './widgets';
+import { profileAt, profileState, type WidgetProps } from './widgets';
 
 /** The compact widgets: small, for the strip, bound to profiles (so any driver of the profile works) and to one channel each. */
 
 
 /** Runs actions of a device (of one of its channels, with `channel`) and remembers the last failure (shown as a tooltip and a red outline). */
-export function useRun(device: string, channel?: number | string) {
+/** Runs actions of a device (of a channel, with `channel`); `part`: the mount of the profile the widget shows, whose actions are named
+ * `<part>.<action>` (an oscilloscope's `generator.set_frequency`), so the widget calls `run('set_frequency', ...)` either way. */
+export function useRun(device: string, channel?: number | string, part?: string) {
 	const [error, setError] = useState<string | null>(null);
 	const run = async (action: string, ...args: unknown[]) => {
 		try {
-			await callAction(device, action, args, channel);
+			await callAction(device, part ? `${part}.${action}` : action, args, channel);
 			setError(null);
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
@@ -58,7 +60,7 @@ const DEFAULT_STEP: Record<string, number> = { um: 10, steps: 100 };
 
 export function PositionerWidget(p: WidgetProps) {
 	const channel = channelOf(p);
-	const { run, error } = useRun(p.device, channel);
+	const { run, error } = useRun(p.device, channel, profileAt(p.info, 'positioner'));
 	const channels = (profileState(p.info, 'positioner').channels ?? []) as { name?: string; type: string; unit: string; target_position: number | null; actual_position: number | null; status: string; mode?: string; modes?: string[] }[];
 	const c = channels[channel];
 	// the widget's own step is for the unit it was set up in; another mode (volts, steps) takes the default of its unit
@@ -89,7 +91,7 @@ export function PositionerWidget(p: WidgetProps) {
 
 export function FrequencyWidget(p: WidgetProps) {
 	const channel = channelOf(p);
-	const { run, error } = useRun(p.device, channel);
+	const { run, error } = useRun(p.device, channel, profileAt(p.info, 'frequency_generator'));
 	const channels = (profileState(p.info, 'frequency_generator').channels ?? []) as { name?: string; frequency: number; power: number; is_on: boolean; frequency_min?: number; frequency_max?: number }[];
 	const c = channels[channel];
 	// what the output can do, where the driver says it (optional in the profile)
@@ -272,7 +274,7 @@ function Mode({ c, testId }: { c: Pump; testId: string }) {
 }
 
 function PumpPanel({ p, channel, c, flyout }: { p: WidgetProps; channel: number; c: Pump; flyout: FlyoutHandle }) {
-	const { run, error } = useRun(p.device, channel);
+	const { run, error } = useRun(p.device, channel, profileAt(p.info, 'turbo_pump'));
 	const [speed, setSpeed] = useState<string | null>(null);
 	const stat = (label: string, value: string, unit: string, extra?: string) => (
 		<div className="rounded-lg bg-ground px-3 py-2">

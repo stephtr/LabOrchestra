@@ -178,6 +178,8 @@ A library that comes with the vendor's installer instead of PyPI goes into the w
 
 If your device is a pressure gauge, a stage, a generator, a pump or a polarimeter, say so: `profiles = [PressureSensor]` (`from laborchestra.profiles import PressureSensor`). The state must then have the shape of the [profile](/docs/reference/profiles/) (names, units, `channels`), and the dashboard offers the matching widgets with no further work. Your device may have more fields and actions than the profile asks for. If the state is missing a field of the profile or has the wrong type, the device keeps running and the log shows an error that says what to fix; a missing action of the profile stops the device from starting.
 
+A device that is two things at once (a laser with an AOM driver, a DAQ device with inputs and outputs) keeps one profile and puts each further one into a **part**: a class of its own with its own `profiles`, `state` and actions, assigned to the device under a name. Everything of the part is under that name: its state, its actions (`aom.set_on`), and in scripts `lab.laser.aom.set_on(True)`. The device opens the connection and reaches the part as `self.aom`; the part reaches the device as `self.device`. See [`Part`](/docs/reference/python/#class-part) for an example.
+
 ## Try it and debug it
 
 <Steps>

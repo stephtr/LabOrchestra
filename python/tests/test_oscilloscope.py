@@ -302,11 +302,14 @@ def test_the_signal_generator_is_a_frequency_generator_next_to_the_oscilloscope(
     finally:
         osc.generator_0.set_frequency(100e3)
         osc.generator_0.set_on(True)
-    assert osc.generator[0].state["name"] == "generator_0" and len(osc.generator) == 1  # a mounted profile's list, by its mount
+    assert osc.generator[0].state["name"] == "generator_0" and len(osc.generator) == 1  # a part: its channels, by index
+    osc.generator.set_frequency(120e3)  # its one channel: no need to say which
+    assert osc.generator.state["channels"][0]["frequency"] == 120e3
+    osc.generator.set_frequency(100e3)
     with pytest.raises(IndexError, match="no channel 3"):  # counted in the generator's channels
         osc.generator[3]
-    with pytest.raises(RemoteError, match="channel_3 is a channel of osc's channels, which set_frequency does not address"):
-        osc.channels[3].call("set_frequency", 1e3)
+    with pytest.raises(RemoteError, match="channel_3 is a channel of osc's channels, which generator.set_frequency does not address"):
+        osc.channels[3].call("generator.set_frequency", 1e3)
     with pytest.raises(RemoteError, match="must be positive"):
         osc.generator_0.set_frequency(0)
 
@@ -314,7 +317,7 @@ def test_the_signal_generator_is_a_frequency_generator_next_to_the_oscilloscope(
 def test_the_picoscope_driver_offers_a_generator_that_is_empty_for_a_unit_without_one(lab):
     names = lambda d: sorted(p["name"] for p in d["profiles"])
     d = lab.describe_driver("picoscope")  # the series is found when a unit is opened: the generator is declared
-    assert names(d) == ["frequency_generator", "oscilloscope"] and {"set_frequency", "set_power", "set_on"} <= {a["name"] for a in d["actions"]}
+    assert names(d) == ["frequency_generator", "oscilloscope"] and {"generator.set_frequency", "generator.set_power", "generator.set_on"} <= {a["name"] for a in d["actions"]}
     assert {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm"}.items() <= d["units"].items()
 
 
@@ -433,7 +436,8 @@ def test_the_picoscope_driver_takes_the_channels_from_the_model_and_streams(tmp_
             with pytest.raises(Exception):
                 two.channels[2].set_active(True)  # this unit has no third channel
             assert two.state["generator"]["channels"] == []  # the fake unit has no signal generator: the profile fits, there is nothing to offer
-            with pytest.raises(AttributeError, match="no action or channel 'generator'"):
-                two.generator  # the generator has no channel to name
+            assert len(two.generator) == 0  # the part is there, with no channel
+            with pytest.raises(IndexError, match="no channel 0"):
+                two.generator[0]
     finally:
         print(stop_server(process, log, workspace, url))

@@ -83,7 +83,8 @@ export type Row = { path: string; index: number; name: string; label: string; pr
 export function checkLabels(lists: { path: string; count: number }[], labels: Labels, actions: Iterable<string>): Row[] {
 	// a mounted profile's list is a member too (lab.osc.generator[0])
 	const members = new Set([...DEVICE_MEMBERS, ...lists.filter((l) => l.path !== 'channels').map((l) => l.path.slice(0, -'.channels'.length).replaceAll('.', '_'))]);
-	const reserved = new Set([...members, ...actions]);
+	// an action of a part (aom.set_on) reserves its mount and its own name (lab.laser.aom.set_on is the action, never a channel)
+	const reserved = new Set([...members, ...[...actions].flatMap((a) => [a.split('.')[0], a.split('.').at(-1)!])]);
 	const used = new Set(lists.flatMap((l) => Array.from({ length: l.count }, (_, i) => defaultName(l.path, i))));
 	const rows: Row[] = [];
 	for (const { path, count } of lists) {

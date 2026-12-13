@@ -88,8 +88,9 @@ declare module '@laborchestra/widget' {
 	/** A device by id; undefined while it does not exist. The component renders again only when this device changes. With an id the editor knows (a device
 	 * of the workspace, written as text), state and actions are typed; with any other string they are not. */
 	export function useDevice<K extends string>(id: K): Device<K> | undefined;
-	/** A device as one of its profiles: `state` and `units` are that profile's part, also where the profile is mounted under a key (an oscilloscope's
-	 * frequency generator is under `generator`). A widget with `meta.profile` reads its device this way. */
+	/** A device as one of its profiles: `state`, `units` and the actions are those of the part that has the profile (an oscilloscope's frequency
+	 * generator is its part `generator`: `action('set_frequency', ...)` calls `generator.set_frequency`), or of the device where it has the profile
+	 * itself. A widget with `meta.profile` reads its device this way. */
 	export function useDevice(id: string, profile: string): Device | undefined;
 	/** All devices by id, in the same shape as `useDevice`. The component renders again whenever any device changes: prefer `useDevice` unless you show many. */
 	export function useDevices(): Record<string, Device>;

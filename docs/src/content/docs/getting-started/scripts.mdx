@@ -69,11 +69,30 @@ If an action fails, you get a Python exception with the device's message, as if 
 
 ### Channels
 
-Many instruments have several channels: the stages of a controller, the outputs of a generator, the gauges of a vacuum controller. An action of a channel is called **on the channel**, by its name: `lab.stage.qwp.set_position(45.0)`. The name is made from the channel's label, which you set on the Devices page ("QWP" gives `qwp`, "RF out" gives `rf_out`); a channel without one is `channel_0`, `channel_1`, ... Code that goes through the channels uses the list: `lab.stage.channels[1].set_position(0)`, `for stage in lab.stage.channels: ...`. A device with a second list (an oscilloscope's signal generator, the outputs of a DAQ device) has it under its own name: `lab.acq.generator[0]`, `lab.daq.outputs[3]`.
+Many instruments have several channels: the stages of a controller, the outputs of a generator, the gauges of a vacuum controller. Some are two things at once and have **parts**: an oscilloscope's signal generator is `lab.acq.generator`, the outputs of a DAQ device are `lab.daq.outputs`. Three rules cover all of it:
+
+1. A device has actions, channels and parts. A part has actions and channels of its own.
+2. Every action belongs to one of them: the device, a part, or the channels of one of them.
+3. You call an action on what it belongs to.
+
+```python
+lab.daq.close_all()                    # an action of the device
+lab.acq.generator.state                # a part: its own state and actions
+lab.stage[1].set_position(45.0)        # an action of a channel: on the channel
+lab.daq.outputs[3].set_voltage(1.5)    # a channel of a part: an index counts in that part's own list
+```
+
+A device and a part work the same way: `lab.stage[1]` and `lab.stage["qwp"]` are channels (short for `lab.stage.channels[1]`), `for stage in lab.stage.channels:` goes through them, `len(lab.stage.channels)` counts them. A channel has `.name`, `.label`, `.index` and `.state`.
+
+Two shortcuts make everyday calls shorter:
+
+- **A channel by its name:** `lab.stage.qwp.set_position(45.0)`. The name is made from the channel's label, which you set on the Devices page ("QWP" gives `qwp`, "RF out" gives `rf_out`); a channel without one is `channel_0`, `channel_1`, ...
+- **The only channel may be left out:** `lab.rf.set_frequency(1.5e6)`, `lab.laser.aom.set_on(True)`. Such a call takes exactly the required arguments; to pass an optional one, name the channel (`lab.rf[0].set_power(-10, 2.0)`).
+
+The channel is never an argument: `set_position(0, 45.0)` is refused with what to write instead, and so is a call without a channel on a device that has several (the error names them).
 
 The name follows the label: when you swap two cables and their labels, `lab.scope.photodiode` reads the photodiode at its new input, and a script that uses a name no channel has any more fails and lists the channels there are. The device dialog says which of your files use a name before a new label changes it. Recordings keep the labels and names of their time, so `rec.channel("scope", "photodiode")` finds the right input in recordings from before and after the swap.
 
-A device with only one channel needs no channel at all: `lab.rf.set_frequency(1.5e6)`. On a device with several, leaving it out is an error that names the channels, and so is the old form with the channel as the first argument (`set_position(0, 45.0)`).
 
 ### Spectra and pictures
 

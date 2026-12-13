@@ -59,25 +59,29 @@ export type Device = {
 	channelAction: (channel: number | string, name: string, ...args: unknown[]) => Promise<unknown>;
 };
 
-// one function per device, so that `action` can go into the dependencies of an effect
+// one function per device (and part), so that `action` can go into the dependencies of an effect
 const actionFns = new Map<string, Device['action']>();
-function actionOf(id: string): Device['action'] {
-	let fn = actionFns.get(id);
-	if (!fn) actionFns.set(id, (fn = (name, ...args) => callActionImpl(id, name, args)));
+function actionOf(id: string, at?: string): Device['action'] {
+	const key = at ? `${id}|${at}` : id;
+	let fn = actionFns.get(key);
+	if (!fn) actionFns.set(key, (fn = (name, ...args) => callActionImpl(id, at ? `${at}.${name}` : name, args)));
 	return fn;
 }
 const channelActionFns = new Map<string, Device['channelAction']>();
-function channelActionOf(id: string): Device['channelAction'] {
-	let fn = channelActionFns.get(id);
-	if (!fn) channelActionFns.set(id, (fn = (channel, name, ...args) => callActionImpl(id, name, args, channel)));
+function channelActionOf(id: string, at?: string): Device['channelAction'] {
+	const key = at ? `${id}|${at}` : id;
+	let fn = channelActionFns.get(key);
+	if (!fn) channelActionFns.set(key, (fn = (channel, name, ...args) => callActionImpl(id, at ? `${at}.${name}` : name, args, channel)));
 	return fn;
 }
 
 function toDevice(id: string, info: DeviceInfo, profile?: string): Device {
-	// a profile mounted under a key (the generator of an oscilloscope: "generator") is read there; its units are prefixed with the key
-	const at = profile ? info.schema?.profiles?.find((p) => p.name === profile)?.at : undefined;
+	// a profile of a part (the generator of an oscilloscope: "generator") is read there: its state, its units without the prefix, its actions
+	// by their own names (set_frequency for generator.set_frequency)
+	const at = profile ? info.schema?.profiles?.find((p) => p.name === profile)?.at ?? undefined : undefined;
 	const state = (info.state ?? {}) as Record<string, any>;
 	const units = info.schema?.units ?? {};
+	const names = info.schema?.actions?.map((a) => a.name) ?? [];
 	return {
 		id,
 		status: info.status,
@@ -86,14 +90,15 @@ function toDevice(id: string, info: DeviceInfo, profile?: string): Device {
 		state: at ? ((state[at] as Record<string, any> | null) ?? {}) : state,
 		units: at ? Object.fromEntries(Object.entries(units).filter(([path]) => path.startsWith(`${at}.`)).map(([path, unit]) => [path.slice(at.length + 1), unit])) : units,
 		profiles: info.schema?.profiles?.map((p) => p.name) ?? [],
-		actions: info.schema?.actions?.map((a) => a.name) ?? [],
-		action: actionOf(id),
-		channelAction: channelActionOf(id),
+		actions: at ? names.filter((n) => n.startsWith(`${at}.`)).map((n) => n.slice(at.length + 1)) : names,
+		action: actionOf(id, at),
+		channelAction: channelActionOf(id, at),
 	};
 }
 
-/** A device of the lab by id: its status, live state and actions. undefined while the device does not exist (yet). With `profile`, `state` and `units`
- * are that profile's part of the device (where the profile is mounted under a key, as an oscilloscope's frequency generator). */
+/** A device of the lab by id: its status, live state and actions. undefined while the device does not exist (yet). With `profile`, `state`, `units`
+ * and the actions are those of the part of the device that has the profile (an oscilloscope's frequency generator: `action('set_frequency', ...)`
+ * calls `generator.set_frequency`), or of the device where it has the profile itself. */
 export function useDevice(id: string, profile?: string): Device | undefined {
 	const info = useDeviceInfo(id);
 	return useMemo(() => (info ? toDevice(id, info, profile) : undefined), [id, info, profile]);

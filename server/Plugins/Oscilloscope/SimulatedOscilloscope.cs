@@ -8,7 +8,6 @@ namespace LabOrchestra.Plugins.Oscilloscope;
 /// on) plus noise, delivered in real time at the sample rate that the FFT frequency asks for. For trying out dashboards and for testing
 /// the pipeline. It is an oscilloscope and a frequency generator at once, like the PicoScopes that have a generator.</summary>
 [Driver("simulated_oscilloscope", Title = "Simulated oscilloscope", Category = "oscilloscope", Description = "An oscilloscope without hardware: tones and noise in real time.", Widget = "oscilloscope")]
-[Profile("frequency_generator", 1, At = nameof(OscilloscopeState.Generator))]
 public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscilloscope.Settings>
 {
 	public sealed class Settings : OscilloscopeOptions
@@ -23,14 +22,10 @@ public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscillosco
 
 	protected override int InitialChannelCount => Options.ChannelCount;
 
-	[Action]
-	public void SetFrequency(int channel, double frequency) => SetGenerator(channel, frequency: frequency);
+	/// <summary>The signal generator (a frequency generator, mounted at generator).</summary>
+	public SignalGenerator Generator { get; }
 
-	[Action]
-	public void SetPower(int channel, double power) => SetGenerator(channel, power: power);
-
-	[Action]
-	public void SetOn(int channel, bool isOn) => SetGenerator(channel, isOn: isOn);
+	public SimulatedOscilloscope() => Generator = new(this);
 
 	protected override Task OpenHardwareAsync(CancellationToken cancel)
 	{
@@ -53,7 +48,7 @@ public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscillosco
 		long position = 0;
 		while (!cancel.IsCancellationRequested)
 		{
-			var (tone, volume, settings) = Read(s => (s.Generator!.Channels[0].IsOn ? s.Generator.Channels[0].Frequency : 0, Math.Pow(10, s.Generator.Channels[0].Power / 20), s.Channels.Select(c => (c.IsActive, Volts: c.Range / 1000.0)).ToArray()));
+			var (tone, volume, settings) = Read(s => (Generator.State.Channels[0].IsOn ? Generator.State.Channels[0].Frequency : 0, Math.Pow(10, Generator.State.Channels[0].Power / 20), s.Channels.Select(c => (c.IsActive, Volts: c.Range / 1000.0)).ToArray()));
 			for (var c = 0; c < channels; c++)
 			{
 				if (!settings[c].IsActive) continue;

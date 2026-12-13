@@ -27,6 +27,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private readonly SemaphoreSlim _dirty = new(0);
 	private readonly HashSet<string> _callers = new();
 	private IReadOnlyDictionary<string, ActionInfo> _actions = new Dictionary<string, ActionInfo>();
+	private List<(string Mount, Part Part)> _parts = [];
 	private Device _device = null!;
 	private Dictionary<string, object?> _sent = new();
 	private int _dirtyFlag;
@@ -44,6 +45,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		_device.Attach(id, new DeviceLogger(id, logs));
 		_device.SetOptions(ParseOptions());
 		_actions = DriverSchema.Actions(driver);
+		_parts = [.. DriverSchema.Parts(driver).Select(p => (p.Mount, p.Property.GetValue(_device) as Part)).Where(p => p.Item2 is not null).Select(p => (p.Mount, p.Item2!))];
 		var schema = DriverSchema.Build(id, driver);
 		((List<object?>)schema["streams"]!).AddRange(_device.Streams.Names());
 
@@ -103,8 +105,14 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private Dictionary<string, object?> Snapshot()
 	{
 		JsonElement element;
-		lock (_device.StateLock) element = JsonSerializer.SerializeToElement(_device.StateObject, _json);
+		var parts = new List<(string Mount, JsonElement State)>();
+		lock (_device.StateLock)
+		{
+			element = JsonSerializer.SerializeToElement(_device.StateObject, _json);
+			foreach (var (mount, part) in _parts) parts.Add((mount, JsonSerializer.SerializeToElement(part.StateObject, part.StateObject.GetType(), _json)));
+		}
 		var state = (Dictionary<string, object?>)Plain.FromJson(element)!;
+		foreach (var (mount, partState) in parts) state[mount] = Plain.FromJson(partState); // the part's own state, at its mount
 		var problems = ChannelNames.Apply(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.Option, out var names) ? names : null, _actions.Keys);
 		lock (_nameProblems)
 		{
@@ -119,7 +127,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	/// The update is still sent: a device that is a little wrong must stay visible, and the log says what to fix. As the Python worker does.</summary>
 	private void CheckProfiles(Dictionary<string, object?> state)
 	{
-		var claimed = driver.GetCustomAttributes<ProfileAttribute>(inherit: true).ToList();
+		var claimed = DriverSchema.Profiles(driver).Select(p => (p.Profile.Name, p.At)).ToList();
 		if (claimed.Count == 0) return;
 		var current = ProfileCheck.Check(claimed, state, _actions.Keys, name => _actions[name].Parameters.Select(p => Wire.Name(p.Name!)).ToList()).ToHashSet();
 		if (_profileProblems.Count > 0 && current.Count == 0) logs.Add($"device:{id}", "INFO", "supervisor", "The state fits the profile again"); // ends the errors above for get_problems
@@ -144,7 +152,17 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	{
 		try
 		{
-			lock (_device.StateLock) return _device.SaveSettings() is { } values ? JsonSerializer.Serialize(values, values.GetType(), _json) : null;
+			lock (_device.StateLock)
+			{
+				// the device's settings, and each part's under its mount
+				var own = _device.SaveSettings() is { } values ? JsonSerializer.SerializeToNode(values, values.GetType(), _json) : null;
+				var all = own as System.Text.Json.Nodes.JsonObject;
+				if (own is not null && all is null) return own.ToJsonString(); // not an object: the parts' settings have no place beside it
+				foreach (var (mount, part) in _parts)
+					if (part.SaveSettings() is { } partValues)
+						(all ??= [])[mount] = JsonSerializer.SerializeToNode(partValues, partValues.GetType(), _json);
+				return all?.ToJsonString();
+			}
 		}
 		catch (Exception e)
 		{
@@ -161,6 +179,12 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 			{
 				using var document = JsonDocument.Parse(text);
 				_device.LoadSettings(document.RootElement);
+				foreach (var (mount, part) in _parts)
+				{
+					if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty(mount, out var saved) || saved.ValueKind != JsonValueKind.Object) continue;
+					try { part.LoadSettings(saved); }
+					catch (Exception e) { logs.Add($"device:{id}", "WARNING", "supervisor", $"Not all saved settings of {mount} could be restored: {e.Message}", e.ToString()); }
+				}
 			}
 		}
 		catch (Exception e) { logs.Add($"device:{id}", "WARNING", "supervisor", $"Not all saved settings could be restored: {e.Message}", e.ToString()); }
@@ -223,7 +247,10 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		try
 		{
 			var arguments = Arguments(action, args, cancel);
-			var result = action.Method.Invoke(_device, arguments);
+			// an action of a part runs on the part the device holds (generator.set_on: the device's Generator)
+			var target = action.Part is null ? _device : action.Part.GetValue(_device)
+				?? throw new InvalidOperationException($"The part {action.Part.Name} of '{id}' is not there (its property is null)");
+			var result = action.Method.Invoke(target, arguments);
 			if (result is Task task)
 			{
 				await task;

@@ -140,15 +140,22 @@ def load_class(target: str) -> type[Device]:
 
 def _profile_schema(cls: type[Device]) -> dict:
     """The profiles of a device and the units of its fields. A driver that does not fit a profile it names is refused, with what is wrong."""
-    from .profiles import check_driver, units
+    from .device import parts
+    from .profiles import check_driver, device_profiles, units
 
     all_units: dict[str, str] = {}
-    for profile in cls.profiles:
+    profiles = device_profiles(cls)
+    for profile in profiles:
         if problems := check_driver(profile, cls):
-            raise SchemaError(f"{cls.__name__} says it is a {profile.name} (version {profile.version}), but " + "; ".join(problems))
+            owner = f"{cls.__name__}.{profile.mount}" if profile.mount else cls.__name__
+            raise SchemaError(f"{owner} says it is a {profile.name} (version {profile.version}), but " + "; ".join(problems))
         all_units.update(units(profile))
+    for mount, part in parts(cls).items():
+        all_units.update({f"{mount}.{key}": unit for key, unit in type(part).units.items()})
+        if mount in cls.state:
+            raise SchemaError(f"{cls.__name__} has a part '{mount}' and a state field of that name: the part's state lives there")
     all_units.update(cls.units)
-    return {"profiles": [{"name": p.name, "version": p.version, **({"at": p.mount} if p.mount else {})} for p in cls.profiles], "units": all_units}
+    return {"profiles": [{"name": p.name, "version": p.version, **({"at": p.mount} if p.mount else {})} for p in profiles], "units": all_units}
 
 
 def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
@@ -156,6 +163,13 @@ def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
         check_name(key, "Persisted state key")
         if key not in cls.state:
             raise SchemaError(f"Persisted key '{key}' is not in the state of {cls.__name__}")
+    from .device import parts
+
+    for mount, part in parts(cls).items():  # a part's own persist list: keys of the part's state
+        for key in type(part).persist:
+            check_name(key, "Persisted state key")
+            if key not in type(part)._initial_state:
+                raise SchemaError(f"Persisted key '{key}' is not in the state of {cls.__name__}.{mount}")
     options = config_options(cls, Device)
     improvements, kept = find_improvements(cls, options)
     return {
@@ -167,7 +181,7 @@ def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
         "kind": getattr(cls, "kind", "device"),  # "service": a background task (laborchestra.Service)
         "config": options,
         "actions": [action_schema(n, f) for n, f in sorted(actions.items())],
-        "persist": list(cls.persist),
+        "persist": [*cls.persist, *(f"{mount}.{key}" for mount, part in parts(cls).items() for key in type(part).persist)],
         "improvements": improvements,  # what a newer LabOrchestra offers that this file does not use yet (see _improvements)
         "improvements_skipped": kept,  # ids the file keeps as it is on purpose ("# laborchestra: skip <id>")
         **_profile_schema(cls),
@@ -265,9 +279,18 @@ class Worker:
         config = coerce_config(cls, self.config)
         self.device = cls()
         self.device._setup(self.device_id, config, self._make_lab)
+        from .device import parts
+
+        kept = {mount: type(part).persist for mount, part in parts(cls).items() if type(part).persist}
         for key, value in self.settings.items():  # saved values replace the defaults of the persisted keys
             if key in cls.persist:
                 self.device.state[key] = value
+            elif key in kept and isinstance(value, dict):  # a part's values, saved under its name
+                for name, saved in value.items():
+                    if name in kept[key]:
+                        self.device.state[key][name] = saved
+                    else:
+                        log.warning("Ignoring the saved setting '%s.%s' (not in persist)", key, name)
             else:
                 log.warning("Ignoring the saved setting '%s' (not in persist)", key)
         self._saved_settings = self._persisted(plain(self.device.state))
@@ -506,7 +529,13 @@ class Worker:
 
     # protocol --------------------------------------------------------------------------------
     def _persisted(self, state: dict) -> dict:
-        return {key: state[key] for key in self.device.persist if key in state}
+        from .device import parts
+
+        values = {key: state[key] for key in self.device.persist if key in state}
+        for mount, part in parts(type(self.device)).items():  # a part's persisted keys, under its name
+            if type(part).persist and isinstance(state.get(mount), dict):
+                values[mount] = {key: state[mount][key] for key in type(part).persist if key in state[mount]}
+        return values
 
     async def _save_settings(self, state: dict) -> None:
         values = self._persisted(state)
@@ -545,9 +574,9 @@ class Worker:
     def _check_profiles(self, state: dict) -> None:
         """Warns (once per problem, until it is gone) when the state does not fit a profile of the device. The update is still sent: a
         device that is a little wrong must stay visible; the log (an error, so that ``get_problems`` shows it) says what to fix."""
-        from .profiles import check_state
+        from .profiles import check_state, device_profiles
 
-        current = {f"{p.name}: {problem}" for p in self.device.profiles for problem in check_state(p, state)}
+        current = {f"{p.name}: {problem}" for p in device_profiles(type(self.device)) for problem in check_state(p, state)}
         if self._profile_problems and not current:
             log.info("The state fits the profile again")  # ends the errors above for get_problems
         for problem in sorted(current - self._profile_problems):
@@ -623,10 +652,15 @@ class Worker:
                 await asyncio.sleep(1)
                 self.log_wake.set()
 
-    def _in_context(self, caller: str | None, fn, arguments: list) -> Any:
+    def _owner(self, name: str) -> Any:
+        """What an action is called on: the device, or for ``generator.set_on`` its part ``generator``."""
+        mount, dot, _ = name.rpartition(".")
+        return getattr(self.device, mount) if dot else self.device
+
+    def _in_context(self, caller: str | None, fn, owner, arguments: list) -> Any:
         token = _current_caller.set(caller)  # threads of the executor do not inherit the context
         try:
-            return fn(self.device, *arguments)
+            return fn(owner, *arguments)
         finally:
             _current_caller.reset(token)
 
@@ -639,11 +673,11 @@ class Worker:
             if inspect.iscoroutinefunction(fn):
                 token = _current_caller.set(caller)
                 try:
-                    result = await fn(self.device, *arguments)
+                    result = await fn(self._owner(name), *arguments)
                 finally:
                     _current_caller.reset(token)
             else:
-                result = await self.loop.run_in_executor(None, self._in_context, caller, fn, arguments)
+                result = await self.loop.run_in_executor(None, self._in_context, caller, fn, self._owner(name), arguments)
         except Exception as e:
             if isinstance(e, InterruptedError):  # a stop that was asked for: the caller hears about it, the log needs no traceback
                 self.device.log.info("Action %s was stopped: %s", name, e)

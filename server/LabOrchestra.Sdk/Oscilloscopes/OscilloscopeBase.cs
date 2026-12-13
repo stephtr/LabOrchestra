@@ -39,7 +39,8 @@ public sealed class GeneratorChannelState
 	public double? PowerMax { get; set; }
 }
 
-/// <summary>The signal generator of an oscilloscope that has one (the <c>frequency_generator</c> profile, mounted at <c>generator</c>).</summary>
+/// <summary>The state of the signal generator of an oscilloscope (the <c>frequency_generator</c> profile of its part
+/// <see cref="OscilloscopeBase{TOptions}.SignalGenerator"/>, mounted at <c>generator</c>; no channels on a unit without one).</summary>
 public sealed class GeneratorState
 {
 	public List<GeneratorChannelState> Channels { get; set; } = [];
@@ -55,8 +56,6 @@ public sealed class OscilloscopeState
 	public string FftAveragingMode { get; set; } = "prefer-data";
 	public int FftAveragingDurationMs { get; set; } = 200;
 	public string FftWindowFunction { get; set; } = "blackman";
-	/// <summary>Only on oscilloscopes with a signal generator (null on the others).</summary>
-	public GeneratorState? Generator { get; set; }
 	/// <summary>Samples per second and channel: what <c>set_sample_rate</c> asked for, and once the acquisition runs what the hardware took
 	/// (it has the last word). The spectrum goes up to half of it.</summary>
 	[Unit("Hz")]
@@ -156,33 +155,74 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	/// <summary>Refuses values the hardware cannot do (throw ArgumentException), before anything changes.</summary>
 	protected virtual void ValidateGenerator(double? frequency, double? power) { }
 
-	/// <summary>A driver with a signal generator calls this when it connects; it also declares the frequency_generator profile and the
-	/// three actions (<see cref="SetGenerator"/> does the work), so that drivers without one do not offer them.
+	/// <summary>The generator part, once the driver made it (<c>Generator = new(this)</c>).</summary>
+	private SignalGenerator? _generator;
+
+	/// <summary>A driver with a signal generator calls this when it connects; it also offers the generator as a part
+	/// (<c>public SignalGenerator Generator { get; }</c>, made in its constructor with <c>new(this)</c>), so that drivers without one do not.
 	/// The limits (null: not known) go into the state for widgets and are checked before <see cref="ValidateGenerator"/>.</summary>
 	protected void EnableGenerator(double frequency, double power, bool isOn, double? frequencyMin = null, double? frequencyMax = null, double? powerMin = null, double? powerMax = null) =>
-		Update(s => s.Generator = new GeneratorState { Channels = [new GeneratorChannelState { Frequency = frequency, Power = power, IsOn = isOn,
-			FrequencyMin = frequencyMin, FrequencyMax = frequencyMax, PowerMin = powerMin, PowerMax = powerMax }] });
+		(_generator ?? throw new InvalidOperationException("Offer the generator as a part first: public SignalGenerator Generator { get; }, made with new(this) in the constructor"))
+		.Update(g => g.Channels = [new GeneratorChannelState { Frequency = frequency, Power = power, IsOn = isOn,
+			FrequencyMin = frequencyMin, FrequencyMax = frequencyMax, PowerMin = powerMin, PowerMax = powerMax }]);
 
 	protected void SetGenerator(int channel, double? frequency = null, double? power = null, bool? isOn = null)
 	{
-		var count = Read(s => s.Generator?.Channels.Count) ?? throw new NotSupportedException("This oscilloscope has no signal generator");
+		var generator = _generator ?? throw new NotSupportedException("This oscilloscope has no signal generator");
+		var count = generator.Read(g => g.Channels.Count);
 		if (count == 0) throw new NotSupportedException("This oscilloscope has no signal generator");
 		if (channel < 0 || channel >= count) throw new ArgumentException($"There is no generator channel {channel} (0 to {count - 1})");
 		if (frequency is <= 0 or double.NaN) throw new ArgumentException("The frequency must be positive");
-		var limits = Read(s => s.Generator!.Channels[channel]);
+		var limits = generator.Read(g => g.Channels[channel]);
 		if (frequency < limits.FrequencyMin || frequency > limits.FrequencyMax)
 			throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The frequency {frequency:g} Hz is outside what the generator can do ({limits.FrequencyMin ?? 0:g} to {limits.FrequencyMax?.ToString("g", System.Globalization.CultureInfo.InvariantCulture) ?? "any"} Hz)"));
 		if (power < limits.PowerMin || power > limits.PowerMax)
 			throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The power {power:g} dBm is outside what the generator can do ({limits.PowerMin?.ToString("g", System.Globalization.CultureInfo.InvariantCulture) ?? "any"} to {limits.PowerMax?.ToString("g", System.Globalization.CultureInfo.InvariantCulture) ?? "any"} dBm)"));
 		ValidateGenerator(frequency, power);
-		Update(s =>
+		generator.Update(s =>
 		{
-			var g = s.Generator!.Channels[channel];
+			var g = s.Channels[channel];
 			g.Frequency = frequency ?? g.Frequency;
 			g.Power = power ?? g.Power;
 			g.IsOn = isOn ?? g.IsOn;
 		});
 		ApplyGenerator();
+	}
+
+	/// <summary>The signal generator of an oscilloscope that has one: the <c>frequency_generator</c> profile as a part of the device, mounted at
+	/// <c>generator</c> (its state is a <see cref="GeneratorState"/>, its actions <c>generator.set_frequency</c>, <c>generator.set_power</c>,
+	/// <c>generator.set_on</c>). A driver offers it with <c>public SignalGenerator Generator { get; }</c> and <c>Generator = new(this)</c> in its
+	/// constructor, and calls <see cref="EnableGenerator"/> when it connects (a unit without one: no channels, so the profile fits and the
+	/// actions say that there is no signal generator). Frequency and power are saved; whether the output is on is not (no restart switches it on).</summary>
+	[Profile("frequency_generator", 1)]
+	public sealed class SignalGenerator : Part<OscilloscopeBase<TOptions>, GeneratorState>
+	{
+		public SignalGenerator(OscilloscopeBase<TOptions> device) : base(device) => device._generator = this;
+
+		private sealed record SavedChannel(double Frequency, double Power);
+		private sealed record Saved(SavedChannel[] Channels);
+
+		public override object? SaveSettings() => Read(g => g.Channels.Count == 0 ? null : new Saved([.. g.Channels.Select(c => new SavedChannel(c.Frequency, c.Power))]));
+
+		public override void LoadSettings(JsonElement saved)
+		{
+			if (!saved.TryGetProperty("channels", out var list) || list.ValueKind != JsonValueKind.Array) return;
+			var channel = 0;
+			foreach (var item in list.EnumerateArray().Take(Read(g => g.Channels.Count)))
+				Device.SetGenerator(channel++, frequency: item.GetProperty("frequency").GetDouble(), power: item.GetProperty("power").GetDouble());
+		}
+
+		/// <summary>Sets the frequency of an output of the signal generator in Hz.</summary>
+		[Action]
+		public void SetFrequency(int channel, double frequency) => Device.SetGenerator(channel, frequency: frequency);
+
+		/// <summary>Sets the power of an output of the signal generator in dBm (a sine into 50 ohm).</summary>
+		[Action]
+		public void SetPower(int channel, double power) => Device.SetGenerator(channel, power: power);
+
+		/// <summary>Switches an output of the signal generator on or off.</summary>
+		[Action]
+		public void SetOn(int channel, bool isOn) => Device.SetGenerator(channel, isOn: isOn);
 	}
 
 	/// <summary>Samples per channel the FFT may be behind by (power of two).</summary>
@@ -272,15 +312,14 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	}
 
 	// --- settings that survive a restart --------------------------------------------------------------------------
-	// (not saved: whether it runs, which is the option auto_start, and whether the generator's output is on: no restart switches an output on)
+	// (not saved: whether it runs, which is the option auto_start; the generator saves its own, see SignalGenerator)
 	private sealed record SavedChannel(bool IsActive, int Range, string Coupling);
-	private sealed record SavedGeneratorChannel(double Frequency, double Power);
 	private sealed record SavedSettings(string DisplayMode, double SampleRate, int FftLength, string FftWindowFunction, string FftAveragingMode,
-		int FftAveragingDurationMs, SavedChannel[] Channels, SavedGeneratorChannel[]? Generator, bool RecordData = true);
+		int FftAveragingDurationMs, SavedChannel[] Channels, bool RecordData = true);
 
 	public override object? SaveSettings() => Read(s => new SavedSettings(s.DisplayMode, s.SampleRate, s.FftLength, s.FftWindowFunction, s.FftAveragingMode,
 		s.FftAveragingDurationMs, [.. s.Channels.Select(c => new SavedChannel(c.IsActive, c.Range, c.Coupling))],
-		s.Generator?.Channels.Select(c => new SavedGeneratorChannel(c.Frequency, c.Power)).ToArray(), s.RecordData));
+		s.RecordData));
 
 	/// <summary>Through the same setters as the actions, which check the values and program the hardware; one that is refused (say, a range that
 	/// this unit does not have) does not keep the others from being restored.</summary>
@@ -316,13 +355,6 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 				Restore("range", item, v => SetRange(c, v.GetInt32()));
 				Restore("is_active", item, v => SetActive(c, v.GetBoolean()));
 			}
-		});
-		Restore("generator", saved, list =>
-		{
-			var count = Read(s => s.Generator?.Channels.Count ?? 0);
-			var channel = 0;
-			foreach (var item in list.EnumerateArray().Take(count))
-				SetGenerator(channel++, frequency: item.GetProperty("frequency").GetDouble(), power: item.GetProperty("power").GetDouble());
 		});
 		if (refused.Count > 0) Log.LogWarning("Saved settings that were not restored: {Settings}", string.Join("; ", refused));
 	}

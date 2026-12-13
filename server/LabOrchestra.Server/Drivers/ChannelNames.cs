@@ -14,6 +14,11 @@ public static partial class ChannelNames
 	public const string Option = "channel_names";
 
 	/// <summary>What a device has in a script besides its actions (<c>lab.&lt;device&gt;.&lt;this&gt;</c>).</summary>
+	/// <summary>What a part (<c>lab.osc.generator.x</c>) and a channel (<c>lab.osc.photodiode.x</c>) have in a script: no action may be called
+	/// like that (<see cref="DriverSchema.Actions"/>). The same lists as the Python package's.</summary>
+	public static readonly HashSet<string> PartMembers = ["state", "channels", "call", "wait_for"];
+	public static readonly HashSet<string> ChannelMembers = ["name", "label", "index", "state", "call", "wait_for"];
+
 	public static readonly HashSet<string> DeviceMembers = ["id", "state", "status", "schema", "changed", "error", "call", "channels", "wait_for", "wait_ready", "restart", "logs"];
 
 	[GeneratedRegex("[a-z0-9]+")]
@@ -55,7 +60,8 @@ public static partial class ChannelNames
 		// a mounted profile's list is a member too (lab.osc.generator[0])
 		var members = new HashSet<string>(DeviceMembers.Concat(lists.Where(l => l.Path != "channels").Select(l => l.Path[..^".channels".Length].Replace('.', '_'))));
 		var reserved = new HashSet<string>(members);
-		if (actions is not null) reserved.UnionWith(actions);
+		// an action of a part (generator.set_on) reserves its mount and its own name (lab.osc.generator.set_on is the action, never a channel)
+		if (actions is not null) reserved.UnionWith(actions.SelectMany(a => new[] { a.Split('.')[0], a.Split('.')[^1] }));
 		var used = new HashSet<string>(lists.SelectMany(l => Enumerable.Range(0, l.Channels.Count).Select(i => DefaultName(l.Path, i))));
 		var problems = new List<string>();
 		foreach (var (path, channels) in lists)

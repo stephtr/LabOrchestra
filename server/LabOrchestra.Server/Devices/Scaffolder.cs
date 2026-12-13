@@ -284,14 +284,17 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		// an action of one channel is called on the channel (lab.rf.channels[channel].set_frequency(value), lab.osc.generator[channel] for a
 		// mounted profile's list): the channel is a parameter of the procedure, by its name (the first channel of the list the action
 		// addresses) where the device has names
-		var byChannel = parameters.Count > 0 && (string)parameters[0]["name"]! == "channel" && parameters[0] != scanned;
-		var accessor = "channels";
+		var byChannel = ChannelAddress.OfChannel(found) && parameters[0] != scanned;
+		// an action of a part (generator.set_frequency) belongs to its mount: it addresses generator.channels and is called there
+		var dot = action!.IndexOf('.');
+		var mount = dot < 0 ? null : action[..dot];
+		var own = dot < 0 ? action : action[(dot + 1)..];
+		var accessor = mount ?? "channels";
 		if (byChannel)
 		{
 			var lists = entry.State is null ? [] : ChannelAddress.Lists(entry.State);
-			var listOf = ChannelAddress.ListOf(schema, found, lists.Keys);
-			if (listOf is not null && listOf != "channels") accessor = listOf[..^".channels".Length];
-			var first = listOf is not null && lists.GetValueOrDefault(listOf) is [var firstName, ..] && firstName.Length > 0 ? firstName : null;
+			var listOf = ChannelAddress.ListOf(action);
+			var first = lists.GetValueOrDefault(listOf) is [var firstName, ..] && firstName.Length > 0 ? firstName : null;
 			extraParams.Append(first is null ? ", channel: int = 0" : $", channel: str = {PythonLiteral(first)}");
 			extraDocs.Append($"\n        channel: the channel of {device} to step (its name)");
 			others = others.Skip(1).ToList();
@@ -309,28 +312,34 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		}
 		var passed = byChannel ? parameters.Skip(1).ToList() : parameters;
 		var callArgs = string.Join(", ", passed.Select(p => p == scanned ? "value" : (string)p["name"]!));
-		var target = byChannel ? $"lab.{device}.{accessor}[channel]" : $"lab.{device}";
-		var (read, unit) = ReadBack(entry.State, schema, action!, scannedName, byChannel);
+		var target = byChannel ? $"lab.{device}.{accessor}[channel]" : mount is null ? $"lab.{device}" : $"lab.{device}.{mount}";
+		var (read, unit) = ReadBack(entry.State, schema, own, scannedName, byChannel, mount);
+		var readFrom = byChannel ? target : $"lab.{device}";
 		return new()
 		{
-			["device"] = device!, ["action"] = action!, ["value_type"] = (string)scanned["type"]!, ["value_name"] = scannedName,
+			["device"] = device!, ["action"] = own, ["value_type"] = (string)scanned["type"]!, ["value_name"] = scannedName,
 			["value_unit"] = unit is null ? "" : $" in {unit}", ["extra_params"] = extraParams.ToString(), ["extra_docs"] = extraDocs.ToString(),
 			["call_args"] = callArgs, ["restore_args"] = string.Join(", ", passed.Select(p => p == scanned ? "before" : (string)p["name"]!)), ["target"] = target,
 			["read_before"] = read is null
-				? $"None  # TODO: read the current value from {target}.state, so that it is put back at the end"
-				: $"{target}.state{read}",
+				? $"None  # TODO: read the current value from {readFrom}.state, so that it is put back at the end"
+				: $"{readFrom}.state{read}",
 		};
 	}
 
 	/// <summary>Where the state keeps what <c>set_x</c> sets (x, else target_x; at the top, under a mounted profile, or in the channel's entry when the action
 	/// takes a channel), as a Python index expression, and its unit.</summary>
-	private static (string? Read, string? Unit) ReadBack(Dictionary<string, object?>? state, Dictionary<string, object?> schema, string action, string parameter, bool byChannel)
+	private static (string? Read, string? Unit) ReadBack(Dictionary<string, object?>? state, Dictionary<string, object?> schema, string action, string parameter, bool byChannel, string? mount)
 	{
 		if (state is null) return (null, null);
 		var field = action.StartsWith("set_", StringComparison.Ordinal) ? action[4..] : parameter;
 		var units = (schema.GetValueOrDefault("units") as Dictionary<string, object?>) ?? [];
-		var places = new List<(string Python, string UnitPath, Dictionary<string, object?> Map)> { ("", "", state) };
-		places.AddRange(state.Where(kv => kv.Value is Dictionary<string, object?>).Select(kv => ($"[\"{kv.Key}\"]", kv.Key + ".", (Dictionary<string, object?>)kv.Value!)));
+		var places = new List<(string Python, string UnitPath, Dictionary<string, object?> Map)>();
+		if (mount is not null) { if (state.GetValueOrDefault(mount) is Dictionary<string, object?> part) places.Add(($"[\"{mount}\"]", mount + ".", part)); } // an action of a part: only its state
+		else
+		{
+			places.Add(("", "", state));
+			places.AddRange(state.Where(kv => kv.Value is Dictionary<string, object?>).Select(kv => ($"[\"{kv.Key}\"]", kv.Key + ".", (Dictionary<string, object?>)kv.Value!)));
+		}
 		foreach (var name in new[] { field, "target_" + field, parameter })
 			foreach (var (python, unitPath, map) in places)
 			{

@@ -5,11 +5,17 @@ using LabOrchestra.Sdk;
 
 namespace LabOrchestra.Server.Drivers;
 
-public sealed record ActionInfo(string Name, MethodInfo Method, ParameterInfo[] Parameters);
+/// <summary>An action of a driver: <paramref name="Part"/> is the property of the device that holds the part the method belongs to (null for
+/// an action of the device itself).</summary>
+public sealed record ActionInfo(string Name, MethodInfo Method, ParameterInfo[] Parameters, PropertyInfo? Part = null);
+
+/// <summary>A part of a driver (see <see cref="Part"/>): the property of the device that holds it, its mount (the property's name on the wire)
+/// and the type of its state.</summary>
+public sealed record PartInfo(string Mount, PropertyInfo Property, Type State);
 
 /// <summary>Options, actions and documentation of a driver class, from its properties and methods (the same description a Python
 /// device gives: name, type, default, required).</summary>
-public static class DriverSchema
+public static partial class DriverSchema
 {
 	public static (Type Options, Type State) TypesOf(Type driver)
 	{
@@ -29,10 +35,81 @@ public static class DriverSchema
 		return "json";
 	}
 
-	public static IReadOnlyDictionary<string, ActionInfo> Actions(Type driver) =>
-		driver.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-			.Where(m => m.GetCustomAttribute<ActionAttribute>() is not null)
-			.ToDictionary(m => Wire.Name(m.Name), m => new ActionInfo(Wire.Name(m.Name), m, m.GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).ToArray()));
+	[System.Text.RegularExpressions.GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
+	private static partial System.Text.RegularExpressions.Regex SnakeCase();
+
+	/// <summary>The parts of a driver: its public properties whose type derives from <see cref="Part{TDevice, TState}"/>. The part's state appears
+/// at the mount, so the device's own state must not have a property of that name.</summary>
+	public static List<PartInfo> Parts(Type driver)
+	{
+		var (_, state) = TypesOf(driver);
+		var stateNames = state.GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => Wire.Name(p.Name)).ToHashSet();
+		var parts = new List<PartInfo>();
+		foreach (var property in driver.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => typeof(Part).IsAssignableFrom(p.PropertyType)))
+		{
+			var mount = Wire.Name(property.Name);
+			if (!SnakeCase().IsMatch(mount)) throw new InvalidOperationException($"{driver.Name}.{property.Name}: the mount '{mount}' of a part must be snake_case");
+			if (stateNames.Contains(mount))
+				throw new InvalidOperationException($"{driver.Name}.{property.Name} is a part mounted at '{mount}', and the state ({state.Name}) has a property of that name too: the part's own state appears there, so rename one of them");
+			if (!property.CanRead || property.GetMethod is not { IsPublic: true }) throw new InvalidOperationException($"{driver.Name}.{property.Name}: a part needs a public getter");
+			var partState = PartState(property.PropertyType)
+				?? throw new InvalidOperationException($"{driver.Name}.{property.Name}: a part derives from Part<TDevice, TState>");
+			parts.Add(new PartInfo(mount, property, partState));
+		}
+		return parts;
+	}
+
+	private static Type? PartState(Type part)
+	{
+		for (var t = part; t is not null; t = t.BaseType)
+			if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(Part<,>)) return t.GetGenericArguments()[1];
+		return null;
+	}
+
+	/// <summary>The units of a driver's state: its own, and those of its parts with the mount in front (<c>generator.channels.*.frequency</c>).</summary>
+	public static Dictionary<string, object?> DriverUnits(Type driver)
+	{
+		var found = Units(TypesOf(driver).State);
+		foreach (var part in Parts(driver))
+			foreach (var (path, unit) in Units(part.State)) found[part.Mount + "." + path] = unit;
+		return found;
+	}
+
+	/// <summary>The actions of a driver by their name on the wire: those of the device (<c>set_range</c>) and those of its parts, with the mount
+	/// in front (<c>generator.set_frequency</c>).</summary>
+	public static IReadOnlyDictionary<string, ActionInfo> Actions(Type driver)
+	{
+		var found = new Dictionary<string, ActionInfo>();
+		void Add(Type type, string prefix, PropertyInfo? part)
+		{
+			foreach (var m in type.GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => m.GetCustomAttribute<ActionAttribute>() is not null))
+			{
+				var own = Wire.Name(m.Name);
+				if (!SnakeCase().IsMatch(own)) throw new InvalidOperationException($"{type.Name}.{m.Name}: the action's name on the wire, '{own}', is not snake_case");
+				var name = prefix + own;
+				var parameterNames = m.GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).Select(p => Wire.Name(p.Name!)).ToList();
+				// a script reaches an action as an attribute of its owner (and of each channel, for a channel's action): a member of that name wins
+				var members = new HashSet<string>(prefix.Length == 0 ? ChannelNames.DeviceMembers : ChannelNames.PartMembers);
+				if (parameterNames.FirstOrDefault() == "channel") members.UnionWith(ChannelNames.ChannelMembers);
+				if (members.Contains(own))
+					throw new InvalidOperationException($"{type.Name}.{m.Name}: '{own}' is LabOrchestra's own in a script (lab.<device>.{prefix}{own}), so this action could not be "
+						+ $"called by its name there: choose another name (taken: {string.Join(", ", members.Order())})");
+				if (parameterNames.IndexOf("channel") > 0)
+					throw new InvalidOperationException($"{type.Name}.{m.Name}: 'channel' is the framework's word for the channel an action addresses and must be the first parameter "
+						+ $"(callers name the channel apart: lab.<device>.<channel>.{own}(...)); call this one something else");
+				if (found.ContainsKey(name)) throw new InvalidOperationException($"{type.Name} has two actions called '{name}' (overloads are not possible: give them different names)");
+				found[name] = new ActionInfo(name, m, m.GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).ToArray(), part);
+			}
+		}
+		Add(driver, "", null);
+		foreach (var part in Parts(driver)) Add(part.Property.PropertyType, part.Mount + ".", part.Property);
+		return found;
+	}
+
+	/// <summary>The profiles a driver claims: those of its own class, and those of its parts with their mount (<c>at</c>).</summary>
+	public static List<(ProfileAttribute Profile, string? At)> Profiles(Type driver) =>
+		[.. driver.GetCustomAttributes<ProfileAttribute>(inherit: true).Select(p => (p, (string?)null)),
+			.. Parts(driver).SelectMany(part => part.Property.PropertyType.GetCustomAttributes<ProfileAttribute>(inherit: true).Select(p => (p, (string?)part.Mount)))];
 
 	/// <summary>The units of the state fields by path ("channels.*.range": "mV"); a list stands for any index with a star.</summary>
 	public static Dictionary<string, object?> Units(Type state)
@@ -100,7 +177,7 @@ public static class DriverSchema
 		{
 			["name"] = a.Name,
 			["doc"] = XmlDocs.Method(a.Method),
-			["channels"] = a.Method.GetCustomAttribute<ActionAttribute>()?.Channels,
+			["of_channel"] = a.Parameters.Length > 0 && Wire.Name(a.Parameters[0].Name!) == "channel", // the action of one channel: read by every consumer
 			["params"] = a.Parameters.Select(p => (object?)new Dictionary<string, object?>
 			{
 				["name"] = Wire.Name(p.Name!),
@@ -120,8 +197,8 @@ public static class DriverSchema
 			["config"] = config,
 			["actions"] = actions,
 			["persist"] = new List<object?>(),
-			["profiles"] = driver.GetCustomAttributes<ProfileAttribute>(inherit: true).Select(p => (object?)new Dictionary<string, object?> { ["name"] = p.Name, ["version"] = p.Version, ["at"] = p.At is null ? null : Wire.Name(p.At) }.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value)).ToList(),
-			["units"] = Units(TypesOf(driver).State),
+			["profiles"] = Profiles(driver).Select(p => (object?)new Dictionary<string, object?> { ["name"] = p.Profile.Name, ["version"] = p.Profile.Version, ["at"] = p.At }.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value)).ToList(),
+			["units"] = DriverUnits(driver),
 			["streams"] = new List<object?>(),
 		};
 	}

@@ -200,6 +200,43 @@ def test_channels_get_names_from_the_framework_the_driver_never_mentions_them():
     assert len(problems) == 2 and any("like another channel" in p for p in problems) and any("a member" in p for p in problems)
     assert "an action" in name_channels(named, ["Set power"], {"set_power"})[0]
     assert "a member" in name_channels(named, ["Generator"])[0]  # the list lab.<device>.generator[...]
+    assert "an action" in name_channels(named, ["AOM"], {"aom.set_on"})[0]  # a part without channels is lab.<device>.aom too
+    # the schema says which actions are actions of a channel (every consumer reads the flag; the first parameter is only how it is computed)
+    from laborchestra._schema import SchemaError, action_schema
+    from laborchestra._channels import is_channel_action
+
+    assert action_schema("a", lambda self, channel, power: None)["of_channel"] is True
+    assert action_schema("a", lambda self, power: None)["of_channel"] is False
+    with pytest.raises(SchemaError, match="must be the first parameter"):
+        action_schema("a", lambda self, power, channel: None)
+    # an action may not be called like a member of what a script calls it on: the member would win
+    with pytest.raises(SchemaError, match=r"lab.<device>.restart is LabOrchestra's own"):
+        action_schema("restart", lambda self: None)
+    with pytest.raises(SchemaError, match=r"lab.<device>.generator.call is LabOrchestra's own"):
+        action_schema("generator.call", lambda self: None)
+    with pytest.raises(SchemaError, match=r"lab.<device>.<channel>.index is LabOrchestra's own"):
+        action_schema("index", lambda self, channel: None)
+    assert action_schema("index", lambda self: None)["name"] == "index"  # not a channel's action: a device has no member index
+    assert is_channel_action({"params": [{"name": "channel"}]}) and not is_channel_action({"params": [{"name": "power"}]})  # an older worker: no flag
+    assert not is_channel_action({"of_channel": False, "params": [{"name": "channel"}]})
+    assert "an action" in name_channels(named, ["Set on"], {"aom.set_on"})[0]  # lab.<device>.aom.set_on is the action, never a channel
+    # the names a channel may not take are exactly what a device has in a script, in every host that names channels
+    import re
+    from pathlib import Path
+
+    from laborchestra import lab, procedures
+    from laborchestra._channels import CHANNEL_MEMBERS, DEVICE_MEMBERS, PART_MEMBERS
+
+    for classes, members in (((lab.AsyncDevice, lab.SyncDevice, procedures._Device), DEVICE_MEMBERS), ((lab.AsyncPart, lab.SyncPart), PART_MEMBERS),
+                             ((lab.AsyncChannel, lab.SyncChannel), CHANNEL_MEMBERS)):
+        for cls in classes:
+            assert {n for n in dir(cls) if not n.startswith("_")} | ({"id"} if members is DEVICE_MEMBERS else set()) <= members, cls  # every member is reserved
+    root = Path(__file__).parents[2]
+    cs = (root / "server/LabOrchestra.Server/Drivers/ChannelNames.cs").read_text()
+    for name, members in (("PartMembers", PART_MEMBERS), ("ChannelMembers", CHANNEL_MEMBERS)):
+        assert set(re.findall(r"\"([a-z_]+)\"", re.search(name + r" = \[(.*?)\]", cs).group(1))) == members, name
+    for copy, pattern in ((root / "server/LabOrchestra.Server/Drivers/ChannelNames.cs", r"DeviceMembers = \[(.*?)\]"), (root / "client/src/channelNames.ts", r"DEVICE_MEMBERS = new Set\(\[(.*?)\]")):
+        assert set(re.findall(r"[\"']([a-z_]+)[\"']", re.search(pattern, copy.read_text()).group(1))) == DEVICE_MEMBERS, copy
     name_channels(named, None)
     assert named["channels"][0]["name"] == "channel_0"  # no option: the default
 

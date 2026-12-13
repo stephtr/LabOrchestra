@@ -240,9 +240,9 @@ def _check_device(cls, result: Result) -> None:
     from ._channels import name_channels
     from ._improvements import find as find_improvements
     from ._schema import action_methods, config_options, state_size_problems, validate_state
-    from .device import Device
+    from .device import Device, parts
     from .errors import SchemaError
-    from .profiles import check_state
+    from .profiles import check_state, device_profiles
     from .worker import build_schema
 
     result.kind = getattr(cls, "kind", "device")
@@ -252,16 +252,25 @@ def _check_device(cls, result: Result) -> None:
     except (SchemaError, TypeError, ValueError) as e:
         result.add("error", f"{cls.__name__}: {e}")
         return
+    initial = {**dict(cls.state), **{mount: copy.deepcopy(type(part)._initial_state) for mount, part in parts(cls).items()}}  # as the device starts
     try:
-        validate_state(dict(cls.state))
+        validate_state(initial)
     except (SchemaError, TypeError, ValueError) as e:
         result.add("error", f"{cls.__name__}: the initial state: {e}")
-    for problem in state_size_problems(cls.state):
+    for problem in state_size_problems(initial):
         result.add("error", f"{cls.__name__}: the initial state is too large: {problem}. A series belongs behind an @action, not in the state")
-    named = copy.deepcopy(dict(cls.state))
+    named = copy.deepcopy(initial)
     for problem in name_channels(named, getattr(cls, "channel_names", None), set(actions)):  # the worker adds the names before anything leaves it
         result.add("error", f"{cls.__name__}: channel_names: {problem}")
-    for profile in cls.profiles:
+    _check_channel_parameters(cls, actions, initial, result)
+    claimed: dict[str, list[str]] = {}
+    for profile in device_profiles(cls):
+        claimed.setdefault(profile.name, []).append(profile.mount or "the device itself")
+    for profile_name, places in claimed.items():
+        if len(places) > 1:  # widgets and the picker find a profile once per device: the second is never shown
+            result.add("warning", f"{cls.__name__}: the profile {profile_name} is declared {len(places)} times ({', '.join(places)}). The dashboard's "
+                       "widgets show only the first: make it one part with several channels")
+    for profile in device_profiles(cls):
         problems = check_state(profile, named)
         if problems and cls.state:
             result.add("note", f"{cls.__name__}: the initial state does not fit {profile.name} yet ({'; '.join(problems[:3])}). "
@@ -276,7 +285,34 @@ def _check_device(cls, result: Result) -> None:
     for item in find_improvements(cls, schema["config"])[0]:
         result.add("note", f"{cls.__name__}: improvement {item['id']}: {item['reason']}")
     profiles = ", ".join(p["name"] for p in schema["profiles"])
-    result.summary = f"{result.kind} {cls.__name__}: {len(schema['actions'])} actions, {len(schema['config'])} options" + (f", fits {profiles}" if profiles else "")
+    on_channel = [a["name"] for a in schema["actions"] if a.get("of_channel")]
+    result.summary = (f"{result.kind} {cls.__name__}: {len(schema['actions'])} actions, {len(schema['config'])} options"
+                      + (f", fits {profiles}" if profiles else "")
+                      + (f"; of one channel (called on it, lab.<device>.<channel>.<action>): {', '.join(on_channel)}" if on_channel else ""))
+
+
+#: First parameters that look like a channel under another name: the framework knows a channel action only by ``channel``.
+_LIKE_CHANNEL = {"ch", "chan", "channel_index", "channel_number"}  # only names that can mean nothing else (an axis or an index may be anything)
+
+
+def _check_channel_parameters(cls: type, actions: dict, initial: dict, result: "Result") -> None:
+    """The two ways the ``channel`` convention goes wrong: an action that takes ``channel`` where its class has no channels (it can never
+    be called: the server looks for the channel in a list that is not there), and a first parameter that looks like a channel under
+    another name (the action is no channel action, so ``lab.<device>.<channel>.<action>`` does not offer it)."""
+    import inspect
+
+    for name, fn in actions.items():
+        mount, dot, short = name.rpartition(".")
+        owner = initial.get(mount) if dot else initial
+        where = f"{cls.__name__}.{mount}" if dot else cls.__name__
+        params = list(inspect.signature(fn).parameters)[1:]
+        has_list = isinstance(owner, dict) and "channels" in owner
+        if params[:1] == ["channel"] and not has_list:
+            result.add("warning", f"{where}.{short}: its first parameter 'channel' makes it an action of one channel, but {where} has no 'channels' "
+                       "in its state, so it cannot be called. Give the state a 'channels' list (it may start empty), or call the parameter by what it is")
+        elif params[:1] and params[0] in _LIKE_CHANNEL and has_list:
+            result.add("note", f"{where}.{short}: its first parameter '{params[0]}' looks like a channel; only a parameter called 'channel' makes "
+                       f"it an action of one channel (lab.<device>.<channel>.{short}(...)). As it is, it is an ordinary argument")
 
 
 _PROCEDURE_OWN = {"checkpoint", "sleep", "progress", "status", "recording", "report", "raw", "device", "params", "name", "run_id"}
