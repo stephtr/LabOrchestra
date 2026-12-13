@@ -68,7 +68,7 @@ public sealed class CameraInfo
 		if (position + size > sensor) position = (sensor - size) / offsetStep * offsetStep;
 		return (position, size);
 	}
-	/// <summary>Whether <see cref="CameraBase{TOptions}.ApplyFrameRate"/> does something.</summary>
+	/// <summary>Whether <see cref="CameraBase{TOptions, TState}.ApplyFrameRate"/> does something.</summary>
 	public bool CanSetFrameRate { get; init; }
 	/// <summary>Whether the camera can also run freely (as fast as its exposure and readout allow; GenICam: <c>AcquisitionFrameRateEnable</c> off). A camera without it always runs at the rate set.</summary>
 	public bool CanRunFree { get; init; }
@@ -129,7 +129,7 @@ public sealed class ProcessingState
 }
 
 /// <summary>The state of every camera (the profile <c>camera</c>).</summary>
-public sealed class CameraState
+public class CameraState
 {
 	public bool IsRunning { get; set; }
 	public bool IsRecording { get; set; }

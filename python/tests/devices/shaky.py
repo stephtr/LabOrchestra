@@ -10,7 +10,7 @@ class Shaky(Device):
 
     @action
     def break_down(self):
-        raise OSError("the bus does not answer")
+        raise RuntimeError("the bus does not answer")  # not a lost instrument (that would make it offline): a failure the device survives
 
     @action
     def wrong_argument(self):

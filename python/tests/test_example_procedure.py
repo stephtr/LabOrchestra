@@ -45,6 +45,8 @@ def test_the_scan_records_every_offset_and_leaves_the_generator_where_it_was(ser
 
     header = yaml.safe_load((server[1] / "recordings" / "ok_000.yaml").read_text())
     assert header["tags"]["offset_khz"] == -200 and header["run"]["procedure"] == "detuning_scan" and header["run"]["params"]["offsets_khz"] == [-200, 0, 300]
+    # the devices' entries as devices.json has them, plain values (not .NET's JSON elements)
+    assert header["run"]["device_configs"] == {"rf": {"file": "devices/rohde_schwarz_sma100b.py", "config": {"simulate": True, "poll_s": 0.2}}}
     # the recording starts with the generator at the offset (its full initial state is in the header)
     assert header["devices"]["rf"]["state"]["channels"][0]["frequency"] == base - 200e3
 

@@ -21,7 +21,7 @@ namespace LabOrchestra.Server.Recording;
 /// <code>
 /// name.yaml           header: format version, start/end, tags, the state of all devices at the start (and the end)
 /// name/events.jsonl   JSON lines, one per changed field, action and status: {"t", "kind", "device", "field", "value", "by"}
-/// name/device_C1.npy  data streams of devices (written by the devices that have them)
+/// name/device_C0.npy  data streams of devices (written by the devices that have them)
 /// </code>
 /// A change is written as the fields (dotted paths to plain values) that differ from the state the file has so far, so that the file is a long
 /// table (time, device, field, value) that pandas and other tools read without LabOrchestra. A crash loses at most the last line.

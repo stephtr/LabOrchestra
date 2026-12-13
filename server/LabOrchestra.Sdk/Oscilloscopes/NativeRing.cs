@@ -4,7 +4,7 @@ namespace LabOrchestra.Sdk.Oscilloscopes;
 
 /// <summary>A ring of floats in native memory for one writer thread and one reader thread (no locks). Native, so that the garbage
 /// collector never sees hundreds of megabytes, and aligned, so that an FFT may read from it directly.</summary>
-public sealed unsafe class NativeRing : IDisposable
+internal sealed unsafe class NativeRing : IDisposable
 {
 	private readonly float* _data;
 	private readonly long _mask;

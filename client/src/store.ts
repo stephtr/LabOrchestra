@@ -6,7 +6,7 @@ import { applyPatch, Patch } from './patch';
 /** The wire protocol this client speaks; the server refuses a version it does not understand. */
 export const PROTOCOL = 2;
 
-export type Param = { name: string; type: string; default: unknown; required: boolean; /** picked from a list the driver finds (connected units), `true`: the driver's own list (`list_choices`); `"lookup"`: the lookup of a Python device (`list_python_choices`); `"serial_ports"`: the serial ports of the server's computer */ choices?: boolean | string; /** options the list depends on (a C# driver's `DependsOn`): sent with the request (`list_choices_for`), looked up again when they change */ choices_depend_on?: string[] | null };
+export type Param = { name: string; type: string; default: unknown; required: boolean; /** picked from a list the driver finds (connected units), `true`: the driver's own list (`list_choices`); `"lookup"`: the lookup of a Python device (`list_python_choices`); `"serial_ports"`: the serial ports of the server's computer */ choices?: boolean | string; /** options the list depends on (a C# driver's `DependsOn`): sent with the request (`list_choices_for`), looked up again when they change */ choices_depend_on?: string[] | null; /** the only values it takes (a `Literal[...]` or an `Enum` of a Python driver) */ values?: unknown[]; /** it may be null (`float | None`) */ nullable?: boolean };
 /** `of_channel`: an action of one channel (its first parameter is `channel`, given apart from the arguments); missing from an older worker. */
 export type ActionSchema = { name: string; doc: string | null; params: Param[]; of_channel?: boolean };
 export const isChannelAction = (action: ActionSchema): boolean => action.of_channel ?? action.params[0]?.name === 'channel';

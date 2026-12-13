@@ -10,7 +10,7 @@ from laborchestra._schema import (
 )
 from laborchestra._channels import name_channels
 from laborchestra._state import plain
-from laborchestra.worker import build_schema, coerce_config
+from laborchestra.worker import build_schema, coerce_config, restore_settings, saved_settings
 
 
 class Gauge(Device):
@@ -157,6 +157,46 @@ def test_persisted_keys_must_exist_in_the_state():
         build_schema("bad", Bad, {})
 
 
+def test_a_field_of_every_channel_can_be_persisted_and_comes_back_before_connect():
+    class Stage(Device):
+        persist = ["channels.*.target_position", "speed"]
+        state = {"speed": 1, "channels": []}  # the driver makes its channels in connect()
+
+    class NotAList(Device):
+        persist = ["speed.*.x"]
+        state = {"speed": 1}
+
+    with pytest.raises(SchemaError, match="'speed' is not a list"):
+        build_schema("bad", NotAList, {})
+    assert build_schema("stage", Stage, {})["persist"] == ["channels.*.target_position", "speed"]
+
+    old = Stage()
+    old._setup("stage", {})
+    old.state["channels"] = [{"target_position": 1.5, "actual_position": 1.4}, {"target_position": None}, {"target_position": 7.0}]
+    old.state["speed"] = 3
+    saved = saved_settings(old, plain(old.state))
+    assert saved == {"channels.*.target_position": [1.5, None, 7.0], "speed": 3}  # only the persisted field of each channel
+
+    new = Stage()
+    new._setup("stage", {})
+    restore_settings(new, saved)
+    assert plain(new.state) == {"speed": 3, "channels": [{"target_position": 1.5}, {}, {"target_position": 7.0}]}  # for connect() to read
+
+
+def test_the_state_refuses_what_it_cannot_send_where_it_is_assigned():
+    from datetime import datetime
+
+    np = pytest.importorskip("numpy")
+    device = make(port="x")
+    with pytest.raises(TypeError, match="cannot hold a datetime"):
+        device.state["when"] = datetime.now()
+    with pytest.raises(ValueError, match="snake_case"):
+        device.state["ranges"] = {"0": 10.0}  # numbered keys: a list, or ain_0
+    device.state["reading"] = np.float32(0.5)
+    device.state["trace"] = np.arange(3)
+    assert plain(device.state)["trace"] == [0, 1, 2] and type(plain(device.state)["reading"]) is float  # numpy turns into plain values
+
+
 def test_stop_flag():
     device = make(port="x")
     assert device.running
@@ -237,6 +277,13 @@ def test_channels_get_names_from_the_framework_the_driver_never_mentions_them():
         assert set(re.findall(r"\"([a-z_]+)\"", re.search(name + r" = \[(.*?)\]", cs).group(1))) == members, name
     for copy, pattern in ((root / "server/LabOrchestra.Server/Drivers/ChannelNames.cs", r"DeviceMembers = \[(.*?)\]"), (root / "client/src/channelNames.ts", r"DEVICE_MEMBERS = new Set\(\[(.*?)\]")):
         assert set(re.findall(r"[\"']([a-z_]+)[\"']", re.search(pattern, copy.read_text()).group(1))) == DEVICE_MEMBERS, copy
+    # a device id is never something the lab has, so every device is lab.<id> (the server refuses such an id: Stubs.ReservedId)
+    from laborchestra._channels import LAB_MEMBERS
+
+    found = {n for cls in (lab.Lab, lab.AsyncLab, procedures.Run) for n in dir(cls) if not n.startswith("_")}
+    assert found <= LAB_MEMBERS and LAB_MEMBERS - found == {"url", "token", "raw", "run_id", "name", "params"}, found ^ LAB_MEMBERS
+    stubs = (root / "server/LabOrchestra.Server/Supervision/Stubs.cs").read_text()
+    assert set(" ".join(re.findall(r'"([a-z_ ]+)"', re.search(r"LabMembers = \[\.\. \((.*?)\)\.Split", stubs, re.S).group(1))).split()) == LAB_MEMBERS
     name_channels(named, None)
     assert named["channels"][0]["name"] == "channel_0"  # no option: the default
 
@@ -264,3 +311,116 @@ def test_a_driver_cannot_take_a_name_the_framework_relies_on_and_is_told_which()
         device.id = "other"
     device._stop_flags = [1]  # an own name is fine
     assert device.running
+
+
+def test_an_option_or_action_cannot_take_a_name_of_the_framework():
+    from laborchestra import Device, SchemaError, action
+    from laborchestra._schema import action_methods, config_options
+    from laborchestra.device import Part
+
+    for name in ("offline", "sleep", "title", "stop_timeout_s"):  # a method the worker calls / one kept for later
+        cls = type("Bad", (Device,), {"state": {}, "__annotations__": {name: str}})
+        with pytest.raises(SchemaError, match=f"option '{name}'"):
+            config_options(cls, Device)
+
+    class Closing(Device):
+        state = {}
+
+        @action
+        def close(self):  # would silently be the hook that ends the device
+            pass
+
+    with pytest.raises(SchemaError, match=r"action 'close' \(Closing.close\) would replace Device.close"):
+        action_methods(Closing)
+
+    class Named(Part):
+        state = {}
+
+        @action
+        def device(self):
+            pass
+
+    class Host(Device):
+        state = {}
+        named = Named()
+
+    with pytest.raises(SchemaError, match="would replace Part.device"):
+        action_methods(Host)
+
+    class Fine(Device):
+        state = {}
+        persist = []  # what a driver sets on purpose is no option
+        port: str = "COM1"
+
+        def connect(self):  # a hook it overrides
+            pass
+
+    assert [o["name"] for o in config_options(Fine, Device)] == ["port"]
+
+
+def test_type_hints_say_what_an_option_or_argument_may_be(tmp_path):
+    from laborchestra._load import load_file
+    from laborchestra._schema import action_schema, coerce_arguments
+    from laborchestra.worker import coerce_config
+
+    file = tmp_path / "typed.py"
+    file.write_text('''
+from __future__ import annotations  # the hints are text: they are evaluated where they were written
+
+import enum
+from typing import Annotated, Literal
+
+from laborchestra import Device, action
+
+
+class Mode(enum.Enum):
+    CW = "cw"
+    PULSED = "pulsed"
+
+
+class Typed(Device):
+    state = {}
+    gain: Annotated[float, "dB"] = 1.0
+    mode: Mode = Mode.CW
+    limit: float | None = 5.0
+
+    @action
+    def set(self, x: float | None, kind: Literal["a", "b"] = "a", mode: Mode = Mode.CW):
+        return x, kind, mode
+''')
+    cls = load_file(file, "lab_test_typed").Typed
+    params = action_schema("set", cls.set)["params"]
+    assert params[0]["nullable"] and params[1]["values"] == ["a", "b"] and params[2]["values"] == ["cw", "pulsed"] and params[2]["default"] == "cw"
+    x, kind, mode = coerce_arguments(cls.set, [None, "b", "pulsed"])
+    assert x is None and kind == "b" and mode.value == "pulsed" and type(mode).__name__ == "Mode"  # the driver gets the Enum's member
+    with pytest.raises(ValueError, match=r"'kind' must be one of 'a', 'b', got 'c'"):
+        coerce_arguments(cls.set, [1, "c"])
+    config = coerce_config(cls, {"gain": 3, "mode": "pulsed", "limit": None})
+    assert config["gain"] == 3.0 and config["mode"].value == "pulsed" and config["limit"] is None
+    with pytest.raises(TypeError, match="'gain' must be float, got None"):
+        coerce_config(cls, {"gain": None})  # float without None: not allowed
+
+
+def test_async_hooks_and_actions_are_refused_with_what_to_write():
+    from laborchestra import Device, SchemaError, action
+    from laborchestra._schema import action_methods
+    from laborchestra.worker import build_schema
+
+    class Eager(Device):
+        state = {}
+
+        async def run(self):
+            pass
+
+    with pytest.raises(SchemaError, match=r"Eager.run is an async def: .*def run\(self, \.\.\.\)"):
+        build_schema("eager", Eager, action_methods(Eager))
+
+    class Waiting(Device):
+        state = {}
+
+        @action
+        async def measure(self):
+            pass
+
+    with pytest.raises(SchemaError, match="Waiting.measure is an async def"):
+        build_schema("waiting", Waiting, action_methods(Waiting))

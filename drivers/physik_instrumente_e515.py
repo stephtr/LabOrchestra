@@ -21,7 +21,7 @@ and `voltage` (servo off: the piezo voltage in V). `set_mode` switches the servo
 / `HIGH?`, `SOUR:VOLT:LIM:...`) is refused before it is sent, and every setting is read back: a value the module did not take is an error.
 A piezo moves within milliseconds, so a move returns after `settle_s`, with the measured position; there is no stop.
 
-With `online` the module is switched to remote control (`DEV:CONT REM`) at the start and back to its front panel (`DEV:CONT LOC`) at the
+With `remote_control` the module is switched to remote control (`DEV:CONT REM`) at the start and back to its front panel (`DEV:CONT LOC`) at the
 end. Before it goes remote, the voltage and position set points are made equal to the measured values, so that the outputs do not jump
 (as pylablib does: switching to remote switches the servos off, a set point left from earlier would otherwise be applied).
 
@@ -129,7 +129,7 @@ class PhysikInstrumenteE515(Device):
     xonxoff: bool = True  # software flow control, as pylablib uses it with the E-515
     channels = [1, 2, 3]  # the module's channels to use (1 to 3; a one-channel module has only 1)
     position_units: dict = {}  # a channel whose sensor is not in um, e.g. {"3": "urad"} for a tilt axis (um, urad, mrad)
-    online: bool = True  # remote control while the device runs (DEV:CONT REM), front panel again at the end
+    remote_control: bool = True  # remote control while the device runs (DEV:CONT REM), front panel again at the end
     simulate = False  # no hardware: a fake module with three channels
     poll_seconds = 1.0
     timeout_s = 2.0
@@ -164,7 +164,7 @@ class PhysikInstrumenteE515(Device):
         with self._t.lock:
             self._t.write("SOUR:VOLT:UNIT VOLT")  # voltages in volts, positions in the sensor's own unit (as pylablib sets them)
             self._t.write("POS:VOLT:UNIT DEF")
-            if self.online and self._t.query("DEV:CONT?").strip().upper() != "REM":
+            if self.remote_control and self._t.query("DEV:CONT?").strip().upper() != "REM":
                 for i in range(len(numbers)):  # the set points where the outputs are, so that nothing jumps
                     self._write(i, f"SOUR:VOLT {format_number(float(self._ask(i, 'MEAS:VOLT?')))}")
                     self._write(i, f"SOUR:POS {format_number(float(self._ask(i, 'MEAS:POS?')))}")
@@ -182,14 +182,14 @@ class PhysikInstrumenteE515(Device):
             for i in range(len(numbers)):
                 self._read_mode(i)
                 self._refresh(i)
-        if self.online and not self.state["is_remote"]:
+        if self.remote_control and not self.state["is_remote"]:
             raise ValueError("The module did not switch to remote control (DEV:CONT REM)")
         self._locks = [threading.Lock() for _ in numbers]
 
     def close(self):
         t = getattr(self, "_t", None)
         if t:
-            if self.online and t.is_open:
+            if self.remote_control and t.is_open:
                 try:
                     t.write("DEV:CONT LOC")  # the front panel takes over again
                 except (ConnectionLost, TransportTimeout) as e:

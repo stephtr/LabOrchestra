@@ -1,7 +1,7 @@
 namespace LabOrchestra.Sdk.Oscilloscopes;
 
 /// <summary>A real FFT that gives the power of each bin: |X[k]|^2 * scale for k = 0 .. n/2.</summary>
-public interface IRealFft
+internal interface IRealFft
 {
 	int Size { get; }
 	/// <summary>The samples to transform go here (native, aligned memory for the native FFT: fill it directly, without another copy).</summary>
@@ -12,7 +12,7 @@ public interface IRealFft
 
 /// <summary>A plain radix-2 FFT in managed code (a real FFT through a complex one of half the size). Slower than a native library but
 /// needs nothing installed; <see cref="FftFactory.Create"/> prefers pffft when the server has it.</summary>
-public sealed class ManagedRealFft : IRealFft
+internal sealed class ManagedRealFft : IRealFft
 {
 	private readonly int _n, _m;
 	private readonly float[] _re, _im, _cos, _sin, _postCos, _postSin;
@@ -94,7 +94,7 @@ public sealed class ManagedRealFft : IRealFft
 	}
 }
 
-public static class WindowFunction
+internal static class WindowFunction
 {
 	public static readonly string[] Names = ["rectangular", "hann", "blackman", "nuttall", "blackman-nuttall"];
 
@@ -123,7 +123,7 @@ public static class WindowFunction
 	}
 }
 
-public static class Decimation
+internal static class Decimation
 {
 	/// <summary>Cuts the part [xStart, xEnd] out of a signal that spans [xMin, xMax] and, if it has more than about <paramref name="maxSamples"/>
 	/// points, reduces it to pairs of (minimum, maximum) per bucket, so that no peak gets lost. Returns the points and the x range they cover.</summary>

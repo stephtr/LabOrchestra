@@ -1,6 +1,5 @@
 """LabJack driver (drivers/labjack.py) against its stand-ins for labjack-ljm (a T7) and LabJackPython (a U6). No hardware here."""
 
-import copy
 import json
 
 import pytest
@@ -9,7 +8,8 @@ from helpers import ROOT
 from laborchestra._channels import name_channels
 from laborchestra.profiles import check_state, device_profiles
 from laborchestra.transport import ConnectionLost
-from laborchestra.worker import coerce_config
+from laborchestra._state import plain
+from laborchestra.worker import coerce_config, restore_settings, saved_settings
 
 
 def labjack(saved=None, **config):
@@ -17,8 +17,13 @@ def labjack(saved=None, **config):
     device = driver.Labjack()
     device._setup("daq", coerce_config(driver.Labjack, {"simulate": True, **config}))
     if saved:
-        device.state.update(copy.deepcopy(saved))  # what the worker does with the persisted keys before connect
+        restore_settings(device, json.loads(json.dumps(saved)))  # what the worker does before connect, with what the server kept as JSON
     return device
+
+
+def keep(device):
+    """What the worker saves of the device's state (its persist keys)."""
+    return saved_settings(device, plain(device.state))
 
 
 def load():
@@ -65,7 +70,7 @@ def test_a_restart_reads_the_outputs_back_and_writes_none_of_them():
     device.connect()
     device.outputs.set_voltage(1, 3.25)
     device.inputs.set_range(2, 0.1)
-    saved = {k: dict(device.state[k]) for k in device.persist}
+    saved = keep(device)
     hardware = device._hardware
     device.close()
     hardware.dacs[1] = 4.0  # changed by another program meanwhile: the device shows what the LabJack puts out
@@ -91,7 +96,7 @@ def test_u6_reads_with_its_gain_and_remembers_outputs_it_cannot_read_back():
     device._poll()
     ain0, ain3 = device.state["inputs"]["channels"]
     assert ain0["voltage"] == pytest.approx(2.0, abs=0.01) and ain3["status"] == "overrange"
-    saved, hardware = {k: dict(device.state[k]) for k in device.persist}, device._hardware
+    saved, hardware = keep(device), device._hardware
     device.close()
     hardware.writes.clear()
     device = labjack(saved, model="U6", ains=[0, 3], dacs=[0])

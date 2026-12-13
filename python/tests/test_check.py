@@ -147,7 +147,7 @@ def test_a_procedure_may_use_only_what_it_declares_and_should_sleep_through_the_
             for v in lab.progress(values):
                 await lab.rf.set_frequency(v)
                 await lab.pressure.channels[0].set_pressure(1.0)
-                await lab.device("laser").set_power(1)
+                await lab.laser.set_power(1)
                 await asyncio.sleep(1)
                 await lab.sleep(1)
     '''}, devices={"rf": {"file": "devices/rf.py"}})

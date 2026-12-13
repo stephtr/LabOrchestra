@@ -50,7 +50,7 @@ public sealed class NpyWriter<T> : IDisposable where T : unmanaged
 	}
 }
 
-public static class NpyFile
+internal static class NpyFile
 {
 	private const int HeaderLength = 128; // fixed, room for any count
 

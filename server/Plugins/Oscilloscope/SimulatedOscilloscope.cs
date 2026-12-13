@@ -48,7 +48,8 @@ public sealed class SimulatedOscilloscope : OscilloscopeBase<SimulatedOscillosco
 		long position = 0;
 		while (!cancel.IsCancellationRequested)
 		{
-			var (tone, volume, settings) = Read(s => (Generator.State.Channels[0].IsOn ? Generator.State.Channels[0].Frequency : 0, Math.Pow(10, Generator.State.Channels[0].Power / 20), s.Channels.Select(c => (c.IsActive, Volts: c.Range / 1000.0)).ToArray()));
+			var (tone, volume) = Generator.Read(g => (g.Channels[0].IsOn ? g.Channels[0].Frequency : 0, Math.Pow(10, g.Channels[0].Power / 20)));
+			var settings = Read(s => s.Channels.Select(c => (c.IsActive, Volts: c.Range / 1000.0)).ToArray());
 			for (var c = 0; c < channels; c++)
 			{
 				if (!settings[c].IsActive) continue;

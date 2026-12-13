@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from ._load import load_file
-from ._schema import _json_default, coerce
+from ._schema import _extras, _json_default, coerce, coerce_typed, type_info
 from .errors import LabOrchestraError, SchemaError
 from .lab import AsyncChannel, AsyncChannels, AsyncDevice, AsyncLab, AsyncPart
 
@@ -132,7 +132,9 @@ def _parameters(fn: Callable) -> list[inspect.Parameter]:
 
 
 def _kind(annotation: Any, default: Any) -> tuple[str, str | None]:
-    """(type, item type): bool, int, float, str, list of one of those, or json for anything else."""
+    """(type, item type): bool, int, float, str (also a Literal or an Enum of them), list of one of those, or json for anything else."""
+    while typing.get_origin(annotation) is typing.Annotated:
+        annotation = typing.get_args(annotation)[0]
     origin = typing.get_origin(annotation)
     if origin in (typing.Union, getattr(__import__("types"), "UnionType", None)):
         rest = [a for a in typing.get_args(annotation) if a is not type(None)]
@@ -141,19 +143,9 @@ def _kind(annotation: Any, default: Any) -> tuple[str, str | None]:
         args = typing.get_args(annotation)
         item = _kind(args[0], MISSING)[0] if args else "json"
         return ("list", item if item in ("bool", "int", "float", "str") else "json")
-    if annotation in (bool, int, float, str):
-        return annotation.__name__, None
-    if isinstance(default, bool):
-        return "bool", None
-    if isinstance(default, int):
-        return "int", None
-    if isinstance(default, float):
-        return "float", None
-    if isinstance(default, str):
-        return "str", None
-    if isinstance(default, list) and default and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in default):
+    if isinstance(default, list) and default and annotation in (MISSING, inspect.Parameter.empty, list) and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in default):
         return "list", "float"
-    return "json", None
+    return type_info(annotation, default)["type"], None
 
 
 MISSING = object()
@@ -193,6 +185,7 @@ def describe(fn: Callable) -> dict:
                 "default": None if p.default is p.empty else _json_default(p.default),
                 "required": p.default is p.empty,
                 "doc": param_docs.get(p.name),
+                **(_extras(type_info(p.annotation, p.default if p.default is not p.empty else MISSING, fn)) if kind not in ("list", "json") else {}),
             }
         )
     return {"name": fn.__name__, "title": meta["title"] or fn.__name__.replace("_", " ").capitalize(), "doc": doc, "devices": meta["devices"], "on": meta.get("on", []), "when": meta.get("when"), "params": params}
@@ -220,6 +213,8 @@ def coerce_params(fn: Callable, given: dict) -> dict:
             if not isinstance(value, (list, tuple)):
                 raise TypeError(f"{what} must be a list, got {type(value).__name__}")
             value = [coerce(v, item or "json", f"{what}[{i}]") for i, v in enumerate(value)]
+        elif kind != "json":
+            value = coerce_typed(value, type_info(p.annotation, p.default if p.default is not p.empty else MISSING, fn), what)
         else:
             value = coerce(value, kind, what, allow_none=p.default is None)
         result[name] = value
@@ -368,19 +363,15 @@ class Run:
         self._last_progress: tuple | None = None
 
     # devices
-    def device(self, device_id: str) -> _Device:
-        """A device by id (also for ids that are not valid Python names)."""
-        if device_id not in self._declared:
-            raise LabOrchestraError(
-                f"The procedure {self.name} did not declare the device '{device_id}': @procedure(devices=[..., '{device_id}']) "
-                f"(declared: {', '.join(sorted(self._declared)) or 'none'})"
-            )
-        return _Device(self, AsyncDevice(self.raw, device_id))
-
     def __getattr__(self, name: str) -> _Device:
         if name.startswith("_"):
             raise AttributeError(name)
-        return self.device(name)
+        if name not in self._declared:
+            raise LabOrchestraError(
+                f"The procedure {self.name} did not declare the device '{name}': @procedure(devices=[..., '{name}']) "
+                f"(declared: {', '.join(sorted(self._declared)) or 'none'})"
+            )
+        return _Device(self, AsyncDevice(self.raw, name))
 
     # time and progress
     async def checkpoint(self) -> None:

@@ -19,10 +19,10 @@ class Generator(Device):
     port: str                  # option, required (annotated, no default)
     simulate = False           # option; every driver should have one (laborchestra check notes a missing one)
     state = {"channels": [], "power_limit": 10.0}  # published on every change (also nested); keys are snake_case
-    persist = ["power_limit"]  # state keys that are saved and restored (each must be in state)
+    persist = ["power_limit", "channels.*.target_position"]  # saved and restored before connect(): state keys, or a field of every element of a list
 
-    def connect(self): ...     # open hardware; raise to say why it cannot start (ConnectionError/TimeoutError: offline, retried)
-    def run(self): ...         # optional loop: `while self.running:` / `self.sleep(s)`; async def is allowed
+    def connect(self): ...     # open hardware; raise to say why it cannot start (ConnectionError/TimeoutError/OSError: offline, retried)
+    def run(self): ...         # optional loop: `while self.running:` / `self.sleep(s)`; plain def (async def is refused)
     def close(self): ...       # release hardware
     @action
     def set_power(self, channel: int, power: float): ...
@@ -41,7 +41,8 @@ class Generator(Device):
 - **Statuses:** `starting` and `preparing` (its environment is being built), `waiting` (for `laborchestra dev` or a remote worker), `ready`, `degraded` (three failed actions in a row, not counting wrong arguments (`ValueError`, `TypeError`, `LookupError`, ...) or `InterruptedError`; a success ends it; also a state update that was rejected), `offline` (the instrument cannot be reached: the worker lives, the last values stay, actions are refused with the reason, and it reconnects by itself), `reconnecting`, `error`, `stopped`. Raise `InterruptedError` for a move that was stopped on purpose.
 - **Errors reach the caller** as an error with type, message and traceback; nothing is swallowed. Background errors are logged once (not at
   every poll) and shown in the state (`status`).
-- **A lost instrument makes the device `offline`**, not every value invalid: raise `ConnectionError`/`TimeoutError` in `connect()` or `run()` or call `self.offline(reason)` / `self.online()` (in C#: throw `ConnectionLostException`, `TimeoutException`, `IOException`, `SocketException` or `HttpRequestException` from `ConnectAsync`/`RunAsync`, or call `Offline(reason)` / `Online()`); profile fields stay non-null. A per-channel `status` is for failures of one channel.
+- **Stopping:** `self.running` turns false and `self.sleep` returns at once; `run()` has 1.5 s to end, then `close()` is called, only once `run()` has ended (a `run()` that is still busy gets no `close()`, a warning says so, and the process ends, which releases its ports). 3 s after the stop the process ends in any case. Hooks and actions are plain `def`, each in its own thread; `async def` is refused (not part of v1).
+- **A lost instrument makes the device `offline`**, not every value invalid: raise `ConnectionError`/`TimeoutError`/`OSError` in `connect()`, `run()` or an action, or call `self.offline(reason)` / `self.online()` (in C#: throw `ConnectionLostException`, `TimeoutException`, `IOException`, `SocketException` or `HttpRequestException` from `ConnectAsync`/`RunAsync`, or call `Offline(reason)` / `Online()`); profile fields stay non-null. A per-channel `status` is for failures of one channel.
 - **Invalid readings are `None` plus a status**, never 0 (`status`: `ok`, `error`, ...).
 - **Simulation is an option** (`simulate`), never a silent fallback: the state says `simulated: True`; a missing port or address without
   `simulate` is an error that says what to set.

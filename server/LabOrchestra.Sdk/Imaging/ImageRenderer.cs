@@ -1,9 +1,7 @@
-using System.Collections;
-
 namespace LabOrchestra.Sdk.Imaging;
 
 /// <summary>What one client asked for (the parameters of its subscription to the <c>image</c> stream).</summary>
-public sealed class ImageRequest
+internal sealed class ImageRequest
 {
 	/// <summary>Which part of the sensor, in sensor pixels (x, y, width, height); null: all of it.</summary>
 	public (int X, int Y, int Width, int Height)? Region { get; init; }
@@ -28,42 +26,29 @@ public sealed class ImageRequest
 		Region = Region, MaxWidth = MaxWidth, MaxHeight = MaxHeight, Levels = (low, high), MarkSaturated = MarkSaturated, Depth = Depth, View = View,
 	};
 
-	public static ImageRequest From(IReadOnlyDictionary<string, object?> p)
+	public static ImageRequest From(StreamParameters p)
 	{
-		(int, int, int, int)? region = null;
-		if (p.TryGetValue("region", out var r) && r is IEnumerable items and not string)
-		{
-			var v = items.Cast<object?>().Select(Convert.ToDouble).Select(d => (int)Math.Round(d)).ToArray();
-			if (v.Length == 4) region = (v[0], v[1], v[2], v[3]);
-		}
-		(double, double)? levels = null;
-		if (p.TryGetValue("levels", out var l) && l is IEnumerable pair and not string)
-		{
-			var v = pair.Cast<object?>().Select(Convert.ToDouble).ToArray();
-			if (v.Length == 2) levels = (v[0], v[1]);
-		}
+		(int, int, int, int)? region = p.Numbers("region") is { Length: 4 } r ? ((int)Math.Round(r[0]), (int)Math.Round(r[1]), (int)Math.Round(r[2]), (int)Math.Round(r[3])) : null;
+		(double, double)? levels = p.Numbers("levels") is { Length: 2 } l ? (l[0], l[1]) : null;
 		return new ImageRequest
 		{
 			Region = region, Levels = levels,
-			MaxWidth = (int)Math.Clamp(Number(p, "max_width", 1280), 1, 16384),
-			MaxHeight = (int)Math.Clamp(Number(p, "max_height", 1024), 1, 16384),
-			MarkSaturated = p.TryGetValue("mark_saturated", out var m) && m is true,
-			Depth = Number(p, "depth", 8) >= 16 ? 16 : 8,
-			View = p.TryGetValue("view", out var view) && view is string name ? name : "raw",
+			MaxWidth = (int)Math.Clamp(p.Integer("max_width", 1280), 1, 16384),
+			MaxHeight = (int)Math.Clamp(p.Integer("max_height", 1024), 1, 16384),
+			MarkSaturated = p.Flag("mark_saturated"),
+			Depth = p.Integer("depth", 8) >= 16 ? 16 : 8,
+			View = p.Text("view", "raw")!,
 		};
 	}
-
-	private static double Number(IReadOnlyDictionary<string, object?> p, string key, double fallback) =>
-		p.TryGetValue(key, out var v) && v is not null && v is not string ? Convert.ToDouble(v) : fallback;
 }
 
 /// <summary>The image a client gets: the bytes and what a viewer needs to interpret them.</summary>
-public sealed record RenderedImage(byte[] Data, Dictionary<string, object?> Meta);
+internal sealed record RenderedImage(byte[] Data, Dictionary<string, object?> Meta);
 
 /// <summary>Turns raw frames into what is sent to a browser: a region of the sensor, binned to the size of the canvas, the raw values mapped to 8 bits
 /// by the levels the client chose (no encoding: JPEG would only add latency, and the pixels of a camera are not photographs). Works on one frame at a time and
 /// is called per client when that client can take a new frame, so a slow client costs nothing.</summary>
-public static unsafe class ImageRenderer
+internal static unsafe class ImageRenderer
 {
 	public const long MaxExactPixels = 1 << 20;
 

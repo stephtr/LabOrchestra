@@ -43,9 +43,19 @@ public sealed record PluginFile(bool IsNative, Version? Sdk, IReadOnlyList<strin
 			}
 	}
 
-	/// <summary>Why a plugin built against the SDK <paramref name="needs"/> cannot be used by a server with <paramref name="has"/>, or null.</summary>
-	public static string? WhyNot(Version needs, Version has) =>
-		needs.Major < has.Major ? $"was built for SDK {needs.Major}.x, and this LabOrchestra has SDK {has.ToString(2)}: it does not work until it is rebuilt for SDK {has.Major}"
-		: needs.Major > has.Major || needs.Minor > has.Minor ? $"needs SDK {needs.ToString(2)} or a newer {needs.Major}.x, and this LabOrchestra has SDK {has.ToString(2)}: it does not work until LabOrchestra is updated"
-		: null;
+	/// <summary>Why a plugin built against the SDK <paramref name="needs"/> cannot be used by a server with <paramref name="has"/>, or null. A line of
+	/// versions that keeps plugins working is a major from 1.0 on, and a minor before (0.x: any minor may break plugins), so 0.1.x plugins do not
+	/// load on SDK 0.2; within a line a plugin needs the same or a newer server.</summary>
+	public static string? WhyNot(Version needs, Version has)
+	{
+		static (int, int) Line(Version v) => v.Major == 0 ? (0, v.Minor) : (v.Major, 0);
+		static string Name(Version v) => v.Major == 0 ? $"0.{v.Minor}" : $"{v.Major}";
+		static string Show(Version v) => v.Build >= 0 ? v.ToString(3) : v.ToString(2);
+		static Version Within(Version v) => v.Major == 0 ? new(0, v.Minor, Math.Max(v.Build, 0)) : new(v.Major, v.Minor); // what is compared inside a line
+		var (n, h) = (Line(needs), Line(has));
+		if (n.CompareTo(h) < 0) return $"was built for SDK {Name(needs)}.x, and this LabOrchestra has SDK {Show(has)}: it does not work until it is rebuilt for SDK {Name(has)}";
+		if (n.CompareTo(h) > 0 || Within(needs) > Within(has))
+			return $"needs SDK {Show(needs)} or a newer {Name(needs)}.x, and this LabOrchestra has SDK {Show(has)}: it does not work until LabOrchestra is updated";
+		return null;
+	}
 }

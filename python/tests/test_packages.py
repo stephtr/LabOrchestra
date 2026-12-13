@@ -61,9 +61,9 @@ def test_the_widgets_of_a_package_are_listed_served_and_styled(lab):
     def listed():
         return {w["name"]: w for w in invoke(lab, "list_widgets")["widgets"]}
 
-    wait_for(lambda: "pkg:packaged_tile" in listed(), 120, "the widget of the package")
-    assert listed()["pkg:packaged_tile"]["error"] is None
-    code = invoke(lab, "get_widget", "pkg:packaged_tile")["code"]
+    wait_for(lambda: "pkg:lab-test-pkg/packaged_tile" in listed(), 120, "the widget of the package")
+    assert listed()["pkg:lab-test-pkg/packaged_tile"]["error"] is None
+    code = invoke(lab, "get_widget", "pkg:lab-test-pkg/packaged_tile")["code"]
     assert "Packaged tile" in code and "@laborchestra/widget" in code
     if "text-lime-600" not in invoke(lab, "get_widget_css"):  # the compiler is only there when the client was built
         pytest.skip("no Tailwind compiler (pnpm build in client/)")
@@ -81,12 +81,13 @@ def test_a_package_can_be_looked_at_before_it_is_added(lab):
 
 
 def test_a_package_device_is_added_and_changed_like_any_other_and_shown_in_the_entries(lab):
-    invoke(lab, "add_device", "second_counter", {"package": str(PACKAGE), "entry": "test_counter", "config": {"step": 2}})
+    invoke(lab, "add_device", "second_counter", {"package": str(PACKAGE), "config": {"step": 2}})  # no entry: the package has one device
     lab.second_counter.wait_ready(120)
     lab.second_counter.increment()
     assert lab.second_counter.state["count"] == 2
     entries = invoke(lab, "list_device_entries")
     assert entries["second_counter"]["package"] == str(PACKAGE) and entries["second_counter"]["entry"] == "test_counter" and entries["second_counter"]["file"] is None
+    # written with the entry all the same, so that a later version of the package with a second device does not leave it ambiguous
     with pytest.raises(RemoteError, match="exactly one of"):
         invoke(lab, "add_device", "both", {"package": str(PACKAGE), "file": "devices/x.py"})
     invoke(lab, "remove_device", "second_counter")

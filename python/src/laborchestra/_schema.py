@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import enum
 import inspect
 import json
 import re
+import sys
 import types
 import typing
 from typing import Any, Callable
@@ -14,6 +16,9 @@ from .errors import SchemaError
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 RESERVED = frozenset({"state", "persist", "id", "lab", "log", "running", "lock", "widget", "profiles", "units", "kind", "channel_names", "option_choices"})
 CHOICE_KINDS = frozenset({"serial_ports"})
+#: Names LabOrchestra may give a device class later (as it has ``kind`` or ``persist``): no option or action may take them now, so that adding
+#: one never changes what an existing driver means.
+FUTURE = frozenset({"title", "description", "category", "maker", "version", "stop_timeout_s", "connect_timeout_s", "update"})
 MISSING = object()
 
 
@@ -22,28 +27,74 @@ def check_name(name: Any, what: str) -> None:
         raise SchemaError(f"{what} '{name}' must be snake_case (lowercase letters, digits, underscores)")
 
 
-def _from_annotation(annotation: Any) -> str | None:
-    if isinstance(annotation, str):
-        parts = [p for p in annotation.replace(" ", "").split("|") if p != "None"]
-        return parts[0] if len(parts) == 1 and parts[0] in ("bool", "int", "float", "str") else None
-    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
-        args = [a for a in typing.get_args(annotation) if a is not type(None)]
-        return _from_annotation(args[0]) if len(args) == 1 else None
-    return annotation.__name__ if annotation in (bool, int, float, str) else None
+def _resolve(annotation: Any, where: Any = None) -> Any:
+    """A string annotation (``from __future__ import annotations``) evaluated in the module it was written in; left as text when that fails."""
+    if not isinstance(annotation, str) or where is None:
+        return annotation
+    module = sys.modules.get(getattr(where, "__module__", "") or "")
+    scope = getattr(where, "__globals__", None) or (vars(module) if module else {})
+    try:
+        return eval(annotation, {"typing": typing, **scope})  # noqa: S307 (the driver's own annotation, in its own process)
+    except Exception:
+        return annotation
 
 
-def base_type(annotation: Any = MISSING, default: Any = MISSING) -> str:
-    if annotation is not MISSING and annotation is not inspect.Parameter.empty:
-        if found := _from_annotation(annotation):
-            return found
-    if default is not MISSING and default is not inspect.Parameter.empty:
-        for python_type, name in ((bool, "bool"), (int, "int"), (float, "float"), (str, "str")):
-            if isinstance(default, python_type):
-                return name
+def _plain(value: Any) -> str:
+    for python_type, name in ((bool, "bool"), (int, "int"), (float, "float"), (str, "str")):
+        if isinstance(value, python_type):
+            return name
     return "json"
 
 
+def type_info(annotation: Any = MISSING, default: Any = MISSING, where: Any = None) -> dict:
+    """What a type hint allows: ``type`` (bool, int, float, str, json), ``nullable`` (``X | None``, ``Optional[X]`` or a default of None),
+    ``values`` (the allowed values of a ``Literal[...]`` or an ``Enum``) and ``enum`` (the Enum class, whose member the driver gets).
+    ``Annotated[X, ...]`` is X. Without a hint the default's type counts."""
+    info: dict = {"type": "json", "nullable": default is None, "values": None, "enum": None}
+    a = _resolve(annotation, where)
+    if a is MISSING or a is inspect.Parameter.empty:
+        if default is not MISSING and default is not inspect.Parameter.empty and default is not None:
+            info["type"] = _plain(default.value if isinstance(default, enum.Enum) else default)
+        return info
+    while typing.get_origin(a) is typing.Annotated:
+        a = typing.get_args(a)[0]
+    if isinstance(a, str):  # could not be evaluated: read the plain forms
+        parts = [p for p in a.replace(" ", "").split("|")]
+        info["nullable"] = info["nullable"] or "None" in parts or a.startswith("Optional[")
+        rest = [p for p in parts if p != "None"]
+        if len(rest) == 1 and rest[0] in ("bool", "int", "float", "str"):
+            info["type"] = rest[0]
+        return info
+    if typing.get_origin(a) in (typing.Union, types.UnionType):
+        args = typing.get_args(a)
+        info["nullable"] = info["nullable"] or type(None) in args
+        rest = [x for x in args if x is not type(None)]
+        if len(rest) != 1:
+            return info
+        a = rest[0]
+        while typing.get_origin(a) is typing.Annotated:
+            a = typing.get_args(a)[0]
+    if typing.get_origin(a) is typing.Literal:
+        info["values"] = list(typing.get_args(a))
+    elif isinstance(a, type) and issubclass(a, enum.Enum):
+        info["values"], info["enum"] = [m.value for m in a], a
+    elif a in (bool, int, float, str):
+        info["type"] = a.__name__
+        return info
+    else:
+        return info
+    kinds = {_plain(v) for v in info["values"]}
+    info["type"] = kinds.pop() if len(kinds) == 1 else "json"
+    return info
+
+
+def base_type(annotation: Any = MISSING, default: Any = MISSING, where: Any = None) -> str:
+    return type_info(annotation, default, where)["type"]
+
+
 def _json_default(value: Any) -> Any:
+    if isinstance(value, enum.Enum):
+        value = value.value
     try:
         json.dumps(value)
         return value
@@ -51,16 +102,20 @@ def _json_default(value: Any) -> Any:
         return None
 
 
-def config_options(cls: type, base: type) -> list[dict]:
-    """Options are class attributes: annotated without default = required, with default = optional."""
+def config_options(cls: type, base: type, infos: dict | None = None) -> list[dict]:
+    """Options are class attributes: annotated without default = required, with default = optional. ``infos`` (if given) gets each option's
+    :func:`type_info`, for checking a configuration."""
     from .device import Part
 
     annotations: dict[str, Any] = {}
     defaults: dict[str, Any] = {}
+    owners: dict[str, type] = {}
     for klass in reversed(cls.__mro__):
         if klass is object or klass is base:
             continue
-        annotations.update(inspect.get_annotations(klass))
+        own = inspect.get_annotations(klass)
+        annotations.update(own)
+        owners.update(dict.fromkeys(own, klass))
         for name, value in vars(klass).items():
             if name.startswith("_") or name in RESERVED:
                 continue
@@ -93,12 +148,17 @@ def config_options(cls: type, base: type) -> list[dict]:
             continue
         default = defaults.get(name, MISSING)
         check_name(name, "Option")
+        _check_framework_name(name, base, f"{cls.__name__}.{name}", "The option")
+        info = type_info(annotations.get(name, MISSING), default, owners.get(name, cls))
         option = {
             "name": name,
-            "type": base_type(annotations.get(name, MISSING), default),
+            "type": info["type"],
             "default": None if default is MISSING else _json_default(default),
             "required": default is MISSING,
+            **_extras(info),
         }
+        if infos is not None:
+            infos[name] = info
         if name in choices:
             option["choices"] = choices[name] if choices[name] in CHOICE_KINDS else "lookup"  # "lookup": the driver finds them (list_choices)
         options.append(option)
@@ -110,6 +170,39 @@ def config_options(cls: type, base: type) -> list[dict]:
     if has_channels and getattr(cls, "kind", "device") != "service" and not any(o["name"] == "channel_names" for o in options):
         options.append({"name": "channel_names", "type": "json", "default": _json_default(list(getattr(cls, "channel_names", []) or [])), "required": False})
     return options
+
+
+def framework_names(base: type) -> set[str]:
+    """What LabOrchestra has on a device (or part) besides what a driver sets on purpose (``state``, ``persist``, ...): methods and hooks
+    (``connect``, ``close``, ``offline``, ``sleep``, ...), what it sets on every instance (``id``, ``lock``, ``log``) and the names kept for
+    later (:data:`FUTURE`)."""
+    from .device import Device, Part
+
+    root = Part if issubclass(base, Part) else Device
+    return {n for n in dir(root) if not n.startswith("_")} | ({"device", "name"} if root is Part else {"id"}) | {"lock", "log"} | FUTURE
+
+
+def _check_framework_name(name: str, base: type, where: str, what: str) -> None:
+    """An option or action may not take a name of the framework: an option ``offline`` would replace the method the worker calls, an action
+    ``close`` would silently be the hook that ends the device."""
+    if name in RESERVED or name not in framework_names(base):
+        return
+    if name in FUTURE:
+        raise SchemaError(f"{what} '{name}' ({where}): the name is kept for a setting LabOrchestra may add: choose another name")
+    from .device import Part
+
+    owner = "Part" if issubclass(base, Part) else "Device"
+    raise SchemaError(f"{what} '{name}' ({where}) would replace {owner}.{name}, which LabOrchestra uses: choose another name")
+
+
+def check_plain_functions(cls: type, actions: dict[str, Callable]) -> None:
+    """``async def`` is not part of the device contract (v1): the worker would run it on the loop that talks to the server, where a blocking
+    call, ``self.sleep`` or ``with self.lock`` would hold up the whole device. A plain ``def`` runs in its own thread, so blocking is fine."""
+    hooks = [(n, inspect.getattr_static(cls, n, None)) for n in ("connect", "run", "close")]
+    for name, fn in [*hooks, *actions.items()]:
+        if inspect.iscoroutinefunction(fn):
+            raise SchemaError(f"{cls.__name__}.{name} is an async def: devices use plain def (each runs in its own thread, so a blocking call or "
+                              f"self.sleep is fine there); write it as def {name.rsplit('.', 1)[-1]}(self, ...)")
 
 
 def _is_lookup(cls: type, name: Any) -> bool:
@@ -154,6 +247,7 @@ def action_methods(cls: type) -> dict[str, Callable]:
             value = inspect.getattr_static(klass, name)
             if inspect.isfunction(value) and getattr(value, "__lab_action__", False):
                 check_name(name, "Action")
+                _check_framework_name(name, klass, f"{klass.__name__}.{name}", "The action")
                 found[name] = value
         return found
 
@@ -193,15 +287,16 @@ def action_schema(name: str, fn: Callable) -> dict:
     if "channel" in names[1:]:
         raise SchemaError(f"Action '{fn.__name__}': 'channel' is the framework's word for the channel an action addresses and must be the first parameter "
                           f"(callers name the channel apart: lab.<device>.<channel>.{fn.__name__}(...)); call this one something else")
-    params = [
-        {
+    params = []
+    for p in _parameters(fn):
+        info = type_info(p.annotation, p.default, fn)
+        params.append({
             "name": p.name,
-            "type": base_type(p.annotation, p.default),
+            "type": info["type"],
             "default": None if p.default is p.empty else _json_default(p.default),
             "required": p.default is p.empty,
-        }
-        for p in _parameters(fn)
-    ]
+            **_extras(info),
+        })
     return {"name": name, "doc": inspect.getdoc(fn), "of_channel": names[:1] == ["channel"], "params": params}
 
 
@@ -267,6 +362,29 @@ def coerce(value: Any, type_name: str, what: str, allow_none: bool = False) -> A
     raise TypeError(f"{what} must be {type_name}, got {type(value).__name__}")
 
 
+def _extras(info: dict) -> dict:
+    """What the schema says beyond the type, only where it applies (so that older readers see what they saw)."""
+    return {**({"nullable": True} if info["nullable"] else {}), **({"values": [_json_default(v) for v in info["values"]]} if info["values"] is not None else {})}
+
+
+def coerce_typed(value: Any, info: dict, what: str) -> Any:
+    """A value checked against a type hint (:func:`type_info`): the type, None only where the hint allows it, one of the values of a Literal or
+    an Enum (the driver gets the Enum's member)."""
+    if isinstance(value, enum.Enum):
+        value = value.value
+    if value is None:
+        if info["nullable"] or (info["type"] == "json" and info["values"] is None):
+            return None
+        raise TypeError(f"{what} must be {info['type'] if info['values'] is None else 'one of ' + ', '.join(map(repr, info['values']))}, got None")
+    value = coerce(value, info["type"], what)
+    if info["values"] is not None:
+        if not any(v == value and isinstance(v, bool) == isinstance(value, bool) for v in info["values"]):
+            raise ValueError(f"{what} must be one of {', '.join(map(repr, info['values']))}, got {value!r}")
+        if info["enum"] is not None:
+            return info["enum"](value)
+    return value
+
+
 def coerce_arguments(fn: Callable, args: list) -> list:
     params = _parameters(fn)
     if len(args) > len(params):
@@ -274,9 +392,7 @@ def coerce_arguments(fn: Callable, args: list) -> list:
     result = []
     for i, p in enumerate(params):
         if i < len(args):
-            result.append(
-                coerce(args[i], base_type(p.annotation, p.default), f"Parameter '{p.name}'", p.default is None)
-            )
+            result.append(coerce_typed(args[i], type_info(p.annotation, p.default, fn), f"Parameter '{p.name}'"))
         elif p.default is p.empty:
             raise TypeError(f"{fn.__name__}() is missing the argument '{p.name}'")
     return result

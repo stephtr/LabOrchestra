@@ -12,6 +12,10 @@ namespace LabOrchestra.Server.Hubs;
 
 static class DeviceEntryExtensions
 {
+	/// <summary>A device's entry as devices.json has it (snake_case keys, the config as plain values): for the dialog and for a run's header.</summary>
+	public static Dictionary<string, object?> Entry(this DeviceConfig d) =>
+		new Dictionary<string, object?> { ["file"] = d.File, ["driver"] = d.Driver, ["python"] = d.Python, ["config"] = d.Config is null ? null : Plain.FromJson(System.Text.Json.JsonSerializer.SerializeToElement(d.Config)), ["description"] = d.Description, ["remote"] = d.Remote == true, ["package"] = d.Package, ["entry"] = d.Entry }.WithAutoRestart(d);
+
 	/// <summary>Adds auto_restart when the entry sets it (an entry that does not say anything looks as before).</summary>
 	public static Dictionary<string, object?> WithAutoRestart(this Dictionary<string, object?> map, DeviceConfig device)
 	{
@@ -671,7 +675,7 @@ public sealed class ControlHub(
 	[HubMethodName("get_device_entry")]
 	public Dictionary<string, object?> GetDeviceEntry(string id) =>
 		workspace.Devices.TryGetValue(id, out var d)
-			? new Dictionary<string, object?> { ["file"] = d.File, ["driver"] = d.Driver, ["python"] = d.Python, ["config"] = d.Config is null ? null : Plain.FromJson(System.Text.Json.JsonSerializer.SerializeToElement(d.Config)), ["description"] = d.Description, ["remote"] = d.Remote == true, ["package"] = d.Package, ["entry"] = d.Entry }.WithAutoRestart(d)
+			? d.Entry()
 			: throw new HubException(Errors.Json("LookupError", $"Device '{id}' is not in devices.json"));
 
 	[Authorize(Roles = Roles.Client)]

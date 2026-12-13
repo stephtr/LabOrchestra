@@ -70,7 +70,7 @@ internal interface IFrameConsumer
 /// </code>
 /// </summary>
 [Profile("camera", 1)]
-public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where TOptions : CameraOptions, new()
+public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> where TOptions : CameraOptions, new() where TState : CameraState, new()
 {
 	private readonly SemaphoreSlim _gate = new(1, 1);
 	private readonly object _latestLock = new();
@@ -649,11 +649,11 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		}
 	}
 
-	private sealed class ImageSource(CameraBase<TOptions> camera) : IStreamSource
+	private sealed class ImageSource(CameraBase<TOptions, TState> camera) : IStreamSource
 	{
 		public long LatestSequence => camera.LatestSequence;
 
-		public StreamFrame? Render(IReadOnlyDictionary<string, object?> parameters, long afterSequence)
+		public StreamFrame? Render(StreamParameters parameters, long afterSequence)
 		{
 			var wanted = ImageRequest.From(parameters);
 			if (wanted.View == "reference") return camera.RenderReference(wanted, afterSequence);
@@ -686,3 +686,7 @@ public abstract class CameraBase<TOptions> : Device<TOptions, CameraState> where
 		}
 	}
 }
+
+/// <summary>A camera whose state is the profile's (<see cref="CameraState"/>); derive from <see cref="CameraBase{TOptions, TState}"/> with a
+/// subclass of it to add fields of your own.</summary>
+public abstract class CameraBase<TOptions> : CameraBase<TOptions, CameraState> where TOptions : CameraOptions, new();

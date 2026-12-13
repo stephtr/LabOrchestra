@@ -103,7 +103,8 @@ class Device:
 
     Class attributes configure it: annotated without default = required option, with a default =
     optional option. ``state`` is a dict that is published whenever it changes, ``persist`` lists
-    the state keys that are saved.
+    the state keys that are saved (``"channels.*.target_position"``: a field of every channel), restored before ``connect()``.
+    A value the state cannot send (a datetime, bytes, a key that is not snake_case) fails where it is assigned.
     """
 
     state: dict = {}
@@ -206,14 +207,18 @@ class Device:
 
     # hooks to override -----------------------------------------------------------------------
     def connect(self) -> None:
-        """Open connections to hardware. Raise to report that the device cannot start; a ``ConnectionError`` or ``TimeoutError`` (the
-        instrument is off) makes it offline instead, and it is retried with growing pauses."""
+        """Open connections to hardware. Raise to report that the device cannot start; a ``ConnectionError``, ``TimeoutError`` or ``OSError``
+        (the instrument is off, the port missing or taken: pyserial's errors are OSErrors) makes it offline instead, and it is retried with
+        growing pauses. The same errors in ``run()`` or an action make a running device offline."""
 
     def run(self) -> None:
-        """Long-running loop. Plain functions run in their own thread, coroutines as a task."""
+        """Long-running loop. Plain functions run in their own thread, coroutines as a task. After a stop it has 1.5 s to end: ``self.running``
+        turns False and ``self.sleep`` returns at once (an ``async def run`` is cancelled)."""
 
     def close(self) -> None:
-        """Release hardware after run() ended."""
+        """Release hardware. Called only after run() has ended, so it never takes the instrument from a run() that still uses it; a run() that
+        does not end within 1.5 s of a stop gets no close() (a warning says so) and the process ends, which releases its ports and handles. The
+        process ends 3 s after the stop at the latest, so close() has the rest of that time."""
 
 
 class Service(Device):

@@ -27,8 +27,8 @@ async def {{name}}(lab, event: dict | None = None, path: str = ""):
 
     # Now do something with the measurement data. What the recording has:
     #   recording.series("pressure.channels.0.pressure")   times and values of one state field (numpy arrays)
-    #   recording.channel("scope", 1)                       the data stream of a device, e.g. an oscilloscope channel (numpy, memory-mapped)
-    #   recording.spectrum("scope", 1, fmin=..., fmax=...)  its power spectrum averaged over the whole recording (V²/Hz; area = power)
+    #   recording.channel("scope", 0)                       the data stream of a device, e.g. an oscilloscope channel (numpy, memory-mapped)
+    #   recording.spectrum("scope", 0, fmin=..., fmax=...)  its power spectrum averaged over the whole recording (V²/Hz; area = power)
     #   recording.state_at(t)                               the state of every device at t seconds (no t: at the end)
     #   recording.tags, recording.header, recording.duration  (tags: what the # of the record bar or a procedure gave it)
     #   recording.base                                      its folder: a good place for a plot or a result file

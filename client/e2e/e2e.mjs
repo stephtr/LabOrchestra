@@ -163,7 +163,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 			[testId, expected],
 		);
 	// adds a widget from the panel: the panel is closed again, because its previews are real widgets with the same test ids
-	const GENERIC = ['summary', 'device_card', 'ws:status_tile', 'pkg:packaged_tile'];
+	const GENERIC = ['summary', 'device_card', 'ws:status_tile', 'pkg:lab-test-pkg/packaged_tile'];
 	// closing takes a moment (the panel fades away), and its previews have the test ids of the widgets themselves: wait until it is gone
 	const closePicker = async () => {
 		await page.getByLabel('Close panel').click();
@@ -1175,7 +1175,7 @@ export default function BigPressure({ device, props }: { device: string; props: 
 	ok('device dialog: a package is looked into, its device chosen, its options filled in');
 	await page.getByTestId('nav-dashboard').click();
 	await page.getByTestId('edit-toggle').click();
-	await addWidget('pkg:packaged_tile', 'pkg_counter'); // shipped by the package, not in the workspace
+	await addWidget('pkg:lab-test-pkg/packaged_tile', 'pkg_counter'); // shipped by the package, not in the workspace
 	await page.getByTestId('packaged-count').waitFor();
 	assert.equal(await text('packaged-count'), '0');
 	script('lab.pkg_counter.increment()');

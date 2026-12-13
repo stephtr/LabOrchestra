@@ -26,7 +26,7 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 	private readonly object _gate = new();
 	private readonly SemaphoreSlim _building = new(1, 1), _packages = new(1, 1);
 	private Dictionary<string, Built> _workspaceWidgets = [], _packageWidgets = [];
-	private Dictionary<string, Built> _widgets = []; // both, by type: "ws:<name>" (widgets/ of the workspace) or "pkg:<name>" (shipped by a device package)
+	private Dictionary<string, Built> _widgets = []; // both, by type: "ws:<name>" (widgets/ of the workspace) or "pkg:<package>/<name>" (shipped by a device package)
 	private string _css = "", _cssVersion = "";
 	private string? _problem, _workspaceProblem; // why nothing can be built (esbuild missing), shown to the user; set together with the list
 	private FileSystemWatcher? _watcher;
@@ -158,11 +158,13 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 					using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10)); // a first environment downloads the package
 					foreach (var w in (await catalog.EntryPointsAsync(package, python, timeout.Token)).GetProperty("widgets").EnumerateArray())
 					{
-						var name = "pkg:" + w.GetProperty("name").GetString();
+						// the package is part of the id: two packages may name a widget alike, and a view says which one it meant
+						var from = w.GetProperty("package").GetString() is { } dist ? PackageId(dist) : "unknown";
+						var name = $"pkg:{from}/{w.GetProperty("name").GetString()}";
 						var file = w.GetProperty("file").GetString();
 						var error = w.GetProperty("error").GetString();
-						if (found.ContainsKey(name)) found[name] = new Built(name, "0", null, $"Two packages offer a widget '{name}': {w.GetProperty("package").GetString()} and another one");
-						else if (error is not null || file is null) found[name] = new Built(name, "0", null, error ?? "No file");
+						if (found.ContainsKey(name)) continue; // the same package in a second environment (another device of it): one copy
+						if (error is not null || file is null) found[name] = new Built(name, "0", null, error ?? "No file");
 						else
 						{
 							var code = await File.ReadAllTextAsync(file);
@@ -191,6 +193,9 @@ public sealed partial class WidgetService(Workspace workspace, ClientDirectory c
 			_packages.Release();
 		}
 	}
+
+	/// <summary>A distribution's name as Python normalises it (PEP 503: lowercase, runs of <c>-_.</c> as one <c>-</c>): <c>Lab_Test.Pkg</c> -> <c>lab-test-pkg</c>.</summary>
+	public static string PackageId(string distribution) => System.Text.RegularExpressions.Regex.Replace(distribution, "[-_.]+", "-").ToLowerInvariant();
 
 	/// <summary>Puts the widgets of the workspace and of packages together, builds the stylesheet for all of them, and tells the clients.</summary>
 	private async Task PublishAsync(bool announce)

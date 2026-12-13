@@ -34,7 +34,7 @@ controller's voltage limits (`VMI?`/`VMA?`) where it has them.
 the caller; a value it refuses (out of limits, servo off, axis not referenced, ...) is a ValueError. `stop` sends `HLT` (one axis; `STP`,
 which stops every axis, where `HLT` is unknown); the error 10 ("controller was stopped by command") that a stop leaves is expected and
 cleared. `home` makes the reference move (`home_with`: `FRF` to the reference switch, `FNL`/`FPL` to the negative/positive limit switch)
-and waits until `FRF?` says the axis is referenced; a motor stage refuses absolute moves until then. `online` sends `ONL 1`, so that the
+and waits until `FRF?` says the axis is referenced; a motor stage refuses absolute moves until then. `remote_control` sends `ONL 1`, so that the
 controller takes its commands from this interface rather than from its front panel or analog input (controllers without `ONL` ignore it).
 
 The positions are read every `poll_seconds`; a controller that stops answering makes the device offline, and it reconnects by itself.
@@ -397,7 +397,7 @@ class PhysikInstrumenteGcs(Device):
     axes: list = []  # the axes to use, by their identifiers ("1", "A", "X"); empty: all the controller lists (SAI?)
     axis_units: dict = {}  # the unit of an axis whose controller does not report it (PUN?), e.g. {"A": "um", "C": "urad"}; also overrides it
     open_loop_volts: bool = False  # the controller's open-loop value (SVA) is the piezo voltage (E-516, analog-amplifier interfaces): offer the voltage mode
-    online: bool = True  # switch the controller to remote control (ONL 1); False: its front panel or analog input stays in charge
+    remote_control: bool = True  # switch the controller to remote control (ONL 1); False: its front panel or analog input stays in charge
     home_with: str = "FRF"  # the reference move of home: FRF (reference switch), FNL or FPL (negative or positive limit switch)
     simulate = False  # no hardware: a fake controller with a motor stage (axis 1, mm) and a piezo stage (axis 2, um)
     poll_seconds = 1.0  # how often the positions are read
@@ -433,7 +433,7 @@ class PhysikInstrumenteGcs(Device):
         names = [str(a).strip() for a in self.axes] if self.axes else self._list_axes(identity)
         if not names:
             raise ValueError("The controller lists no axes (SAI?)")
-        if self.online:
+        if self.remote_control:
             self._go_online(len(names))
         self._axes: list[_Axis] = []
         channels = []

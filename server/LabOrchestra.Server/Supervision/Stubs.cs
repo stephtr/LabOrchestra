@@ -27,17 +27,18 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 	/// <summary>Members of a device object (lab.x.state, ...): an action of the same name is only reachable through <c>call</c>.</summary>
 	private static readonly HashSet<string> DeviceMembers = [.. ChannelNames.DeviceMembers];
 
-	/// <summary>Members of <c>Lab</c>, <c>AsyncLab</c> and a procedure's <c>Run</c>: a device of that name is only reachable as <c>lab.device("x")</c>.</summary>
-	private static readonly HashSet<string> LabMembers = [.. ("abort_recording abort_run add_device add_note checkpoint cleanup_environments close connect create_token delete_preset delete_secret " +
-		"describe_device_file describe_driver device devices events get_device_config get_recording get_run history list_choices list_device_files list_drivers " +
-		"list_environments list_presets list_procedures list_pythons list_recordings list_runs list_secrets list_tokens logs notes pause_run progress recording " +
-		"remove_device restart_device resume_run revoke_token run_preset save_preset set_secret sleep snapshot start_procedure start_recording status stop_recording " +
-		"stream update_device wait_for_run params name run_id raw id url report").Split(' ')];
+	/// <summary>Members of <c>Lab</c>, <c>AsyncLab</c> and a procedure's <c>Run</c> (<c>LAB_MEMBERS</c> of the Python package; a test checks that both are
+	/// the same): a device of that name could not be written as <c>lab.x</c>, so no device may have it.</summary>
+	private static readonly HashSet<string> LabMembers = [.. ("abort_run add_device add_note checkpoint clean_up_environments close connect create_worker_token delete_preset " +
+		"delete_secret describe_device_file describe_driver devices discard_recording events get_device_entry get_recording get_run history list_choices " +
+		"list_device_files list_drivers list_environments list_presets list_procedures list_pythons list_recordings list_runs list_secrets list_tokens logs notes " +
+		"pause_run progress recording remove_device report restart_device resume_run revoke_token save_preset set_secret sleep start_preset start_procedure " +
+		"start_recording status stop_recording take_snapshot update_device wait_for_run url token raw run_id name params").Split(' ')];
 
-	/// <summary>Why a new device may not have this id (a script would reach it only as <c>lab.device("x")</c>), or null.</summary>
+	/// <summary>Why a device may not have this id (a script could not write it as <c>lab.x</c>), or null.</summary>
 	public static string? ReservedId(string id) =>
-		LabMembers.Contains(id) ? $"The id '{id}' is the name of something a script's lab already has (lab.{id}): choose another, such as {id}_1"
-		: PythonKeywords.Contains(id) ? $"The id '{id}' is a word of Python and cannot be written as lab.{id}: choose another" : null;
+		LabMembers.Contains(id) ? $"The id '{id}' is the name of something a script's lab already has (lab.{id}), so scripts could not reach the device: choose another, such as {id}_1"
+		: PythonKeywords.Contains(id) ? $"The id '{id}' is a word of Python and cannot be written as lab.{id}: choose another, such as {id}_1" : null;
 
 	private static readonly HashSet<string> PythonKeywords = [.. ("False None True and as assert async await break class continue def del elif else except finally for from global if import in " +
 		"is lambda nonlocal not or pass raise return try while with yield").Split(' ')];

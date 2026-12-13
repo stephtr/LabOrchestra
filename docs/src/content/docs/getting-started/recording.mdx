@@ -76,7 +76,7 @@ A recording named `42 alignment` is a file and a folder:
 42 alignment.yaml           when, who started it, tags, and the state of every device at the start and the end
 42 alignment/
     events.jsonl            every change of every device: time, device, what changed, and who changed it
-    acq_C1.npy, acq_C2.npy  streamed data, one file per oscilloscope channel (NumPy format)
+    acq_C0.npy, acq_C1.npy  streamed data, one file per oscilloscope channel (NumPy format)
 ```
 
 A camera writes `cam.npy` (all frames, shape frames × height × width). Frame *n* is at *n* / frame rate, like the samples of an oscilloscope (`rec.frame_times("cam")`); only a camera that gives its frames times of its own clock also writes them, as `cam_t.npy`. The brightness of each frame, if you need it, is `rec.frames("cam").sum(axis=(1, 2))`. [Cameras](/docs/guides/cameras/) has more.
@@ -95,9 +95,9 @@ import laborchestra
 rec = laborchestra.load_recording("D:/Recordings/2026-12-04/42 alignment")
 t, p = rec.series("vacuum_gauge.channels.1.pressure")   # a value over time
 rec.state_at(12.5)["vacuum_gauge"]                     # the state of a device 12.5 s after the start
-samples = rec.channel("acq", 1)                        # acq_C1.npy (the first channel), memory-mapped
+samples = rec.channel("acq", 0)                        # acq_C0.npy (the first channel), memory-mapped
 samples = rec.channel("acq", "photodiode")             # the same by the channel's name, as it was in this recording
-f, psd = rec.spectrum("acq", 1, fmin=40e3, fmax=45e3)  # power spectrum averaged over the whole recording
+f, psd = rec.spectrum("acq", 0, fmin=40e3, fmax=45e3)  # power spectrum averaged over the whole recording
 rec.tags                                               # {"measurement": "ground_state", "expected_peak": 42.5}
 rec.tag_units                                          # {"expected_peak": "kHz"}
 rec.tag("expected_peak", "Hz")                         # 42500.0: SI prefixes are converted

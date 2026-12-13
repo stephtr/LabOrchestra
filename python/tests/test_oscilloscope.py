@@ -189,7 +189,7 @@ def test_a_recording_has_the_channels_as_continuous_npy_files(osc_server, lab):
         assert lab.osc.state["is_recording"] is True
     seconds = time.time() - start
     rec = laborchestra.load_recording(osc_server[1] / "recordings" / name)
-    c1, c2 = rec.channel("osc", 1), rec.channel("osc", 2)
+    c1, c2 = rec.channel("osc", 0), rec.channel("osc", 1)  # inputs 1 and 2 of the front panel
     assert c1.dtype == np.float32 and len(c1) == len(c2)
     assert 1.2 * 2e6 < len(c1) < (seconds + 0.2) * 2e6  # about as many samples as the time at 2 MS/s
     assert 0.30 < np.abs(c1[:100000]).max() < 0.34  # 316 mV peak
@@ -202,7 +202,7 @@ def test_a_recording_has_the_channels_as_continuous_npy_files(osc_server, lab):
     f2 = np.fft.rfftfreq(1 << 18, 1 / 2e6)[np.argmax(np.abs(np.fft.rfft(np.asarray(c2[:1 << 18]) * np.hanning(1 << 18))))]
     assert abs(f2 - 200e3) < 50
 
-    averaged, axis = np.load(rec.base / "osc_F1.npy"), np.load(rec.base / "osc_f.npy")
+    averaged, axis = np.load(rec.base / "osc_F0.npy"), np.load(rec.base / "osc_f.npy")
     assert len(averaged) == len(axis) == 4097 and abs(axis[np.argmax(averaged)] - 100e3) <= 500
     assert rec.header["final_state"]["osc"]["state"]["sample_rate"] == 2e6
 
@@ -222,7 +222,7 @@ def test_after_a_crash_the_npy_files_of_the_recording_are_repaired(tmp_path):
         first.wait()
     finally:
         log1.close()
-    raw = data / "recordings" / "crash" / "osc_C1.npy"
+    raw = data / "recordings" / "crash" / "osc_C0.npy"
     assert np.load(raw).shape == (0,)  # the header still says: nothing
 
     second, log2 = launch(workspace, data, f"http://127.0.0.1:{free_port()}")

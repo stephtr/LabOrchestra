@@ -15,8 +15,8 @@ public static class XmlDocs
 
 	public static string? Type(Type type) => Find("T:" + TypeName(type), type.Assembly, prefix: false);
 
-	/// <summary>The name of a type in a documentation id: a closed generic type by its definition (<c>OscilloscopeBase`1</c>, also for a type
-	/// nested in it, such as its part <c>OscilloscopeBase`1.SignalGenerator</c>), a nested type with a dot.</summary>
+	/// <summary>The name of a type in a documentation id: a closed generic type by its definition (<c>OscilloscopeBase`2</c>, also for a type
+	/// nested in it, such as its part <c>OscilloscopeBase`2.SignalGenerator</c>), a nested type with a dot.</summary>
 	private static string TypeName(Type type) =>
 		((type.IsGenericType && !type.IsGenericTypeDefinition ? type.GetGenericTypeDefinition() : type).FullName ?? type.Name).Replace('+', '.');
 

@@ -159,6 +159,14 @@ function OptionField({ param, source, value, secrets, onChange, depends }: { par
 					<option value="">choose a secret…</option>
 					{secrets.map((s) => <option key={s}>{s}</option>)}
 				</Select>
+			) : param.values ? (
+				<Select id={inputId} data-testid={`choice-${param.name}`} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })}>
+					<option value="">{param.required ? 'choose…' : placeholder}</option>
+					{param.values.map((v) => {
+						const text = param.type === 'json' ? JSON.stringify(v) : String(v);
+						return <option key={text} value={text}>{String(v)}</option>;
+					})}
+				</Select>
 			) : param.choices && (source || param.choices === 'serial_ports') ? (
 				<ChoiceSelect source={source} param={param} inputId={inputId} value={value} onChange={onChange} depends={depends} />
 			) : (

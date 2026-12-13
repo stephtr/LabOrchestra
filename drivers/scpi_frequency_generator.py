@@ -11,7 +11,7 @@ An RF signal generator that speaks plain SCPI over a TCP socket (port 5025): Roh
 Commands used: ``FREQ``, ``POW``, ``OUTP`` and their queries, ``*IDN?``, ``SYST:ERR?``. The instrument is read back every `poll_s`, so
 changes at its front panel show up. Frequency in Hz, power in dBm.
 
-* The output is never switched on by a (re)start; only frequency and power are remembered (`persist`).
+* A (re)start writes nothing: frequency, power and the output are read from the instrument, which keeps them itself.
 * If the instrument cannot be reached (cable, power, network) the device goes **offline** by itself and reconnects with backoff; the values
   keep what they were before.
 * `simulate = True` runs a fake instrument on a real socket inside the driver: the same code path as to the hardware.
@@ -54,13 +54,10 @@ class ScpiFrequencyGenerator(Device):
     timeout_s = 2.0
     frequency_range = [9e3, 6e9]  # Hz, checked before anything is sent
     power_range = [-120.0, 25.0]  # dBm
-    persist = ["saved_frequency", "saved_power"]  # never whether the output is on
 
     state = {
         "simulated": False,
         "identity": None,
-        "saved_frequency": None,
-        "saved_power": None,
         "channels": [{"frequency": 0.0, "power": 0.0, "is_on": False}],
     }
 
@@ -78,12 +75,7 @@ class ScpiFrequencyGenerator(Device):
         self.state["identity"] = self._scpi.idn()
         (low, high), (weakest, strongest) = self.frequency_range, self.power_range  # what the widget may offer (the profile's optional limits)
         self.state["channels"][0].update(frequency_min=low, frequency_max=high, power_min=weakest, power_max=strongest)
-        with self.lock:  # restore what was chosen; the output is left alone
-            if self.state["saved_frequency"] is not None:
-                self._scpi.write(f"FREQ {self.state['saved_frequency']!r}")
-            if self.state["saved_power"] is not None:
-                self._scpi.write(f"POW {self.state['saved_power']!r}")
-        self._read_back()
+        self._read_back()  # the instrument keeps its settings: they are read, never written at a start
 
     def run(self):
         while self.running:
@@ -128,7 +120,6 @@ class ScpiFrequencyGenerator(Device):
         with self.lock:
             self._scpi.write(f"FREQ {frequency!r}")
             self._scpi.check_errors("FREQ")
-        self.state["saved_frequency"] = frequency
         self._read_back()
 
     @action
@@ -141,7 +132,6 @@ class ScpiFrequencyGenerator(Device):
         with self.lock:
             self._scpi.write(f"POW {power!r}")
             self._scpi.check_errors("POW")
-        self.state["saved_power"] = power
         self._read_back()
 
     @action

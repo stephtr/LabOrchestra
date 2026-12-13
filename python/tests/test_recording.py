@@ -114,15 +114,16 @@ def test_snapshots_have_no_events(tmp_path):
     assert rec.kind == "snapshot" and rec.events == [] and rec.state_at()["name_tag"]["name"] == "Ada"
 
 
-def test_a_stream_is_found_by_the_channel_name_of_that_recording_or_alone_without_one(tmp_path):
+@pytest.mark.parametrize("fmt, first", [(2, 0), (1, 1)])  # files count from 0 since format 2, from 1 before
+def test_a_stream_is_found_by_the_channel_name_of_that_recording_or_alone_without_one(tmp_path, fmt, first):
     np = pytest.importorskip("numpy")
     channels = [{"name": "reference", "label": "Reference"}, {"name": "photodiode", "label": "Photodiode"}]
-    rec = Recording(tmp_path, {"devices": {"osc": {"state": {"channels": channels}}}}, [])
-    np.save(tmp_path / "osc_C2.npy", np.arange(4, dtype=np.float32))  # only the second input was on
+    rec = Recording(tmp_path, {"format": fmt, "devices": {"osc": {"state": {"channels": channels}}}}, [])
+    np.save(tmp_path / f"osc_C{first + 1}.npy", np.arange(4, dtype=np.float32))  # only the second input was on
     assert list(rec.channel("osc")) == [0, 1, 2, 3]  # the only stream: no channel needed
-    assert list(rec.channel("osc", "Photodiode")) == list(rec.channel("osc", 2))
-    with pytest.raises(FileNotFoundError, match=r"no stream of reference .*written: 2 \(photodiode\)"):
+    assert list(rec.channel("osc", "Photodiode")) == list(rec.channel("osc", 1))
+    with pytest.raises(FileNotFoundError, match=r"no stream of reference .*written: 1 \(photodiode\)"):
         rec.channel("osc", "reference")
-    np.save(tmp_path / "osc_C1.npy", np.zeros(4, dtype=np.float32))
-    with pytest.raises(ValueError, match=r"wrote 2 streams .*say which \(1 \(reference\), 2 \(photodiode\)\)"):
+    np.save(tmp_path / f"osc_C{first}.npy", np.zeros(4, dtype=np.float32))
+    with pytest.raises(ValueError, match=r"wrote 2 streams .*say which \(0 \(reference\), 1 \(photodiode\)\)"):
         rec.channel("osc")

@@ -21,11 +21,11 @@ public sealed class DemoStream : Device<DemoStream.Settings, DemoStream.Data>
 	{
 		public long LatestSequence => Interlocked.Read(ref owner._sequence);
 
-		public StreamFrame? Render(IReadOnlyDictionary<string, object?> parameters, long afterSequence)
+		public StreamFrame? Render(StreamParameters parameters, long afterSequence)
 		{
 			var sequence = LatestSequence;
 			if (sequence <= afterSequence || sequence == 0) return null;
-			var scale = parameters.TryGetValue("scale", out var s) && s is not null ? Convert.ToSingle(s) : 1f;
+			var scale = (float)parameters.Number("scale", 1);
 			var values = new float[owner.Options.Size];
 			values[0] = sequence;
 			for (var i = 1; i < values.Length; i++) values[i] = scale * i;

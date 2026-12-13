@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -57,6 +58,12 @@ class Plugin:
         (self.folder / "Probe.cs").write_text((code or CODE).replace("VERSION", str(version)))
         done = subprocess.run([DOTNET, "build", str(self.folder / "ReloadProbe.csproj"), "-c", "Release", "-o", str(self.output), "-v", "q", "--nologo"], capture_output=True, text=True)
         assert done.returncode == 0, done.stdout + done.stderr
+
+
+def sdk_package_version():
+    """The SDK's version on NuGet, which a new plugin project refers to."""
+    text = (Path(__file__).parents[2] / "server" / "LabOrchestra.Sdk" / "LabOrchestra.Sdk.csproj").read_text()
+    return text.split("<PackageVersion>")[1].split("<")[0]
 
 
 @pytest.fixture(scope="module")
@@ -163,7 +170,7 @@ def test_a_new_plugin_project_builds_and_its_driver_is_there_at_once(built, tmp_
             with pytest.raises(laborchestra.LabOrchestraError, match="exists already"):
                 call("scaffold_plugin", "SmarActCamera")  # never over what is there
             project = tmp_path / "ws" / "plugin_src" / "SmarActCamera"
-            assert (project / "SmarActCamera.csproj").exists() and "PackageReference Include=\"LabOrchestra.Sdk\" Version=\"0.1.3\"" in (project / "SmarActCamera.csproj").read_text() and (project / ".vscode" / "launch.json").exists()
+            assert (project / "SmarActCamera.csproj").exists() and f"PackageReference Include=\"LabOrchestra.Sdk\" Version=\"{sdk_package_version()}\"" in (project / "SmarActCamera.csproj").read_text() and (project / ".vscode" / "launch.json").exists()
             for text in project.rglob("*"):  # nothing of the template is left unfilled
                 if text.is_file() and text.suffix in (".cs", ".csproj", ".md", ".json"):
                     assert "{{" not in text.read_text(), text

@@ -530,7 +530,9 @@ public sealed class ProcedureService(
 		Run? run;
 		lock (_gate) _runs.TryGetValue(runId, out run);
 		if (run is null) return null;
-		var devices = run.Devices.Where(workspace.Devices.ContainsKey).ToDictionary(d => d, d => (object?)workspace.Devices[d]);
+		// as devices.json has them, without what is not set (a header is read by people)
+		var devices = run.Devices.Where(workspace.Devices.ContainsKey).ToDictionary(d => d, d => (object?)workspace.Devices[d].Entry()
+			.Where(kv => kv.Value is not null and not false).ToDictionary(kv => kv.Key, kv => kv.Value));
 		return new() { ["id"] = run.Id, ["procedure"] = run.Procedure, ["preset"] = run.Preset, ["file"] = run.File, ["source_hash"] = run.SourceHash, ["params"] = run.Params, ["started_by"] = run.Caller, ["device_configs"] = devices };
 	}
 

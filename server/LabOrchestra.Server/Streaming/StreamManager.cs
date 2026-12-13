@@ -142,7 +142,7 @@ public sealed class StreamManager(DeviceRegistry registry, IHubContext<StreamHub
 					{
 						var force = s.Force;
 						s.Force = false;
-						frame = source.Render(s.Parameters, force ? -1 : after);
+						frame = source.Render(new StreamParameters(s.Parameters), force ? -1 : after);
 						if (frame is not null) break;
 					}
 					await Task.Delay(4, cancel);

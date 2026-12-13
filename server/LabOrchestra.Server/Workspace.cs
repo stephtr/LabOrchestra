@@ -151,6 +151,16 @@ public sealed partial class Workspace : IDisposable
 		_watcher.Created += onChange;
 		_watcher.Deleted += onChange;
 		_watcher.Renamed += (s, e) => onChange(s, e); // editors save by writing a temporary file and renaming it
+		WarnAboutIds(Devices.Keys);
+	}
+
+	/// <summary>A device whose id scripts cannot write as <c>lab.x</c> (from before such ids were refused, or written by hand) still runs; the log says to
+	/// rename it.</summary>
+	private void WarnAboutIds(IEnumerable<string> ids)
+	{
+		foreach (var id in ids)
+			if (Supervision.Stubs.ReservedId(id) is { } why)
+				_log?.LogWarning("Device {Device} should be renamed in devices.json: {Why}", id, why);
 	}
 
 	private void Reload()
@@ -159,6 +169,7 @@ public sealed partial class Workspace : IDisposable
 		{
 			var next = Parse(Path);
 			if (JsonSerializer.Serialize(next) == JsonSerializer.Serialize(Devices)) return;
+			WarnAboutIds(next.Keys.Except(Devices.Keys));
 			Devices = next;
 			_log?.LogInformation("devices.json changed: {Count} device(s)", next.Count);
 			Changed?.Invoke();

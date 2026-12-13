@@ -24,6 +24,18 @@ DEVICE_MEMBERS = frozenset({"id", "state", "status", "schema", "changed", "error
 PART_MEMBERS = frozenset({"state", "channels", "call", "wait_for"})
 CHANNEL_MEMBERS = frozenset({"name", "label", "index", "state", "call", "wait_for"})
 
+#: What a script's ``lab`` has (``Lab``, ``AsyncLab`` and a procedure's ``Run``): a device of that name could not be written as ``lab.<id>``,
+#: so no device may take it (the server refuses such an id, ``Stubs.ReservedId``; a test checks both lists against the classes).
+LAB_MEMBERS = frozenset({
+    "abort_run", "add_device", "add_note", "checkpoint", "clean_up_environments", "close", "connect", "create_worker_token", "delete_preset",
+    "delete_secret", "describe_device_file", "describe_driver", "devices", "discard_recording", "events", "get_device_entry", "get_recording",
+    "get_run", "history", "list_choices", "list_device_files", "list_drivers", "list_environments", "list_presets", "list_procedures",
+    "list_pythons", "list_recordings", "list_runs", "list_secrets", "list_tokens", "logs", "notes", "pause_run", "progress", "recording",
+    "remove_device", "report", "restart_device", "resume_run", "revoke_token", "save_preset", "set_secret", "sleep", "start_preset",
+    "start_procedure", "start_recording", "status", "stop_recording", "take_snapshot", "update_device", "wait_for_run",
+    "url", "token", "raw", "run_id", "name", "params",  # attributes of an instance
+})
+
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 
 

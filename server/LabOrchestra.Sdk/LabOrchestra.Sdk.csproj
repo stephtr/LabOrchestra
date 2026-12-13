@@ -10,14 +10,14 @@
 		<!-- The SDK has a version of its own (not LabOrchestra's), and it changes only when the SDK does. Plugins built against it carry this
 		     number, and a server refuses what does not fit (see PluginFile.WhyNot). Within a major version only additions that keep built
 		     plugins working: raise the minor version for them. Anything else needs a new major version, which makes users rebuild their plugins. -->
-		<Version>0.1.3</Version>
+		<Version>0.2.0</Version>
 	</PropertyGroup>
 
 	<!-- the NuGet package (dotnet pack): what an author of a plugin builds against -->
 	<PropertyGroup>
 		<PackageId>LabOrchestra.Sdk</PackageId>
-		<!-- the number on NuGet; the assembly keeps <Version> above (the suffix is a pre-release mark, plugins compare 0.1.3). 0.x is before the SDK 1.0 review: until 1.0 any minor may break plugins. The suffix is gone since 0.1.0. -->
-		<PackageVersion>0.1.3</PackageVersion>
+		<!-- the number on NuGet; the assembly keeps <Version> above (the suffix is a pre-release mark, plugins compare it). 0.x is before the SDK 1.0 review: until 1.0 any minor may break plugins, and the server loads only plugins of its own 0.minor (PluginFile.WhyNot). The suffix is gone since 0.1.0. -->
+		<PackageVersion>0.2.0</PackageVersion>
 		<InformationalVersion>$(PackageVersion)</InformationalVersion>
 		<Description>The SDK of LabOrchestra: write devices (drivers) in C# that run inside the LabOrchestra server, as plugins.</Description>
 		<Authors>LabOrchestra contributors</Authors>
@@ -29,6 +29,10 @@
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<NoWarn>$(NoWarn);CS1591</NoWarn>
 	</PropertyGroup>
+	<ItemGroup>
+		<!-- what only the server calls (Attach, SetOptions, the state objects, the change events, the helpers of the oscilloscope and camera code) is internal: a plugin cannot call it -->
+		<InternalsVisibleTo Include="LabOrchestra.Server" />
+	</ItemGroup>
 	<ItemGroup>
 		<None Include="README.md" Pack="true" PackagePath="/" />
 	</ItemGroup>

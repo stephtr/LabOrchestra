@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace LabOrchestra.Server.Drivers;
 
-/// <summary>How C# options, state and results look on the wire: snake_case names, like everything else.</summary>
+/// <summary>How C# options, state and results look on the wire: snake_case names of properties, like everything else; dictionary keys as they are.</summary>
 public static class Wire
 {
 	/// <summary>New settings for every device (and every look at a schema), never one for all: they remember the types they have serialized, which
@@ -12,7 +12,7 @@ public static class Wire
 	public static JsonSerializerOptions NewJson() => new()
 	{
 		PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-		DictionaryKeyPolicy = JsonNamingPolicy.SnakeCaseLower,
+		// the keys of a dictionary are data, not names of the code: "CH1" stays "CH1" (a channel of the instrument, a GenICam feature)
 		NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
 		UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, // an option that does not exist is an error, not ignored
 		Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },

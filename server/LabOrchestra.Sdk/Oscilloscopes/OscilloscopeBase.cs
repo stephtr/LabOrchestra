@@ -40,13 +40,13 @@ public sealed class GeneratorChannelState
 }
 
 /// <summary>The state of the signal generator of an oscilloscope (the <c>frequency_generator</c> profile of its part
-/// <see cref="OscilloscopeBase{TOptions}.SignalGenerator"/>, mounted at <c>generator</c>; no channels on a unit without one).</summary>
+/// <see cref="OscilloscopeBase{TOptions, TState}.SignalGenerator"/>, mounted at <c>generator</c>; no channels on a unit without one).</summary>
 public sealed class GeneratorState
 {
 	public List<GeneratorChannelState> Channels { get; set; } = [];
 }
 
-public sealed class OscilloscopeState
+public class OscilloscopeState
 {
 	public bool IsRunning { get; set; }
 	public string DisplayMode { get; set; } = "fft";
@@ -101,7 +101,7 @@ public sealed class AcquisitionSink
 /// raw channels to .npy files. A driver only delivers samples (<see cref="AcquireAsync"/>) and programs the hardware.
 /// </summary>
 [Profile("oscilloscope", 1)]
-public abstract class OscilloscopeBase<TOptions> : Device<TOptions, OscilloscopeState> where TOptions : OscilloscopeOptions, new()
+public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TState> where TOptions : OscilloscopeOptions, new() where TState : OscilloscopeState, new()
 {
 	private const int TraceCapacity = 1 << 20;
 
@@ -195,9 +195,9 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	/// constructor, and calls <see cref="EnableGenerator"/> when it connects (a unit without one: no channels, so the profile fits and the
 	/// actions say that there is no signal generator). Frequency and power are saved; whether the output is on is not (no restart switches it on).</summary>
 	[Profile("frequency_generator", 1)]
-	public sealed class SignalGenerator : Part<OscilloscopeBase<TOptions>, GeneratorState>
+	public sealed class SignalGenerator : Part<OscilloscopeBase<TOptions, TState>, GeneratorState>
 	{
-		public SignalGenerator(OscilloscopeBase<TOptions> device) : base(device) => device._generator = this;
+		public SignalGenerator(OscilloscopeBase<TOptions, TState> device) : base(device) => device._generator = this;
 
 		private sealed record SavedChannel(double Frequency, double Power);
 		private sealed record Saved(SavedChannel[] Channels);
@@ -445,8 +445,10 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	[Action]
 	public void SetActive(int channel, bool isActive)
 	{
-		_clippedAt[CheckChannel(channel)] = 0; // switched off (or on): the meter starts afresh
 		CheckChannel(channel);
+		if (_recordsThis && _active[channel] != isActive) // its file would end early, and all channels are cut to the shortest
+			throw new InvalidOperationException("Not while a recording takes this oscilloscope's data: the channels of a recording stay as they started");
+		_clippedAt[channel] = 0; // switched off (or on): the meter starts afresh
 		Update(s => s.Channels[channel].IsActive = isActive);
 		_active[channel] = isActive;
 		if (isActive) { _rings[channel].Clear(); ResetStore(channel); }
@@ -467,6 +469,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 	public async Task SetSampleRate(double sampleRate)
 	{
 		if (!(sampleRate > 0) || double.IsInfinity(sampleRate)) throw new ArgumentException("The sample rate must be positive");
+		if (_recordsThis) throw new InvalidOperationException("Not while a recording takes this oscilloscope's data: a recording has one sample rate");
 		var wasRunning = Read(s => s.IsRunning);
 		if (wasRunning) await StopInternal();
 		Update(s => s.SampleRate = sampleRate);
@@ -719,20 +722,18 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		}
 	}
 
-	private sealed class DisplaySource(OscilloscopeBase<TOptions> owner) : IStreamSource
+	private sealed class DisplaySource(OscilloscopeBase<TOptions, TState> owner) : IStreamSource
 	{
 		public long LatestSequence => Interlocked.Read(ref owner._version);
-		public StreamFrame? Render(IReadOnlyDictionary<string, object?> parameters, long afterSequence) => owner.RenderDisplay(parameters, afterSequence);
+		public StreamFrame? Render(StreamParameters parameters, long afterSequence) => owner.RenderDisplay(parameters, afterSequence);
 	}
 
-	private static double Number(IReadOnlyDictionary<string, object?> p, string key, double fallback) => p.TryGetValue(key, out var v) && v is not null ? Convert.ToDouble(v) : fallback;
-
-	private StreamFrame? RenderDisplay(IReadOnlyDictionary<string, object?> parameters, long after)
+	private StreamFrame? RenderDisplay(StreamParameters parameters, long after)
 	{
 		var version = Interlocked.Read(ref _version);
 		if (version <= after || _dt == 0) return null;
-		var mode = parameters.TryGetValue("mode", out var m) && m is string given ? given : Read(s => s.DisplayMode);
-		var maxPoints = (int)Number(parameters, "max_points", DefaultDisplayPoints);
+		var mode = parameters.Text("mode") ?? Read(s => s.DisplayMode);
+		var maxPoints = (int)parameters.Number("max_points", DefaultDisplayPoints);
 		var channels = Enumerable.Range(0, _active.Length).Where(c => _active[c]).ToList();
 		var columns = new List<float[]>();
 		double xMin, xMax, from = double.NegativeInfinity, to = double.PositiveInfinity;
@@ -741,7 +742,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		if (mode == "fft")
 		{
 			(xMin, xMax) = (0, 1 / (2 * _dt));
-			(from, to) = (Number(parameters, "x_min", xMin), Number(parameters, "x_max", xMax));
+			(from, to) = (parameters.Number("x_min", xMin), parameters.Number("x_max", xMax));
 			foreach (var c in channels.ToList())
 			{
 				if (_acquired[c] == 0) { channels.Remove(c); continue; }
@@ -755,7 +756,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		{
 			var length = Read(s => s.FftLength);
 			(xMin, xMax) = (0, (length - 1) * _dt);
-			(from, to) = (Number(parameters, "x_min", xMin), Number(parameters, "x_max", xMax));
+			(from, to) = (parameters.Number("x_min", xMin), parameters.Number("x_max", xMax));
 			foreach (var c in channels.ToList())
 			{
 				float[] signal;
@@ -815,7 +816,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		_writersStop = new CancellationTokenSource();
 		foreach (var c in channels)
 		{
-			_writers[c] = new NpyWriter<float>(session.CreateFile($"{Id}_C{c + 1}.npy"));
+			_writers[c] = new NpyWriter<float>(session.CreateFile($"{Id}_C{c}.npy"));
 			_recordingRings[c].Clear();
 		}
 		_recording = true;
@@ -860,7 +861,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 			writer.Dispose();
 			_writers[c] = null;
 			if (_acquired[c] == 0) continue;
-			using var spectrum = new NpyWriter<float>(session.CreateFile($"{Id}_F{c + 1}.npy")); // the averaged spectrum at the end, in dB
+			using var spectrum = new NpyWriter<float>(session.CreateFile($"{Id}_F{c}.npy")); // the averaged spectrum at the end, in dB
 			spectrum.Write(Spectrum(c).Values);
 		}
 		if (lengths.Distinct().Count() > 1) Log.LogDebug("The channel writers ended at different samples ({Lengths}); all were cut to {Common}", string.Join(", ", lengths), common);
@@ -868,3 +869,7 @@ public abstract class OscilloscopeBase<TOptions> : Device<TOptions, Oscilloscope
 		Update(s => s.IsRecording = false);
 	}
 }
+
+/// <summary>An oscilloscope whose state is the profile's (<see cref="OscilloscopeState"/>); derive from
+/// <see cref="OscilloscopeBase{TOptions, TState}"/> with a subclass of it to add fields of your own.</summary>
+public abstract class OscilloscopeBase<TOptions> : OscilloscopeBase<TOptions, OscilloscopeState> where TOptions : OscilloscopeOptions, new();

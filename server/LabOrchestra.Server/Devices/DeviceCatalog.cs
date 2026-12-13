@@ -200,6 +200,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 	public async Task AddAsync(string id, DeviceConfig config)
 	{
 		Check(id, config);
+		config = await WithEntryAsync(config);
 		workspace.Update(devices =>
 		{
 			if (devices.ContainsKey(id)) throw new ArgumentException($"There is already a device '{id}'");
@@ -212,6 +213,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 	public async Task UpdateAsync(string id, DeviceConfig config)
 	{
 		Check(id, config);
+		config = await WithEntryAsync(config);
 		workspace.Update(devices =>
 		{
 			if (!devices.TryGetValue(id, out var old)) throw new ArgumentException($"There is no device '{id}'");
@@ -231,10 +233,22 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 		await supervisor.ReconcileAsync();
 	}
 
+	/// <summary>A package device is written with its entry, also when it was left out because the package offers one device: a later version
+	/// that offers a second one would otherwise make the device fail to start ("several devices are offered").</summary>
+	private async Task<DeviceConfig> WithEntryAsync(DeviceConfig config)
+	{
+		if (config.Package is null || config.Entry is not null) return config;
+		using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10)); // a first environment downloads the package
+		var offered = (await EntryPointsAsync(config.Package, config.Python, timeout.Token)).GetProperty("devices").EnumerateArray().Select(d => d.GetProperty("name").GetString()!).ToList();
+		return offered.Count == 1 ? config with { Entry = offered[0] }
+			: throw new ArgumentException(offered.Count == 0 ? $"The package {config.Package} offers no devices (entry point group laborchestra.devices)"
+				: $"The package {config.Package} offers several devices: name the one in 'entry' ({string.Join(", ", offered)})");
+	}
+
 	private void Check(string id, DeviceConfig config)
 	{
 		if (!SnakeCase().IsMatch(id)) throw new ArgumentException($"The id '{id}' must be snake_case (lowercase letters, digits, underscores)");
-		if (Supervision.Stubs.ReservedId(id) is { } reserved && !workspace.Devices.ContainsKey(id)) throw new ArgumentException(reserved);
+		if (Supervision.Stubs.ReservedId(id) is { } reserved && !workspace.Devices.ContainsKey(id)) throw new ArgumentException(reserved); // one already there may be changed (and is warned about)
 		if (config.Driver is not null)
 		{
 			if (drivers.Find(config.Driver) is null) throw new ArgumentException(drivers.Missing(config.Driver));

@@ -365,6 +365,7 @@ class Inputs(Part):
     """The analog inputs (`ains`), as `lab.<device>.inputs[0]` or by name."""
 
     profiles = [AnalogInput]
+    persist = ["channels.*.ain", "channels.*.range"]  # the range set with set_range, with its AIN number: kept when `ains` is reordered
     state = {"channels": []}
 
     @action
@@ -381,7 +382,6 @@ class Inputs(Part):
             device._labjack.write_range(state["ain"], wanted)
             value = device._labjack.read_input(state["ain"])  # so that the reading in the state is one of the new range
         state["range"] = wanted
-        device.state["saved_ranges"][str(state["ain"])] = wanted
         device._store(state, value)
 
 
@@ -389,6 +389,7 @@ class Outputs(Part):
     """The analog outputs (`dacs`), as `lab.<device>.outputs[0]` or by name."""
 
     profiles = [AnalogOutput]
+    persist = ["channels.*.dac", "channels.*.target_voltage"]  # the voltage set, with its DAC number; never written at a start
     state = {"channels": []}
 
     @action
@@ -402,7 +403,6 @@ class Outputs(Part):
         with self.lock:
             device._labjack.write_output(state["dac"], voltage)
         state["target_voltage"] = voltage
-        device.state["saved_outputs"][str(state["dac"])] = voltage
 
 
 class Labjack(Device):
@@ -421,9 +421,7 @@ class Labjack(Device):
     poll_seconds = 0.5  # how often the inputs are read
     simulate = False  # no hardware: a stand-in for the library (a T7, or the model named)
 
-    persist = ["saved_ranges", "saved_outputs"]
-    state = {"simulated": False, "model": None, "serial_number": None, "connection": None,
-             "saved_ranges": {}, "saved_outputs": {}}  # the input ranges set with set_range (AIN number: ±V), the outputs set (DAC number: V)
+    state = {"simulated": False, "model": None, "serial_number": None, "connection": None}
 
     @staticmethod
     def models():
@@ -461,22 +459,25 @@ class Labjack(Device):
             if bad or len(set(numbers)) != len(numbers):
                 raise ValueError(f"'{name}' lists {'AIN' if name == 'ains' else 'DAC'} numbers of the {lj.model}, 0 to {top}, each once, not {numbers}")
         limits = self._limits(lj.model, dac_low, dac_high)
+        # what is in the lists now: the saved ranges and voltages before the first connect, the current ones at a reconnect
+        saved_ranges = {c["ain"]: c.get("range") for c in self.state["inputs"]["channels"] if "ain" in c}
+        saved_outputs = {c["dac"]: c.get("target_voltage") for c in self.state["outputs"]["channels"] if "dac" in c}
         self.state.update(simulated=self.simulate, model=lj.model, serial_number=lj.serial, connection=lj.connection)
         with self.lock:
             channels = []
             for ain in self.ains:
                 channel = {"ain": ain, "voltage": None, "status": "starting"}
                 if ranges:
-                    saved = self.state["saved_ranges"].get(str(ain))
-                    if saved in ranges:
-                        lj.write_range(ain, saved)  # an input's setting, never an output
-                    channel["range"] = float(saved) if saved in ranges else float(lj.read_range(ain))
+                    saved, there = saved_ranges.get(ain), float(lj.read_range(ain))
+                    if saved in ranges and saved != there:
+                        lj.write_range(ain, saved)  # an input's setting, never an output; only when the LabJack lost it (a power cycle)
+                    channel["range"] = float(saved) if saved in ranges else there
                     channel["ranges"] = list(ranges)
                 channels.append(channel)
             outputs = []
             for i, dac in enumerate(self.dacs):
                 here = lj.read_output(dac)  # nothing is written to an output here
-                saved = self.state["saved_outputs"].get(str(dac))
+                saved = saved_outputs.get(dac)
                 target = here if here is not None else (saved if saved is not None else 0.0)
                 outputs.append({"dac": dac, "target_voltage": round(float(target), 6), "voltage_min": limits[i][0], "voltage_max": limits[i][1],
                                 "is_read_back": here is not None})

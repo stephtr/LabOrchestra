@@ -82,15 +82,19 @@ def test_a_plugin_built_for_this_sdk_works(built, plugin_for, tmp_path):  # noqa
 
 
 @pytest.mark.parametrize("which, says", [
-    ("older_major", "does not work until it is rebuilt for SDK"),
-    ("newer_major", "does not work until LabOrchestra is updated"),
-    ("newer_minor", "does not work until LabOrchestra is updated"),
+    ("older_line", "does not work until it is rebuilt for SDK"),
+    ("newer_line", "does not work until LabOrchestra is updated"),
+    ("newer_within", "does not work until LabOrchestra is updated"),
 ])
 def test_a_plugin_that_does_not_fit_is_named_with_the_devices_it_stops_and_why(built, plugin_for, tmp_path, which, says):  # noqa: F811
     major, minor, patch = sdk_version()
-    if which == "older_major" and major == 0:
-        pytest.skip("there is no major version before 0")
-    version = {"older_major": f"{major - 1}.7.0", "newer_major": f"{major + 1}.0.0", "newer_minor": f"{major}.{minor + 1}.0"}[which]
+    # a line that keeps plugins working: a major from 1.0 on, a minor before (0.1 plugins do not load on 0.2); inside it, the newer part
+    if major == 0:
+        if which == "older_line" and minor == 0:
+            pytest.skip("there is no line before 0.0")
+        version = {"older_line": f"0.{minor - 1}.7", "newer_line": f"0.{minor + 1}.0", "newer_within": f"0.{minor}.{patch + 1}"}[which]
+    else:
+        version = {"older_line": f"{major - 1}.7.0", "newer_line": f"{major + 1}.0.0", "newer_within": f"{major}.{minor + 1}.0"}[which]
     problems = preflight(workspace_with(tmp_path, plugin_for(version)))
     # what the tray app shows before an update: the plugin, and the device that needs it
     assert set(problems) == {"plugin:SomeLab.Camera.dll", "device:camera"}, problems

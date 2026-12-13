@@ -55,7 +55,7 @@ A package can bring the widgets for its devices. It names them in a second entry
 elliptec_panel = "laborchestra_elliptec.widgets"
 ```
 
-The folder of that module must hold `elliptec_panel.js`: an ES module with the widget as default export and `meta`, built from the same code as a [workspace widget](/docs/guides/widgets/) (`react` and `@laborchestra/widget` stay external). LabOrchestra finds them when the devices are loaded and offers them in the picker as `pkg:<name>`.
+The folder of that module must hold `elliptec_panel.js`: an ES module with the widget as default export and `meta`, built from the same code as a [workspace widget](/docs/guides/widgets/) (`react` and `@laborchestra/widget` stay external). LabOrchestra finds them when the devices are loaded and offers them in the picker as `pkg:<package>/<name>` (here `pkg:laborchestra-elliptec/elliptec_panel`: the package's name as Python normalises it, so that two packages may use the same widget name).
 
 ## Publishing
 

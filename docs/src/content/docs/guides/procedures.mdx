@@ -182,7 +182,7 @@ import matplotlib.pyplot as plt
 from laborchestra import load_recording, procedure
 
 @procedure(on="recording.finished", when={"tags": {"measurement": "ground_state"}}, title="Ground-state analysis")
-async def ground_state_analysis(lab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 1, window_khz: float = 20):
+async def ground_state_analysis(lab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 0, window_khz: float = 20):
     """Sideband analysis of a ground-state measurement (started by hand, it takes the recording in `path`)."""
     rec = load_recording((event or {}).get("path") or path)
     peak = rec.tag("expected_peak", "Hz")     # typed as "42.5 kHz": 42500.0

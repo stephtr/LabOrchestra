@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
+
+_KEY = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
+
+
+def check_key(key: Any) -> None:
+    """A key of the state is snake_case text (as every name on the wire): checked when it is assigned, so the error points at that line."""
+    if not isinstance(key, str) or not _KEY.match(key):
+        raise ValueError(f"A key of the state must be snake_case text, not {key!r}: for numbered things (inputs, slots) use a list, "
+                         "or a key such as 'ain_3'")
 
 
 def wrap(value: Any, notify: Callable[[], None]) -> Any:
@@ -13,7 +23,12 @@ def wrap(value: Any, notify: Callable[[], None]) -> Any:
         return TrackedDict(notify, value)
     if isinstance(value, (list, tuple)):
         return TrackedList(notify, value)
-    return value
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if hasattr(value, "tolist"):  # numpy: a scalar becomes a number, an array a list (an array cannot be compared as a whole)
+        return wrap(value.tolist(), notify)
+    raise TypeError(f"The state cannot hold a {type(value).__name__} ({value!r:.60}): numbers, text, True/False, None, lists and dicts "
+                    "(a time as an ISO string or seconds, bytes or an image through an action)")
 
 
 def plain(value: Any) -> Any:
@@ -29,12 +44,14 @@ class TrackedDict(dict):
         super().__init__()
         self._notify = notify
         for k, v in (data or {}).items():
+            check_key(k)
             dict.__setitem__(self, k, wrap(v, self._changed))
 
     def _changed(self) -> None:
         self._notify()
 
     def __setitem__(self, key, value):
+        check_key(key)
         dict.__setitem__(self, key, wrap(value, self._changed))
         self._changed()
 
@@ -44,6 +61,7 @@ class TrackedDict(dict):
 
     def update(self, *args, **kwargs):
         for k, v in dict(*args, **kwargs).items():
+            check_key(k)
             dict.__setitem__(self, k, wrap(v, self._changed))
         self._changed()
 

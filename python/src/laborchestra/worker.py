@@ -33,8 +33,10 @@ from ._schema import (
     action_methods,
     action_schema,
     check_name,
+    check_plain_functions,
     coerce,
     coerce_arguments,
+    coerce_typed,
     config_options,
     list_choices,
     state_size_problems,
@@ -61,6 +63,8 @@ WIDGETS_GROUP = "laborchestra.widgets"
 
 
 RECONNECT_MAX_S = 30.0  # longest wait between attempts to reach an instrument that went away
+RUN_STOP_S = 1.5  # how long run() has to end after a stop; close() follows only once it has
+STOP_S = 3.0  # then the process ends, also when close() hangs (the server ends it after 4 s: WorkerSupervisor.StopGrace)
 
 
 def _entry_points(group: str):
@@ -158,18 +162,88 @@ def _profile_schema(cls: type[Device]) -> dict:
     return {"profiles": [{"name": p.name, "version": p.version, **({"at": p.mount} if p.mount else {})} for p in profiles], "units": all_units}
 
 
-def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
-    for key in cls.persist:
+def _check_persist(keys: list, state: dict, where: str) -> None:
+    """A persisted key is a key of the state, or ``<list>.*.<field>``: a field of every element of a list (``channels.*.target_position``)."""
+    for key in keys:
+        if isinstance(key, str) and key.count(".") == 2 and key.split(".")[1] == "*":
+            name, _, field = key.split(".")
+            check_name(name, "Persisted state key")
+            check_name(field, f"Field of persisted '{key}'")
+            if not isinstance(state.get(name), list):
+                raise SchemaError(f"Persisted '{key}': '{name}' is not a list in the state of {where}")
+            continue
         check_name(key, "Persisted state key")
-        if key not in cls.state:
-            raise SchemaError(f"Persisted key '{key}' is not in the state of {cls.__name__}")
+        if key not in state:
+            raise SchemaError(f"Persisted key '{key}' is not in the state of {where}")
+
+
+def _persisted_values(keys: list, state: dict) -> dict:
+    values = {}
+    for key in keys:
+        if "." in key:  # <list>.*.<field>: one value per element, None where an element has none
+            name, _, field = key.split(".")
+            if isinstance(state.get(name), list):
+                values[key] = [item.get(field) if isinstance(item, dict) else None for item in state[name]]
+        elif key in state:
+            values[key] = state[key]
+    return values
+
+
+def _restore(keys: list, state: dict, saved: dict, where: str) -> None:
+    """Puts saved values into the state before connect(). A list that is shorter than the saved one (a driver that makes its channels in
+    connect()) gets an element per saved one, holding only the saved fields: connect() reads them before it builds the list."""
+    for key, value in saved.items():
+        if key not in keys:
+            log.warning("Ignoring the saved setting '%s%s' (not in persist)", where, key)
+        elif "." not in key:
+            state[key] = value
+        elif isinstance(value, list):
+            name, _, field = key.split(".")
+            items = state[name]
+            for i, item in enumerate(value):
+                if item is None:
+                    continue
+                while len(items) <= i:
+                    items.append({})
+                if isinstance(items[i], dict):
+                    items[i][field] = item
+
+
+# what says that the instrument cannot be reached (switched off, unplugged, the port missing or taken by another program): the device is
+# offline and connects again by itself. The same everywhere: the first connect(), run(), an action, and a reconnect. pyserial's errors are
+# OSErrors; a driver on laborchestra.transport raises ConnectionLost (a ConnectionError) or TransportTimeout (a TimeoutError).
+LOST = (ConnectionError, TimeoutError, OSError)
+
+
+def saved_settings(device: Device, state: dict) -> dict:
+    """What the device keeps over a restart (its ``persist`` keys and those of its parts, under the part's name), from a plain ``state``."""
+    from .device import parts
+
+    values = _persisted_values(type(device).persist, state)
+    for mount, part in parts(type(device)).items():
+        if type(part).persist and isinstance(state.get(mount), dict):
+            values[mount] = _persisted_values(type(part).persist, state[mount])
+    return values
+
+
+def restore_settings(device: Device, settings: dict) -> None:
+    """Puts saved settings into the device's state, before its connect()."""
+    from .device import parts
+
+    kept = {mount: type(part).persist for mount, part in parts(type(device)).items() if type(part).persist}
+    _restore(type(device).persist, device.state, {k: v for k, v in settings.items() if k not in kept}, "")
+    for mount, persist in kept.items():  # a part's values, saved under its name
+        if isinstance(settings.get(mount), dict):
+            _restore(persist, device.state[mount], settings[mount], f"{mount}.")
+
+
+def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
+    check_plain_functions(cls, actions)
+    _check_persist(cls.persist, cls.state, cls.__name__)
     from .device import parts
 
     for mount, part in parts(cls).items():  # a part's own persist list: keys of the part's state
-        for key in type(part).persist:
-            check_name(key, "Persisted state key")
-            if key not in type(part)._initial_state:
-                raise SchemaError(f"Persisted key '{key}' is not in the state of {cls.__name__}.{mount}")
+        _check_persist(type(part).persist, type(part)._initial_state, f"{cls.__name__}.{mount}")
     options = config_options(cls, Device)
     improvements, kept = find_improvements(cls, options)
     return {
@@ -189,7 +263,8 @@ def build_schema(device_id: str, cls: type[Device], actions: dict) -> dict:
 
 
 def coerce_config(cls: type[Device], config: dict) -> dict:
-    options = {o["name"]: o for o in config_options(cls, Device)}
+    infos: dict = {}
+    options = {o["name"]: o for o in config_options(cls, Device, infos)}
     unknown = sorted(set(config) - set(options))
     if unknown:
         raise SchemaError(f"Unknown option(s): {', '.join(unknown)} (available: {', '.join(options) or 'none'})")
@@ -197,7 +272,7 @@ def coerce_config(cls: type[Device], config: dict) -> dict:
     if missing:
         raise SchemaError(f"Missing required option(s): {', '.join(missing)}")
     return {
-        n: coerce(v, options[n]["type"], f"Option '{n}'", allow_none=options[n]["default"] is None)
+        n: coerce_typed(v, infos[n], f"Option '{n}'") if n in infos else coerce(v, options[n]["type"], f"Option '{n}'", allow_none=options[n]["default"] is None)
         for n, v in config.items()
     }
 
@@ -252,6 +327,7 @@ class Worker:
         self.config, self.watch_stdin = config, watch_stdin
         self.settings: dict = settings or {}
         self._saved_settings: dict = {}
+        self._reconnecting = False  # a reconnect started by an action (a device without run())
         self._sent: dict = {}  # the state the server has
         self._callers: set[str] = set()
         self._callers_lock = threading.Lock()
@@ -279,20 +355,7 @@ class Worker:
         config = coerce_config(cls, self.config)
         self.device = cls()
         self.device._setup(self.device_id, config, self._make_lab)
-        from .device import parts
-
-        kept = {mount: type(part).persist for mount, part in parts(cls).items() if type(part).persist}
-        for key, value in self.settings.items():  # saved values replace the defaults of the persisted keys
-            if key in cls.persist:
-                self.device.state[key] = value
-            elif key in kept and isinstance(value, dict):  # a part's values, saved under its name
-                for name, saved in value.items():
-                    if name in kept[key]:
-                        self.device.state[key][name] = saved
-                    else:
-                        log.warning("Ignoring the saved setting '%s.%s' (not in persist)", key, name)
-            else:
-                log.warning("Ignoring the saved setting '%s' (not in persist)", key)
+        restore_settings(self.device, self.settings)  # saved values replace the defaults of the persisted keys
         self._saved_settings = self._persisted(plain(self.device.state))
         validate_state(plain(self.device.state))
 
@@ -317,7 +380,7 @@ class Worker:
         unreachable = None
         try:
             await self._hook(self.device.connect)
-        except (ConnectionError, TimeoutError) as e:  # the instrument is switched off or unplugged: offline, not a broken driver
+        except LOST as e:  # the instrument is switched off or unplugged: offline, not a broken driver
             unreachable = e
             log.warning("Cannot reach the instrument: %s", self._reason(e))
             self.device.offline(self._reason(e))  # reported when the device registers
@@ -344,19 +407,27 @@ class Worker:
         return await self._shutdown(background)
 
     async def _shutdown(self, background: list) -> int:
-        timer = threading.Timer(3.0, lambda: os._exit(EXIT_FORCED))  # last resort for stuck drivers
+        timer = threading.Timer(STOP_S, lambda: os._exit(EXIT_FORCED))  # last resort for stuck drivers (a close() that hangs)
         timer.daemon = True
         timer.start()
         self.device._stop.set()
+        # close() only once run() has ended, so that it never pulls the instrument away from a run() that still uses it
+        ended = True
         if self._run_task:
             self._run_task.cancel()
-            await asyncio.gather(self._run_task, return_exceptions=True)
+            _, pending = await asyncio.wait([self._run_task], timeout=RUN_STOP_S)
+            ended = not pending
         if self._run_thread:
-            await self.loop.run_in_executor(None, self._run_thread.join, 1.5)
-        try:
-            await self._hook(self.device.close)
-        except Exception:
-            log.exception("close() failed")
+            await self.loop.run_in_executor(None, self._run_thread.join, RUN_STOP_S)
+            ended = not self._run_thread.is_alive()
+        if ended:
+            try:
+                await self._hook(self.device.close)
+            except Exception:
+                log.exception("close() failed")
+        else:
+            log.warning("run() did not end within %.1f s of the stop (does it check self.running and wait with self.sleep?): close() is not called "
+                        "while run() may still use the instrument; the process ends, which releases its ports and handles", RUN_STOP_S)
         for task in background:
             task.cancel()
         await self._send_logs(timeout=1.0)  # the last messages (also those of close())
@@ -413,12 +484,13 @@ class Worker:
                 return
             except asyncio.CancelledError:
                 raise
-            except (ConnectionError, TimeoutError) as e:
-                if not await self._reconnect_async(e):
-                    return
+            except LOST as e:
+                lost = e
             except Exception:
                 log.exception("run() failed")
                 self._fail()
+                return
+            if not await self._reconnect_async(lost):  # outside the except: an error of the reconnect is not lost in the handler
                 return
 
     def _run_sync(self) -> None:
@@ -428,22 +500,40 @@ class Worker:
                     self.device.run()
                     log.info("run() finished")
                     return
-                except (ConnectionError, TimeoutError) as e:
-                    if not self._reconnect_sync(e):
-                        return
+                except LOST as e:
+                    lost = e
+                if not self._reconnect_sync(lost):
+                    return
         except Exception:
             log.exception("run() failed")
             self.loop.call_soon_threadsafe(self._fail)
 
     async def _connect_then_run(self) -> None:
         """The first connect() failed because the instrument cannot be reached: try again with backoff, then start run()."""
-        if inspect.iscoroutinefunction(self.device.connect):
-            back = await self._reconnect_async(None)
-        else:
-            back = await self.loop.run_in_executor(None, self._reconnect_sync, None)
-        if back:
+        if await self._reconnect(None):
             self._run_task = None
             self._start_run()
+
+    async def _reconnect(self, e: BaseException | None) -> bool:
+        if inspect.iscoroutinefunction(self.device.connect):
+            return await self._reconnect_async(e)
+        return await self.loop.run_in_executor(None, self._reconnect_sync, e)
+
+    def _lost_in_action(self, e: BaseException) -> None:
+        """An action found the instrument gone. A device with run() finds out there too; one without is made offline and connects again here."""
+        if type(self.device).run is not Device.run or self.device.__dict__.get("_offline_reason") is not None or self._reconnecting:
+            return
+        self._reconnecting = True
+
+        async def again() -> None:
+            try:
+                await self._reconnect(e)
+            finally:
+                self._reconnecting = False
+
+        task = asyncio.ensure_future(again())
+        self._conn_tasks.add(task)
+        task.add_done_callback(self._conn_tasks.discard)
 
     # connection loss: offline, then close/connect again with backoff ---------------------------
     @staticmethod
@@ -471,10 +561,14 @@ class Worker:
                 except Exception:
                     log.debug("close() after connection loss failed", exc_info=True)
                 device.connect()
-            except (ConnectionError, TimeoutError, OSError) as err:
+            except LOST as err:
                 log.debug("Reconnect failed: %s", self._reason(err))
                 device.offline(self._reason(err))
                 continue
+            except Exception:  # not the instrument being away: a broken driver, which must not stay "offline" for good without a word
+                log.exception("connect() failed")
+                self.loop.call_soon_threadsafe(self._fail)
+                return False
             log.info("Connection restored")
             device.online()
             return True
@@ -493,10 +587,14 @@ class Worker:
                 except Exception:
                     log.debug("close() after connection loss failed", exc_info=True)
                 await self._hook(device.connect)
-            except (ConnectionError, TimeoutError, OSError) as err:
+            except LOST as err:
                 log.debug("Reconnect failed: %s", self._reason(err))
                 device.offline(self._reason(err))
                 continue
+            except Exception:
+                log.exception("connect() failed")
+                self._fail()
+                return False
             log.info("Connection restored")
             device.online()
             return True
@@ -528,13 +626,7 @@ class Worker:
 
     # protocol --------------------------------------------------------------------------------
     def _persisted(self, state: dict) -> dict:
-        from .device import parts
-
-        values = {key: state[key] for key in self.device.persist if key in state}
-        for mount, part in parts(type(self.device)).items():  # a part's persisted keys, under its name
-            if type(part).persist and isinstance(state.get(mount), dict):
-                values[mount] = {key: state[mount][key] for key in type(part).persist if key in state[mount]}
-        return values
+        return saved_settings(self.device, state)
 
     async def _save_settings(self, state: dict) -> None:
         values = self._persisted(state)
@@ -575,6 +667,8 @@ class Worker:
         device that is a little wrong must stay visible; the log (an error, so that ``get_problems`` shows it) says what to fix."""
         from .profiles import check_state, device_profiles
 
+        if self.device.__dict__.get("_offline_reason") is not None:
+            return  # the state of an offline device is its last values (or saved ones waiting for connect()), not a reading
         current = {f"{p.name}: {problem}" for p in device_profiles(type(self.device)) for problem in check_state(p, state)}
         if self._profile_problems and not current:
             log.info("The state fits the profile again")  # ends the errors above for get_problems
@@ -605,8 +699,8 @@ class Worker:
             if self._registered_gen != self.hub.connects:
                 return False
             self.dirty.clear()
-            state = self._snapshot()
             try:
+                state = self._snapshot()
                 validate_state(state)
                 self._check_profiles(state)
                 self._check_size(state)
@@ -626,6 +720,8 @@ class Worker:
                 pass  # the full state is sent again after reconnecting
             except RemoteError as e:
                 log.warning("Server rejected the state update: %s", e)
+            except Exception:  # anything else must not end the loop: then no change would ever be sent again, without a word
+                log.exception("Sending the state failed")
             return True
 
     async def _send_logs(self, timeout: float | None = None) -> None:
@@ -680,6 +776,9 @@ class Worker:
         except Exception as e:
             if isinstance(e, InterruptedError):  # a stop that was asked for: the caller hears about it, the log needs no traceback
                 self.device.log.info("Action %s was stopped: %s", name, e)
+            elif isinstance(e, LOST):  # the instrument is away: offline (the log of the reconnect says it), no traceback
+                self.device.log.info("Action %s failed, the instrument cannot be reached: %s", name, self._reason(e))
+                self._lost_in_action(e)
             elif _is_refusal(e, fn):  # a value the action refuses on purpose: the caller hears why, the log needs no traceback
                 self.device.log.info("Action %s refused: %s", name, e)
             else:

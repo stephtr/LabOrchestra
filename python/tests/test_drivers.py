@@ -114,7 +114,7 @@ def test_simulated_polarimeter_says_it_is_simulated(lab):
     state = lab.real_polarimeter.state
     assert state["simulated"] is True and state["status"] == "ok" and state["dop"] == 0.95
     assert abs(state["theta"] - 0.04) < 0.01
-    assert state["wavelength"] == 1550.0  # the option at the first start
+    assert state["wavelength"] == 1550.0  # what the (simulated) instrument has
     lab.real_polarimeter.set_wavelength(1064)
     assert lab.real_polarimeter.state["wavelength"] == 1064.0
     with pytest.raises(RemoteError, match="nanometres"):

@@ -53,8 +53,9 @@ The three methods a driver overrides. Only `connect` is usually needed; `run` is
 self.connect() -> None
 ```
 
-Open connections to hardware. Raise to report that the device cannot start; a `ConnectionError` or `TimeoutError` (the
-instrument is off) makes it offline instead, and it is retried with growing pauses.
+Open connections to hardware. Raise to report that the device cannot start; a `ConnectionError`, `TimeoutError` or `OSError`
+(the instrument is off, the port missing or taken: pyserial's errors are OSErrors) makes it offline instead, and it is retried with
+growing pauses. The same errors in `run()` or an action make a running device offline.
 
 #### `self.run()`
 
@@ -62,7 +63,8 @@ instrument is off) makes it offline instead, and it is retried with growing paus
 self.run() -> None
 ```
 
-Long-running loop. Plain functions run in their own thread, coroutines as a task.
+Long-running loop. Plain functions run in their own thread, coroutines as a task. After a stop it has 1.5 s to end: `self.running`
+turns False and `self.sleep` returns at once (an `async def run` is cancelled).
 
 #### `self.close()`
 
@@ -70,7 +72,9 @@ Long-running loop. Plain functions run in their own thread, coroutines as a task
 self.close() -> None
 ```
 
-Release hardware after run() ended.
+Release hardware. Called only after run() has ended, so it never takes the instrument from a run() that still uses it; a run() that
+does not end within 1.5 s of a stop gets no close() (a warning says so) and the process ends, which releases its ports and handles. The
+process ends 3 s after the stop at the latest, so close() has the rest of that time.
 
 ### While it runs
 
@@ -1175,15 +1179,7 @@ The `lab` a procedure gets: The `lab` of a procedure: the devices (`await lab.ca
 
 ### Its devices
 
-`lab.<id>` is a declared device; its actions are coroutines (`await lab.rf.set_frequency(1e6)`, `await lab.stage.qwp.set_position(45)`) and wait while the run is paused.
-
-#### `lab.device()`
-
-```python
-lab.device(device_id: str) -> Device
-```
-
-A device by id (also for ids that are not valid Python names).
+`lab.<id>` is a declared device (every device id can be written so); its actions are coroutines (`await lab.rf.set_frequency(1e6)`, `await lab.stage.qwp.set_position(45)`) and wait while the run is paused.
 
 ### Progress and pausing
 
@@ -1310,7 +1306,7 @@ convert, raises `ValueError` naming both. A missing tag raises `KeyError`.
 
 ### Oscilloscope data
 
-The raw channels and their spectra. Channels are numbered as in the file names: 1 is the first input (`channels[0]` in the state), or named as they were in that recording (`"photodiode"`).
+The raw channels and their spectra. Channels are numbered from 0 as in the state's `channels` and the file names (0 is the first input), or named as they were in that recording (`"photodiode"`).
 
 #### `rec.channel()`
 
@@ -1320,8 +1316,8 @@ rec.channel(device: str, channel: int | str | None = None, mmap: bool = True)
 
 A data stream the device wrote (`<device>_C<n>.npy`), by default as a memory map. `channel` is the channel's name
 (`"photodiode"`), looked up in this recording's own header, so that the same name finds the right input in recordings made before and
-after the cables were swapped; or the number in the file name (1 for the first input: the state's `channels` count from 0). Left out
-when the device wrote one stream (an oscilloscope with one input on).
+after the cables were swapped; or its index, counted from 0 as in the state's `channels`. Left out when the device wrote one stream
+(an oscilloscope with one input on).
 
 #### `rec.sample_rate()`
 
@@ -1337,7 +1333,7 @@ Samples per second of the streams a device wrote (its state field `sample_rate` 
 rec.spectrum(device: str, channel: int | str | None = None, fft_length: int = 8192, window: str = 'blackman', start_s: float = 0, stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None)
 ```
 
-The power spectrum of a stream (`channel` as in `channel`: its name, or 1 for the first input; left out when there is one) averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
+The power spectrum of a stream (`channel` as in `channel`: its name, or 0 for the first input; left out when there is one) averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
 samples with half of them overlapping, each windowed (`"blackman"`, `"hann"`, `"rectangular"`), as a one-sided power spectral
 density in V²/Hz (the area under a peak is its power, in V²). Returns `(frequencies, psd)` as numpy arrays, cut to `fmin`..`fmax`.
 The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header).

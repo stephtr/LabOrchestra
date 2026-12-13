@@ -65,7 +65,7 @@ def test_the_types_of_the_devices_are_written_for_editors(tmp_path):
         "gauge": {"file": "devices/demo_pressure.py"},
         "counter": {"driver": "demo_counter", "config": {"tick_seconds": 0.1}},
         "cryo": {"file": "devices/cryo.py"},
-        "logs": {"file": "devices/demo_pressure.py"},  # a name of the lab itself: only lab.device("logs") reaches it
+        "logs": {"file": "devices/demo_pressure.py"},  # a name of the lab itself (refused for a new device): it runs, and the log says to rename it
     }}))
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url, env={"LABORCHESTRA_WORKSPACE_FILES": "true"})
@@ -159,4 +159,5 @@ def test_the_types_of_the_devices_are_written_for_editors(tmp_path):
             time.sleep(4)
             assert dts.read_text() == "// mine\n"
     finally:
-        stop_server(process, log, workspace, url)
+        server_log = stop_server(process, log, workspace, url)
+    assert "Device logs should be renamed in devices.json" in server_log

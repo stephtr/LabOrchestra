@@ -6,7 +6,7 @@ namespace LabOrchestra.Sdk.Imaging;
 
 /// <summary>Writes the frames of a camera into a .npy file of shape (N, height, width), 16 bit unsigned, straight from the native memory of the frames. Like
 /// <see cref="NpyWriter{T}"/> the number of frames is put into the header when the writer is disposed (or repaired from the file size after a crash).</summary>
-public sealed unsafe class NpyFrameWriter : IDisposable
+internal sealed unsafe class NpyFrameWriter : IDisposable
 {
 	private readonly Stream _stream;
 	private readonly int _width, _height;

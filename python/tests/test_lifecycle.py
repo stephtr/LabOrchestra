@@ -10,7 +10,7 @@ import psutil
 import pytest
 
 import laborchestra
-from helpers import DEVICES, PASSPHRASE, build_server, free_port, launch, wait_for
+from helpers import DEVICES, PASSPHRASE, build_server, free_port, launch, stop_server, wait_for
 
 
 def alive(pid: int) -> bool:
@@ -52,6 +52,45 @@ def test_a_stuck_worker_does_not_survive_a_killed_server(tmp_path):
                 except subprocess.TimeoutExpired:
                     server.kill()
                 log.close()
+
+
+def test_a_lost_instrument_in_an_action_makes_the_device_offline_and_a_broken_reconnect_is_an_error(tmp_path):
+    """Nothing freezes without a word: an action that finds the instrument gone (a device without run()) reconnects; a reconnect that fails
+    with a driver's error ends in error, not offline for good; a value the state cannot hold fails where it is assigned."""
+    build_server()
+    workspace, data = tmp_path / "workspace", tmp_path / "data"
+    (workspace / "devices").mkdir(parents=True)
+    shutil.copy(DEVICES / "flaky_link.py", workspace / "devices" / "flaky_link.py")
+    control = tmp_path / "link"
+    (workspace / "devices.json").write_text(json.dumps({"devices": {"link": {"file": "devices/flaky_link.py", "config": {"control_file": str(control)}}}}))
+    url = f"http://127.0.0.1:{free_port()}"
+    server, log = launch(workspace, data, url)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            lab.link.wait_ready(30)
+            assert lab.link.read() == 1
+            with pytest.raises(laborchestra.RemoteError, match="cannot hold a datetime") as e:
+                lab.link.put_time()
+            assert e.value.type == "TypeError"
+            assert lab.link.read() == 2 and lab.link.state["count"] == 2  # the state still goes out
+
+            control.write_text("off")
+            with pytest.raises(laborchestra.RemoteError, match="no answer"):
+                lab.link.read()
+            wait_for(lambda: lab.link.status == "offline", 10, "offline after the action lost the instrument")
+            control.write_text("on")
+            wait_for(lambda: lab.link.status == "ready", 20, "ready once it is back")
+            assert lab.link.read() == 3
+
+            control.write_text("off")
+            with pytest.raises(laborchestra.RemoteError, match="no answer"):
+                lab.link.read()
+            wait_for(lambda: lab.link.status == "offline", 10, "offline again")
+            control.write_text("broken")
+            wait_for(lambda: lab.link.status in ("error", "starting") and lab.link.logs(level="ERROR"), 20, "an error, not offline for good")
+            assert any("cannot read its configuration" in (e.get("traceback") or "") + e["message"] for e in lab.link.logs(level="ERROR"))
+    finally:
+        stop_server(server, log, workspace, url)
 
 
 def test_a_device_whose_actions_keep_failing_is_degraded_until_one_works(tmp_path):
@@ -352,3 +391,30 @@ def test_a_value_error_raised_by_the_action_itself_is_a_refusal_and_one_from_dee
     assert _is_refusal(error_of(Heater.parse, "abc"), Heater.parse)  # float() is C code: the last Python frame is the action
     assert not _is_refusal(error_of(Heater.read), Heater.read)  # from a helper: may be a bug, keeps its traceback
     assert not _is_refusal(OSError("bus"), Heater.set_setpoint)
+
+
+def test_close_is_called_only_after_run_has_ended(tmp_path):
+    build_server()
+    workspace, data = tmp_path / "workspace", tmp_path / "data"
+    (workspace / "devices").mkdir(parents=True)
+    shutil.copy(DEVICES / "slow_stop.py", workspace / "devices" / "slow_stop.py")
+    polite, stubborn = tmp_path / "polite.txt", tmp_path / "stubborn.txt"
+    (workspace / "devices.json").write_text(json.dumps({"devices": {
+        "polite": {"file": "devices/slow_stop.py", "config": {"marker": str(polite)}},
+        "stubborn": {"file": "devices/slow_stop.py", "config": {"marker": str(stubborn), "stubborn": True}},
+    }}))
+    url = f"http://127.0.0.1:{free_port()}"
+    process, log = launch(workspace, data, url)
+    try:
+        with laborchestra.connect(url, PASSPHRASE) as lab:
+            lab.polite.wait_ready(30)
+            lab.stubborn.wait_ready(30)
+            pids = lab.polite.state["pid"], lab.stubborn.state["pid"]
+            lab.restart_device("polite")
+            lab.restart_device("stubborn")
+            wait_for(lambda: not any(alive(p) for p in pids), 10, "both workers to end")
+            assert polite.read_text().splitlines() == ["run ended", "close (run ended: True)"]  # after run(), never while it runs
+            assert not stubborn.exists()  # run() never ended: no close() pulling the instrument from under it
+            wait_for(lambda: any("run() did not end" in e["message"] for e in lab.stubborn.logs()), 10, "the warning")
+    finally:
+        stop_server(process, log, workspace, url)

@@ -45,9 +45,9 @@ def test_a_watched_camera_is_left_out_of_the_recording_of_the_oscilloscope(tmp_p
 
     folder = data / "recordings" / "scope only"
     names = {p.name for p in folder.iterdir()}
-    assert "osc_C1.npy" in names and not any(n.startswith("cam") for n in names), names
+    assert "osc_C0.npy" in names and not any(n.startswith("cam") for n in names), names
     rec = laborchestra.load_recording(folder)
-    assert len(rec.channel("osc", 1)) > 0
+    assert len(rec.channel("osc", 0)) > 0
     assert rec.state_at()["cam"]["record_data"] is False
     times, values = rec.series("cam.exposure")
     assert values[-1] == 5.0

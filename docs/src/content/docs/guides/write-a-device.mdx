@@ -82,7 +82,7 @@ class PowerMeter(Device):
 
 Put into it what a person or a script wants to see or follow: readings, setpoints, on/off, a `status`, `simulated`. Leave out the driver's own bookkeeping (process ids, the time of the last poll, loop counters, raw protocol bytes) and secrets: everything in the state goes to every dashboard and into recordings and the history. A history, a spectrum or a list of more than a few hundred points does not belong in it either: keep it in the object and give it out through an action. Fields with a unit (the ones of a profile) are offered first when someone adds a value, number or trace widget.
 
-**`connect()`** opens the instrument. Raise an exception to say why the device cannot start: it is shown as the device's error, and LabOrchestra tries again after a pause. **`run()`** is the loop that reads the instrument. It runs until the device is stopped; use `self.running` as the condition and `self.sleep(seconds)` instead of `time.sleep`, so that stopping is quick. `async def run` works too. **`close()`** releases the instrument.
+**`connect()`** opens the instrument. Raise an exception to say why the device cannot start: it is shown as the device's error, and LabOrchestra tries again after a pause. **`run()`** is the loop that reads the instrument. It runs until the device is stopped; use `self.running` as the condition and `self.sleep(seconds)` instead of `time.sleep`, so that stopping is quick: it has 1.5 s to end after a stop. **`close()`** releases the instrument; it is called only after `run()` has ended. All of them, and the actions, are plain `def` (each runs in its own thread, so a blocking call is fine; `async def` is refused).
 
 **Actions** are the methods marked `@action`. Their type hints are checked, and they make the forms and the documentation of the device. When an action returns, its effects are already in `state`, so a script that sets a value and then reads it sees the new value.
 
@@ -131,7 +131,7 @@ One message is in flight at a time, a reply that comes too late is never taken f
 
 ## When the instrument goes away
 
-A pulled cable or a switched-off instrument concerns the whole **device**, not each value. Raise `ConnectionError` or `TimeoutError` (the transport does) in `run()`, or in `connect()` for an instrument that is off when the device starts. Then:
+A pulled cable or a switched-off instrument concerns the whole **device**, not each value. Raise `ConnectionError`, `TimeoutError` or `OSError` (the transport does; pyserial's errors are `OSError`s) in `run()` or an action, or in `connect()` for an instrument that is off when the device starts. Then:
 
 - the device is shown as **offline** with the reason, and its values keep what they were;
 - actions are refused with `Device 'x' is offline: <reason>…`;
@@ -159,7 +159,15 @@ List the state keys that should survive in `persist`:
 persist = ["wavelength"]
 ```
 
-The key must already be in the initial `state` (as `None` if you like), or the device does not start. They are saved when they change and restored at the next start. Nothing that switches an output on should be restored this way: a restart must never switch anything on by itself.
+The key must already be in the initial `state` (as `None` if you like), or the device does not start. They are saved when they change and restored at the next start, before `connect()`, so that `connect()` can send them to the instrument.
+
+A field of every channel is written with `*` in place of the channel:
+
+```python
+persist = ["channels.*.target_position"]
+```
+
+It is saved by the channel's position in the list. If your `connect()` makes the channels, the list holds, before it runs, one entry per saved channel with only the saved fields: read them before you build the list. Nothing that switches an output on should be restored this way: a restart must never switch anything on by itself.
 
 ## Dependencies
 

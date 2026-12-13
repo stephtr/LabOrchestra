@@ -159,8 +159,8 @@ CHANNEL_GROUPS = [
 ]
 
 RUN_GROUPS = [
-    ("Its devices", "`lab.<id>` is a declared device; its actions are coroutines (`await lab.rf.set_frequency(1e6)`, `await lab.stage.qwp.set_position(45)`) and wait while the run is paused.",
-     ["device"]),
+    ("Its devices", "`lab.<id>` is a declared device (every device id can be written so); its actions are coroutines (`await lab.rf.set_frequency(1e6)`, `await lab.stage.qwp.set_position(45)`) and wait while the run is paused.",
+     []),
     ("Progress and pausing", "A pause takes effect at the next of these, at a device call or at the start of a recording.",
      ["progress", "sleep", "checkpoint", "status"]),
     ("Results", "", ["recording", "report"]),
@@ -187,7 +187,7 @@ FAKE_GROUPS = [
 RECORDING_GROUPS = [
     ("What was going on", "The state of every device at the start and every change during the recording.",
      ["devices", "state_at", "changes", "series", "tag"]),
-    ("Oscilloscope data", "The raw channels and their spectra. Channels are numbered as in the file names: 1 is the first input (`channels[0]` in the state), or named as they were in that recording (`\"photodiode\"`).",
+    ("Oscilloscope data", "The raw channels and their spectra. Channels are numbered from 0 as in the state's `channels` and the file names (0 is the first input), or named as they were in that recording (`\"photodiode\"`).",
      ["channel", "sample_rate", "spectrum", "saved_spectrum"]),
     ("Camera data", "The frames of a camera as one array of shape (N, height, width), and when each was taken.",
      ["frames", "frame_rate", "frame_times"]),

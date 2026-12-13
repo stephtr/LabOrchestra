@@ -119,7 +119,7 @@ public sealed unsafe class Frame
 /// <summary>A fixed number of equally sized frames in native memory (aligned, so that SIMD code may read them directly), handed out and taken
 /// back without any allocation. When all are in use, <see cref="Rent"/> returns null: the camera outran the consumers (display, recording,
 /// processing) and the frame is dropped and counted, never waited for.</summary>
-public sealed unsafe class FramePool : IDisposable
+internal sealed unsafe class FramePool : IDisposable
 {
 	private readonly ConcurrentStack<Frame> _free = new();
 	private readonly int _count;

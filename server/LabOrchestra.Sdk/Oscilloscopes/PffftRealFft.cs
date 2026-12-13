@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace LabOrchestra.Sdk.Oscilloscopes;
 
 /// <summary>pffft (SIMD, single precision) through P/Invoke. Buffers are aligned native memory; the input is filled in place.</summary>
-public sealed unsafe class PffftRealFft : IRealFft, IDisposable
+internal sealed unsafe class PffftRealFft : IRealFft, IDisposable
 {
 	[DllImport("pffft")] private static extern nint pffft_new_setup(int n, int transform);
 	[DllImport("pffft")] private static extern void pffft_destroy_setup(nint setup);
@@ -65,7 +65,7 @@ public sealed unsafe class PffftRealFft : IRealFft, IDisposable
 	}
 }
 
-public static class FftFactory
+internal static class FftFactory
 {
 	private static int _reported;
 

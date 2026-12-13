@@ -315,7 +315,11 @@ def _check_channel_parameters(cls: type, actions: dict, initial: dict, result: "
                        f"it an action of one channel (lab.<device>.<channel>.{short}(...)). As it is, it is an ordinary argument")
 
 
-_PROCEDURE_OWN = {"checkpoint", "sleep", "progress", "status", "recording", "report", "raw", "device", "params", "name", "run_id"}
+def _procedure_own() -> set[str]:
+    """What a procedure's ``lab`` has besides its devices."""
+    from .procedures import Run
+
+    return {n for n in dir(Run) if not n.startswith("_")} | {"raw", "params", "name", "run_id"}
 
 
 def _check_procedure_source(tree: ast.AST, procedures: list, result: Result, configured: set[str] | None) -> None:
@@ -326,13 +330,11 @@ def _check_procedure_source(tree: ast.AST, procedures: list, result: Result, con
         declared = set(by_name[node.name].__lab_procedure__["devices"])
         lab = node.args.args[0].arg if node.args.args else "lab"
         reported: set[str] = set()
+        own = _procedure_own()
         for inner in ast.walk(node):
             device = None
-            if isinstance(inner, ast.Attribute) and isinstance(inner.value, ast.Name) and inner.value.id == lab and inner.attr not in _PROCEDURE_OWN:
+            if isinstance(inner, ast.Attribute) and isinstance(inner.value, ast.Name) and inner.value.id == lab and inner.attr not in own:
                 device = inner.attr
-            elif (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr == "device" and isinstance(inner.func.value, ast.Name)
-                  and inner.func.value.id == lab and inner.args and isinstance(inner.args[0], ast.Constant) and isinstance(inner.args[0].value, str)):
-                device = inner.args[0].value
             if device and device not in declared and device not in reported:
                 reported.add(device)
                 result.add("error", f"The procedure {node.name} uses lab.{device} but does not declare it: @procedure(devices=[..., \"{device}\"]); a run may call only its declared devices", inner.lineno)

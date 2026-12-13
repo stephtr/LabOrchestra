@@ -71,8 +71,10 @@ public sealed class ActionAttribute : Attribute { }
 /// </summary>
 public abstract class Part
 {
+	private protected Part() { } // derive from Part<TDevice, TState>
+
 	/// <summary>The part's state (the server reads it under the device's <see cref="Device.StateLock"/>).</summary>
-	public abstract object StateObject { get; }
+	internal abstract object StateObject { get; }
 
 	/// <summary>As <see cref="Device.SaveSettings"/>, for the part: saved under its mount, null for none.</summary>
 	public virtual object? SaveSettings() => null;
@@ -106,10 +108,11 @@ public abstract class Part<TDevice, TState>(TDevice device) : Part where TDevice
 	/// <summary>The device this part belongs to.</summary>
 	protected TDevice Device { get; } = device;
 
-	/// <summary>The part's state; change it with <see cref="Update"/>.</summary>
-	public TState State { get; } = new();
+	/// <summary>The part's state; change it with <see cref="Update"/> (also from the device: <c>Generator.Update(s => ...)</c>), read it with
+	/// <see cref="Read"/>, both under the device's lock.</summary>
+	protected TState State { get; } = new();
 
-	public sealed override object StateObject => State;
+	internal sealed override object StateObject => State;
 
 	/// <summary>Change the part's state (under the device's lock) and publish the change.</summary>
 	public void Update(Action<TState> change)
@@ -130,21 +133,23 @@ public abstract class Part<TDevice, TState>(TDevice device) : Part where TDevice
 /// </summary>
 public abstract class Device
 {
+	private protected Device() { } // derive from Device<TOptions, TState>
+
 	/// <summary>The id of the device in devices.json (set by the server).</summary>
 	public string Id { get; private set; } = "";
 	public ILogger Log { get; private set; } = NullLogger.Instance;
 	/// <summary>Held while the state is read or changed; use <see cref="Device{TOptions,TState}.Update"/>.</summary>
 	public object StateLock { get; } = new();
 
-	public abstract object OptionsObject { get; }
-	public abstract object StateObject { get; }
-	public abstract void SetOptions(object options);
+	internal abstract object OptionsObject { get; }
+	internal abstract object StateObject { get; }
+	internal abstract void SetOptions(object options);
 
 	/// <summary>Raised when the state changed; the server collects and publishes it.</summary>
-	public event Action? StateChanged;
+	internal event Action? StateChanged;
 
 	/// <summary>Raised by <see cref="Offline"/> (the reason) and <see cref="Online"/> (null).</summary>
-	public event Action<string?>? ConnectionChanged;
+	internal event Action<string?>? ConnectionChanged;
 
 	/// <summary>Says that the instrument cannot be reached (cable, power, network) while the device itself keeps running: it is shown as offline with
 	/// the reason, its last values stay, and actions are refused with the reason. Call <see cref="Online"/> when the instrument answers again.
@@ -173,7 +178,7 @@ public abstract class Device
 	public StreamRegistry Streams { get; } = new();
 
 	/// <summary>Used by the server before the device is started.</summary>
-	public void Attach(string id, ILogger log)
+	internal void Attach(string id, ILogger log)
 	{
 		Id = id;
 		Log = log;
@@ -214,12 +219,15 @@ public sealed class ConnectionLostException(string message, Exception? inner = n
 /// the state is the public properties of <typeparamref name="TState"/>. Names are snake_case on the wire.</summary>
 public abstract class Device<TOptions, TState> : Device where TOptions : class, new() where TState : class, new()
 {
-	public TOptions Options { get; private set; } = new();
-	public TState State { get; } = new();
+	/// <summary>The options from devices.json, set before <see cref="Device.ConnectAsync"/>.</summary>
+	protected TOptions Options { get; private set; } = new();
+	/// <summary>The state; change it with <see cref="Update"/>, read it with <see cref="Read"/> (both under the lock), so that every change is
+	/// published and nothing is read half-changed.</summary>
+	protected TState State { get; } = new();
 
-	public override object OptionsObject => Options;
-	public override object StateObject => State;
-	public override void SetOptions(object options) => Options = (TOptions)options;
+	internal override object OptionsObject => Options;
+	internal override object StateObject => State;
+	internal override void SetOptions(object options) => Options = (TOptions)options;
 
 	/// <summary>Change the state (under the lock) and publish the change.</summary>
 	protected void Update(Action<TState> change)
