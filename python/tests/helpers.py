@@ -35,9 +35,17 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def build_server() -> None:
+BUILT = "LABORCHESTRA_TEST_SERVER_BUILT"  # set once the server was built in this run (inherited by the xdist workers)
+
+
+def build_server(force: bool = False) -> None:
+    """Builds the server once per test run (conftest builds it at the start, before any xdist worker exists): an up-to-date build still takes
+    about 2 s, and parallel workers must not build into the same folder at once. ``force`` builds again."""
+    if os.environ.get(BUILT) == "1" and not force:
+        return
     build = subprocess.run([DOTNET, "build", str(CSPROJ), "-c", "Release", "-v", "q", "--nologo", "-nodeReuse:false", "--disable-build-servers"], capture_output=True, text=True)
     assert build.returncode == 0, build.stdout + build.stderr
+    os.environ[BUILT] = "1"
 
 
 def launch(workspace: Path, data_dir: Path, url: str, python: str | None = sys.executable, env: dict | None = None):

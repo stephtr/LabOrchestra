@@ -30,7 +30,7 @@ Issues = "https://github.com/stephtr/LabOrchestra/issues"
 
 [project.optional-dependencies]
 analysis = ["numpy", "pyyaml"]
-dev = ["pytest>=8", "psutil", "numpy", "pyyaml", "uv"]
+dev = ["pytest>=8", "pytest-xdist", "psutil", "numpy", "pyyaml", "uv"]
 
 [project.scripts]
 laborchestra = "laborchestra.cli:main"

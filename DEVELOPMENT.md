@@ -131,9 +131,12 @@ node client/e2e/docs-screenshots.mjs [name,...]          # take the pictures aga
 ## Tests
 
 ```bash
-(cd python && python -m pytest)        # unit tests and integration tests (builds and starts the server)
+(cd python && python -m pytest -n 4 --dist loadfile)   # unit and integration tests in 4 processes (about 2 min instead of 11 on an M-series Mac)
+(cd python && python -m pytest)                         # the same one after the other
 (cd client && pnpm e2e)                # browser test; needs `pnpm build`, a server build and Chrome/Chromium
 ```
+
+The tests build the server once per run (`build_server()` in `tests/helpers.py` remembers it in the environment variable `LABORCHESTRA_TEST_SERVER_BUILT`; with `-n`, `conftest.py` builds before the workers start, so they never build at the same time). `--dist loadfile` keeps the tests of a file in one process, so a file's server fixture is started once. Every server gets a free port and its own folders, so tests do not see each other; a test that fails only in parallel is a bug of the test (usually a timeout that is too tight for a busy computer). `--durations=25` lists the slowest.
 
 ## Protocol
 
