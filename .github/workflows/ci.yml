@@ -57,7 +57,7 @@ jobs:
         run: pnpm test
       - name: Python tests (unit and integration)
         working-directory: python
-        run: python -m pytest -q
+        run: python -m pytest -q -n auto --dist loadfile
       - name: Browser end-to-end test
         working-directory: client
         env:
