@@ -26,6 +26,11 @@ Names say maker and product line (`<maker>_<product>.py`, the class is the same 
 | `physik_instrumente_e515.py` | PI E-515 module (its own SCPI-like commands; no stop) |
 | `smaract_scu3d.py` | SmarAct SCU3D / SCU1D through SCU3DControl with ctypes |
 | `mad_city_labs_nanodrive.py` | Mad City Labs Nano-Drive (Madlib through ctypes; closed loop, µm; `run_waveform`) |
+| `toptica_ibeam_smart.py` | Toptica iBeam smart (serial; Laser, CW) |
+| `nkt_koheras.py` | NKT Photonics Koheras BASIK (Interbus protocol over serial, written in the driver; Laser with tuning) |
+| `light_conversion_pharos.py` | Light Conversion PHAROS (Supervisor REST API; Laser with pulses and bursts) |
+| `ekspla.py` | EKSPLA lasers with a CPU8000 controller (REMOTECONTROL through ctypes; Laser with pulses, OPO tuning) |
+| `labjack.py` | LabJack U6, T4, T7, T8 (LJM / LabJackPython; AnalogInput and AnalogOutput) |
 | `trinamic_tmcm.py` | Trinamic TMCM modules (TMCL binary protocol) |
 | `standa_8smc.py` | Standa 8SMC4 / 8SMC5 (XIMC binary protocol, without libximc) |
 | `arcus_performax.py` | Arcus Performax 4EX / 2EX / DMX-J-SA (ASCII over RS-485, or USB through PerformaxCom.dll) |

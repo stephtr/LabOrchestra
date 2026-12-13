@@ -71,6 +71,13 @@ function startServer() {
 	return process_;
 }
 /** Chooses a driver in the device dialog by its search (the tiles are tested once); `words` is what a person would type, else the driver's value. */
+/** After "Add device": a device with several channels asks for their labels once it runs; skipped here. */
+async function skipNaming(dialog) {
+	const skip = dialog.getByTestId('channel-naming-skip');
+	await Promise.race([dialog.waitFor({ state: 'detached' }).catch(() => {}), skip.click({ timeout: 30000 }).catch(() => {})]);
+	await dialog.waitFor({ state: 'detached' });
+}
+
 async function chooseDriver(dialog, value, words = value) {
 	await dialog.getByTestId('device-search').fill(words);
 	await dialog.getByTestId(`device-option-${value}`).click();
@@ -238,19 +245,19 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await waitText('state-pressure-channels.0.pressure', '0.0123');
 	ok('action from the browser changes the state');
 
-	await run('set_pressure', { channel: 9, pressure: 1 });
+	await run('set_pressure', { channel: 0, pressure: -1 }); // refused by the driver
 	await page.waitForFunction(() => document.querySelector('[data-testid="result-pressure-set_pressure"]')?.textContent !== 'done');
-	assert.match(await text('result-pressure-set_pressure'), /ValueError: There is no channel 9/);
+	assert.match(await text('result-pressure-set_pressure'), /ValueError: A pressure is not negative: -1/);
 	ok('error with its type reaches the browser');
 
 	await page.getByTestId('device-pressure').getByText('Log', { exact: true }).click();
 	const logs = page.getByTestId('logs-device:pressure');
 	await logs.getByText('Demo gauge ready').waitFor();
-	await logs.getByText(/Action set_pressure refused: There is no channel 9/).waitFor();
+	await logs.getByText(/Action set_pressure refused: A pressure is not negative/).waitFor();
 	ok('log of the device is shown, live');
 
 	assert.equal(script("print(lab.pressure.state['channels'][0]['pressure'])"), '0.0123');
-	script('lab.pressure.set_pressure(0, 0.0456)');
+	script('lab.pressure.fore_vacuum.set_pressure(0.0456)');
 	await waitText('state-pressure-channels.0.pressure', '0.0456');
 	ok('script and browser see the same state, both directions');
 
@@ -300,11 +307,21 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await dialog.getByTestId('advanced').locator('summary').click();
 	await dialog.locator('#device-python').waitFor();
 	await dialog.locator('#opt-noise').fill('0');
+	await dialog.getByTestId('channel-labels-later').waitFor(); // the number of channels is not known before the device runs
 	await dialog.getByTestId('save-device').click();
+	// once it runs, the dialog asks for the labels of its channels, with what each one reads
+	const label0 = dialog.getByTestId('channel-label-input-channels-0');
+	await label0.waitFor();
+	assert.equal(await label0.getAttribute('placeholder'), 'Fore vacuum'); // the driver's own label
+	await label0.fill('Chamber');
+	await dialog.getByTestId('channel-label-problem').waitFor(); // its name would be chamber, like the other channel's
+	await label0.fill('Turbo side');
+	await dialog.getByText('lab.second_gauge.turbo_side').waitFor();
+	await dialog.getByTestId('channel-naming-save').click();
 	await dialog.waitFor({ state: 'detached' });
 	await waitText('row-status-second_gauge', 'ready');
-	assert.deepEqual(devicesFile().second_gauge, { file: 'devices/demo_pressure.py', config: { noise: 0 } });
-	ok('device added through the dialog: starts, and devices.json has it');
+	assert.deepEqual(devicesFile().second_gauge, { file: 'devices/demo_pressure.py', config: { noise: 0, channel_names: ['Turbo side', 'Chamber'] } });
+	ok('device added through the dialog: starts, its channels are labelled once it runs, and devices.json has it');
 
 	await page.getByTestId('add-device').click();
 	await dialog.getByTestId('field-id').fill('second_gauge');
@@ -334,9 +351,11 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	assert.equal(await dialog.locator('#opt-noise').inputValue(), '0'); // shows what devices.json has
 	await dialog.locator('#opt-noise').fill('0.25');
 	await dialog.getByLabel('Description (optional)').fill('second one');
+	await dialog.getByTestId('channel-label-input-channels-0').fill('Fore vacuum'); // a new label changes the name in scripts: said before it is saved
+	await dialog.getByTestId('channel-label-renamed').getByText('lab.second_gauge.turbo_side becomes lab.second_gauge.fore_vacuum').waitFor();
 	await dialog.getByTestId('save-device').click();
 	await dialog.waitFor({ state: 'detached' });
-	assert.deepEqual(devicesFile().second_gauge, { file: 'devices/demo_pressure.py', config: { noise: 0.25 }, description: 'second one' });
+	assert.deepEqual(devicesFile().second_gauge, { file: 'devices/demo_pressure.py', config: { noise: 0.25, channel_names: ['Fore vacuum', 'Chamber'] }, description: 'second one' });
 	await waitText('row-status-second_gauge', 'ready');
 	ok('device changed through the dialog');
 
@@ -469,7 +488,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await dialog.getByTestId('field-id').fill('scope');
 	await dialog.getByTestId('option-noise').waitFor(); // the options of the driver
 	await dialog.getByTestId('save-device').click();
-	await dialog.waitFor({ state: 'detached' });
+	await skipNaming(dialog);
 	assert.deepEqual(devicesFile().scope, { driver: 'simulated_oscilloscope' });
 	// an option that is picked from a list the driver finds (the connected units): a drop-down, refreshed on request, the choice goes into devices.json
 	await page.getByTestId('add-device').click();
@@ -481,7 +500,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await dialog.getByTestId('choice-unit').selectOption('demo-2');
 	await dialog.getByTestId('field-id').fill('picked_unit');
 	await dialog.getByTestId('save-device').click();
-	await dialog.waitFor({ state: 'detached' });
+	await skipNaming(dialog);
 	assert.deepEqual(devicesFile().picked_unit, { driver: 'demo_counter', config: { unit: 'demo-2' } });
 	await page.getByTestId('row-picked_unit').waitFor();
 	page.once('dialog', (d) => d.accept());
@@ -843,7 +862,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await settings.getByTestId('settings-save').click();
 	await settings.waitFor({ state: 'detached' });
 	await page.getByTestId('pressure-pressure-0').getByText('Fore vacuum').waitFor(); // the channel's own name
-	script('lab.pressure.set_pressure(0, 0.0789)');
+	script('lab.pressure.fore_vacuum.set_pressure(0.0789)');
 	await waitText('pressure-value-pressure-0', '0.0789');
 	ok('pressure widget shows the profile\'s channel, follows it and is named by its channel');
 
@@ -1528,12 +1547,12 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
     """
     try:
         for i in lab.progress(steps, "steps"):
-            await lab.pressure.set_pressure(0, 0.01 * (i + 1))
+            await lab.pressure.fore_vacuum.set_pressure(0.01 * (i + 1))
             await lab.sleep(pause_s)
         lab.status("all values set")
         return {"steps": steps, "levels": levels}
     finally:
-        await lab.pressure.set_pressure(0, 0.037)  # back to what it was
+        await lab.pressure.fore_vacuum.set_pressure(0.037)  # back to what it was
 `,
 	);
 	await page.getByTestId('nav-procedures').click();
@@ -1587,7 +1606,7 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('create-procedure').click();
 	await page.getByTestId('new-procedure-done').waitFor();
 	const scanFile = fs.readFileSync(path.join(dir, 'workspace/procedures/pressure_scan.py'), 'utf8');
-	assert.ok(scanFile.includes('await lab.pressure.set_pressure(channel, value)') && scanFile.includes('before = lab.pressure.state["channels"][channel]["pressure"]'));
+	assert.ok(scanFile.includes('await lab.pressure.channel(channel).set_pressure(value)') && scanFile.includes('before = lab.pressure.channel(channel).state["pressure"]'));
 	await page.getByTestId('new-procedure-dialog').getByRole('button', { name: 'Done' }).click();
 	await page.getByTestId('procedure-pressure_scan').waitFor();
 	ok('new procedure: a parameter scan for a chosen action, listed at once');

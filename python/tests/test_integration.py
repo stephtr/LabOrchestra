@@ -87,24 +87,27 @@ def test_script_reads_state_and_calls_actions(lab):
     assert lab.pressure.schema["class"] == "DemoPressure"
     assert [a["name"] for a in lab.pressure.schema["actions"]] == ["set_pressure"]
 
-    assert lab.pressure.set_pressure(0, 4.5e-3) is None
+    assert lab.pressure.channel(0).set_pressure(4.5e-3) is None
     wait_for(lambda: lab.pressure.state["channels"][0]["pressure"] == 4.5e-3, message="state update")
 
 
 def test_two_clients_see_the_same_state(server, lab):
     with laborchestra.connect(server.url, PASSPHRASE) as other:
-        lab.pressure.set_pressure(0, 1.25e-2)
+        lab.pressure.channel(0).set_pressure(1.25e-2)
         wait_for(lambda: other.pressure.state["channels"][0]["pressure"] == 1.25e-2, message="state in second client")
 
 
 def test_errors_reach_the_caller(lab):
     with pytest.raises(RemoteError) as e:
-        lab.pressure.set_pressure(7, 1.0)
-    assert e.value.type == "ValueError" and "no channel 7" in e.value.message and "Traceback" in e.value.traceback
+        lab.pressure.channel(7).set_pressure(1.0)
+    assert e.value.type == "ValueError" and "no channel 7" in e.value.message
+    with pytest.raises(RemoteError) as e:
+        lab.pressure.chamber.set_pressure(-1.0)
+    assert e.value.type == "ValueError" and "not negative" in e.value.message and "Traceback" in e.value.traceback
     with pytest.raises(RemoteError) as e:
         lab.pressure.set_pressure("a", 1.0)
     assert e.value.type == "TypeError" and "channel" in e.value.message
-    with pytest.raises(AttributeError, match="no action 'nope'"):
+    with pytest.raises(AttributeError, match="no action or channel 'nope'"):
         lab.pressure.nope
     with pytest.raises(RemoteError) as e:
         lab.pressure.call("nope")
@@ -119,9 +122,9 @@ def test_logs_of_devices_and_server(lab):
     assert entries[0]["logger"] == "lab.pressure" and entries[0]["time"].endswith("Z")
 
     with pytest.raises(RemoteError):
-        lab.pressure.set_pressure(7, 1.0)
+        lab.pressure.chamber.set_pressure(-1.0)
     refused = wait_for(  # a value the action refuses itself: one line, no traceback (a bug deeper down keeps its warning with traceback)
-        lambda: [e for e in lab.pressure.logs() if "Action set_pressure refused" in e["message"] and "no channel 7" in e["message"]],
+        lambda: [e for e in lab.pressure.logs() if "Action set_pressure refused" in e["message"] and "not negative" in e["message"]],
         message="the refusal in the log",
     )
     assert refused[-1]["level"] == "INFO" and not refused[-1]["traceback"]
@@ -436,5 +439,50 @@ def test_killed_worker_is_reported_and_restarted(lab):
     os.kill(pid, signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGTERM)
     wait_for(lambda: lab.pressure.status in ("error", "starting"), 10, "status after the kill", interval=0.005)
     wait_for(lambda: lab.pressure.status == "ready" and lab.pressure.state["process_id"] != pid, 20, "restart")
-    assert lab.pressure.set_pressure(1, 2e-8) is None  # works again
+    assert lab.pressure.channel(1).set_pressure(2e-8) is None  # works again
     wait_for(lambda: lab.pressure.state["channels"][1]["pressure"] == 2e-8, message="state after restart")
+
+
+def test_a_channel_is_part_of_the_address_not_an_argument(server, lab, reset_devices):
+    """The channel of a call is named apart from its arguments (lab.<device>.<channel>.<action>), so set_power(0) is power 0 everywhere;
+    a device with one channel may leave it out, and a call that still passes the channel first is refused with what to write."""
+    assert [c["name"] for c in lab.pressure.state["channels"]] == ["fore_vacuum", "chamber"]  # "Fore vacuum" made snake_case
+    lab.pressure.chamber.set_pressure(2e-7)
+    assert lab.pressure.chamber.state["pressure"] == 2e-7
+    lab.pressure.channel(0).set_pressure(0)
+    assert lab.pressure.state["channels"][0]["pressure"] == 0 and lab.pressure.channel("chamber").state["pressure"] == 2e-7
+    with pytest.raises(RemoteError, match="has 2 channels \\(fore_vacuum, chamber\\): say which"):
+        lab.pressure.set_pressure(1e-3)
+    with pytest.raises(RemoteError, match="takes 1 argument \\(pressure\\), 2 given. The channel is not an argument"):
+        lab.pressure.set_pressure(1, 1e-3)  # the old form
+    with pytest.raises(RemoteError, match="no channel 'turbo'"):
+        lab.pressure.channel("turbo").set_pressure(1)
+
+    shutil.copy(DEVICES / "lamp.py", server.workspace / "devices" / "lamp.py")
+    write_devices(server, {**BASE_DEVICES, "lamp": {"file": "devices/lamp.py"}})
+    wait_for(lambda: "lamp" in lab.devices and lab.lamp.status == "ready", 40, "lamp ready")
+    lab.lamp.set_power(0)  # one channel: no channel needed, and 0 is the power
+    lab.lamp.set_power(0.5)
+    assert lab.lamp.channel_0.state["power"] == 0.5
+    lab.lamp.stop()  # an optional channel left out: the driver's default
+    assert lab.lamp.state["stopped"] in ("all", 0)
+
+    # several lists of channels: one set of names, the action decides the list, and an index would be ambiguous
+    shutil.copy(DEVICES / "daq.py", server.workspace / "devices" / "daq.py")
+    labels = {"inputs.channels": ["Photodiode", "PMT"], "outputs.channels": ["Piezo X"]}
+    write_devices(server, {**BASE_DEVICES, "lamp": {"file": "devices/lamp.py"}, "daq": {"file": "devices/daq.py", "config": {"channel_names": labels}}})
+    wait_for(lambda: "daq" in lab.devices and lab.daq.status == "ready", 40, "daq ready")
+    assert [(c["name"], c["label"]) for c in lab.daq.state["inputs"]["channels"]] == [("photodiode", "Photodiode"), ("pmt", "PMT")]
+    lab.daq.piezo_x.set_voltage(1.5)
+    lab.daq.piezo_x.ramp(2.0)  # the driver names the list of its own action
+    assert lab.daq.piezo_x.state["target_voltage"] == 2.0
+    with pytest.raises(AttributeError, match="no action 'set_voltage'"):
+        lab.daq.photodiode.set_voltage  # an input offers the inputs' actions
+    with pytest.raises(RemoteError, match="photodiode is a channel of daq's inputs.channels, which set_voltage does not address"):
+        lab.daq.photodiode.call("set_voltage", 1.0)
+    with pytest.raises(RemoteError, match="does not say which of the device's channel lists"):
+        lab.daq.pmt.zero()
+    with pytest.raises(laborchestra.LabOrchestraError, match="ask for a channel by its name"):
+        lab.daq.channel(0)
+    with pytest.raises(RemoteError, match="something a script's lab already has"):
+        lab.add_device("history", "devices/lamp.py")

@@ -426,7 +426,10 @@ export async function invokeHub<T = unknown>(method: string, ...args: unknown[])
 	}
 }
 
-export const callAction = (device: string, name: string, args: unknown[]) => invokeHub('action', device, name, args);
+/** Calls an action of a device. An action of a channel (its first parameter is `channel`) gets the channel apart, as an index or a name,
+ * and its other arguments only; without one, a device with one channel uses that one. */
+export const callAction = (device: string, name: string, args: unknown[], channel?: number | string) =>
+	channel === undefined ? invokeHub('action', device, name, args) : invokeHub('channel_action', device, channel, name, args);
 
 let lastSave: Promise<unknown> = Promise.resolve();
 /** One save after the other: the server runs the calls of a client in parallel, and an older layout must not overtake a newer one. */

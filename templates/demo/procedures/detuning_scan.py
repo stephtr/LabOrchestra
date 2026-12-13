@@ -20,14 +20,15 @@ async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60, n
         raise ValueError(f"The offset(s) {too_far} kHz are beyond the limit of {max_offset_khz:g} kHz")
     if duration_s <= 0:
         raise ValueError("duration_s must be greater than 0")
-    base = lab.rf.state["channels"][channel]["frequency"]
+    output = lab.rf.channel(channel)
+    base = output.state["frequency"]
     try:
         for i, offset in enumerate(lab.progress(offsets_khz, "offsets")):
             lab.status(f"offset {offset:+g} kHz")
-            await lab.rf.set_frequency(channel, base + offset * 1e3)
+            await output.set_frequency(base + offset * 1e3)
             async with lab.recording(f"{name}_{i:03d}", tags={"offset_khz": offset, "index": i, "base_frequency_hz": base}):
                 await lab.sleep(duration_s)
         lab.status("scan finished")
         return {"recordings": len(offsets_khz), "base_frequency_hz": base}
     finally:
-        await lab.rf.set_frequency(channel, base)
+        await output.set_frequency(base)

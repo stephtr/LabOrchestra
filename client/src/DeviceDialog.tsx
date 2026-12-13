@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, IconButton, IconName, Input, Segmented, Select } from './ui';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
-import { Param, Schema } from './store';
+import { Param, Schema, useDeviceInfo } from './store';
+import { ChannelLabels, labelsProblem } from './ChannelLabels';
+import { channelLists, type Labels, labelsFrom, labelsToOption, withFallback } from './channelNames';
 
 type OptionValue = { text: string; checked: boolean; touched: boolean; secret: string | null };
 /** The short words a driver names as its `category`, in the order of the list, with the name shown. Another word gets a group of its own (its words capitalized). */
@@ -277,6 +279,56 @@ export function copyId(of: string, taken: readonly string[]): string {
 	for (let n = 2; ; n++) if (!taken.includes(`${base}_${n}`)) return `${base}_${n}`;
 }
 
+/** After "Add device": waits until the new device runs and says how many channels it has, then asks for their labels (with what each one
+ * reads, so that a person can tell the sockets apart). A device with one channel needs none; one that does not start is labelled later. */
+function NamingStep({ id, entry, fallback, actions, close }: { id: string; entry: Record<string, unknown>; fallback: Labels; actions: string[]; close: () => void }) {
+	const info = useDeviceInfo(id);
+	const [labels, setLabels] = useState<Labels>({});
+	const [error, setError] = useState<string | null>(null);
+	const [saving, setSaving] = useState(false);
+	const lists = channelLists(info?.state);
+	const count = lists.reduce((n, l) => n + l.channels.length, 0);
+	const failed = info?.status === 'error' && count === 0;
+	useEffect(() => {
+		if (info?.status === 'ready' && info.state && count < 2) close(); // nothing to tell apart
+	}, [info?.status, count]); // eslint-disable-line react-hooks/exhaustive-deps
+	async function save() {
+		const problem = labelsProblem(info?.state ?? null, labels, fallback, actions);
+		if (problem) return setError(problem);
+		const option = labelsToOption(withFallback(labels, fallback));
+		if (option === null) return close();
+		setSaving(true);
+		try {
+			const config = { ...((entry.config as Record<string, unknown> | null) ?? {}), channel_names: option };
+			await api.updateDevice(id, { ...entry, config });
+			close();
+		} catch (e) {
+			setError((e as Error).message);
+		} finally {
+			setSaving(false);
+		}
+	}
+	return (
+		<form className="flex min-h-0 flex-col" data-testid="channel-naming" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+			<DialogBody>
+				<p className="text-sm text-ink">{id} was added.</p>
+				{count >= 2 ? (
+					<ChannelLabels device={id} state={info!.state} units={info?.schema?.units} actions={actions} labels={labels} fallback={fallback} onChange={setLabels} />
+				) : failed ? (
+					<p className="text-sm text-muted">It did not start{info?.error ? `: ${info.error}` : ''}. Label its channels later with Change… on the Devices page.</p>
+				) : (
+					<p className="text-sm text-muted" data-testid="channel-naming-waiting">Starting {id}… Once it runs it says how many channels it has, and you can label them here.</p>
+				)}
+				{error && <ErrorText testId="dialog-error">{error}</ErrorText>}
+			</DialogBody>
+			<DialogFooter>
+				<Button type="button" variant="ghost" data-testid="channel-naming-skip" onClick={close}>{count >= 2 ? 'Skip' : 'Close'}</Button>
+				{count >= 2 && <Button variant="primary" data-testid="channel-naming-save" disabled={saving}>Save labels</Button>}
+			</DialogFooter>
+		</form>
+	);
+}
+
 /** Adds (deviceId null), changes (deviceId) or duplicates a device (copyOf: a new device filled in from that one's entry in devices.json; it is
  * added only when saved, so that a port can be changed first). */
 export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPython }: { deviceId: string | null; copyOf?: string; takenIds?: readonly string[]; onClose: () => void; onNewPython?: () => void }) {
@@ -302,6 +354,11 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 	const [saving, setSaving] = useState(false);
 	const [pkg, setPkg] = useState('');
 	const [pkgEntry, setPkgEntry] = useState('');
+	// the labels of the channels (the option channel_names), edited apart from the other options: one field per channel
+	const [labels, setLabels] = useState<Labels>({});
+	const live = useDeviceInfo(from ?? undefined); // the device's state: how many channels it has, and what they read
+	// after "Add device": the device starts, and once it says how many channels it has, its channels are labelled
+	const [naming, setNaming] = useState<{ id: string; entry: Record<string, unknown> } | null>(null);
 	const [contents, setContents] = useState<PackageContents | null>(null);
 	const choiceSource: ChoiceSource | null =
 		kind === 'driver' ? (driver ? { driver } : null) : kind === 'package' ? (contents && pkg.trim() ? { package: pkg.trim(), entry: pkgEntry || contents?.entry || null, python: python.trim() || null } : null) : kind === 'file' && file ? { file } : null;
@@ -341,6 +398,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 			if (found.schema) {
 				setSchema(found.schema);
 				setValues(initialValues(found.schema, saved.current));
+				setLabels(labelsFrom(saved.current?.channel_names));
 			}
 		} catch (e) {
 			setContents(null);
@@ -363,6 +421,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 				if (!current) return;
 				setSchema(described);
 				setValues(initialValues(described, saved.current));
+				setLabels(labelsFrom(saved.current?.channel_names));
 				setDescribing(false);
 			},
 			(e: Error) => {
@@ -384,9 +443,20 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 		if (!SNAKE.test(id)) return setError('The id must be snake_case: lowercase letters, digits and underscores');
 		if (kind === 'package' && (!pkg.trim() || !pkgEntry || !schema)) return setError('Look inside the package and choose one of its devices');
 		if (kind !== 'remote' && kind !== 'package' && (!chosen || !schema)) return setError(kind === 'file' ? 'Choose a device file' : 'Choose a driver');
+		const labelParam = schema?.config.find((p) => p.name === 'channel_names');
+		const labelling = labelParam !== undefined && from !== null; // a new device is labelled once it runs (see naming)
+		const fallback = labelsFrom(labelParam?.default);
+		const actions = schema?.actions?.map((a) => a.name) ?? [];
+		if (labelling) {
+			const problem = labelsProblem(live?.state ?? null, labels, fallback, actions);
+			if (problem) return setError(problem);
+		}
 		setSaving(true);
 		try {
 			const config = schema ? buildConfig(schema, values, kept) : {};
+			delete config.channel_names;
+			const option = labelling ? labelsToOption(withFallback(labels, fallback)) : (saved.current?.channel_names ?? null);
+			if (option !== null && option !== undefined) config.channel_names = option;
 			const entry =
 				kind === 'remote'
 					? { remote: true, description: description.trim() || null }
@@ -398,7 +468,8 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 							description: description.trim() || null,
 						};
 			await (editing ? api.updateDevice(id, entry) : api.addDevice(id, entry));
-			close();
+			if (!editing && labelParam !== undefined && !copyOf) setNaming({ id, entry });
+			else close();
 		} catch (e) {
 			setError((e as Error).message);
 		} finally {
@@ -445,7 +516,9 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 	const isPython = kind === 'file' || kind === 'package';
 	return (
 		<Dialog title={editing ? `Change ${deviceId}` : copyOf ? `Duplicate ${copyOf}` : 'Add a device'} testId="device-dialog" onClose={onClose}>
-			{(close) => (
+			{(close) => naming ? (
+				<NamingStep id={naming.id} entry={naming.entry} fallback={labelsFrom(schema?.config.find((p) => p.name === 'channel_names')?.default)} actions={schema?.actions?.map((a) => a.name) ?? []} close={close} />
+			) : (
 				<form className="flex min-h-0 flex-col" onSubmit={(e) => { e.preventDefault(); void save(close); }}>
 					<DialogBody>
 						{!editing && <Segmented label="Kind of device" value={shownKind} options={[...KINDS]} onChange={(k) => { setKind(k === 'device' ? (driver && !file ? 'driver' : 'file') : k); setSchema(null); }} />}
@@ -514,12 +587,20 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 								{schema.doc && <p className="text-sm text-muted">{schema.doc}</p>}
 								{schema.config.length === 0 && <p className="text-sm text-faint">This device has no options.</p>}
 								<div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-									{schema.config.map((p) => (
+									{schema.config.filter((p) => p.name !== 'channel_names').map((p) => (
 										<OptionField key={p.name} param={p} source={choiceSource} secrets={secrets} depends={p.choices_depend_on?.length ? Object.fromEntries(p.choices_depend_on.map((n) => [n, values[n]?.text ?? ''])) : undefined} value={values[p.name] ?? { text: '', checked: false, touched: false, secret: null }} onChange={(v) => setValues({ ...values, [p.name]: v })} />
 									))}
 								</div>
 								{Object.keys(kept).length > 0 && <p className="text-xs text-warn">Not offered by this file, kept as they are: {Object.keys(kept).join(', ')}</p>}
+								{schema.config.some((p) => p.name === 'channel_names') && from === null && (
+									<p className="text-xs text-muted" data-testid="channel-labels-later">Its channels are labelled once it runs, when it says how many it has: this dialog asks after Add device.</p>
+								)}
 							</fieldset>
+						)}
+						{schema && !picking && from !== null && schema.config.some((p) => p.name === 'channel_names') && (
+							<ChannelLabels device={id} state={live?.state ?? null} units={live?.schema?.units ?? schema.units} actions={schema.actions?.map((a) => a.name) ?? []}
+								labels={labels} fallback={labelsFrom(schema.config.find((p) => p.name === 'channel_names')?.default)} onChange={setLabels}
+								before={editing && live?.state ? Object.fromEntries(channelLists(live.state).map((l) => [l.path, l.channels.map((c) => String(c.name ?? ''))])) : undefined} />
 						)}
 						<FormRow label="Description (optional)" htmlFor="device-description">
 							<Input id="device-description" value={description} onChange={(e) => setDescription(e.target.value)} />

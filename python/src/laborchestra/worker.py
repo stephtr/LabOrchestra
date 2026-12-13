@@ -245,6 +245,7 @@ class Worker:
         self._registered_gen = -1  # the connection generation we registered on; -1: never, so nothing is sent before
         self._run_thread: threading.Thread | None = None
         self._profile_problems: set[str] = set()
+        self._name_problems: set[str] = set()  # what is wrong with the option channel_names (logged once each)
         self._size_problems: set[str] = set()
         self._run_task: asyncio.Task | None = None
 
@@ -519,7 +520,12 @@ class Worker:
                 snapshot = plain(self.device.state)
             except RuntimeError:  # changed by another thread while copying
                 continue
-            name_channels(snapshot, self.device.channel_names)  # the names of the channels are the framework's, not the driver's
+            # the names of the channels are the framework's, not the driver's
+            problems = name_channels(snapshot, self.device.channel_names, set(self.actions))
+            for problem in problems:
+                if problem not in self._name_problems:
+                    log.error("Option channel_names: %s", problem)
+            self._name_problems = set(problems)
             return snapshot
         raise RuntimeError("Could not take a consistent snapshot of the state")
 

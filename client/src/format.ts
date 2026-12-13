@@ -57,3 +57,12 @@ export function formatSI(value: number, unit: string, digits = 4): string {
 	const scaled = value / 10 ** (exponent * 3);
 	return `${Number(scaled.toPrecision(digits))} ${prefixes[exponent + 4]}${unit}`;
 }
+
+/** How a channel's name (snake_case, as scripts use it: `fore_vacuum`) is shown: "Fore vacuum". */
+export const channelTitle = (name: string) => name.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+/** What a channel is called on screen: its label ("RF out", from the option channel_names), else its name in words ("rf_out" -> "Rf out"). */
+export function channelLabel(channel: unknown): string | undefined {
+	const c = channel as { label?: unknown; name?: unknown } | null | undefined;
+	if (typeof c?.label === 'string' && c.label) return c.label;
+	return typeof c?.name === 'string' && c.name ? channelTitle(c.name) : undefined;
+}

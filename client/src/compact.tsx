@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Flyout, type FlyoutHandle, useFlyout } from './FloatingPanel';
 import { TagsButton, tagsToSend, useDraftTags, withUnits } from './RecordingTags';
-import { formatNumber, formatSI, parseFrequency } from './format';
+import { channelLabel, formatNumber, formatSI, parseFrequency } from './format';
 import { useRecordingTime } from './Header';
 import { RecordingFolderDialog } from './RecordingFolderDialog';
 import { timedPresets, usePresets } from './presets';
@@ -13,12 +13,12 @@ import { profileState, type WidgetProps } from './widgets';
 /** The compact widgets: small, for the strip, bound to profiles (so any driver of the profile works) and to one channel each. */
 
 
-/** Runs actions of a device and remembers the last failure (shown as a tooltip and a red outline). */
-export function useRun(device: string) {
+/** Runs actions of a device (of one of its channels, with `channel`) and remembers the last failure (shown as a tooltip and a red outline). */
+export function useRun(device: string, channel?: number | string) {
 	const [error, setError] = useState<string | null>(null);
 	const run = async (action: string, ...args: unknown[]) => {
 		try {
-			await callAction(device, action, args);
+			await callAction(device, action, args, channel);
 			setError(null);
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
@@ -29,10 +29,8 @@ export function useRun(device: string) {
 
 
 const channelOf = (props: WidgetProps) => (typeof props.props.channel === 'number' ? props.props.channel : 0);
-/** What a compact widget calls itself: a label of the instance if it has one (older views), else the name of the channel (the device's), else the device. */
-/** The title of a tile: the channel's name (the device's, see "Channel names"), else the device, with the channel if there are several. */
-const labelOf = ({ device }: WidgetProps, name: unknown, channel: number, many: boolean) =>
-	typeof name === 'string' && name ? name : many ? `${device} ${channel}` : device;
+/** The title of a tile: the channel's label (the device's, see "Channel names"), else the device, with the channel if there are several. */
+const labelOf = ({ device }: WidgetProps, c: unknown, channel: number, many: boolean) => channelLabel(c) ?? (many ? `${device} ${channel}` : device);
 
 export function PressureWidget(p: WidgetProps) {
 	const channel = channelOf(p);
@@ -41,7 +39,7 @@ export function PressureWidget(p: WidgetProps) {
 	const unit = p.info.schema?.units?.['channels.*.pressure'] ?? 'mbar';
 	const bad = c && c.status !== 'ok';
 	return (
-		<Tile label={labelOf(p, c?.name, channel, channels.length > 1)} testId={`pressure-${p.device}-${channel}`} problem={!c ? `no channel ${channel}` : bad ? c.status : null}>
+		<Tile label={labelOf(p, c, channel, channels.length > 1)} testId={`pressure-${p.device}-${channel}`} problem={!c ? `no channel ${channel}` : bad ? c.status : null}>
 			<div className="flex items-baseline gap-1.5 whitespace-nowrap">
 				<span data-testid={`pressure-value-${p.device}-${channel}`} className="text-lg leading-7 tabular-nums">
 					{c && typeof c.pressure === 'number' ? formatNumber(c.pressure) : '—'}
@@ -60,19 +58,19 @@ const DEFAULT_STEP: Record<string, number> = { um: 10, steps: 100 };
 
 export function PositionerWidget(p: WidgetProps) {
 	const channel = channelOf(p);
-	const { run, error } = useRun(p.device);
+	const { run, error } = useRun(p.device, channel);
 	const channels = (profileState(p.info, 'positioner').channels ?? []) as { name?: string; type: string; unit: string; target_position: number | null; actual_position: number | null; status: string; mode?: string; modes?: string[] }[];
 	const c = channels[channel];
 	// the widget's own step is for the unit it was set up in; another mode (volts, steps) takes the default of its unit
 	const step = typeof p.props.step === 'number' && (c?.unit === 'um' || c?.unit === 'deg' || c?.unit === 'slot') ? p.props.step : DEFAULT_STEP[c?.unit ?? ''] ?? 1;
 	const position = c?.actual_position ?? c?.target_position ?? null;
 	const canMoveBy = p.info.schema?.actions.some((a) => a.name === 'move_by') ?? false;
-	const move = (to: number) => run('set_position', channel, to);
-	const nudge = (by: number) => (canMoveBy ? run('move_by', channel, by) : move((c?.target_position ?? position ?? 0) + by));
+	const move = (to: number) => run('set_position', to);
+	const nudge = (by: number) => (canMoveBy ? run('move_by', by) : move((c?.target_position ?? position ?? 0) + by));
 	const problem = error ?? (!c ? `no channel ${channel}` : c.status !== 'ok' ? c.status : null);
 	const modes = c?.modes ?? [];
 	return (
-		<Tile label={labelOf(p, c?.name, channel, channels.length > 1)} testId={`positioner-${p.device}-${channel}`} problem={problem}>
+		<Tile label={labelOf(p, c, channel, channels.length > 1)} testId={`positioner-${p.device}-${channel}`} problem={problem}>
 			<div className="flex items-center gap-1">
 				<div className="flex items-center">
 					<IconButton icon="minus" label="Step down" small variant="default" className="!h-7 rounded-r-none" disabled={!c} onClick={() => nudge(-step)} />
@@ -80,7 +78,7 @@ export function PositionerWidget(p: WidgetProps) {
 					<IconButton icon="plus" label="Step up" small variant="default" className="!h-7 rounded-l-none" disabled={!c} onClick={() => nudge(step)} />
 				</div>
 				{modes.length > 1 && (
-					<Select aria-label="Mode" title="How the stage is driven" data-testid={`positioner-mode-${p.device}-${channel}`} className="w-28 [&>select]:!h-7" value={c?.mode ?? ''} onChange={(e) => run('set_mode', channel, e.target.value)}>
+					<Select aria-label="Mode" title="How the stage is driven" data-testid={`positioner-mode-${p.device}-${channel}`} className="w-28 [&>select]:!h-7" value={c?.mode ?? ''} onChange={(e) => run('set_mode', e.target.value)}>
 						{modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m] ?? m}</option>)}
 					</Select>
 				)}
@@ -91,22 +89,22 @@ export function PositionerWidget(p: WidgetProps) {
 
 export function FrequencyWidget(p: WidgetProps) {
 	const channel = channelOf(p);
-	const { run, error } = useRun(p.device);
+	const { run, error } = useRun(p.device, channel);
 	const channels = (profileState(p.info, 'frequency_generator').channels ?? []) as { name?: string; frequency: number; power: number; is_on: boolean; frequency_min?: number; frequency_max?: number }[];
 	const c = channels[channel];
 	// what the output can do, where the driver says it (optional in the profile)
 	const span = c && (c.frequency_min !== undefined || c.frequency_max !== undefined) ? `${c.frequency_min !== undefined ? formatSI(c.frequency_min, 'Hz') : '…'} to ${c.frequency_max !== undefined ? formatSI(c.frequency_max, 'Hz') : '…'}` : undefined;
 	return (
-		<Tile label={labelOf(p, c?.name, channel, channels.length > 1)} testId={`frequency-${p.device}-${channel}`} problem={error ?? (!c ? `no channel ${channel}` : null)}>
+		<Tile label={labelOf(p, c, channel, channels.length > 1)} testId={`frequency-${p.device}-${channel}`} problem={error ?? (!c ? `no channel ${channel}` : null)}>
 			<div className="flex items-center gap-1" title={span ? `This output takes ${span}` : undefined}>
-				<Field value={c?.frequency} format={(v) => formatSI(v, 'Hz')} parse={parseFrequency} onCommit={(v) => run('set_frequency', channel, v)} testId={`frequency-input-${p.device}-${channel}`} label="Frequency" />
+				<Field value={c?.frequency} format={(v) => formatSI(v, 'Hz')} parse={parseFrequency} onCommit={(v) => run('set_frequency', v)} testId={`frequency-input-${p.device}-${channel}`} label="Frequency" />
 				<Button
 					data-testid={`frequency-on-${p.device}-${channel}`}
 					aria-pressed={c?.is_on ?? false}
 					disabled={!c}
 					className={`!h-7 w-11 !px-0 ${c?.is_on ? '!bg-good !text-white dark:!text-ground' : ''}`}
 					title={c?.is_on ? 'The output is on: switch it off' : 'The output is off: switch it on'}
-					onClick={() => run('set_on', channel, !c?.is_on)}
+					onClick={() => run('set_on', !c?.is_on)}
 				>
 					{c?.is_on ? 'On' : 'Off'}
 				</Button>
@@ -274,7 +272,7 @@ function Mode({ c, testId }: { c: Pump; testId: string }) {
 }
 
 function PumpPanel({ p, channel, c, flyout }: { p: WidgetProps; channel: number; c: Pump; flyout: FlyoutHandle }) {
-	const { run, error } = useRun(p.device);
+	const { run, error } = useRun(p.device, channel);
 	const [speed, setSpeed] = useState<string | null>(null);
 	const stat = (label: string, value: string, unit: string, extra?: string) => (
 		<div className="rounded-lg bg-ground px-3 py-2">
@@ -285,7 +283,7 @@ function PumpPanel({ p, channel, c, flyout }: { p: WidgetProps; channel: number;
 	);
 	const speedId = `pump-speed-${p.device}-${channel}`;
 	return (
-		<Flyout flyout={flyout} title={c.name} extra={<Mode c={c} testId={`pump-mode-${p.device}-${channel}`} />} testId={`pump-panel-${p.device}-${channel}`} resizable={false}>
+		<Flyout flyout={flyout} title={channelLabel(c) ?? p.device} extra={<Mode c={c} testId={`pump-mode-${p.device}-${channel}`} />} testId={`pump-panel-${p.device}-${channel}`} resizable={false}>
 			<div>
 			<div className="flex flex-col gap-3 p-4">
 				{c.status !== 'ok' && <p className="text-sm text-warn">{c.status}</p>}
@@ -299,15 +297,15 @@ function PumpPanel({ p, channel, c, flyout }: { p: WidgetProps; channel: number;
 				<div className="flex items-center gap-2">
 					<label className="flex-1 text-sm text-muted" htmlFor={speedId}>Target speed (Hz)</label>
 					<Input id={speedId} data-testid="pump-speed" type="number" min={0} className="w-24 text-right tabular-nums" value={speed ?? (c.target_speed ?? '')} onChange={(e) => setSpeed(e.target.value)} />
-					<Button data-testid="pump-set-speed" disabled={speed === null || speed === ''} onClick={() => run('set_speed', channel, Number(speed)).then(() => setSpeed(null))}>Set</Button>
+					<Button data-testid="pump-set-speed" disabled={speed === null || speed === ''} onClick={() => run('set_speed', Number(speed)).then(() => setSpeed(null))}>Set</Button>
 				</div>
 				<label className="flex items-center justify-between text-sm text-muted">
 					Standby (reduced speed)
-					<Checkbox testId="pump-standby" checked={c.is_standby ?? false} onChange={(v) => run('set_standby', channel, v)} />
+					<Checkbox testId="pump-standby" checked={c.is_standby ?? false} onChange={(v) => run('set_standby', v)} />
 				</label>
 				<div className="flex gap-2">
-					<Button className="!flex-1" variant={c.is_running ? 'default' : 'primary'} icon="play" data-testid="pump-start" disabled={c.is_running === true} onClick={() => run('start', channel)}>Start</Button>
-					<Button className="!flex-1" icon="stop" data-testid="pump-stop" disabled={c.is_running === false} onClick={() => run('stop', channel)}>Stop</Button>
+					<Button className="!flex-1" variant={c.is_running ? 'default' : 'primary'} icon="play" data-testid="pump-start" disabled={c.is_running === true} onClick={() => run('start')}>Start</Button>
+					<Button className="!flex-1" icon="stop" data-testid="pump-stop" disabled={c.is_running === false} onClick={() => run('stop')}>Stop</Button>
 				</div>
 				{error && <p role="alert" className="text-xs text-bad">{error}</p>}
 			</div>
@@ -325,7 +323,7 @@ export function TurboPumpWidget(p: WidgetProps) {
 	return (
 		<>
 			<div ref={flyout.opener} role="button" tabIndex={0} onClick={flyout.toggle} onKeyDown={(e) => e.key === 'Enter' && flyout.toggle()} className="h-full rounded-lg" title="Details and controls">
-				<Tile label={labelOf(p, c?.name, channel, channels.length > 1)} testId={`turbo-${p.device}-${channel}`} problem={!c ? `no pump ${channel}` : c.status !== 'ok' ? c.status : null}>
+				<Tile label={labelOf(p, c, channel, channels.length > 1)} testId={`turbo-${p.device}-${channel}`} problem={!c ? `no pump ${channel}` : c.status !== 'ok' ? c.status : null}>
 					{c && (
 						<div className="flex items-center gap-3 whitespace-nowrap text-sm tabular-nums">
 							<Mode c={c} testId={`turbo-mode-${p.device}-${channel}`} />

@@ -49,7 +49,7 @@ def test_a_csharp_device_registers_with_the_same_schema_as_a_python_one(lab):
     assert [(p["name"], p["type"], p["required"]) for p in actions["set_channel"]["params"]] == [("channel", "int", True), ("value", "float", True)]
     assert [p["name"] for p in actions["wait"]["params"]] == ["seconds"]  # the cancellation token is not a parameter
     assert actions["fail"]["params"][0]["default"] == "failed on purpose"
-    assert lab.demo.state["channels"] == [{"name": "Channel 0", "value": 1.5, "status": "ok"}, {"name": "Channel 1", "value": 0.0, "status": "ok"}]  # named by the host
+    assert lab.demo.state["channels"] == [{"name": "channel_0", "label": "Channel 0", "value": 1.5, "status": "ok"}, {"name": "channel_1", "label": "Channel 1", "value": 0.0, "status": "ok"}]  # named by the host
 
 
 def test_state_changes_of_the_run_loop_and_of_actions_arrive_as_patches(cs_server, lab):
@@ -58,11 +58,11 @@ def test_state_changes_of_the_run_loop_and_of_actions_arrive_as_patches(cs_serve
     before = lab.demo.state["count"]
     assert lab.demo.increment() is None
     assert lab.demo.state["count"] == before + 5  # the option step; and there at once when the call returns
-    lab.demo.set_channel(1, 2.5)
+    lab.demo.channel(1).set_channel(2.5)
     assert lab.demo.state["channels"][1]["value"] == 2.5
 
     with lab.recording(f"cs {int(time.time() * 1000)}") as _:
-        lab.demo.set_channel(0, 9.0)
+        lab.demo.channel(0).set_channel(9.0)
         name = lab.get_recording()["name"]
         time.sleep(0.4)
     rec = laborchestra.load_recording(cs_server[2] / "recordings" / name)
@@ -74,13 +74,13 @@ def test_state_changes_of_the_run_loop_and_of_actions_arrive_as_patches(cs_serve
 
 def test_errors_reach_the_caller_with_type_message_and_traceback(lab):
     with pytest.raises(RemoteError, match="no channel 7") as e:
-        lab.demo.set_channel(7, 1.0)
-    assert e.value.type == "ValueError" and "DemoCounter" in e.value.traceback
-    with pytest.raises(RemoteError, match="Parameter 'channel' must be int") as e:
-        lab.demo.set_channel("x", 1.0)
+        lab.demo.channel(7).set_channel(1.0)
+    assert e.value.type == "ValueError"  # refused by the server before the driver is called
+    with pytest.raises(RemoteError, match="Parameter 'value' must be") as e:
+        lab.demo.channel(0).set_channel("x")
     assert e.value.type == "ValueError"
     with pytest.raises(RemoteError, match="missing the argument 'value'"):
-        lab.demo.call("set_channel", 1)
+        lab.demo.channel(0).call("set_channel")
     with pytest.raises(RemoteError) as e:
         lab.demo.call("nope")
     assert e.value.type == "LookupError"
@@ -88,7 +88,7 @@ def test_errors_reach_the_caller_with_type_message_and_traceback(lab):
     before = lab.demo.state["count"]
     with pytest.raises(RemoteError, match="boom") as e:
         lab.demo.fail("boom")
-    assert e.value.type == "InvalidOperationException"
+    assert e.value.type == "InvalidOperationException" and "DemoCounter" in e.value.traceback
     assert lab.demo.state["count"] == before + 100  # what the action changed before it failed is there
     assert any("Action fail failed" in e["message"] and e["level"] == "WARNING" for e in lab.demo.logs(level="WARNING"))
 

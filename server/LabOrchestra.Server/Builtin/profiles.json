@@ -1,5 +1,137 @@
 {
  "profiles": {
+  "analog_input": {
+   "actions": [
+    {
+     "doc": "The input range in volts (\u00b1; one of the channel's ``ranges``).",
+     "name": "set_range",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "range",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    }
+   ],
+   "doc": "Voltage inputs (a DAQ device such as a LabJack): one reading per channel. Mount it (``AnalogInput.at(\"inputs\")``) on a device that also\nhas outputs.",
+   "name": "analog_input",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "label": {
+        "required": true,
+        "type": "str"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "range": {
+        "required": false,
+        "type": "float",
+        "unit": "V"
+       },
+       "ranges": {
+        "items": {
+         "type": "float",
+         "unit": "V"
+        },
+        "required": false,
+        "type": "list"
+       },
+       "status": {
+        "required": true,
+        "type": "str"
+       },
+       "voltage": {
+        "nullable": true,
+        "required": true,
+        "type": "float",
+        "unit": "V"
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    }
+   },
+   "units": {
+    "channels.*.range": "V",
+    "channels.*.ranges.*": "V",
+    "channels.*.voltage": "V"
+   },
+   "version": 1
+  },
+  "analog_output": {
+   "actions": [
+    {
+     "doc": "Volts.",
+     "name": "set_voltage",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "voltage",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    }
+   ],
+   "doc": "Voltage outputs (a DAQ device such as a LabJack). No restart changes an output: connecting only reads it, where the device can.",
+   "name": "analog_output",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "label": {
+        "required": true,
+        "type": "str"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "target_voltage": {
+        "required": true,
+        "type": "float",
+        "unit": "V"
+       },
+       "voltage_max": {
+        "required": false,
+        "type": "float",
+        "unit": "V"
+       },
+       "voltage_min": {
+        "required": false,
+        "type": "float",
+        "unit": "V"
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    }
+   },
+   "units": {
+    "channels.*.target_voltage": "V",
+    "channels.*.voltage_max": "V",
+    "channels.*.voltage_min": "V"
+   },
+   "version": 1
+  },
   "camera": {
    "actions": [
     {
@@ -369,6 +501,10 @@
         "required": true,
         "type": "bool"
        },
+       "label": {
+        "required": true,
+        "type": "str"
+       },
        "name": {
         "required": true,
         "type": "str"
@@ -608,6 +744,10 @@
         "required": true,
         "type": "bool"
        },
+       "label": {
+        "required": true,
+        "type": "str"
+       },
        "load": {
         "nullable": true,
         "required": false,
@@ -645,6 +785,312 @@
     "channels.*.load": "ohm",
     "channels.*.offset": "V",
     "channels.*.phase": "deg"
+   },
+   "version": 1
+  },
+  "laser": {
+   "actions": [
+    {
+     "doc": "Releases ``pulses.burst.size`` pulses (in burst mode).",
+     "name": "fire_burst",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "The pulses that one fire_burst releases (1: a single pulse).",
+     "name": "set_burst_size",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "size",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "The pulse picker passes every n-th pulse.",
+     "name": "set_divider",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "divider",
+       "required": true,
+       "type": "int"
+      }
+     ]
+    },
+    {
+     "doc": "Switches emission on or off.",
+     "name": "set_on",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "is_on",
+       "required": true,
+       "type": "bool"
+      }
+     ]
+    },
+    {
+     "doc": "The output power in the channel's ``power_unit`` (W or %).",
+     "name": "set_power",
+     "optional": false,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "power",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
+     "doc": "continuous, burst or external (one of the channel's ``pulses.modes``).",
+     "name": "set_pulse_mode",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "mode",
+       "required": true,
+       "type": "str"
+      }
+     ]
+    },
+    {
+     "doc": "Opens or closes the shutter.",
+     "name": "set_shutter",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "is_open",
+       "required": true,
+       "type": "bool"
+      }
+     ]
+    },
+    {
+     "doc": "The wavelength in nanometres; returns once the laser is there (or reports why not).",
+     "name": "set_wavelength",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "wavelength",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    }
+   ],
+   "doc": "A laser with one or more lines (a laser combiner has several, most lasers one). Power, emission on/off, and optional parts: ``pulses``\nfor a pulsed laser (repetition rate, mode, divider, bursts) and ``tuning`` for a tunable one. A part is there completely or not at all;\neach action is optional (a value the laser reports but cannot change has none). No restart switches emission on; an interlock that refuses is a ``ValueError`` for the caller.",
+   "name": "laser",
+   "state": {
+    "channels": {
+     "items": {
+      "fields": {
+       "actual_current": {
+        "nullable": true,
+        "required": false,
+        "type": "float",
+        "unit": "A"
+       },
+       "actual_power": {
+        "nullable": true,
+        "required": false,
+        "type": "float",
+        "unit": "W"
+       },
+       "is_interlock_ok": {
+        "required": false,
+        "type": "bool"
+       },
+       "is_on": {
+        "required": true,
+        "type": "bool"
+       },
+       "is_shutter_open": {
+        "required": false,
+        "type": "bool"
+       },
+       "label": {
+        "required": true,
+        "type": "str"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "power_max": {
+        "required": false,
+        "type": "float"
+       },
+       "power_min": {
+        "required": false,
+        "type": "float"
+       },
+       "power_unit": {
+        "required": true,
+        "type": "enum",
+        "values": [
+         "W",
+         "%"
+        ]
+       },
+       "pulses": {
+        "fields": {
+         "burst": {
+          "fields": {
+           "size": {
+            "required": true,
+            "type": "int"
+           },
+           "size_max": {
+            "required": false,
+            "type": "int"
+           }
+          },
+          "required": false,
+          "type": "object"
+         },
+         "divider": {
+          "required": false,
+          "type": "int"
+         },
+         "mode": {
+          "required": true,
+          "type": "enum",
+          "values": [
+           "continuous",
+           "burst",
+           "external"
+          ]
+         },
+         "modes": {
+          "items": {
+           "type": "str"
+          },
+          "required": true,
+          "type": "list"
+         },
+         "pulse_energy": {
+          "nullable": true,
+          "required": false,
+          "type": "float",
+          "unit": "J"
+         },
+         "repetition_rate": {
+          "nullable": true,
+          "required": true,
+          "type": "float",
+          "unit": "Hz"
+         }
+        },
+        "required": false,
+        "type": "object"
+       },
+       "status": {
+        "required": true,
+        "type": "str"
+       },
+       "target_power": {
+        "required": true,
+        "type": "float"
+       },
+       "temperature": {
+        "nullable": true,
+        "required": false,
+        "type": "float",
+        "unit": "degC"
+       },
+       "tuning": {
+        "fields": {
+         "actual_wavelength": {
+          "nullable": true,
+          "required": true,
+          "type": "float",
+          "unit": "nm"
+         },
+         "target_wavelength": {
+          "required": true,
+          "type": "float",
+          "unit": "nm"
+         },
+         "wavelength_max": {
+          "required": true,
+          "type": "float",
+          "unit": "nm"
+         },
+         "wavelength_min": {
+          "required": true,
+          "type": "float",
+          "unit": "nm"
+         }
+        },
+        "required": false,
+        "type": "object"
+       },
+       "wavelength": {
+        "required": false,
+        "type": "float",
+        "unit": "nm"
+       }
+      },
+      "type": "object"
+     },
+     "type": "list"
+    }
+   },
+   "units": {
+    "channels.*.actual_current": "A",
+    "channels.*.actual_power": "W",
+    "channels.*.pulses.pulse_energy": "J",
+    "channels.*.pulses.repetition_rate": "Hz",
+    "channels.*.temperature": "degC",
+    "channels.*.tuning.actual_wavelength": "nm",
+    "channels.*.tuning.target_wavelength": "nm",
+    "channels.*.tuning.wavelength_max": "nm",
+    "channels.*.tuning.wavelength_min": "nm",
+    "channels.*.wavelength": "nm"
    },
    "version": 1
   },
@@ -767,6 +1213,10 @@
        "is_active": {
         "required": true,
         "type": "bool"
+       },
+       "label": {
+        "required": true,
+        "type": "str"
        },
        "name": {
         "required": true,
@@ -985,6 +1435,10 @@
         "required": false,
         "type": "bool"
        },
+       "label": {
+        "required": true,
+        "type": "str"
+       },
        "mode": {
         "required": false,
         "type": "enum",
@@ -1172,6 +1626,10 @@
         "required": false,
         "type": "bool"
        },
+       "label": {
+        "required": true,
+        "type": "str"
+       },
        "mode": {
         "nullable": true,
         "required": false,
@@ -1226,6 +1684,10 @@
     "channels": {
      "items": {
       "fields": {
+       "label": {
+        "required": true,
+        "type": "str"
+       },
        "name": {
         "required": true,
         "type": "str"
@@ -1344,6 +1806,10 @@
         "nullable": true,
         "required": true,
         "type": "bool"
+       },
+       "label": {
+        "required": true,
+        "type": "str"
        },
        "name": {
         "required": true,

@@ -34,7 +34,7 @@ def lab(osc_server):
         lab.osc.wait_ready(30)
         lab.osc.set_display_mode("fft")
         lab.osc.set_fft_length(8192)
-        lab.osc.set_active(2, False)
+        lab.osc.channel(2).set_active(False)
         yield lab
 
 
@@ -113,20 +113,20 @@ def test_the_level_meter_remembers_a_clipped_signal(lab):
     with lab._stream("osc", "display", NO_DECIMATION) as frames:
         assert frame_with(frames, lambda f: True).meta["clipped_ago"][0] is None  # 316 mV in 1 V: not clipped
         try:
-            lab.osc.set_range(0, 200)
+            lab.osc.channel(0).set_range(200)
             # (the peak covers the last 0.1 to 0.2 s: the frame after the old window has gone)
             frame = frame_with(frames, lambda f: f.meta["clipped_ago"][0] is not None and f.meta["peaks"][0] < 0.21)
             assert frame.meta["clipped_ago"][0] < 1 and abs(frame.meta["peaks"][0] - 0.2) < 0.01  # clipped at the range
-            lab.osc.set_active(0, False)
-            lab.osc.set_active(0, True)
+            lab.osc.channel(0).set_active(False)
+            lab.osc.channel(0).set_active(True)
             frame = frame_with(frames, lambda f: True)
             assert frame.meta["clipped_ago"][0] is None or frame.meta["clipped_ago"][0] < 0.5, "switched off and on: the old clip is forgotten"
-            lab.osc.set_range(0, 1000)
+            lab.osc.channel(0).set_range(1000)
             frame = frame_with(frames, lambda f: f.meta["peaks"][0] > 0.3)
             assert frame.meta["clipped_ago"][0] is None, "a new range starts without the clip of the old one"
         finally:
-            lab.osc.set_range(0, 1000)
-            lab.osc.set_active(0, True)
+            lab.osc.channel(0).set_range(1000)
+            lab.osc.channel(0).set_active(True)
 
 
 def test_controls_change_the_pipeline_and_mistakes_are_explained(lab):
@@ -134,21 +134,21 @@ def test_controls_change_the_pipeline_and_mistakes_are_explained(lab):
     with lab._stream("osc", "display", NO_DECIMATION) as frames:
         frame = frame_with(frames, lambda f: f.meta["fft_length"] == 1024)
         assert frame.meta["length"] == 513
-        lab.osc.set_active(2, True)
+        lab.osc.channel(2).set_active(True)
         assert frame_with(frames, lambda f: f.meta["channels"] == [0, 1, 2]).meta["channels"] == [0, 1, 2]
-        lab.osc.set_active(2, False)
+        lab.osc.channel(2).set_active(False)
     with pytest.raises(RemoteError, match="power of two") as e:
         lab.osc.set_fft_length(1000)
     assert e.value.type == "ValueError"
     with pytest.raises(RemoteError, match="Unknown window function 'nope'"):
         lab.osc.set_fft_window_function("nope")
     with pytest.raises(RemoteError, match="no channel 9"):
-        lab.osc.set_active(9, True)
+        lab.osc.channel(9).set_active(True)
     with pytest.raises(RemoteError, match="Invalid coupling"):
-        lab.osc.set_coupling(0, "XX")
+        lab.osc.channel(0).set_coupling("XX")
     assert lab.osc.state["ranges"] == [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]  # a driver that names none: the default ones
     with pytest.raises(RemoteError, match=r"range 300 mV does not exist on this oscilloscope; use one of 50, 100"):
-        lab.osc.set_range(0, 300)
+        lab.osc.channel(0).set_range(300)
     lab.osc.set_fft_window_function("hann")
     assert lab.osc.state["fft_window_function"] == "hann"
     lab.osc.set_fft_window_function("blackman")
@@ -158,9 +158,9 @@ def test_the_fft_agrees_with_a_plain_dft_and_get_fft_returns_the_spectrum(lab):
     assert lab.osc.state["fft_engine"] == ("managed" if os.environ.get("LABORCHESTRA_MANAGED_FFT") else "pffft")  # CI must build the native library
     assert lab.osc.fft_self_test() < 1e-3
     lab.osc.set_fft_length(8192)
-    wait_for(lambda: lab.osc.get_fft(0, 90e3, 110e3)[0].size, 10, "a spectrum")
+    wait_for(lambda: lab.osc.channel(0).get_fft(90e3, 110e3)[0].size, 10, "a spectrum")
     time.sleep(0.8)
-    f, psd = lab.osc.get_fft(0, 90e3, 110e3)
+    f, psd = lab.osc.channel(0).get_fft(90e3, 110e3)
     assert f.dtype == psd.dtype == np.float32
     assert abs(f[int(np.argmax(psd))] - 100e3) <= 500 and 80e3 < f[0] and f[-1] < 120e3
 
@@ -268,9 +268,11 @@ def test_the_oscilloscope_fits_its_profile_and_names_the_units_of_its_fields(lab
     problems = check_schema(FrequencyGenerator.at("generator"), schema, lab.osc.state)
     assert not problems, "\n".join(problems)
     # the host names the channels, the driver does not: a default, or what the option channel_names says (a list, or a list per path)
-    assert [c["name"] for c in lab.osc.state["channels"]] == ["Channel 0", "Channel 1", "Channel 2", "Channel 3"] and lab.osc.state["generator"]["channels"][0]["name"] == "Channel 0"
+    assert [c["name"] for c in lab.osc.state["channels"]] == ["channel_0", "channel_1", "channel_2", "channel_3"] and lab.osc.state["generator"]["channels"][0]["name"] == "generator_0"
+    assert [c["label"] for c in lab.osc.state["channels"]] == ["Channel 0", "Channel 1", "Channel 2", "Channel 3"] and lab.osc.state["generator"]["channels"][0]["label"] == "Generator 0"
     lab.named.wait_ready(30)
-    assert [c["name"] for c in lab.named.state["channels"]][:3] == ["Probe A", "Probe B", "Channel 2"] and lab.named.state["generator"]["channels"][0]["name"] == "Test tone"
+    assert [c["label"] for c in lab.named.state["channels"]][:3] == ["Probe A", "Probe B", "Channel 2"] and lab.named.state["generator"]["channels"][0]["label"] == "Test tone"
+    assert [c["name"] for c in lab.named.state["channels"]][:3] == ["probe_a", "probe_b", "channel_2"] and lab.named.state["generator"]["channels"][0]["name"] == "test_tone"
     assert "channel_names" in [o["name"] for o in lab.osc.schema["config"]]  # offered as an option, nothing declared in the driver
     broken = {**schema, "actions": [a for a in schema["actions"] if a["name"] != "set_coupling"]}
     assert check_schema(Oscilloscope, broken) == ["the action set_coupling is missing"]
@@ -287,23 +289,23 @@ def peak(lab, settle=1.0):
 def test_the_signal_generator_is_a_frequency_generator_next_to_the_oscilloscope(lab):
     osc = lab.osc
     try:
-        osc.set_frequency(0, 150e3)
+        osc.generator_0.set_frequency(150e3)
         assert osc.state["generator"]["channels"][0]["frequency"] == 150e3  # the state shows the effect when the action returns
         def moved():
             position, height = peak(lab, 0.2)
             return abs(position - 150e3) <= 500 and height > 40
 
         wait_for(moved, 20, "the tone to be at 150 kHz")  # the averaging shows the old tone for a while
-        osc.set_on(0, False)
+        osc.generator_0.set_on(False)
         assert osc.state["generator"]["channels"][0]["is_on"] is False
         wait_for(lambda: peak(lab, 0.2)[1] < 20, 20, "only noise to be left")  # the averaging forgets the tone within seconds
     finally:
-        osc.set_frequency(0, 100e3)
-        osc.set_on(0, True)
-    with pytest.raises(RemoteError, match="no generator channel 3"):
-        osc.set_frequency(3, 1e3)
+        osc.generator_0.set_frequency(100e3)
+        osc.generator_0.set_on(True)
+    with pytest.raises(RemoteError, match="no channel 3"):  # counted in the generator's channels, which the action addresses
+        osc.channel(3).call("set_frequency", 1e3)
     with pytest.raises(RemoteError, match="must be positive"):
-        osc.set_frequency(0, 0)
+        osc.generator_0.set_frequency(0)
 
 
 def test_the_picoscope_driver_offers_a_generator_that_is_empty_for_a_unit_without_one(lab):
@@ -331,10 +333,10 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
 
     def change(lab):
         osc = lab.osc
-        osc.set_range(1, 200)
-        osc.set_coupling(1, "DC")
-        osc.set_active(3, True)
-        osc.set_active(0, False)
+        osc.channel(1).set_range(200)
+        osc.channel(1).set_coupling("DC")
+        osc.channel(3).set_active(True)
+        osc.channel(0).set_active(False)
         osc.set_fft_length(4096)
         osc.set_fft_window_function("hann")
         osc.set_averaging_mode("prefer-display")
@@ -342,9 +344,9 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         osc.set_sample_rate(5e6)
         osc.set_display_mode("time")
         osc.set_record_data(False)
-        osc.set_frequency(0, 250e3)
-        osc.set_power(0, -10)
-        osc.set_on(0, False)  # the simulation's default is on: a restart goes back to it, it does not remember this
+        osc.generator_0.set_frequency(250e3)
+        osc.generator_0.set_power(-10)
+        osc.generator_0.set_on(False)  # the simulation's default is on: a restart goes back to it, it does not remember this
         osc.stop()
         return dict(osc.state)
 
@@ -386,14 +388,14 @@ def test_the_acquisition_is_not_started_without_a_channel(lab):
     lab.osc.stop()
     channels = [i for i, c in enumerate(lab.osc.state["channels"]) if c["is_active"]]
     for i in channels:
-        lab.osc.set_active(i, False)
+        lab.osc.channel(i).set_active(False)
     try:
         with pytest.raises(Exception, match="No channel is switched on"):
             lab.osc.start()
         assert lab.osc.state["is_running"] is False
     finally:
         for i in channels:
-            lab.osc.set_active(i, True)
+            lab.osc.channel(i).set_active(True)
         lab.osc.start()
 
 
@@ -415,20 +417,20 @@ def test_the_picoscope_driver_takes_the_channels_from_the_model_and_streams(tmp_
             assert lab.four.state["ranges"] == [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]
             assert lab.two.state["ranges"] == [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000]
             with pytest.raises(Exception, match="range 10 mV does not exist"):
-                lab.four.set_range(0, 10)
+                lab.four.channel(0).set_range(10)
             assert [c["value"] for c in lab.list_choices("picoscope_test_unit", "serial")] == ["MODEL-3406B", "MODEL-3204A", "MODEL-6824E"]
             two = lab.two
-            two.set_active(0, True)
-            two.set_active(1, True)
+            two.channel(0).set_active(True)
+            two.channel(1).set_active(True)
             two.start()
             wait_for(lambda: two.state["is_running"] and two.state["ffts_per_second"] > 0, 30, "the fake unit streams")
-            two.set_active(1, False)  # a change while running restarts the stream with the channels as they are
+            two.channel(1).set_active(False)  # a change while running restarts the stream with the channels as they are
             time.sleep(1)
             wait_for(lambda: two.state["is_running"] and two.state["ffts_per_second"] > 0, 30, "the stream goes on after a channel change")
             with pytest.raises(Exception):
-                two.set_active(2, True)  # this unit has no third channel
+                two.channel(2).set_active(True)  # this unit has no third channel
             assert two.state["generator"]["channels"] == []  # the fake unit has no signal generator: the profile fits, there is nothing to offer
             with pytest.raises(Exception, match="no signal generator"):
-                two.set_frequency(0, 1e6)
+                two.channel(0).call("set_frequency", 1e6)  # the generator has no channel to name
     finally:
         print(stop_server(process, log, workspace, url))

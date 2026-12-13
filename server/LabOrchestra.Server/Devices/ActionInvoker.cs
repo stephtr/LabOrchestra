@@ -10,11 +10,12 @@ namespace LabOrchestra.Server.Devices;
 public sealed class ActionInvoker(DeviceRegistry registry, EventBus bus, Procedures.ProcedureService procedures, IHubContext<DeviceHub> devices)
 {
 	/// <summary>The call, and what it means for the health of the device (several failures in a row make it "degraded").</summary>
-	public async Task<object?> ActionAsync(string device, string name, object?[] args, string caller, CancellationToken cancel)
+	/// <param name="channel">The channel the call addresses (an index or a name), or null: see <see cref="ChannelAddress"/>.</param>
+	public async Task<object?> ActionAsync(string device, string name, object?[] args, string caller, CancellationToken cancel, object? channel = null)
 	{
 		try
 		{
-			var result = await InvokeAsync(device, name, args, caller, cancel);
+			var result = await InvokeAsync(device, name, args, caller, cancel, channel);
 			registry.ActionFinished(device, null, null);
 			return result;
 		}
@@ -26,7 +27,7 @@ public sealed class ActionInvoker(DeviceRegistry registry, EventBus bus, Procedu
 		}
 	}
 
-	private async Task<object?> InvokeAsync(string device, string name, object?[] args, string caller, CancellationToken cancel)
+	private async Task<object?> InvokeAsync(string device, string name, object?[] args, string caller, CancellationToken cancel, object? channel)
 	{
 		var entry = registry.Get(device) ?? throw new HubException(Errors.Json("LookupError", $"Device '{device}' does not exist"));
 		if (entry.Status == "offline")
@@ -34,6 +35,7 @@ public sealed class ActionInvoker(DeviceRegistry registry, EventBus bus, Procedu
 		if (entry.ConnectionId is null || !DeviceRegistry.IsUp(entry.Status))
 			throw new HubException(Errors.Json("DeviceNotReady", $"Device '{device}' is not ready (status: {entry.Status})"));
 		if (caller.StartsWith("run:")) procedures.CheckAccess(caller[4..], device); // a procedure uses the devices it declared
+		args = ChannelAddress.Resolve(registry, device, name, channel, args); // from here on the channel is the first argument, as the driver takes it
 		bus.Publish(device, "action", caller, new() { ["action"] = name, ["args"] = Plain.From(args) });
 		if (entry.LocalCall is { } local && entry.ConnectionId.StartsWith(Drivers.InProcessDevice.ConnectionPrefix))
 		{

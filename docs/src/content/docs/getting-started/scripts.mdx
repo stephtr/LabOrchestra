@@ -49,7 +49,8 @@ Every device is an attribute of `lab`, and `.state` is its live state, the same 
 ```python
 gauge = lab.vacuum_gauge
 gauge.state["channels"][1]["pressure"]     # 1.68e-08
-gauge.state["channels"][1]["name"]         # 'Channel 1', or the name set in the device's option channel_names
+gauge.state["channels"][1]["label"]        # 'Chamber': the label given on the Devices page, else 'Channel 1'
+gauge.state["channels"][1]["name"]         # 'chamber': the name scripts use, made from the label
 gauge.status                               # 'ready'
 ```
 
@@ -60,18 +61,26 @@ gauge.status                               # 'ready'
 Actions are methods of the device. A call **returns when the device is done**, and its effects are already in `.state`. The examples use a stage called `stage` (in the demo setup it is `waveplates`):
 
 ```python
-lab.stage.set_position(0, 45.0)            # returns when the stage is at 45°
-lab.stage.state["channels"][0]["actual_position"]  # 45.0
+lab.stage.qwp.set_position(45.0)           # returns when the stage's channel qwp is at 45°
+lab.stage.qwp.state["actual_position"]     # 45.0
 ```
 
 If an action fails, you get a Python exception with the device's message, as if the device were a local object.
+
+### Channels
+
+Many instruments have several channels: the stages of a controller, the outputs of a generator, the gauges of a vacuum controller. An action of a channel is called **on the channel**, by its name: `lab.stage.qwp.set_position(45.0)`. The name is made from the channel's label, which you set on the Devices page ("QWP" gives `qwp`, "RF out" gives `rf_out`); a channel without one is `channel_0`, `channel_1`, ... Code that goes through all channels uses the index: `lab.stage.channel(1).set_position(0)`.
+
+The name follows the label: when you swap two cables and their labels, `lab.scope.photodiode` reads the photodiode at its new input, and a script that uses a name no channel has any more fails and lists the channels there are. The device dialog says which of your files use a name before a new label changes it. Recordings keep the labels and names of their time, so `rec.channel("scope", "photodiode")` finds the right input in recordings from before and after the swap.
+
+A device with only one channel needs no channel at all: `lab.rf.set_frequency(1.5e6)`. On a device with several, leaving it out is an error that names the channels, and so is the old form with the channel as the first argument (`set_position(0, 45.0)`).
 
 ### Spectra and pictures
 
 A spectrum or a camera picture is not in the state; an action gives you the newest one when you ask:
 
 ```python
-frequencies, values = lab.acq.get_fft(0, 0, 0)   # channel 0, all frequencies: the averaged spectrum in dB (numpy arrays)
+frequencies, values = lab.acq.channel(0).get_fft(0, 0)   # channel 0, all frequencies: the averaged spectrum in dB (numpy arrays)
 image = lab.camera.get_image()                   # the newest frame: a numpy array of its raw values
 ```
 
@@ -92,7 +101,7 @@ import time
 
 with lab.recording("scan", tags={"sample": "A"}):
     for angle in range(0, 90, 5):
-        lab.stage.set_position(0, angle)
+        lab.stage.qwp.set_position(angle)
         time.sleep(10)
 ```
 
@@ -110,12 +119,12 @@ from laborchestra import procedure
 async def angle_scan(lab, angles: list[float], duration_s: float = 10):
     """Records at several angles of the stage."""
     for angle in lab.progress(angles):
-        await lab.stage.set_position(0, angle)
+        await lab.stage.qwp.set_position(angle)
         async with lab.recording(f"angle {angle}", tags={"angle": angle}):
             await lab.sleep(duration_s)
 ```
 
-In a script, `lab.recording(...)` is a normal `with` block and device calls simply wait. A procedure is `async` instead: its `lab` has the same names, but calls are written `await lab.stage.set_position(...)` and `async with lab.recording(...)`, so that pause and abort can take effect between the steps.
+In a script, `lab.recording(...)` is a normal `with` block and device calls simply wait. A procedure is `async` instead: its `lab` has the same names, but calls are written `await lab.stage.qwp.set_position(...)` and `async with lab.recording(...)`, so that pause and abort can take effect between the steps.
 
 It appears on the **Procedures** page at once. Scripts can start it too: `lab.start_procedure("angle_scan", angles=[0, 45, 90])`.
 

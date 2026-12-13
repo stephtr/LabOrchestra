@@ -102,6 +102,8 @@ export const api = {
 	listSerialPorts: () => invokeHub<{ value: string; label: string }[]>('list_serial_ports'),
 	listDeviceEntries: () => invokeHub<Record<string, DeviceEntry>>('list_device_entries'),
 	getDeviceConfig: (id: string) => invokeHub<DeviceEntry>('get_device_config', id),
+	/** The files of the workspace that use these channels of a device by name (before a label that changes the name is saved). */
+	channelNameUses: (device: string, names: string[]) => invokeHub<Record<string, string[]>>('channel_name_uses', device, names),
 	addDevice: (id: string, entry: Partial<DeviceEntry>) => invokeHub('add_device', id, entry),
 	updateDevice: (id: string, entry: Partial<DeviceEntry>) => invokeHub('update_device', id, entry),
 	removeDevice: (id: string) => invokeHub('remove_device', id),

@@ -92,12 +92,15 @@ public static class DriverSchema
 			};
 		}).ToList();
 		// a device with channels can name them (the host puts the names into the state): offered as an option, nothing to declare in a driver
-		if (TypesOf(driver).State.GetProperty("Channels") is { } channelsProperty && typeof(System.Collections.IList).IsAssignableFrom(channelsProperty.PropertyType))
+		static bool HasChannels(Type type) => type.GetProperty("Channels") is { } channels && typeof(System.Collections.IList).IsAssignableFrom(channels.PropertyType);
+		var stateType = TypesOf(driver).State;
+		if (HasChannels(stateType) || stateType.GetProperties().Any(p => p.PropertyType.IsClass && p.PropertyType != typeof(string) && HasChannels(p.PropertyType))) // also under a mounted profile
 			config.Add(new Dictionary<string, object?> { ["name"] = ChannelNames.Option, ["type"] = "json", ["default"] = new List<object?>(), ["required"] = false });
 		var actions = Actions(driver).Values.OrderBy(a => a.Name).Select(a => (object?)new Dictionary<string, object?>
 		{
 			["name"] = a.Name,
 			["doc"] = XmlDocs.Method(a.Method),
+			["channels"] = a.Method.GetCustomAttribute<ActionAttribute>()?.Channels,
 			["params"] = a.Parameters.Select(p => (object?)new Dictionary<string, object?>
 			{
 				["name"] = Wire.Name(p.Name!),

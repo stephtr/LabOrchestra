@@ -234,6 +234,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 	private void Check(string id, DeviceConfig config)
 	{
 		if (!SnakeCase().IsMatch(id)) throw new ArgumentException($"The id '{id}' must be snake_case (lowercase letters, digits, underscores)");
+		if (Supervision.Stubs.ReservedId(id) is { } reserved && !workspace.Devices.ContainsKey(id)) throw new ArgumentException(reserved);
 		if (config.Driver is not null)
 		{
 			if (drivers.Find(config.Driver) is null) throw new ArgumentException(drivers.Missing(config.Driver));

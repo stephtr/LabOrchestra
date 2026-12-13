@@ -120,7 +120,11 @@ True between `offline` and `online` (the instrument cannot be reached).
 
 ### `@action`
 
-Mark a method as callable from the dashboard, scripts and other devices. The type hints of its parameters are checked and make the form in the dashboard.
+Mark a method as callable from the dashboard, scripts and other devices: `@action`.
+
+An action of one channel has `channel` as its first parameter; callers name the channel apart (`lab.laser.pump.set_power(0.05)`)
+and the server puts its index there. On a device with several channel lists (`inputs.channels` and `outputs.channels`) an action
+that no profile claims says which list it addresses: `@action(channels="outputs")` (`"channels"` for the top-level list). The type hints of its parameters are checked and make the form in the dashboard.
 
 ### `class Service(Device)`
 
@@ -609,7 +613,7 @@ What the device offers: options, actions with their parameters, units, profiles.
 
 ### Calling a device
 
-An action is a method of the device (`lab.vacuum_gauge.set_pressure(0, 1e-3)`); it returns when the device is done, and its effects are in `state` by then.
+An action is a method of the device (`lab.vacuum_gauge.set_pressure(1e-3)`), and an action of a channel a method of the channel (`lab.vacuum_gauge.chamber.set_pressure(1e-3)`, or `lab.vacuum_gauge.channel(1)`); it returns when the device is done, and its effects are in `state` by then.
 
 #### `device.call()`
 
@@ -618,6 +622,14 @@ device.call(action: str, *args: Any) -> Any
 ```
 
 Calls an action by its name (the same as `device.<action>(...)`); returns when the device is done.
+
+#### `device.channel()`
+
+```python
+device.channel(channel: int | str) -> 'SyncChannel'
+```
+
+One channel of the device, by its name or its index (`lab.laser.channel("pump")`, the same as `lab.laser.pump`).
 
 #### `device.wait_for()`
 
@@ -1062,11 +1074,11 @@ when such an event happens (`"recording.finished"`, ...): a parameter named `eve
 ignored), `{"procedure": "ground_state"}` / `{"preset": "ground_state_1min"}` (the procedure or preset whose run made the recording),
 `{"device": "pressure"}` (for `device.error`). Other events start no run at all.
 
-The `lab` a procedure gets: The `lab` of a procedure: the devices (`await lab.cavity_detuning.set_frequency(0, 1e6)`), and what a run adds.
+The `lab` a procedure gets: The `lab` of a procedure: the devices (`await lab.cavity_detuning.set_frequency(1e6)`), and what a run adds.
 
 ### Its devices
 
-`lab.<id>` is a declared device; its actions are coroutines (`await lab.rf.set_frequency(0, 1e6)`) and wait while the run is paused.
+`lab.<id>` is a declared device; its actions are coroutines (`await lab.rf.set_frequency(1e6)`, `await lab.stage.qwp.set_position(45)`) and wait while the run is paused.
 
 #### `lab.device()`
 
@@ -1198,16 +1210,17 @@ convert, raises `ValueError` naming both. A missing tag raises `KeyError`.
 
 ### Oscilloscope data
 
-The raw channels and their spectra. Channels are numbered as in the file names: 1 is the first input (`channels[0]` in the state).
+The raw channels and their spectra. Channels are numbered as in the file names: 1 is the first input (`channels[0]` in the state), or named as they were in that recording (`"photodiode"`).
 
 #### `rec.channel()`
 
 ```python
-rec.channel(device: str, index: int, mmap: bool = True)
+rec.channel(device: str, index: int | str, mmap: bool = True)
 ```
 
 A data stream the device wrote (`<device>_C<index>.npy`), by default as a memory map. `index` is the number in the file name:
-1 for the first input (the state's `channels` count from 0).
+1 for the first input (the state's `channels` count from 0); or the channel's name (`"photodiode"`), looked up in this
+recording's own header, so that the same name finds the right input in recordings made before and after the cables were swapped.
 
 #### `rec.sample_rate()`
 
@@ -1220,10 +1233,10 @@ Samples per second of the streams a device wrote (its state field `sample_rate` 
 #### `rec.spectrum()`
 
 ```python
-rec.spectrum(device: str, channel: int, fft_length: int = 8192, window: str = 'blackman', start_s: float = 0, stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None)
+rec.spectrum(device: str, channel: int | str, fft_length: int = 8192, window: str = 'blackman', start_s: float = 0, stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None)
 ```
 
-The power spectrum of a stream (`channel` as in `channel`: 1 for the first input) averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
+The power spectrum of a stream (`channel` as in `channel`: 1 for the first input, or its name) averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
 samples with half of them overlapping, each windowed (`"blackman"`, `"hann"`, `"rectangular"`), as a one-sided power spectral
 density in V²/Hz (the area under a peak is its power, in V²). Returns `(frequencies, psd)` as numpy arrays, cut to `fmin`..`fmax`.
 The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header).
@@ -1231,10 +1244,10 @@ The data is read in blocks from the memory map, so a recording of any length fit
 #### `rec.saved_spectrum()`
 
 ```python
-rec.saved_spectrum(device: str, channel: int)
+rec.saved_spectrum(device: str, channel: int | str)
 ```
 
-The spectrum an oscilloscope showed when the recording ended (its live average, in dB; `channel` 1 for the first input), as `(frequencies, db)`: what was on the
+The spectrum an oscilloscope showed when the recording ended (its live average, in dB; `channel` 1 for the first input, or its name), as `(frequencies, db)`: what was on the
 screen, not an average over the whole recording (that is `spectrum`).
 
 ### Camera data

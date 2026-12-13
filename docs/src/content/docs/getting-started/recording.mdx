@@ -96,6 +96,7 @@ rec = laborchestra.load_recording("D:/Recordings/2026-12-04/42 alignment")
 t, p = rec.series("vacuum_gauge.channels.1.pressure")   # a value over time
 rec.state_at(12.5)["vacuum_gauge"]                     # the state of a device 12.5 s after the start
 samples = rec.channel("acq", 1)                        # acq_C1.npy (the first channel), memory-mapped
+samples = rec.channel("acq", "photodiode")             # the same by the channel's name, as it was in this recording
 f, psd = rec.spectrum("acq", 1, fmin=40e3, fmax=45e3)  # power spectrum averaged over the whole recording
 rec.tags                                               # {"measurement": "ground_state", "expected_peak": 42.5}
 rec.tag_units                                          # {"expected_peak": "kHz"}

@@ -32,6 +32,8 @@ class DemoPressure(Device):
         """Set the reading of a channel (mbar)."""
         if not 0 <= channel < len(self.state["channels"]):
             raise ValueError(f"There is no channel {channel}")
+        if pressure < 0:
+            raise ValueError(f"A pressure is not negative: {pressure}")
         self.state["channels"][channel]["pressure"] = pressure
 
     def run(self):

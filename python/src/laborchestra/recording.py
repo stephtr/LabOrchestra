@@ -138,12 +138,28 @@ class Recording:
             raise FileNotFoundError(f"{self.base.name} has no {file}")
         return path
 
-    def channel(self, device: str, index: int, mmap: bool = True):
+    def channel(self, device: str, index: int | str, mmap: bool = True):
         """A data stream the device wrote (``<device>_C<index>.npy``), by default as a memory map. ``index`` is the number in the file name:
-        1 for the first input (the state's ``channels`` count from 0)."""
+        1 for the first input (the state's ``channels`` count from 0); or the channel's name (``"photodiode"``), looked up in this
+        recording's own header, so that the same name finds the right input in recordings made before and after the cables were swapped."""
         import numpy as np
 
-        return np.load(self._data(device, f"{device}_C{index}.npy"), mmap_mode="r" if mmap else None)
+        return np.load(self._data(device, f"{device}_C{self._file_index(device, index)}.npy"), mmap_mode="r" if mmap else None)
+
+    def _file_index(self, device: str, channel: int | str) -> int:
+        """The number of a channel in the file names (1 for the first): as given, or found by its name in the state at the start. A name
+        matches the channel's name or its label written as a name ("Photodiode" and "photodiode" alike; older recordings have labels only)."""
+        if not isinstance(channel, str):
+            return int(channel)
+        from ._channels import snake
+
+        channels = (self._initial().get(device) or {}).get("channels") or []
+        wanted = snake(channel)
+        for i, c in enumerate(channels):
+            if isinstance(c, dict) and wanted in (snake(c.get("name") or ""), snake(c.get("label") or "")):
+                return i + 1
+        names = [c.get("name") for c in channels if isinstance(c, dict)]
+        raise KeyError(f"{device} has no channel '{channel}' in {self.base.name} (channels then: {', '.join(map(str, names)) or 'none'})")
 
     def frames(self, device: str, mmap: bool = True):
         """The images of a camera as an array of shape ``(frames, height, width)`` (unsigned 16 bit, the camera's raw values), by default
@@ -219,9 +235,9 @@ class Recording:
             raise KeyError(f"The device '{device}' has no sample_rate in its state: it did not write a stream with a known rate")
         return float(rate)
 
-    def spectrum(self, device: str, channel: int, fft_length: int = 8192, window: str = "blackman", start_s: float = 0,
+    def spectrum(self, device: str, channel: int | str, fft_length: int = 8192, window: str = "blackman", start_s: float = 0,
                  stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None):
-        """The power spectrum of a stream (``channel`` as in :meth:`channel`: 1 for the first input) averaged over the whole recording (or ``start_s`` to ``stop_s``): segments of ``fft_length``
+        """The power spectrum of a stream (``channel`` as in :meth:`channel`: 1 for the first input, or its name) averaged over the whole recording (or ``start_s`` to ``stop_s``): segments of ``fft_length``
         samples with half of them overlapping, each windowed (``"blackman"``, ``"hann"``, ``"rectangular"``), as a one-sided power spectral
         density in V²/Hz (the area under a peak is its power, in V²). Returns ``(frequencies, psd)`` as numpy arrays, cut to ``fmin``..``fmax``.
         The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header)."""
@@ -257,12 +273,12 @@ class Recording:
             keep &= frequencies <= fmax
         return frequencies[keep], psd[keep]
 
-    def saved_spectrum(self, device: str, channel: int):
-        """The spectrum an oscilloscope showed when the recording ended (its live average, in dB; ``channel`` 1 for the first input), as ``(frequencies, db)``: what was on the
+    def saved_spectrum(self, device: str, channel: int | str):
+        """The spectrum an oscilloscope showed when the recording ended (its live average, in dB; ``channel`` 1 for the first input, or its name), as ``(frequencies, db)``: what was on the
         screen, not an average over the whole recording (that is :meth:`spectrum`)."""
         import numpy as np
 
-        return np.load(self._data(device, f"{device}_f.npy")), np.load(self._data(device, f"{device}_F{channel}.npy"))
+        return np.load(self._data(device, f"{device}_f.npy")), np.load(self._data(device, f"{device}_F{self._file_index(device, channel)}.npy"))
 
     def __repr__(self) -> str:
         what = f"{len(self.events)} events, {self.duration} s" if self.kind == "recording" else "snapshot"

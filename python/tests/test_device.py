@@ -187,14 +187,20 @@ def test_channels_get_names_from_the_framework_the_driver_never_mentions_them():
     assert [o["name"] for o in config_options(Meter, Device)] == ["channel_names"]  # an option of every device that has channels
     state = {"channels": [{"pressure": 1.0}, {"pressure": 2.0}, {"name": "driver's", "pressure": 3.0}], "generator": {"channels": [{"frequency": 1.0}]}, "other": {"channels": [1, 2]}}
     name_channels(state, ["Fore vacuum"])  # the list is for the top-level channels
-    assert [c["name"] for c in state["channels"]] == ["Fore vacuum", "Channel 1", "Channel 2"]  # the option, else the default: a driver does not name its channels
-    assert state["generator"]["channels"][0]["name"] == "Channel 0"  # every channel list gets names, also under a mounted profile
+    # the label as given, the name in scripts made from it; else the defaults: a driver does not name its channels
+    assert [(c["name"], c["label"]) for c in state["channels"]] == [("fore_vacuum", "Fore vacuum"), ("channel_1", "Channel 1"), ("channel_2", "Channel 2")]
+    assert state["generator"]["channels"][0]["name"] == "generator_0"  # every channel list gets names, also under a mounted profile
     assert state["other"]["channels"] == [1, 2]  # not channels of a profile: left alone
-    named = {"generator": {"channels": [{"frequency": 1.0}]}, "channels": [{"x": 1}]}
-    name_channels(named, {"generator.channels": ["RF"], "channels": ["A"]})  # a dict names lists by path
-    assert [named["generator"]["channels"][0]["name"], named["channels"][0]["name"]] == ["RF", "A"]
+    named = {"generator": {"channels": [{"frequency": 1.0}]}, "channels": [{"x": 1}, {"x": 2}]}
+    assert name_channels(named, {"generator.channels": ["RF out"], "channels": ["N₂ line", "pump"]}) == []  # a dict names lists by path
+    assert [(c["name"], c["label"]) for c in named["generator"]["channels"] + named["channels"]] == [("rf_out", "RF out"), ("n2_line", "N₂ line"), ("pump", "Pump")]
+    # a label whose name is taken is refused (the channel keeps its defaults), and the problem says why
+    problems = name_channels(named, {"channels": ["Pump", "pump"], "generator.channels": ["state"]}, {"set_power"})
+    assert [c["name"] for c in named["channels"]] == ["pump", "channel_1"] and named["generator"]["channels"][0]["name"] == "generator_0"
+    assert len(problems) == 2 and any("like another channel" in p for p in problems) and any("a member" in p for p in problems)
+    assert "an action" in name_channels(named, ["Set power"], {"set_power"})[0]
     name_channels(named, None)
-    assert named["channels"][0]["name"] == "Channel 0"  # no option: the default
+    assert named["channels"][0]["name"] == "channel_0"  # no option: the default
 
     class Task(Service):
         state = {"channels": []}

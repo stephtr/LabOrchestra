@@ -29,7 +29,8 @@ Each entry of `channels` (`PressureChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `name` | `str` |  | what the gauge is called ("Chamber"): the device's option channel_names, else the driver's default |
+| `name` | `str` |  | the channel in scripts (lab.<device>.chamber): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("Chamber"): the option channel_names, else "Channel <index>"; put there by the host |
 | `pressure` | `float \| None` | mbar | None unless the status is ok, never 0 |
 | `status` | `str` |  | "ok", "underrange", "overrange", "error", ... |
 
@@ -73,7 +74,8 @@ Each entry of `channels` (`PositionerChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `name` | `str` |  | what the stage is called ("QWP") |
+| `name` | `str` |  | the channel in scripts (lab.<device>.qwp): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("QWP"): the option channel_names, else "Channel <index>"; put there by the host |
 | `type` | `Literal['rotation', 'linear', 'discrete', 'unknown']` |  | discrete: fixed positions (slider, turret, filter wheel); unknown: a channel this driver cannot move |
 | `unit` | `Literal['deg', 'um', 'slot', 'V', 'percent', 'steps', 'none']` |  | follows the type, and the mode of a stage that has modes |
 | `target_position` | `float \| None` |  |  |
@@ -109,7 +111,8 @@ Each entry of `channels` (`FrequencyChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `name` | `str` |  | what the output is called ("Cavity detuning") |
+| `name` | `str` |  | the channel in scripts (lab.<device>.cavity_detuning): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("Cavity detuning"): the option channel_names, else "Channel <index>"; put there by the host |
 | `frequency` | `float` | Hz |  |
 | `power` | `float` | dBm |  |
 | `is_on` | `bool` |  |  |
@@ -139,7 +142,8 @@ Each entry of `channels` (`FunctionChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `name` | `str` |  | what the output is called ("Modulation"): from the option channel_names, put there by the host |
+| `name` | `str` |  | the channel in scripts (lab.<device>.modulation): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("Modulation"): the option channel_names, else "Channel <index>"; put there by the host |
 | `function` | `Literal['sine', 'square', 'ramp', 'pulse', 'noise', 'dc', 'arb']` |  | "arb": the waveform stored in the instrument |
 | `frequency` | `float` | Hz |  |
 | `amplitude` | `float` | Vpp | peak to peak, into the load the output is set for (``load``) |
@@ -179,7 +183,8 @@ Each entry of `channels` (`PowerSupplyChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `name` | `str` |  | what the output is called ("Heater"): from the option channel_names, put there by the host |
+| `name` | `str` |  | the channel in scripts (lab.<device>.heater): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("Heater"): the option channel_names, else "Channel <index>"; put there by the host |
 | `target_voltage` | `float` | V | what the output regulates to while the current stays below the limit |
 | `current_limit` | `float` | A | above it the output regulates the current instead |
 | `actual_voltage` | `float` | V | measured at the output |
@@ -198,6 +203,100 @@ Each entry of `channels` (`PowerSupplyChannel`):
 - `set_on(channel: int, is_on: bool)`: Switches the output on or off.
 - `set_over_voltage_limit(channel: int, voltage: float | None)` *(optional)*: The over-voltage protection in volts; None switches it off where the instrument allows that.
 - `clear_trip(channel: int)` *(optional)*: Clears a protection that switched the output off (the output stays off).
+
+## Laser
+
+`laser`, version 1. A laser with one or more lines (a laser combiner has several, most lasers one). Power, emission on/off, and optional parts: `pulses`
+for a pulsed laser (repetition rate, mode, divider, bursts) and `tuning` for a tunable one. A part is there completely or not at all;
+each action is optional (a value the laser reports but cannot change has none). No restart switches emission on; an interlock that refuses is a `ValueError` for the caller.
+
+**State**
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `channels` | list of `LaserChannel` | | one entry per channel |
+
+Each entry of `channels` (`LaserChannel`):
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` |  | the channel in scripts (lab.<device>.pump): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("Pump"): the option channel_names, else "Channel <index>"; put there by the host |
+| `is_on` | `bool` |  | emission |
+| `target_power` | `float` |  | in power_unit |
+| `power_unit` | `Literal['W', '%']` |  | W where the laser regulates its output power; % where it only knows a level (pump current, a filter's amplitude) |
+| `status` | `str` |  | "ok", or why the laser does not emit as set (interlock open, warming up, fault ...) |
+| `actual_power` | `NotRequired[float \| None]` | W | measured at the output |
+| `power_min` | `NotRequired[float]` |  | in power_unit |
+| `power_max` | `NotRequired[float]` |  |  |
+| `wavelength` | `NotRequired[float]` | nm | of a laser whose wavelength is fixed (a tunable one has ``tuning``) |
+| `actual_current` | `NotRequired[float \| None]` | A | diode or pump current |
+| `temperature` | `NotRequired[float \| None]` | degC | of the diode or the head |
+| `is_interlock_ok` | `NotRequired[bool]` |  | False: the interlock keeps the laser off |
+| `is_shutter_open` | `NotRequired[bool]` |  |  |
+| `pulses` | `NotRequired[LaserPulses]` |  | a pulsed laser |
+| `tuning` | `NotRequired[LaserTuning]` |  | a tunable laser |
+
+**Actions**
+
+- `set_on(channel: int, is_on: bool)`: Switches emission on or off.
+- `set_power(channel: int, power: float)`: The output power in the channel's `power_unit` (W or %).
+- `set_shutter(channel: int, is_open: bool)` *(optional)*: Opens or closes the shutter.
+- `set_pulse_mode(channel: int, mode: str)` *(optional)*: continuous, burst or external (one of the channel's `pulses.modes`).
+- `set_divider(channel: int, divider: int)` *(optional)*: The pulse picker passes every n-th pulse.
+- `set_burst_size(channel: int, size: int)` *(optional)*: The pulses that one fire_burst releases (1: a single pulse).
+- `fire_burst(channel: int)` *(optional)*: Releases `pulses.burst.size` pulses (in burst mode).
+- `set_wavelength(channel: int, wavelength: float)` *(optional)*: The wavelength in nanometres; returns once the laser is there (or reports why not).
+
+## AnalogInput
+
+`analog_input`, version 1. Voltage inputs (a DAQ device such as a LabJack): one reading per channel. Mount it (`AnalogInput.at("inputs")`) on a device that also
+has outputs.
+
+**State**
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `channels` | list of `AnalogInputChannel` | | one entry per channel |
+
+Each entry of `channels` (`AnalogInputChannel`):
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` |  | the channel in scripts (lab.<device>.photodiode): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("Photodiode"): the option channel_names, else "Channel <index>"; put there by the host |
+| `voltage` | `float \| None` | V | None unless the status is ok |
+| `status` | `str` |  | "ok", "overrange", or why there is no value |
+| `range` | `NotRequired[float]` | V | ±; set_range |
+| `ranges` | `NotRequired[list[float]]` |  | the ranges set_range takes |
+
+**Actions**
+
+- `set_range(channel: int, range: float)` *(optional)*: The input range in volts (±; one of the channel's `ranges`).
+
+## AnalogOutput
+
+`analog_output`, version 1. Voltage outputs (a DAQ device such as a LabJack). No restart changes an output: connecting only reads it, where the device can.
+
+**State**
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `channels` | list of `AnalogOutputChannel` | | one entry per channel |
+
+Each entry of `channels` (`AnalogOutputChannel`):
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` |  | the channel in scripts (lab.<device>.piezo): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("Piezo"): the option channel_names, else "Channel <index>"; put there by the host |
+| `target_voltage` | `float` | V |  |
+| `voltage_min` | `NotRequired[float]` | V |  |
+| `voltage_max` | `NotRequired[float]` | V |  |
+
+**Actions**
+
+- `set_voltage(channel: int, voltage: float)`: Volts.
 
 ## Oscilloscope
 
@@ -221,7 +320,8 @@ Each entry of `channels` (`OscilloscopeChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `name` | `str` |  | what the input is called ("Photodiode"): from the option channel_names, put there by the host |
+| `name` | `str` |  | the channel in scripts (lab.<device>.photodiode): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("Photodiode"): the option channel_names, else "Channel <index>"; put there by the host |
 | `is_active` | `bool` |  |  |
 | `range` | `int` | mV | the input takes -range to +range (1000: +-1 V) |
 | `coupling` | `Literal['AC', 'DC']` |  |  |
@@ -251,7 +351,8 @@ Each entry of `channels` (`TurboPumpChannel`):
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `name` | `str` |  | what the pump is called ("Turbo 1"): from the option channel_names, put there by the host |
+| `name` | `str` |  | the channel in scripts (lab.<device>.turbo_1): made from the label by the host, never set by a driver |
+| `label` | `str` |  | what the lab calls it ("Turbo 1"): the option channel_names, else "Channel <index>"; put there by the host |
 | `status` | `str` |  | "ok", or why the values are not valid (not connected, no answer, ...) |
 | `is_running` | `bool \| None` |  | None unless the status is ok |
 | `is_standby` | `bool \| None` |  | the reduced speed some controllers offer |

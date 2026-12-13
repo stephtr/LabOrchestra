@@ -1,10 +1,15 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pfeiffer-turbo"]
+# dependencies = ["pyserial"]
 # ///
-# title: Pfeiffer turbo pumps (TM 700 drive unit)
+# title: Pfeiffer turbo pumps (TM 700, TC 110)
+# maker: Pfeiffer
 # category: vacuum
-"""Pfeiffer turbo pumps with a TM 700 drive unit, one serial port per pump (the library is `pfeiffer-turbo`).
+"""Run state, speed, current, power and hours; start, stop, standby; several pumps on one RS-485 bus.
+
+Pfeiffer turbo pumps on RS-485, in the Pfeiffer Vacuum protocol, which the TM 700 and TC 110 drive units speak with the same
+parameters for what is read here (TC 400 and TC 1200 likely too; not tried). Pumps on one bus share its port and differ by
+`address`; `port` may also be `socket://host:port` for a serial-to-Ethernet gateway.
 
 Every pump is a channel. A pump that cannot be reached does not stop the others: its channel says why (`status`), its values are
 `None`, and the driver tries to connect again every `reconnect_s`. A reading that fails is tried `attempts` times (the drive unit
@@ -17,9 +22,59 @@ import time
 
 from laborchestra import Device, action
 from laborchestra.profiles import TurboPump
+from laborchestra.transport import Serial
 
 SLOW_EVERY = 10  # polls
 NO_ERROR = ("", "0", "000000")
+
+# The parameters read and written here, with their data type in the protocol: bool (six characters, 000000 or 111111), int
+# (six digits), real (six digits, hundredths), text (six characters).
+STANDBY, PUMPING, ERROR_CODE, SET_SPEED, ACTUAL_SPEED, CURRENT, HOURS, VOLTAGE, POWER = 2, 10, 303, 308, 309, 310, 311, 313, 316
+TYPES = {STANDBY: "bool", PUMPING: "bool", ERROR_CODE: "text", SET_SPEED: "int", ACTUAL_SPEED: "int", CURRENT: "real",
+         HOURS: "int", VOLTAGE: "real", POWER: "int"}
+REFUSALS = {"NO_DEF": "the parameter does not exist", "_RANGE": "the value is out of range", "_LOGIC": "not allowed now"}
+
+
+def telegram(address: int, parameter: int, data: str = "=?") -> str:
+    """A request (`=?`) or a command, without the CR: address, action (0 asks, 1 sets), 0, parameter, length, data, checksum (the
+    sum of the characters before it, modulo 256)."""
+    action = 0 if data == "=?" else 1
+    body = f"{address:03d}{action}0{parameter:03d}{len(data):02d}{data}"
+    return f"{body}{sum(body.encode()) % 256:03d}"
+
+
+def answer(line: str) -> tuple[int, int, str]:
+    """(address, parameter, data) of a reply; a damaged one raises ValueError."""
+    line = line.strip()
+    if len(line) < 13 or not line[:3].isdigit() or not line[5:10].isdigit():
+        raise ValueError(f"Not a reply from a drive unit: {line!r}")
+    if len(line) != 13 + int(line[8:10]):
+        raise ValueError(f"A reply of the wrong length: {line!r}")
+    if not line[-3:].isdigit() or int(line[-3:]) != sum(line[:-3].encode()) % 256:
+        raise ValueError(f"Checksum wrong in {line!r}")
+    return int(line[:3]), int(line[5:8]), line[10:-3]
+
+
+def encode(kind: str, value) -> str:
+    if kind == "bool":
+        return "111111" if value else "000000"
+    if kind == "real":
+        return f"{round(float(value) * 100):06d}"
+    return f"{int(value):06d}"
+
+
+def decode(kind: str, data: str):
+    if kind == "bool":
+        if data.strip("0") == "":
+            return False
+        if data.strip("1") == "":
+            return True
+        raise ValueError(f"Not a yes or no: {data!r}")
+    if kind == "int":
+        return int(data)
+    if kind == "real":
+        return int(data) / 100
+    return data.strip()
 
 
 class _Simulated:
@@ -57,51 +112,55 @@ class _Simulated:
 
 
 class _DriveUnit:
-    """A real TM 700 on a serial port."""
+    """A real drive unit at an address of an RS-485 bus. Several share one transport, whose lock keeps their telegrams apart."""
 
-    def __init__(self, port, address, pause_s):
-        from pfeiffer_turbo import TM700
+    def __init__(self, transport, address):
+        self._t, self._address = transport, address
 
-        self._unit, self._pause = TM700.from_serial(port, address=address), pause_s
+    def _ask(self, parameter: int, value=None):
+        kind = TYPES[parameter]
+        data = "=?" if value is None else encode(kind, value)
+        with self._t.lock:
+            if not self._t.is_open:
+                self._t.open()  # after a lost port, the next access opens it again
+            for attempt in range(3):
+                try:
+                    reply = self._t.query(telegram(self._address, parameter, data))
+                    while True:
+                        address, number, got = answer(reply)
+                        if (address, number) == (self._address, parameter):
+                            break
+                        reply = self._t.read()  # a late reply of another request on the bus: not ours
+                except ValueError as e:
+                    if "Checksum" in str(e) and attempt < 2:  # the drive unit garbles an answer now and then
+                        continue
+                    raise OSError(str(e)) from None
+                if got in REFUSALS:
+                    raise ValueError(f"The drive unit refused parameter {parameter}: {REFUSALS[got]}")
+                return decode(kind, got)
 
-    def _get(self, name):
-        for attempt in range(3):
-            try:
-                return getattr(self._unit, name)
-            except Exception as e:
-                if "Checksum" in str(e) and attempt < 2:  # the drive unit garbles an answer now and then
-                    time.sleep(self._pause)
-                    continue
-                raise
-
-    def _read(self, *names):
-        values = []
-        for name in names:
-            values.append(self._get(name))
-            time.sleep(self._pause)
-        return values
+    def _read(self, *parameters):
+        return [self._ask(p) for p in parameters]
 
     def read_fast(self):
-        speed, current, power, running = self._read("actual_spd", "drv_current", "drv_power", "pumpg_statn")
+        speed, current, power, running = self._read(ACTUAL_SPEED, CURRENT, POWER, PUMPING)
         return float(speed), float(current), int(power), bool(running)
 
     def read_slow(self):
-        voltage, hours, error, standby, target = self._read("drv_voltage", "op_hrs_pump", "error_code", "standby", "set_rot_spd")
+        voltage, hours, error, standby, target = self._read(VOLTAGE, HOURS, ERROR_CODE, STANDBY, SET_SPEED)
         return float(voltage), int(hours), str(error), bool(standby), int(target)
 
     def set_running(self, running):
-        self._unit.pumpg_statn = running
+        self._ask(PUMPING, bool(running))
 
     def set_target(self, speed):
-        self._unit.set_rot_spd = int(speed)
+        self._ask(SET_SPEED, int(speed))
 
     def set_standby(self, standby):
-        self._unit.standby = standby
+        self._ask(STANDBY, bool(standby))
 
     def close(self):
-        transport = getattr(self._unit, "transport", None)
-        if transport is not None and hasattr(transport, "close"):
-            transport.close()
+        pass  # the port belongs to the device: it may serve other pumps
 
 
 def _blank():
@@ -116,7 +175,7 @@ class PfeifferTurboPump(Device):
 
     profiles = [TurboPump]
 
-    pumps = [{"port": "", "address": 1}]  # one entry per pump: serial port (e.g. "COM7"), drive unit address; the names of the pumps are the option channel_names
+    pumps = [{"port": "", "address": 1}]  # one entry per pump: serial port (e.g. "COM7"; pumps on one bus give the same port) and drive unit address; the names of the pumps are the option channel_names
     simulate = False  # no hardware: pumps that run up and down
     max_speed = 1500  # Hz, the highest speed set_speed accepts
     poll_s = 0.5
@@ -131,6 +190,7 @@ class PfeifferTurboPump(Device):
         if bad:
             raise ValueError(f"Every pump needs a port (or set 'simulate'): {bad}")
         self.state["simulated"] = self.simulate
+        self._ports = {}  # port name -> transport, shared by the pumps of one bus
         self._units = [None] * len(self.pumps)
         self._failures = [0] * len(self.pumps)
         self._polls = [0] * len(self.pumps)
@@ -143,12 +203,24 @@ class PfeifferTurboPump(Device):
     def _open(self, channel: int):
         config = self.pumps[channel]
         try:
-            self._units[channel] = _Simulated() if self.simulate else _DriveUnit(config["port"], int(config.get("address", 1)), self.pause_s)
+            self._units[channel] = _Simulated() if self.simulate else _DriveUnit(self._port(config["port"]), int(config.get("address", 1)))
             self._poll(channel, slow=True)
         except Exception as e:
             self._units[channel] = None
             self._next_try[channel] = time.monotonic() + self.reconnect_s
             self._fail(channel, f"not connected: {e}")
+
+    def _port(self, name: str):
+        """The transport of a bus: 9600 8N1, telegrams end with CR, a pause between two requests."""
+        if name not in self._ports:
+            self._ports[name] = self._open_port(name)
+        transport = self._ports[name]
+        if not transport.is_open:
+            transport.open()
+        return transport
+
+    def _open_port(self, name: str):
+        return Serial(name, 9600, timeout=0.5, termination="\r", read_termination="\r", min_interval=self.pause_s)
 
     def _fail(self, channel: int, status: str):
         """The channel cannot be read: say it once in the log, show it in the state, and drop the values (never show old ones)."""
@@ -200,6 +272,8 @@ class PfeifferTurboPump(Device):
                     unit.close()
                 except Exception as e:
                     self.log.debug("closing: %s", e)
+        for transport in getattr(self, "_ports", {}).values():
+            transport.close()
 
     # --- actions ---------------------------------------------------------------------------------
     def _unit(self, channel: int):

@@ -647,6 +647,11 @@ public sealed class ControlHub(
 			["config"] = kv.Value.Config is null ? null : Plain.FromJson(System.Text.Json.JsonSerializer.SerializeToElement(kv.Value.Config)),
 		}.WithAutoRestart(kv.Value));
 
+	/// <summary>The files of the workspace that use these channels of a device by name (before a label is changed: the name in scripts changes with it).</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("channel_name_uses")]
+	public Dictionary<string, List<string>> ChannelNameUses(string device, string[] names) => ChannelUses.Find(workspace.Path, device, names);
+
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("get_device_config")]
 	public Dictionary<string, object?> GetDeviceConfig(string id) =>
@@ -858,4 +863,8 @@ public sealed class ControlHub(
 
 	[HubMethodName("action")]
 	public Task<object?> Action(string device, string name, object?[] args) => invoker.ActionAsync(device, name, args, Caller(), Context.ConnectionAborted);
+
+	/// <summary>An action of one channel of a device: <c>channel</c> is its index or its name (<see cref="ChannelAddress"/>); <c>args</c> without it.</summary>
+	[HubMethodName("channel_action")]
+	public Task<object?> ChannelAction(string device, object? channel, string name, object?[] args) => invoker.ActionAsync(device, name, args, Caller(), Context.ConnectionAborted, channel);
 }

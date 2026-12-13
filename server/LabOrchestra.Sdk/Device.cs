@@ -58,7 +58,13 @@ public sealed class UnitAttribute(string symbol) : Attribute
 
 /// <summary>Makes a public method callable from the dashboard, scripts and other devices (as snake_case: SetFftLength -> set_fft_length).</summary>
 [AttributeUsage(AttributeTargets.Method)]
-public sealed class ActionAttribute : Attribute;
+public sealed class ActionAttribute : Attribute
+{
+	/// <summary>For an action of one channel (its first parameter is <c>channel</c>) on a device with several channel lists and no profile that
+	/// says which: the mount of the list it addresses (<c>"outputs"</c> for <c>outputs.channels</c>; <c>"channels"</c> for the top-level list).
+	/// A profile's actions and the actions of a device with one list need nothing.</summary>
+	public string? Channels { get; init; }
+}
 
 /// <summary>
 /// A device that runs inside the server (for speed: an oscilloscope cannot afford a process boundary). It behaves like every other

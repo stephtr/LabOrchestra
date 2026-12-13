@@ -19,6 +19,12 @@ public static class ProfileCheck
 	public static JsonElement? StateOf(string profile) =>
 		Profiles.Value.ValueKind == JsonValueKind.Object && Profiles.Value.TryGetProperty(profile, out var p) && p.TryGetProperty("state", out var state) ? state : null;
 
+	/// <summary>The names of the actions of a profile (empty when unknown): which channel list an action of a mounted profile addresses.</summary>
+	public static IReadOnlySet<string> ActionsOf(string profile) =>
+		Profiles.Value.ValueKind == JsonValueKind.Object && Profiles.Value.TryGetProperty(profile, out var p)
+			? p.GetProperty("actions").EnumerateArray().Select(a => a.GetProperty("name").GetString()!).ToHashSet()
+			: new HashSet<string>();
+
 	/// <summary>Problems of a device's state (already in wire form, snake_case) and actions against its profiles; empty when it conforms.</summary>
 	public static List<string> Check(IEnumerable<ProfileAttribute> claimed, IDictionary<string, object?> state, IEnumerable<string> actionNames, Func<string, IReadOnlyList<string>> parameterNames)
 	{

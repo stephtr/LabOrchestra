@@ -55,6 +55,8 @@ export type Device = {
 	/** Calls an action of the device and resolves when it has finished (its effects are in `state` by then). Rejects with the device's error. The same
 	 * function at every render. */
 	action: (name: string, ...args: unknown[]) => Promise<unknown>;
+	/** Calls an action of one channel: the channel (its index or name) apart from the other arguments. The same function at every render. */
+	channelAction: (channel: number | string, name: string, ...args: unknown[]) => Promise<unknown>;
 };
 
 // one function per device, so that `action` can go into the dependencies of an effect
@@ -62,6 +64,12 @@ const actionFns = new Map<string, Device['action']>();
 function actionOf(id: string): Device['action'] {
 	let fn = actionFns.get(id);
 	if (!fn) actionFns.set(id, (fn = (name, ...args) => callActionImpl(id, name, args)));
+	return fn;
+}
+const channelActionFns = new Map<string, Device['channelAction']>();
+function channelActionOf(id: string): Device['channelAction'] {
+	let fn = channelActionFns.get(id);
+	if (!fn) channelActionFns.set(id, (fn = (channel, name, ...args) => callActionImpl(id, name, args, channel)));
 	return fn;
 }
 
@@ -80,6 +88,7 @@ function toDevice(id: string, info: DeviceInfo, profile?: string): Device {
 		profiles: info.schema?.profiles?.map((p) => p.name) ?? [],
 		actions: info.schema?.actions?.map((a) => a.name) ?? [],
 		action: actionOf(id),
+		channelAction: channelActionOf(id),
 	};
 }
 
@@ -129,9 +138,9 @@ export function useStream(device: string, stream: string, params: Record<string,
 	return frame;
 }
 
-/** Runs actions of a device and remembers the last failure: `const { run, error } = useAction("rf")`. `run` never rejects: a failure goes to `error`. */
-export function useAction(device: string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null } {
-	return useRun(device);
+/** Runs actions of a device (with `channel`, of that channel) and remembers the last failure: `const { run, error } = useAction("rf")`. `run` never rejects: a failure goes to `error`. */
+export function useAction(device: string, channel?: number | string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null } {
+	return useRun(device, channel);
 }
 
 /** Start/Stop of a device with the actions `start` and `stop` and the state field `running`, as on the oscilloscope and the camera. A device

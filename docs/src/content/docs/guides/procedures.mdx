@@ -46,11 +46,11 @@ async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60):
     base = lab.rf.state["channels"][0]["frequency"]
     try:
         for i, offset in enumerate(lab.progress(offsets_khz)):
-            await lab.rf.set_frequency(0, base + offset * 1e3)
+            await lab.rf.set_frequency(base + offset * 1e3)
             async with lab.recording(f"scan {i:03d}", tags={"offset_khz": offset}):
                 await lab.sleep(duration_s)
     finally:
-        await lab.rf.set_frequency(0, base)   # also when the procedure is aborted
+        await lab.rf.set_frequency(base)   # also when the procedure is aborted
 ```
 
 It appears on the **Procedures** page as soon as you save the file.

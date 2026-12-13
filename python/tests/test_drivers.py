@@ -61,19 +61,19 @@ def lab(drivers_server):
 def test_elliptec_moves_channels_and_keeps_its_state_honest(lab):
     state = lab.elliptec.state
     assert state["simulated"] is True and [c["type"] for c in state["channels"]] == ["rotation", "rotation", "discrete"]  # Thorlabs' slider is a discrete channel
-    assert set(state["channels"][0]) == {"name", "type", "unit", "target_position", "actual_position", "status", "is_moving", "model", "serial_number", "speed"}
+    assert set(state["channels"][0]) == {"name", "label", "type", "unit", "target_position", "actual_position", "status", "is_moving", "model", "serial_number", "speed"}
     assert [c["model"] for c in state["channels"]] == ["ELL14", "ELL14", "ELL9"]  # what each stage said it is
-    assert [c["name"] for c in state["channels"]] == ["Channel 0", "Channel 1", "Channel 2"]  # the framework's default: the driver does not have to say anything
+    assert [c["name"] for c in state["channels"]] == ["channel_0", "channel_1", "channel_2"]  # the framework's default: the driver does not have to say anything
 
-    assert lab.elliptec.set_position(0, 12.5) is None  # returns when the stage got there
+    assert lab.elliptec.channel(0).set_position(12.5) is None  # returns when the stage got there
     assert lab.elliptec.state["channels"][0]["target_position"] == 12.5 and lab.elliptec.state["channels"][0]["status"] == "ok"
-    lab.elliptec.set_position(2, 3)
+    lab.elliptec.channel(2).set_position(3)
     assert lab.elliptec.state["channels"][2]["target_position"] == 3
     with pytest.raises(RemoteError, match="whole number"):
-        lab.elliptec.set_position(2, 2.5)  # no half slots
+        lab.elliptec.channel(2).set_position(2.5)  # no half slots
 
     with pytest.raises(RemoteError, match="no channel 7") as e:
-        lab.elliptec.set_position(7, 1.0)
+        lab.elliptec.channel(7).set_position(1.0)
     assert e.value.type == "ValueError"
     with pytest.raises(RemoteError) as e:
         lab.elliptec.set_position("x", 1.0)
@@ -83,7 +83,7 @@ def test_elliptec_moves_channels_and_keeps_its_state_honest(lab):
 
 def test_the_bus_is_not_asked_after_every_move_unless_requested(lab):
     # the Elliptec bus times out when it is asked too often: by default only the poll reads positions
-    lab.elliptec_quiet.set_position(0, 12.5)  # never polled again here: the position is the one in the move's reply
+    lab.elliptec_quiet.channel(0).set_position(12.5)  # never polled again here: the position is the one in the move's reply
     channel = lab.elliptec_quiet.state["channels"][0]
     assert channel["target_position"] == 12.5 and channel["actual_position"] == pytest.approx(12.5, abs=0.01)  # the stage's own steps
 
@@ -93,7 +93,7 @@ def test_timeouts_of_the_bus_are_ridden_out_and_counted(lab):
     # at the start: asking who it is, its speed and its position (2 timeouts each), and the first poll (2 more)
     wait_for(lambda: lab.elliptec_flaky.state["timeouts"] == 8, message="start finished")
     start = 8
-    lab.elliptec_flaky.set_position(0, 9.0)  # works although the move timed out twice
+    lab.elliptec_flaky.channel(0).set_position(9.0)  # works although the move timed out twice
     assert lab.elliptec_flaky.state["channels"][0]["target_position"] == 9.0 and lab.elliptec_flaky.state["channels"][0]["status"] == "ok"
     assert lab.elliptec_flaky.state["timeouts"] == start + 2
     lab.elliptec_flaky.update_positions()
@@ -124,8 +124,8 @@ def test_simulated_polarimeter_says_it_is_simulated(lab):
 
 
 def test_the_lock_brings_the_polarization_to_zero_and_its_actions_are_attributed(drivers_server, lab):
-    lab.elliptec.set_position(1, 42.0)  # half-wave plate
-    lab.elliptec.set_position(0, 11.0)  # quarter-wave plate
+    lab.elliptec.channel(1).set_position(42.0)  # half-wave plate
+    lab.elliptec.channel(0).set_position(11.0)  # quarter-wave plate
     wait_for(lambda: lab.polarization_lock.state["out_of_lock_range"] is False, 20, "measurement in range")
     assert lab.polarization_lock.state["is_locking"] is False
 
@@ -147,7 +147,7 @@ def test_the_lock_brings_the_polarization_to_zero_and_its_actions_are_attributed
 
 
 def test_the_lock_does_nothing_outside_its_range_and_says_so_once(lab):
-    lab.elliptec.set_position(1, 70.0)  # far away: theta is about -60 degrees
+    lab.elliptec.channel(1).set_position(70.0)  # far away: theta is about -60 degrees
     lab.polarization_lock.wait_for(lambda s: s["out_of_lock_range"] is True, 10)
     since = (lab.polarization_lock.logs() or [{"seq": 0}])[-1]["seq"]
     lab.polarization_lock.start_lock()
@@ -315,7 +315,7 @@ def test_pfeiffer_simulated_runs_in_the_server_and_a_fault_is_none(lab):
     wait_for(lambda: len(lab.pressure.state["channels"]) == 2, 10, "readings")
     assert all(c["status"] == "ok" and c["pressure"] > 0 for c in lab.pressure.state["channels"])
     wait_for(lambda: len(lab.pressure_faulty.state["channels"]) == 2, 10, "readings")
-    assert lab.pressure_faulty.state["channels"][1] == {"name": "Channel 1", "pressure": None, "status": "error", "gauge": "TPR", "is_on": None}  # named by the framework on its way out
+    assert lab.pressure_faulty.state["channels"][1] == {"name": "channel_1", "label": "Channel 1", "pressure": None, "status": "error", "gauge": "TPR", "is_on": None}  # named by the framework on its way out
     assert lab.pressure_faulty.state["status"] == "check gauges"
 
 
@@ -324,34 +324,34 @@ from concurrent.futures import ThreadPoolExecutor
 
 
 def test_smaract_returns_when_the_stage_has_arrived_and_the_state_says_so(lab):
-    lab.stage.set_mode(0, "closed_loop")
-    lab.stage.set_velocity(0, 2000)
-    lab.stage.set_position(0, 0)
+    lab.stage.channel(0).set_mode("closed_loop")
+    lab.stage.channel(0).set_velocity(2000)
+    lab.stage.channel(0).set_position(0)
     started = time.monotonic()
-    lab.stage.set_position(0, 400)  # 0.2 s at 2000 um/s
+    lab.stage.channel(0).set_position(400)  # 0.2 s at 2000 um/s
     assert 0.15 < time.monotonic() - started < 3
     channel = lab.stage.state["channels"][0]
     assert channel["actual_position"] == pytest.approx(400, abs=1) and channel["target_position"] == 400 and channel["is_moving"] is False
-    lab.stage.set_position(0, 0)
+    lab.stage.channel(0).set_position(0)
 
 
 def test_stop_ends_a_move_in_progress_and_the_move_fails_with_stopped(lab):
-    lab.stage.set_mode(1, "closed_loop")
-    lab.stage.set_velocity(1, 10)
-    lab.stage.set_position(1, 0)
+    lab.stage.channel(1).set_mode("closed_loop")
+    lab.stage.channel(1).set_velocity(10)
+    lab.stage.channel(1).set_position(0)
     with ThreadPoolExecutor(1) as pool:
-        move = pool.submit(lab.stage.set_position, 1, 1000)  # 100 s at 10 um/s
+        move = pool.submit(lab.stage.channel(1).set_position, 1000)  # 100 s at 10 um/s
         wait_for(lambda: lab.stage.state["channels"][1]["is_moving"], 5, "the move to start")
         time.sleep(0.3)
-        lab.stage.stop(1)
+        lab.stage.channel(1).stop()
         with pytest.raises(RemoteError, match="stopped"):
             move.result(10)
     channel = lab.stage.state["channels"][1]
     assert channel["is_moving"] is False and 0 < channel["actual_position"] < 20
     time.sleep(0.4)
     assert lab.stage.state["channels"][1]["actual_position"] == pytest.approx(channel["actual_position"], abs=0.01)  # it stays where it stopped
-    lab.stage.set_velocity(1, 1000)
-    lab.stage.set_position(1, 0)  # and moves again afterwards
+    lab.stage.channel(1).set_velocity(1000)
+    lab.stage.channel(1).set_position(0)  # and moves again afterwards
 
 
 def test_smaract_modes_have_their_own_moves_and_units(lab):
@@ -359,32 +359,32 @@ def test_smaract_modes_have_their_own_moves_and_units(lab):
     channel = lambda: lab.stage.state["channels"][0]
     assert channel()["modes"] == ["closed_loop", "voltage", "step"] and channel()["unit"] == "um" and channel()["is_referenced"] is False
     assert lab.stage.state["channels"][1]["unit"] == "deg"  # a rotary axis in closed loop
-    lab.stage.set_mode(0, "step")
+    lab.stage.channel(0).set_mode("step")
     assert channel()["unit"] == "steps" and channel()["target_position"] == 0  # counted from where the mode was set
-    lab.stage.move_by(0, 50)
-    lab.stage.move_by(0, -20)
+    lab.stage.channel(0).move_by(50)
+    lab.stage.channel(0).move_by(-20)
     assert channel()["target_position"] == 30 and channel()["actual_position"] == 30
-    lab.stage.set_position(0, 100)  # to a step count
+    lab.stage.channel(0).set_position(100)  # to a step count
     assert channel()["target_position"] == 100
     with pytest.raises(RemoteError, match="20000"):
-        lab.stage.set_velocity(0, 50000)
-    lab.stage.set_mode(0, "voltage")
+        lab.stage.channel(0).set_velocity(50000)
+    lab.stage.channel(0).set_mode("voltage")
     assert channel()["unit"] == "V"
     with pytest.raises(RemoteError, match="between 0 and 100 V"):
-        lab.stage.set_position(0, 120)
-    lab.stage.set_velocity(0, 500)
-    lab.stage.set_position(0, 50)
-    lab.stage.move_by(0, -10)
+        lab.stage.channel(0).set_position(120)
+    lab.stage.channel(0).set_velocity(500)
+    lab.stage.channel(0).set_position(50)
+    lab.stage.channel(0).move_by(-10)
     assert channel()["actual_position"] == pytest.approx(40, abs=0.5)
-    lab.stage.set_mode(0, "closed_loop")
+    lab.stage.channel(0).set_mode("closed_loop")
     assert channel()["unit"] == "um"
-    lab.stage.set_position(0, 30)
-    lab.stage.home(0)  # finds the reference mark
+    lab.stage.channel(0).set_position(30)
+    lab.stage.channel(0).home()  # finds the reference mark
     assert channel()["is_referenced"] is True and channel()["actual_position"] == pytest.approx(0, abs=0.01)
 
 
 def test_smaract_checks_its_arguments(lab):
-    for call, text in ((lambda: lab.stage.set_position(7, 1), "no channel 7"), (lambda: lab.stage.set_mode(0, "fast"), "Invalid move mode")):
+    for call, text in ((lambda: lab.stage.channel(7).set_position(1), "no channel 7"), (lambda: lab.stage.channel(0).set_mode("fast"), "Invalid move mode")):
         with pytest.raises(RemoteError, match=text):
             call()
 
@@ -466,24 +466,24 @@ def test_picomotor_counts_steps_moves_by_and_to_a_count_and_stops(lab):
     channel = lambda: motor.state["channels"][0]
     assert (channel()["unit"], channel()["mode"], channel()["modes"], channel()["motor"]) == ("steps", "step", ["step"], "standard")
     assert motor.state["channels"][1]["type"] == "rotation"
-    motor.set_velocity(0, 2000)
-    motor.set_zero(0)
-    motor.set_position(0, 400)  # 0.2 s at 2000 steps/s
+    motor.channel(0).set_velocity(2000)
+    motor.channel(0).set_zero()
+    motor.channel(0).set_position(400)  # 0.2 s at 2000 steps/s
     assert channel()["actual_position"] == 400 and channel()["is_moving"] is False
-    motor.move_by(0, -150)
+    motor.channel(0).move_by(-150)
     assert channel()["target_position"] == 250 and channel()["actual_position"] == 250
-    for call, text in ((lambda: motor.move_by(0, 0.5), "whole steps"), (lambda: motor.set_velocity(0, 5000), "1 to 2000")):
+    for call, text in ((lambda: motor.channel(0).move_by(0.5), "whole steps"), (lambda: motor.channel(0).set_velocity(5000), "1 to 2000")):
         with pytest.raises(RemoteError, match=text):
             call()
-    motor.set_velocity(0, 100)
+    motor.channel(0).set_velocity(100)
     with ThreadPoolExecutor(1) as pool:
-        move = pool.submit(motor.move_by, 0, 10000)  # 100 s at 100 steps/s
+        move = pool.submit(motor.channel(0).move_by, 10000)  # 100 s at 100 steps/s
         wait_for(lambda: channel()["is_moving"], 5, "the move to start")
-        motor.stop(0)
+        motor.channel(0).stop()
         with pytest.raises(RemoteError, match="stopped"):
             move.result(10)
     assert channel()["is_moving"] is False and channel()["target_position"] == channel()["actual_position"] < 10000  # the next move counts from here
-    motor.set_zero(0)
+    motor.channel(0).set_zero()
     assert channel()["actual_position"] == 0
 
 
@@ -532,13 +532,13 @@ def test_picomotor_usb_puts_a_reply_together_from_its_packets():
 # --- Rohde & Schwarz SMA100B ----------------------------------------------------------------------------------------------
 def test_the_generator_takes_frequency_power_and_output_and_says_what_the_instrument_says(lab):
     assert lab.rf.state["simulated"] is True
-    lab.rf.set_frequency(0, 2.5e9)
-    lab.rf.set_power(0, -12.5)
+    lab.rf.channel(0).set_frequency(2.5e9)
+    lab.rf.channel(0).set_power(-12.5)
     assert lab.rf.state["channels"][0]["frequency"] == 2.5e9 and lab.rf.state["channels"][0]["power"] == -12.5
     assert lab.rf.state["channels"][0]["is_on"] is False
-    lab.rf.set_on(0, True)  # the legacy driver lacked this
+    lab.rf.channel(0).set_on(True)  # the legacy driver lacked this
     assert lab.rf.state["channels"][0]["is_on"] is True
-    for call, text in ((lambda: lab.rf.set_on(1, True), "no channel 1"), (lambda: lab.rf.set_frequency(0, -5), "positive")):
+    for call, text in ((lambda: lab.rf.channel(1).set_on(True), "no channel 1"), (lambda: lab.rf.channel(0).set_frequency(-5), "positive")):
         with pytest.raises(RemoteError, match=text):
             call()
     assert lab.rf.state["channels"][0]["frequency"] == 2.5e9
@@ -604,17 +604,17 @@ def test_every_running_device_with_a_profile_fits_it_and_says_so_in_its_schema(l
 def test_positions_have_the_unit_of_the_profile_whatever_the_stage_counts_in(lab):
     linear, rotation = lab.elliptec_linear.state["channels"]
     assert (linear["unit"], rotation["unit"]) == ("um", "deg")
-    lab.elliptec_linear.set_position(0, 12500.0)  # micrometres; the stage counts pulses per millimetre
+    lab.elliptec_linear.channel(0).set_position(12500.0)  # micrometres; the stage counts pulses per millimetre
     lab.elliptec_linear.update_positions()
     assert lab.elliptec_linear.state["channels"][0]["actual_position"] == pytest.approx(12500.0)
     assert lab.elliptec_linear.state["channels"][0]["target_position"] == 12500.0
-    lab.elliptec_linear.set_position(1, 33.0)  # degrees stay degrees
+    lab.elliptec_linear.channel(1).set_position(33.0)  # degrees stay degrees
     lab.elliptec_linear.update_positions()
     assert lab.elliptec_linear.state["channels"][1]["actual_position"] == pytest.approx(33.0, abs=0.01)  # in the stage's own steps
     assert [c["unit"] for c in lab.stage.state["channels"]] in (["um", "deg"], ["steps", "deg"], ["V", "deg"])  # a stage with modes follows its mode
-    lab.stage.set_mode(0, "voltage")
+    lab.stage.channel(0).set_mode("voltage")
     assert lab.stage.state["channels"][0]["unit"] == "V"
-    lab.stage.set_mode(0, "closed_loop")
+    lab.stage.channel(0).set_mode("closed_loop")
     assert lab.stage.state["channels"][0]["unit"] == "um"
 
 
@@ -622,26 +622,26 @@ def test_positions_have_the_unit_of_the_profile_whatever_the_stage_counts_in(lab
 
 def test_turbo_pumps_run_up_and_down_and_the_state_shows_the_effect_when_the_action_returns(lab):
     pumps = lab.turbo
-    assert pumps.state["simulated"] is True and [c["name"] for c in pumps.state["channels"]] == ["Turbo 1", "Turbo 2"]
+    assert pumps.state["simulated"] is True and [(c["name"], c["label"]) for c in pumps.state["channels"]] == [("turbo_1", "Turbo 1"), ("turbo_2", "Turbo 2")]
     assert pumps.state["channels"][0]["is_running"] is False and pumps.state["channels"][0]["status"] == "ok"
-    pumps.set_speed(0, 600)
-    pumps.start(0)
+    pumps.channel(0).set_speed(600)
+    pumps.channel(0).start()
     assert pumps.state["channels"][0]["is_running"] is True and pumps.state["channels"][0]["target_speed"] == 600
     assert pumps.state["channels"][1]["is_running"] is False  # the other pump is not affected
     wait_for(lambda: pumps.state["channels"][0]["actual_speed"] >= 590, 10, "the pump to reach its speed")
     assert pumps.state["channels"][0]["power"] > 0 and pumps.state["channels"][0]["error_code"] is None
-    pumps.set_standby(0, True)
+    pumps.channel(0).set_standby(True)
     assert pumps.state["channels"][0]["is_standby"] is True
-    pumps.stop(0)
+    pumps.channel(0).stop()
     assert pumps.state["channels"][0]["is_running"] is False
     wait_for(lambda: pumps.state["channels"][0]["actual_speed"] == 0, 10, "the pump to stand still")
 
 
 def test_turbo_pumps_refuse_nonsense_and_say_why(lab):
-    with pytest.raises(RemoteError, match="There is no pump 5"):
-        lab.turbo.start(5)
+    with pytest.raises(RemoteError, match="no channel 5"):
+        lab.turbo.channel(5).start()
     with pytest.raises(RemoteError, match="between 0 and 1500"):
-        lab.turbo.set_speed(0, 5000)
+        lab.turbo.channel(0).set_speed(5000)
 
 
 class FakeDriveUnit:
@@ -804,29 +804,29 @@ def test_channel_names_come_from_the_framework_and_the_driver_knows_nothing_abou
     assert "name" not in device.state["channels"][0]  # the driver did nothing for it
     snapshot = plain(device.state)
     name_channels(snapshot, device.channel_names)  # what the worker sends
-    assert [c["name"] for c in snapshot["channels"]] == ["Fore vacuum", "Chamber"]
+    assert [(c["name"], c["label"]) for c in snapshot["channels"]] == [("fore_vacuum", "Fore vacuum"), ("chamber", "Chamber")]
 
 
 def test_scpi_generator_goes_offline_when_the_link_drops_and_comes_back(lab):
     rf = lab.scpi_rf
     assert rf.state["simulated"] is True and rf.state["identity"].startswith("Simulated")
-    rf.set_frequency(0, 2.5e9)
-    rf.set_power(0, -12.5)
-    rf.set_on(0, True)
-    assert rf.state["channels"][0] == {"name": "Channel 0", "frequency": 2.5e9, "power": -12.5, "is_on": True,
+    rf.channel(0).set_frequency(2.5e9)
+    rf.channel(0).set_power(-12.5)
+    rf.channel(0).set_on(True)
+    assert rf.state["channels"][0] == {"name": "channel_0", "label": "Channel 0", "frequency": 2.5e9, "power": -12.5, "is_on": True,
                                        "frequency_min": 9e3, "frequency_max": 6e9, "power_min": -120.0, "power_max": 25.0}  # the optional limits
     with pytest.raises(RemoteError, match="outside"):
-        rf.set_frequency(0, 1e12)
+        rf.channel(0).set_frequency(1e12)
     rf.simulate_connection_loss(3.0)
     wait_for(lambda: rf.status == "offline", 15, "offline")
     assert rf.error  # the reason
     assert rf.state["channels"][0]["frequency"] == 2.5e9  # the last values stay
     with pytest.raises(RemoteError, match="offline"):
-        rf.set_frequency(0, 1e9)
+        rf.channel(0).set_frequency(1e9)
     wait_for(lambda: rf.status == "ready", 30, "back online")
     assert rf.state["channels"][0]["frequency"] == 2.5e9
     assert rf.state["channels"][0]["is_on"] is True  # read back from the instrument, which kept it; a reconnect never switches anything on
-    rf.set_frequency(0, 1e9)
+    rf.channel(0).set_frequency(1e9)
     assert rf.state["channels"][0]["frequency"] == 1e9
 
 

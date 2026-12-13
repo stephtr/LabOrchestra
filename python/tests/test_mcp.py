@@ -347,7 +347,7 @@ def test_get_problems_lists_bad_channels_and_devices_that_run_old_code_and_resta
                 return json.loads(call(url, token, "get_problems")[1])
 
             found = problems()
-            assert not found["ok"] and found["channels"] == [{"device": "gauge", "channel": 0, "name": "Channel 0", "status": "error: no answer"}], found  # the device runs, a channel does not read
+            assert not found["ok"] and found["channels"] == [{"device": "gauge", "channel": 0, "name": "channel_0", "label": "Channel 0", "status": "error: no answer"}], found  # the device runs, a channel does not read
             device.write_text(code.format(status="ok"))
             wait_for(lambda: problems()["needs_restart"] == ["gauge"], 30, "the changed file is listed")
             _, text = call(url, token, "restart_device", device="gauge")

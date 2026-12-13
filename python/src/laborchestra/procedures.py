@@ -8,11 +8,11 @@
         base = lab.cavity_detuning.state["channels"][0]["frequency"]
         try:
             for detuning in lab.progress(detunings):
-                await lab.cavity_detuning.set_frequency(0, base + detuning)
+                await lab.cavity_detuning.set_frequency(base + detuning)
                 async with lab.recording(f"scan {detuning:+.0f}", tags={"detuning": detuning}):
                     await lab.sleep(duration_s)
         finally:  # runs when the procedure is aborted, too: leave the devices as they were
-            await lab.cavity_detuning.set_frequency(0, base)
+            await lab.cavity_detuning.set_frequency(base)
 
 The server runs a procedure in its own process (``python -m laborchestra.procedure_runner file.py:name``), with the same API as a script. The type
 hints make the form in the UI. ``devices`` are the devices it uses: they are reserved against other procedures while it runs, and it may call
@@ -34,7 +34,7 @@ from typing import Any, Callable, Iterable
 from ._load import load_file
 from ._schema import _json_default, coerce
 from .errors import LabOrchestraError, SchemaError
-from .lab import AsyncDevice, AsyncLab
+from .lab import AsyncChannel, AsyncDevice, AsyncLab
 
 # --- declaring a procedure ----------------------------------------------------------------------------------------------
 #: The events a procedure can be started by (``on=``). The server publishes them; the event itself is passed as the parameter ``event`` if the procedure has one.
@@ -259,10 +259,17 @@ class _Device:
     async def wait_ready(self, timeout: float = 30) -> dict:
         return await self._device.wait_ready(timeout)
 
+    def channel(self, channel: int | str) -> AsyncChannel:
+        """One channel of the device, by its name or index (the same as ``lab.<device>.<channel name>``); its actions wait while paused."""
+        found = self._device.channel(channel)  # refuses an index where it would be ambiguous
+        return AsyncChannel(self._device, found.id, before=self._run.checkpoint)
+
     def __getattr__(self, name: str):
         if name.startswith("_"):
             raise AttributeError(name)
         action = getattr(self._device, name)
+        if isinstance(action, AsyncChannel):
+            return AsyncChannel(self._device, name, before=self._run.checkpoint)
 
         async def call(*args: Any) -> Any:
             await self._run.checkpoint()
@@ -335,7 +342,7 @@ def _picture(content: Any) -> tuple[str, bytes]:
 
 
 class Run:
-    """The ``lab`` of a procedure: the devices (``await lab.cavity_detuning.set_frequency(0, 1e6)``), and what a run adds."""
+    """The ``lab`` of a procedure: the devices (``await lab.cavity_detuning.set_frequency(1e6)``), and what a run adds."""
 
     def __init__(self, raw: AsyncLab, run_id: str, name: str, declared: list[str], params: dict, send: Callable[[dict], None]):
         self.raw, self.run_id, self.name, self.params = raw, run_id, name, params

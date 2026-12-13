@@ -8,10 +8,20 @@ from typing import Any, Callable
 from ._state import TrackedDict
 
 
-def action(fn: Callable) -> Callable:
-    """Mark a method as callable from the dashboard, scripts and other devices."""
-    fn.__lab_action__ = True
-    return fn
+def action(fn: Callable | None = None, *, channels: str | None = None) -> Callable:
+    """Mark a method as callable from the dashboard, scripts and other devices: ``@action``.
+
+    An action of one channel has ``channel`` as its first parameter; callers name the channel apart (``lab.laser.pump.set_power(0.05)``)
+    and the server puts its index there. On a device with several channel lists (``inputs.channels`` and ``outputs.channels``) an action
+    that no profile claims says which list it addresses: ``@action(channels="outputs")`` (``"channels"`` for the top-level list)."""
+
+    def mark(f: Callable) -> Callable:
+        f.__lab_action__ = True
+        if channels is not None:
+            f.__lab_channels__ = channels
+        return f
+
+    return mark(fn) if fn is not None else mark
 
 
 class Device:
@@ -27,7 +37,7 @@ class Device:
     widget: str | None = None  # name of a built-in widget of the client; without one the generated card is used
     profiles: list = []  # the profiles this device conforms to, e.g. [PressureSensor] (laborchestra.profiles)
     units: dict = {}  # units of fields that no profile names: {"channels.*.temperature": "K"}
-    channel_names: list | dict = []  # the names of the channels (an option of every device with `channels` in its state, set in devices.json); the framework puts them into the state, see _channels.name_channels
+    channel_names: list | dict = []  # the labels of the channels ("RF out"; an option of every device with `channels` in its state, set in devices.json); the framework puts them and the names made from them into the state, see _channels.name_channels
     kind: str = "device"  # "service" for a Service: the same thing, shown as a background task (see below)
 
     # set by the worker -----------------------------------------------------------------------

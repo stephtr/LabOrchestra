@@ -40,17 +40,16 @@ def test_the_standard_profiles_export_json_derived_from_the_code():
     assert describe(FrequencyGenerator)["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm", "channels.*.frequency_min": "Hz",
                                                      "channels.*.frequency_max": "Hz", "channels.*.power_min": "dBm", "channels.*.power_max": "dBm"}
     assert units(Polarimeter) == {"theta": "rad", "eta": "rad", "dop": "1", "power": "W", "wavelength": "nm"}
-    assert {p.name for p in STANDARD} == {"pressure_sensor", "polarimeter", "positioner", "frequency_generator", "function_generator", "power_supply", "oscilloscope", "turbo_pump", "camera"}
+    assert {p.name for p in STANDARD} == {"pressure_sensor", "polarimeter", "positioner", "frequency_generator", "function_generator", "power_supply", "laser", "analog_input", "analog_output", "oscilloscope", "turbo_pump", "camera"}
 
 
 def test_state_is_checked_against_a_profile_and_the_problems_are_named():
-    good = {"channels": [{"name": "A", "pressure": 1e-3, "status": "ok"}, {"name": "B", "pressure": None, "status": "error"}], "extra": 1}  # None for an invalid reading; more fields are fine
+    good = {"channels": [{"name": "A", "label": "A", "pressure": 1e-3, "status": "ok"}, {"name": "B", "label": "B", "pressure": None, "status": "error"}], "extra": 1}  # None for an invalid reading; more fields are fine
     assert check_state(PressureSensor, good) == []
-    bad = {"channels": [{"pressure": "high"}, {"status": 3, "pressure": 0.0}]}
-    assert check_state(PressureSensor, bad) == [
-        "channels[0].name is missing", "channels[0].status is missing", "channels[0].pressure must be float, got str", "channels[1].name is missing", "channels[1].status must be str, got int"]
+    bad = {"channels": [{"name": "a", "label": "A", "pressure": "high"}, {"name": "b", "label": "B", "status": 3, "pressure": 0.0}]}
+    assert check_state(PressureSensor, bad) == ["channels[0].status is missing", "channels[0].pressure must be float, got str", "channels[1].status must be str, got int"]
     assert check_state(PressureSensor, {}) == ["channels is missing"]
-    unit_wrong = {"channels": [{"name": "X", "type": "linear", "unit": "deg", "target_position": 1.0, "actual_position": None, "status": "ok"}]}
+    unit_wrong = {"channels": [{"name": "X", "label": "X", "type": "linear", "unit": "deg", "target_position": 1.0, "actual_position": None, "status": "ok"}]}
     assert "its unit must be one of" in check_state(Positioner, unit_wrong)[0]  # a rule that a type cannot say
     assert check_state(Positioner, {"channels": [{**unit_wrong["channels"][0], "unit": "um"}]}) == []
 
@@ -111,19 +110,19 @@ def test_a_driver_may_add_actions_and_leave_out_a_capability():
 def test_optional_state_fields_are_a_capability_that_may_be_left_out_but_must_fit_when_there():
     from laborchestra.profiles import Camera, Oscilloscope
 
-    base = {"channels": [{"name": "Channel 0", "is_active": True, "range": 1000, "coupling": "AC"}], "is_running": False, "is_recording": False, "sample_rate": 1e6, "fft_length": 8192}
+    base = {"channels": [{"name": "Channel 0", "label": "Channel 0", "is_active": True, "range": 1000, "coupling": "AC"}], "is_running": False, "is_recording": False, "sample_rate": 1e6, "fft_length": 8192}
     assert check_state(Oscilloscope, base) == []  # record_data is a capability
     assert check_state(Oscilloscope, {**base, "record_data": True}) == []
     assert check_state(Oscilloscope, {**base, "record_data": "yes"}) == ["record_data must be bool, got str"]
     assert check_state(Oscilloscope, {k: v for k, v in base.items() if k != "sample_rate"}) == ["sample_rate is missing"]  # a required one is not
     assert describe(Camera)["state"]["can_run_free"]["optional"] is True and "optional" not in describe(Camera)["state"]["is_running"]
     # a stage that knows whether it is under way says so per channel; the others leave it out
-    stage = {"channels": [{"name": "A", "type": "linear", "unit": "um", "target_position": 1.0, "actual_position": 1.0, "status": "ok"}]}
+    stage = {"channels": [{"name": "A", "label": "A", "type": "linear", "unit": "um", "target_position": 1.0, "actual_position": 1.0, "status": "ok"}]}
     assert check_state(Positioner, stage) == []
     stage["channels"][0]["is_moving"] = 1
     assert check_state(Positioner, stage) == ["channels[0].is_moving must be bool, got int"]
     # fixed positions (a slider, a turret): the unit is a slot, a whole number
-    turret = {"channels": [{"name": "Objectives", "type": "discrete", "unit": "slot", "target_position": 2.0, "actual_position": 2, "status": "ok"}]}
+    turret = {"channels": [{"name": "Objectives", "label": "Objectives", "type": "discrete", "unit": "slot", "target_position": 2.0, "actual_position": 2, "status": "ok"}]}
     assert check_state(Positioner, turret) == []
     turret["channels"][0]["target_position"] = 2.5
     assert check_state(Positioner, turret) == ["channels[0].target_position is a slot, so a whole number, not 2.5"]
@@ -178,10 +177,10 @@ def test_a_profile_can_be_mounted_under_a_key_so_that_two_profiles_with_the_same
     assert units(generator) == {"generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm", **{f"generator.channels.*.{k}": u for k, u in (("frequency_min", "Hz"), ("frequency_max", "Hz"), ("power_min", "dBm"), ("power_max", "dBm"))}}
     assert describe(generator)["at"] == "generator" and "at" not in describe(FrequencyGenerator)
     assert {a["name"] for a in describe(generator)["actions"]} == {"set_frequency", "set_power", "set_on"}  # the actions are inherited
-    good = {"generator": {"channels": [{"name": "RF", "frequency": 1e5, "power": 0.0, "is_on": True}]}, "channels": [{"is_active": True}]}
+    good = {"generator": {"channels": [{"name": "RF", "label": "RF", "frequency": 1e5, "power": 0.0, "is_on": True}]}, "channels": [{"is_active": True}]}
     assert check_state(generator, good) == []
     assert check_state(generator, {"channels": []}) == ["generator is missing"]
-    bad = {"generator": {"channels": [{"name": "RF", "frequency": "fast", "power": 0.0, "is_on": True}]}}
+    bad = {"generator": {"channels": [{"name": "RF", "label": "RF", "frequency": "fast", "power": 0.0, "is_on": True}]}}
     assert check_state(generator, bad) == ["generator.channels[0].frequency must be float, got str"]
     with pytest.raises(SchemaError):
         FrequencyGenerator.at("Not Snake")
@@ -204,5 +203,16 @@ def test_a_state_that_does_not_fit_the_profile_is_logged_as_an_error_once(caplog
     assert records and all(r.levelno == logging.ERROR for r in records)
     assert len({r.getMessage() for r in records}) == len(records)
     with caplog.at_level(logging.INFO, logger="laborchestra.worker"):
-        Worker._check_profiles(fake, {"channels": [{"pressure": 1e-7, "status": "ok", "name": "x"}]})  # fixed: the errors above end
+        Worker._check_profiles(fake, {"channels": [{"pressure": 1e-7, "status": "ok", "name": "x", "label": "x"}]})  # fixed: the errors above end
     assert any(r.getMessage() == "The state fits the profile again" for r in caplog.records)
+
+
+def test_an_optional_part_of_a_laser_is_complete_or_absent():
+    from laborchestra.profiles import Laser
+
+    line = {"name": "pump", "label": "pump", "is_on": False, "target_power": 0.5, "power_unit": "W", "status": "ok"}
+    assert check_state(Laser, {"channels": [line]}) == []  # a CW laser: no pulses, no tuning
+    pulsed = {**line, "pulses": {"repetition_rate": 1e5, "mode": "burst", "modes": ["continuous", "burst"], "burst": {"size": 1}}}
+    assert check_state(Laser, {"channels": [pulsed]}) == []  # a burst of one is a single pulse
+    broken = {**line, "pulses": {"repetition_rate": 1e5}}
+    assert check_state(Laser, {"channels": [broken]}) == ["channels[0].pulses.mode is missing", "channels[0].pulses.modes is missing"]

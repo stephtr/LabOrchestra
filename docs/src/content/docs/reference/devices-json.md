@@ -52,7 +52,7 @@ Exactly one of these:
 
 | Option | Meaning |
 | --- | --- |
-| `channel_names` | What the channels are called in your lab, in their order: `["Fore vacuum", "Chamber"]`. Offered for every device whose state has `channels`; the names appear on the dashboard, in scripts (`channels.1.name`) and in recordings. For a device with several channel lists, an object from the path of a list to its names: `{"channels": [...], "generator.channels": [...]}`. |
+| `channel_names` | The labels of the channels, in their order: `["Fore vacuum", "Chamber"]`. The dashboard shows them; scripts use the name made from each (`fore_vacuum`, `chamber`: `lab.gauge.chamber.set_pressure(...)`), made again whenever the label changes. Names must differ within the device and may not be one of its actions. Offered for every device whose state has `channels`; set in the device dialog (one field per channel). Without labels, a channel is `channel_0` "Channel 0", ... For a device with several channel lists, an object from the path of a list to its labels: `{"channels": [...], "generator.channels": [...]}`. |
 | `simulate` | Every driver that comes with LabOrchestra has it: run without the instrument, on simulated values, clearly marked as simulated. |
 
 ## Secrets

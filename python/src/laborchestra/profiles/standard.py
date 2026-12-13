@@ -5,7 +5,8 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 from ._machinery import Profile, Unit, optional
 
 class PressureChannel(TypedDict):
-    name: str  # what the gauge is called ("Chamber"): the device's option channel_names, else the driver's default
+    name: str  # the channel in scripts (lab.<device>.chamber): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("Chamber"): the option channel_names, else "Channel <index>"; put there by the host
     pressure: Annotated[float | None, Unit("mbar")]  # None unless the status is ok, never 0
     status: str  # "ok", "underrange", "overrange", "error", ...
 
@@ -40,7 +41,8 @@ PositionerMode = Literal["closed_loop", "voltage", "step"]
 
 
 class PositionerChannel(TypedDict):
-    name: str  # what the stage is called ("QWP")
+    name: str  # the channel in scripts (lab.<device>.qwp): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("QWP"): the option channel_names, else "Channel <index>"; put there by the host
     type: Literal["rotation", "linear", "discrete", "unknown"]  # discrete: fixed positions (slider, turret, filter wheel); unknown: a channel this driver cannot move
     unit: Literal["deg", "um", "slot", "V", "percent", "steps", "none"]  # follows the type, and the mode of a stage that has modes
     target_position: float | None
@@ -113,7 +115,8 @@ class Positioner(Profile):
 
 
 class FrequencyChannel(TypedDict):
-    name: str  # what the output is called ("Cavity detuning")
+    name: str  # the channel in scripts (lab.<device>.cavity_detuning): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("Cavity detuning"): the option channel_names, else "Channel <index>"; put there by the host
     frequency: Annotated[float, Unit("Hz")]
     power: Annotated[float, Unit("dBm")]
     is_on: bool
@@ -142,7 +145,8 @@ class FrequencyGenerator(Profile):
 
 
 class FunctionChannel(TypedDict):
-    name: str  # what the output is called ("Modulation"): from the option channel_names, put there by the host
+    name: str  # the channel in scripts (lab.<device>.modulation): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("Modulation"): the option channel_names, else "Channel <index>"; put there by the host
     function: Literal["sine", "square", "ramp", "pulse", "noise", "dc", "arb"]  # "arb": the waveform stored in the instrument
     frequency: Annotated[float, Unit("Hz")]
     amplitude: Annotated[float, Unit("Vpp")]  # peak to peak, into the load the output is set for (``load``)
@@ -196,7 +200,8 @@ class FunctionGenerator(Profile):
 
 
 class PowerSupplyChannel(TypedDict):
-    name: str  # what the output is called ("Heater"): from the option channel_names, put there by the host
+    name: str  # the channel in scripts (lab.<device>.heater): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("Heater"): the option channel_names, else "Channel <index>"; put there by the host
     target_voltage: Annotated[float, Unit("V")]  # what the output regulates to while the current stays below the limit
     current_limit: Annotated[float, Unit("A")]  # above it the output regulates the current instead
     actual_voltage: Annotated[float, Unit("V")]  # measured at the output
@@ -236,7 +241,8 @@ class PowerSupply(Profile):
 
 
 class TurboPumpChannel(TypedDict):
-    name: str  # what the pump is called ("Turbo 1"): from the option channel_names, put there by the host
+    name: str  # the channel in scripts (lab.<device>.turbo_1): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("Turbo 1"): the option channel_names, else "Channel <index>"; put there by the host
     status: str  # "ok", or why the values are not valid (not connected, no answer, ...)
     is_running: bool | None  # None unless the status is ok
     is_standby: bool | None  # the reduced speed some controllers offer
@@ -271,7 +277,8 @@ class TurboPump(Profile):
 
 
 class OscilloscopeChannel(TypedDict):
-    name: str  # what the input is called ("Photodiode"): from the option channel_names, put there by the host
+    name: str  # the channel in scripts (lab.<device>.photodiode): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("Photodiode"): the option channel_names, else "Channel <index>"; put there by the host
     is_active: bool
     range: Annotated[int, Unit("mV")]  # the input takes -range to +range (1000: +-1 V)
     coupling: Literal["AC", "DC"]
@@ -407,3 +414,126 @@ class Camera(Profile):
     def set_frame_rate(self, frame_rate: float):
         """The frame rate in hertz, for cameras that can set it; 0: run freely, as fast as the exposure allows (if the state has ``can_run_free``).
         A camera that has it says what it is set to in ``frame_rate_target`` (0: free running); ``frame_rate`` is always the measured rate."""
+
+
+class LaserBurst(TypedDict):
+    size: int  # the pulses that one fire_burst releases; 1: a single pulse
+    size_max: NotRequired[int]  # the most set_burst_size takes; 1 for a laser that only fires single pulses
+
+
+class LaserPulses(TypedDict):
+    repetition_rate: Annotated[float | None, Unit("Hz")]  # pulses per second leaving the laser (after the divider); None where unknown
+    mode: Literal["continuous", "burst", "external"]  # continuous: free running; burst: only on fire_burst; external: on a trigger input
+    modes: list[str]  # the modes this laser has
+    divider: NotRequired[int]  # the pulse picker passes every n-th pulse (1: all)
+    pulse_energy: NotRequired[Annotated[float | None, Unit("J")]]  # measured or computed by the laser
+    burst: NotRequired[LaserBurst]  # a laser that can release a counted number of pulses on command
+
+
+class LaserTuning(TypedDict):
+    target_wavelength: Annotated[float, Unit("nm")]
+    actual_wavelength: Annotated[float | None, Unit("nm")]  # what the laser measures; None while it does not know (moving, no wavemeter)
+    wavelength_min: Annotated[float, Unit("nm")]
+    wavelength_max: Annotated[float, Unit("nm")]
+
+
+class LaserChannel(TypedDict):
+    name: str  # the channel in scripts (lab.<device>.pump): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("Pump"): the option channel_names, else "Channel <index>"; put there by the host
+    is_on: bool  # emission
+    target_power: float  # in power_unit
+    power_unit: Literal["W", "%"]  # W where the laser regulates its output power; % where it only knows a level (pump current, a filter's amplitude)
+    status: str  # "ok", or why the laser does not emit as set (interlock open, warming up, fault ...)
+    # optional, where the laser has it
+    actual_power: NotRequired[Annotated[float | None, Unit("W")]]  # measured at the output
+    power_min: NotRequired[float]  # in power_unit
+    power_max: NotRequired[float]
+    wavelength: NotRequired[Annotated[float, Unit("nm")]]  # of a laser whose wavelength is fixed (a tunable one has ``tuning``)
+    actual_current: NotRequired[Annotated[float | None, Unit("A")]]  # diode or pump current
+    temperature: NotRequired[Annotated[float | None, Unit("degC")]]  # of the diode or the head
+    is_interlock_ok: NotRequired[bool]  # False: the interlock keeps the laser off
+    is_shutter_open: NotRequired[bool]
+    # optional parts: a laser has all of a part (its required fields) or none of it
+    pulses: NotRequired[LaserPulses]  # a pulsed laser
+    tuning: NotRequired[LaserTuning]  # a tunable laser
+
+
+class Laser(Profile):
+    """A laser with one or more lines (a laser combiner has several, most lasers one). Power, emission on/off, and optional parts: ``pulses``
+    for a pulsed laser (repetition rate, mode, divider, bursts) and ``tuning`` for a tunable one. A part is there completely or not at all;
+    each action is optional (a value the laser reports but cannot change has none). No restart switches emission on; an interlock that refuses is a ``ValueError`` for the caller."""
+
+    name = "laser"
+    version = 1
+    channels: list[LaserChannel]
+
+    def set_on(self, channel: int, is_on: bool):
+        """Switches emission on or off."""
+
+    def set_power(self, channel: int, power: float):
+        """The output power in the channel's ``power_unit`` (W or %)."""
+
+    @optional
+    def set_shutter(self, channel: int, is_open: bool):
+        """Opens or closes the shutter."""
+
+    @optional
+    def set_pulse_mode(self, channel: int, mode: str):
+        """continuous, burst or external (one of the channel's ``pulses.modes``)."""
+
+    @optional
+    def set_divider(self, channel: int, divider: int):
+        """The pulse picker passes every n-th pulse."""
+
+    @optional
+    def set_burst_size(self, channel: int, size: int):
+        """The pulses that one fire_burst releases (1: a single pulse)."""
+
+    @optional
+    def fire_burst(self, channel: int):
+        """Releases ``pulses.burst.size`` pulses (in burst mode)."""
+
+    @optional
+    def set_wavelength(self, channel: int, wavelength: float):
+        """The wavelength in nanometres; returns once the laser is there (or reports why not)."""
+
+
+class AnalogInputChannel(TypedDict):
+    name: str  # the channel in scripts (lab.<device>.photodiode): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("Photodiode"): the option channel_names, else "Channel <index>"; put there by the host
+    voltage: Annotated[float | None, Unit("V")]  # None unless the status is ok
+    status: str  # "ok", "overrange", or why there is no value
+    range: NotRequired[Annotated[float, Unit("V")]]  # ±; set_range
+    ranges: NotRequired[list[Annotated[float, Unit("V")]]]  # the ranges set_range takes
+
+
+class AnalogInput(Profile):
+    """Voltage inputs (a DAQ device such as a LabJack): one reading per channel. Mount it (``AnalogInput.at("inputs")``) on a device that also
+    has outputs."""
+
+    name = "analog_input"
+    version = 1
+    channels: list[AnalogInputChannel]
+
+    @optional
+    def set_range(self, channel: int, range: float):
+        """The input range in volts (±; one of the channel's ``ranges``)."""
+
+
+class AnalogOutputChannel(TypedDict):
+    name: str  # the channel in scripts (lab.<device>.piezo): made from the label by the host, never set by a driver
+    label: str  # what the lab calls it ("Piezo"): the option channel_names, else "Channel <index>"; put there by the host
+    target_voltage: Annotated[float, Unit("V")]
+    voltage_min: NotRequired[Annotated[float, Unit("V")]]
+    voltage_max: NotRequired[Annotated[float, Unit("V")]]
+
+
+class AnalogOutput(Profile):
+    """Voltage outputs (a DAQ device such as a LabJack). No restart changes an output: connecting only reads it, where the device can."""
+
+    name = "analog_output"
+    version = 1
+    channels: list[AnalogOutputChannel]
+
+    def set_voltage(self, channel: int, voltage: float):
+        """Volts."""

@@ -19,7 +19,7 @@ sources:
 : Something a device can be asked to do, such as `set_position`: a button in a widget, a method in a script.
 
 **Channel**
-: One of several equal parts of a device (the two gauges of a controller), an entry of `channels` in its state. Counted from 0; named with the option `channel_names`.
+: One of several equal parts of a device (the two gauges of a controller), an entry of `channels` in its state. Counted from 0; labelled with the option `channel_names` ("Chamber"), and reached in scripts by the name made from the label (`lab.gauge.chamber`).
 
 **Driver**
 : The code that makes a device: a Python file or package, or a C# class. One driver can be used for several devices (two gauges of the same kind). **Add device…** takes a driver and makes a device of it.

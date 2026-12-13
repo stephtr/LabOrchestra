@@ -25,7 +25,7 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 	private readonly Dictionary<string, (object Schema, Shape Shape)> _seen = new(StringComparer.Ordinal);
 
 	/// <summary>Members of a device object (lab.x.state, ...): an action of the same name is only reachable through <c>call</c>.</summary>
-	private static readonly HashSet<string> DeviceMembers = ["id", "state", "status", "schema", "changed", "error", "call", "logs", "restart", "wait_for", "wait_ready"];
+	private static readonly HashSet<string> DeviceMembers = [.. ChannelNames.DeviceMembers];
 
 	/// <summary>Members of <c>Lab</c>, <c>AsyncLab</c> and a procedure's <c>Run</c>: a device of that name is only reachable as <c>lab.device("x")</c>.</summary>
 	private static readonly HashSet<string> LabMembers = [.. ("abort_recording abort_run add_device add_note checkpoint cleanup_environments close connect create_token delete_preset delete_secret " +
@@ -34,10 +34,16 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 		"remove_device restart_device resume_run revoke_token run_preset save_preset set_secret sleep snapshot start_procedure start_recording status stop_recording " +
 		"stream update_device wait_for_run params name run_id raw id url report").Split(' ')];
 
+	/// <summary>Why a new device may not have this id (a script would reach it only as <c>lab.device("x")</c>), or null.</summary>
+	public static string? ReservedId(string id) =>
+		LabMembers.Contains(id) ? $"The id '{id}' is the name of something a script's lab already has (lab.{id}): choose another, such as {id}_1"
+		: PythonKeywords.Contains(id) ? $"The id '{id}' is a word of Python and cannot be written as lab.{id}: choose another" : null;
+
 	private static readonly HashSet<string> PythonKeywords = [.. ("False None True and as assert async await break class continue def del elif else except finally for from global if import in " +
 		"is lambda nonlocal not or pass raise return try while with yield").Split(' ')];
 
-	private sealed record Info(string Id, Dictionary<string, object?>? Schema, Shape? State);
+	/// <summary>A device as the stubs see it; <c>Channels</c>: the names of its channels by the path of their list, from its latest state.</summary>
+	private sealed record Info(string Id, Dictionary<string, object?>? Schema, Shape? State, Dictionary<string, List<string>> Channels);
 
 	/// <summary>Writes both files where they belong; returns the ones that changed.</summary>
 	public List<string> Write()
@@ -66,7 +72,8 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 		{
 			var snapshot = all.GetValueOrDefault(id);
 			var schema = snapshot?.GetValueOrDefault("schema") as Dictionary<string, object?>;
-			return new Info(id, schema, Observe(id, schema, snapshot?.GetValueOrDefault("state") as Dictionary<string, object?>));
+			var state = snapshot?.GetValueOrDefault("state") as Dictionary<string, object?>;
+			return new Info(id, schema, Observe(id, schema, state), state is null ? [] : LabOrchestra.Server.Devices.ChannelAddress.Lists(state));
 		}).ToList();
 	}
 
@@ -230,9 +237,23 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 	private static List<Dictionary<string, object?>> Params(Dictionary<string, object?> action) =>
 		(action.GetValueOrDefault("params") as IList)?.OfType<Dictionary<string, object?>>().ToList() ?? [];
 
+	/// <summary>An action of one channel: its first parameter is <c>channel</c>, which callers give apart (<c>lab.x.pump.set_power(0.05)</c>).</summary>
+	private static bool OfChannel(Dictionary<string, object?> action) => Params(action) is [var first, ..] && first.GetValueOrDefault("name") as string == "channel";
+
+	/// <summary>The parameters a caller passes: without the channel of a channel action.</summary>
+	private static List<Dictionary<string, object?>> CallerParams(Dictionary<string, object?> action) => OfChannel(action) ? Params(action)[1..] : Params(action);
+
+	/// <summary>The shape of one channel of a list ("generator.channels"), from the shape of the whole state.</summary>
+	private static Shape? ChannelShape(Shape? state, string path)
+	{
+		var shape = state;
+		foreach (var key in path.Split('.')) shape = shape?.Field(key);
+		return shape?.Items;
+	}
+
 	private static string PyParameters(Dictionary<string, object?> action)
 	{
-		var list = Params(action);
+		var list = CallerParams(action);
 		if (list.Any(p => p.GetValueOrDefault("name") is not string n || PythonKeywords.Contains(n))) return ", *args: Any";
 		return string.Concat(list.Select(p =>
 		{
@@ -292,10 +313,45 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 			text.Append($"\n\n# --- {device.Id}").Append(device.Schema.GetValueOrDefault("class") is string c ? $" ({c})" : "").Append(" ---\n");
 			foreach (var def in defs) text.Append(def).Append('\n');
 			var actions = Actions(device.Schema);
+			// a class per list of channels (lab.<device>.<channel>): its state, and the actions that address that list
+			var lists = device.Channels.Keys.ToList();
+			var listClass = lists.ToDictionary(path => path, path => cls + (path == "channels" ? "" : ClassName(path[..path.LastIndexOf('.')].Replace('.', '_'))) + "Channel");
+			var channelState = new Dictionary<string, string>();
+			foreach (var path in lists)
+			{
+				var cdefs = new List<string>();
+				var item = ChannelShape(device.State, path) is { } shape ? Py(shape, $"{listClass[path]}State", cdefs, names) : "dict[str, Any]";
+				if (item != $"{listClass[path]}State" && !names.Contains($"{listClass[path]}State")) { cdefs.Add($"{listClass[path]}State = {item}"); names.Add($"{listClass[path]}State"); }
+				foreach (var def in cdefs) text.Append(def).Append('\n');
+				channelState[path] = $"{listClass[path]}State";
+			}
+			var listOf = actions.Where(OfChannel).ToDictionary(x => (string)x["name"]!, x => LabOrchestra.Server.Devices.ChannelAddress.ListOf(device.Schema, x, lists));
+			foreach (var path in lists)
+				foreach (var (suffix, isAsync, procedure) in new[] { ("", false, false), ("Async", true, false), ("Procedure", true, true) })
+				{
+					var a = isAsync ? "async " : "";
+					var itemState = channelState[path];
+					text.Append($"\n\nclass {listClass[path][..^7]}{suffix}Channel:\n");
+					text.Append($"    @property\n    def id(self) -> int | str: ...\n    @property\n    def state(self) -> {itemState}: ...\n");
+					text.Append($"    {a}def call(self, action: str, *args: Any) -> Any: ...\n");
+					text.Append($"    {a}def wait_for(self, predicate: Callable[[{itemState}], bool], timeout: float = 30) -> {itemState}: ...\n");
+					foreach (var action in actions.Where(x => OfChannel(x) && listOf[(string)x["name"]!] is var at && (at == path || at is null)))
+						text.Append($"    {a}def {action["name"]}(self{PyParameters(action)}) -> Any:{PyDoc(action.GetValueOrDefault("doc"), "        ")}\n");
+				}
+			var actionNames = actions.Select(x => (string)x["name"]!).ToHashSet();
 			foreach (var (suffix, isAsync, procedure) in new[] { ("Device", false, false), ("AsyncDevice", true, false), ("ProcedureDevice", true, true) })
 			{
 				var a = isAsync ? "async " : "";
+				var channelSuffix = suffix == "Device" ? "" : suffix == "AsyncDevice" ? "Async" : "Procedure";
 				text.Append($"\n\nclass {cls}{suffix}:\n");
+				if (lists.Count > 0)
+				{
+					var one = string.Join(" | ", lists.Select(p => listClass[p][..^7] + channelSuffix + "Channel"));
+					text.Append($"    def channel(self, channel: {(lists.Count == 1 ? "int | str" : "str")}) -> {one}: ...\n");
+					foreach (var path in lists)
+						foreach (var name in device.Channels[path].Where(n => n.Length > 0 && !actionNames.Contains(n) && !DeviceMembers.Contains(n) && !PythonKeywords.Contains(n)).Distinct())
+							text.Append($"    {name}: {listClass[path][..^7]}{channelSuffix}Channel\n");
+				}
 				text.Append($"    @property\n    def state(self) -> {cls}State: ...\n");
 				text.Append("    @property\n    def status(self) -> str: ...\n");
 				if (!procedure)
@@ -307,7 +363,8 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 				}
 				text.Append($"    {a}def wait_for(self, predicate: Callable[[{cls}State], bool], timeout: float = 30) -> {cls}State: ...\n");
 				text.Append($"    {a}def wait_ready(self, timeout: float = 30) -> {cls}State: ...\n");
-				foreach (var action in actions)
+				// an action of a channel is on the device itself only where its list has one channel (lab.rf.set_frequency(1e9)); otherwise the channel is named
+				foreach (var action in actions.Where(x => !OfChannel(x) || (listOf[(string)x["name"]!] is { } at ? device.Channels[at].Count <= 1 : lists.Count == 0)))
 					text.Append($"    {a}def {action["name"]}(self{PyParameters(action)}) -> Any:{PyDoc(action.GetValueOrDefault("doc"), "        ")}\n");
 			}
 			typed.Add((device.Id, cls));
@@ -371,7 +428,7 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 			foreach (var action in (device.Schema!.GetValueOrDefault("actions") as IList)?.OfType<Dictionary<string, object?>>() ?? [])
 			{
 				if (action.GetValueOrDefault("name") is not string name) continue;
-				var parameters = string.Join(", ", Params(action).Select(p =>
+				var parameters = string.Join(", ", CallerParams(action).Select(p =>
 					$"{TsParameter(p.GetValueOrDefault("name"))}{(p.GetValueOrDefault("required") is true ? "" : "?")}: {TsType(p.GetValueOrDefault("type") as string ?? "json")}"));
 				text.Append($"\t\t\t\t{TsKey(name)}: ({parameters}) => unknown;\n");
 			}

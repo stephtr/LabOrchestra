@@ -259,7 +259,8 @@ def _check_device(cls, result: Result) -> None:
     for problem in state_size_problems(cls.state):
         result.add("error", f"{cls.__name__}: the initial state is too large: {problem}. A series belongs behind an @action, not in the state")
     named = copy.deepcopy(dict(cls.state))
-    name_channels(named, getattr(cls, "channel_names", None))  # the worker adds the names before anything leaves it
+    for problem in name_channels(named, getattr(cls, "channel_names", None), set(actions)):  # the worker adds the names before anything leaves it
+        result.add("error", f"{cls.__name__}: channel_names: {problem}")
     for profile in cls.profiles:
         problems = check_state(profile, named)
         if problems and cls.state:

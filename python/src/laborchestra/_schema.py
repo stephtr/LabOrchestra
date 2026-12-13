@@ -92,7 +92,8 @@ def config_options(cls: type, base: type) -> list[dict]:
         options.append(option)
     # a device with channels can name them (the framework puts the names into the state, see Device.channel_names): no driver has to say so
     state = getattr(cls, "state", None)
-    if isinstance(state, dict) and "channels" in state and getattr(cls, "kind", "device") != "service" and not any(o["name"] == "channel_names" for o in options):
+    has_channels = isinstance(state, dict) and ("channels" in state or any(isinstance(v, dict) and "channels" in v for v in state.values()))  # also under a mount
+    if has_channels and getattr(cls, "kind", "device") != "service" and not any(o["name"] == "channel_names" for o in options):
         options.append({"name": "channel_names", "type": "json", "default": _json_default(list(getattr(cls, "channel_names", []) or [])), "required": False})
     return options
 
@@ -157,7 +158,13 @@ def action_schema(name: str, fn: Callable) -> dict:
         }
         for p in _parameters(fn)
     ]
-    return {"name": name, "doc": inspect.getdoc(fn), "params": params}
+    found = {"name": name, "doc": inspect.getdoc(fn), "params": params}
+    channels = getattr(fn, "__lab_channels__", None)
+    if channels is not None:
+        if not params or params[0]["name"] != "channel":
+            raise SchemaError(f"Action '{name}' names its channel list ({channels!r}) but has no first parameter 'channel'")
+        found["channels"] = channels
+    return found
 
 
 def validate_state(value: Any, path: str = "state") -> None:

@@ -230,6 +230,12 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		lock (_lock) return _devices.TryGetValue(id, out var e) ? e : null;
 	}
 
+	/// <summary>Reads from a device's entry while nothing changes it (its state is patched under the same lock); default when there is none.</summary>
+	public T? Read<T>(string id, Func<DeviceEntry, T> read)
+	{
+		lock (_lock) return _devices.TryGetValue(id, out var e) ? read(e) : default;
+	}
+
 	public Dictionary<string, object?>? Snapshot(string id)
 	{
 		lock (_lock) return _devices.TryGetValue(id, out var e) ? Snapshot(e) : null;

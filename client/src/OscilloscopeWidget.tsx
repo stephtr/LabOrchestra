@@ -198,6 +198,8 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 	const rangesRef = useRef<number[]>([]);
 	rangesRef.current = ((state.channels ?? []) as { range: number }[]).map((c) => c.range / 1000);
 	const call = (action: string, ...args: unknown[]) => callAction(id, action, args).then(() => setError(null), (e: Error) => setError(e.message));
+	/** An action of one channel (an input, `set_range`, `set_active`, `set_coupling`): the channel goes apart from the arguments. */
+	const callOn = (channel: number, action: string, ...args: unknown[]) => callAction(id, action, args, channel).then(() => setError(null), (e: Error) => setError(e.message));
 
 	/** The peak of each channel against its range, linear (400 mV in a 500 mV range fills 80 %); the highest level of the
 	 * last 1.5 s stays as a mark. Grey (calm), amber from 70 %, red at the range (the signal is clipped) and for 30 s after. */
@@ -421,7 +423,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					{channels.map((ch, i) => {
 						const color = COLORS[i % COLORS.length];
 						return (
-							<button key={i} data-testid={`osc-channel-${i}`} aria-pressed={ch.is_active} disabled={!ready} onClick={() => void call('set_active', i, !ch.is_active)}
+							<button key={i} data-testid={`osc-channel-${i}`} aria-pressed={ch.is_active} disabled={!ready} onClick={() => void callOn(i, 'set_active', !ch.is_active)}
 								className={`relative h-10 w-full flex-none overflow-hidden rounded-lg border-l-[5px] bg-raised text-xs font-medium transition-colors hover:bg-hover disabled:opacity-40 ${ch.is_active ? 'text-ink' : 'text-faint'}`}
 								style={{ borderLeftColor: ch.is_active ? color : `${color}40` }}
 								title={`C${i + 1}, ±${volts(ch.range)}: ${ch.is_active ? 'switch off' : 'switch on'}`}>
@@ -449,7 +451,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					return (
 						// as in the old version: a button per channel with its colour along the left edge (faint when off), and an arrow to its settings
 						<div key={i} className="flex flex-none gap-px">
-							<button data-testid={`osc-channel-${i}`} aria-pressed={ch.is_active} disabled={!ready} onClick={() => void call('set_active', i, !ch.is_active)}
+							<button data-testid={`osc-channel-${i}`} aria-pressed={ch.is_active} disabled={!ready} onClick={() => void callOn(i, 'set_active', !ch.is_active)}
 								className={`relative h-10 min-w-0 flex-1 overflow-hidden rounded-l-lg border-l-[6px] bg-raised text-sm transition-colors hover:bg-hover disabled:opacity-40 ${ch.is_active ? 'text-ink' : 'text-faint'}`}
 								style={{ borderLeftColor: ch.is_active ? color : `${color}40` }}
 								title={`${ch.is_active ? 'Switch channel off' : 'Switch channel on'}${ch.coupling ? ` (${ch.coupling} coupling)` : ''}`}>
@@ -473,7 +475,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					);
 				})}
 				{channelPanel && channels[channelPanel.channel] && (
-					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} offered={Array.isArray(state.ranges) && state.ranges.length > 0 ? (state.ranges as number[]) : RANGES} anchor={channelPanel.anchor} ready={ready} call={call} volts={volts} onClose={() => setChannelPanel(null)} />
+					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} offered={Array.isArray(state.ranges) && state.ranges.length > 0 ? (state.ranges as number[]) : RANGES} anchor={channelPanel.anchor} ready={ready} call={(action, ...args) => callOn(channelPanel.channel, action, ...args)} volts={volts} onClose={() => setChannelPanel(null)} />
 				)}
 				{instanceId && dock?.render(instanceId)}
 			</div>
@@ -571,7 +573,7 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 
 
 /** The settings of one channel, beside its button (as in the old version): range and coupling. On the page's body, so the channel column does not clip it. */
-function ChannelSettings({ channel, ch, offered, anchor, ready, call, volts, onClose }: { channel: number; ch: { range: number; coupling?: string }; offered: number[]; anchor: DOMRect; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; volts: (mV: number) => string; onClose: () => void }) {
+function ChannelSettings({ channel, ch, offered, anchor, ready, call, volts, onClose }: { channel: number; ch: { range: number; coupling?: string }; offered: number[]; anchor: DOMRect; ready: boolean; /** an action of this channel, without the channel */ call: (action: string, ...args: unknown[]) => Promise<unknown>; volts: (mV: number) => string; onClose: () => void }) {
 	const panel = useRef<HTMLDivElement>(null);
 	useCloseOnOutside(panel, '[data-channel-settings]', onClose);
 	const ranges = offered.includes(ch.range) ? offered : [...offered, ch.range].sort((a, b) => a - b);
@@ -580,11 +582,11 @@ function ChannelSettings({ channel, ch, offered, anchor, ready, call, volts, onC
 			style={{ position: 'fixed', left: anchor.right + 6, top: Math.min(anchor.top, window.innerHeight - 190) }}
 			className="z-50 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
 			<div className="text-sm font-semibold">C{channel + 1} settings</div>
-			<Slider showLabel label="Range" testId={`osc-range-${channel}`} disabled={!ready} values={ranges} value={ch.range} format={(mV) => `± ${volts(mV)}`} marks={[100, 1000, 10000]} markFormat={volts} onCommit={(mV) => call('set_range', channel, mV)} />
+			<Slider showLabel label="Range" testId={`osc-range-${channel}`} disabled={!ready} values={ranges} value={ch.range} format={(mV) => `± ${volts(mV)}`} marks={[100, 1000, 10000]} markFormat={volts} onCommit={(mV) => call('set_range', mV)} />
 			{ch.coupling && (
 				<div className="flex flex-col gap-1 text-sm">
 					Coupling
-					<Segmented label="Coupling" disabled={!ready} value={ch.coupling} onChange={(c) => void call('set_coupling', channel, c)}
+					<Segmented label="Coupling" disabled={!ready} value={ch.coupling} onChange={(c) => void call('set_coupling', c)}
 						options={[{ value: 'AC', label: 'AC', testId: `osc-coupling-${channel}-ac` }, { value: 'DC', label: 'DC', testId: `osc-coupling-${channel}-dc` }]} />
 				</div>
 			)}

@@ -32,6 +32,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private int _dirtyFlag;
 	private string? _savedSettings;
 	private HashSet<string> _profileProblems = [];
+	private readonly HashSet<string> _nameProblems = []; // what is wrong with the option channel_names (logged once each)
 	private HashSet<string> _sizeProblems = [];
 
 	public Device Device => _device;
@@ -104,7 +105,13 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		JsonElement element;
 		lock (_device.StateLock) element = JsonSerializer.SerializeToElement(_device.StateObject, _json);
 		var state = (Dictionary<string, object?>)Plain.FromJson(element)!;
-		ChannelNames.Apply(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.Option, out var names) ? names : null);
+		var problems = ChannelNames.Apply(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.Option, out var names) ? names : null, _actions.Keys);
+		lock (_nameProblems)
+		{
+			foreach (var problem in problems.Where(p => !_nameProblems.Contains(p))) logs.Add($"device:{id}", "ERROR", "supervisor", $"Option channel_names: {problem}");
+			_nameProblems.Clear();
+			_nameProblems.UnionWith(problems);
+		}
 		return state;
 	}
 

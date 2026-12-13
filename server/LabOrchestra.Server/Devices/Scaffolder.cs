@@ -177,6 +177,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 	{
 		var service = kind == "service";
 		if (!SnakeCase().IsMatch(id)) throw new ArgumentException($"The name '{id}' must be snake_case: lowercase letters, digits and underscores, starting with a letter (e.g. vacuum_pump)");
+		if (Supervision.Stubs.ReservedId(id) is { } reserved) throw new ArgumentException(reserved);
 		if (service) connection = "none";
 		if (!ConnectionOptions.TryGetValue(connection, out var options)) throw new ArgumentException($"Unknown connection '{connection}' (one of {string.Join(", ", Connections)})");
 		var template = Templates(kind).FirstOrDefault(t => t.Id == templateId) ?? throw new ArgumentException($"There is no {(service ? "service " : "")}template '{templateId}' (templates: {string.Join(", ", Templates(kind).Select(t => t.Id))})");
@@ -280,6 +281,17 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 
 		var extraParams = new StringBuilder();
 		var extraDocs = new StringBuilder();
+		// an action of one channel is called on the channel (lab.rf.channel(channel).set_frequency(value)): the channel is a parameter of the
+		// procedure, by its name (the first channel of the list the action addresses) where the device has names
+		var byChannel = parameters.Count > 0 && (string)parameters[0]["name"]! == "channel" && parameters[0] != scanned;
+		if (byChannel)
+		{
+			var lists = entry.State is null ? [] : ChannelAddress.Lists(entry.State);
+			var first = ChannelAddress.ListOf(schema, found, lists.Keys) is { } listOf && lists.GetValueOrDefault(listOf) is [var firstName, ..] && firstName.Length > 0 ? firstName : null;
+			extraParams.Append(first is null ? ", channel: int = 0" : $", channel: str = {PythonLiteral(first)}");
+			extraDocs.Append($"\n        channel: the channel of {device} to step (its name)");
+			others = others.Skip(1).ToList();
+		}
 		foreach (var p in others)
 		{
 			var pName = (string)p["name"]!;
@@ -291,16 +303,18 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 			extraParams.Append($", {pName}: {annotation} = {(given is null ? fallback : PythonLiteral(given))}");
 			extraDocs.Append($"\n        {pName}: the {pName} of {action}");
 		}
-		var callArgs = string.Join(", ", parameters.Select(p => p == scanned ? "value" : (string)p["name"]!));
-		var (read, unit) = ReadBack(entry.State, schema, action!, scannedName, others.Any(p => (string)p["name"]! == "channel"));
+		var passed = byChannel ? parameters.Skip(1).ToList() : parameters;
+		var callArgs = string.Join(", ", passed.Select(p => p == scanned ? "value" : (string)p["name"]!));
+		var target = byChannel ? $"lab.{device}.channel(channel)" : $"lab.{device}";
+		var (read, unit) = ReadBack(entry.State, schema, action!, scannedName, byChannel);
 		return new()
 		{
 			["device"] = device!, ["action"] = action!, ["value_type"] = (string)scanned["type"]!, ["value_name"] = scannedName,
 			["value_unit"] = unit is null ? "" : $" in {unit}", ["extra_params"] = extraParams.ToString(), ["extra_docs"] = extraDocs.ToString(),
-			["call_args"] = callArgs, ["restore_args"] = string.Join(", ", parameters.Select(p => p == scanned ? "before" : (string)p["name"]!)),
+			["call_args"] = callArgs, ["restore_args"] = string.Join(", ", passed.Select(p => p == scanned ? "before" : (string)p["name"]!)), ["target"] = target,
 			["read_before"] = read is null
-				? $"None  # TODO: read the current value from lab.{device}.state, so that it is put back at the end"
-				: $"lab.{device}.state{read}",
+				? $"None  # TODO: read the current value from {target}.state, so that it is put back at the end"
+				: $"{target}.state{read}",
 		};
 	}
 
@@ -317,7 +331,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 			foreach (var (python, unitPath, map) in places)
 			{
 				if (byChannel && map.GetValueOrDefault("channels") is List<object?> { Count: > 0 } channels && channels[0] is Dictionary<string, object?> first && first.ContainsKey(name))
-					return ($"{python}[\"channels\"][channel][\"{name}\"]", units.GetValueOrDefault($"{unitPath}channels.*.{name}") as string);
+					return ($"[\"{name}\"]", units.GetValueOrDefault($"{unitPath}channels.*.{name}") as string); // of the channel's own state
 				if (!byChannel && map.ContainsKey(name) && map[name] is not (Dictionary<string, object?> or List<object?>))
 					return ($"{python}[\"{name}\"]", units.GetValueOrDefault(unitPath + name) as string);
 			}

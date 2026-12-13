@@ -108,7 +108,8 @@ const d = useDevice(device);
 if (!d) return <Tile label={device}>–</Tile>;
 d.state.channels[0].pressure; // live
 d.ready; // its values are current and it takes actions
-await d.action('set_frequency', 0, 80e6); // rejects with the device's error
+await d.action('set_frequency', 80e6); // a device with one channel; rejects with the device's error
+await d.channelAction('pump', 'set_power', 0.05); // an action of one channel, by its name or index
 ```
 
 ```ts wrap
@@ -132,6 +133,10 @@ export type Device<K extends string = string> = {
     /** Calls an action and resolves when it has finished (its effects are in `state` by then); rejects with the device's error. The same function at
      * every render. For a button that only shows a failure, `useAction` is shorter. */
     action: <A extends keyof KnownActions<K> & string>(name: A, ...args: Arguments<KnownActions<K>[A]>) => Promise<unknown>;
+    /** Calls an action of one channel (an action whose first parameter is `channel`: `set_power`, `set_frequency`): the channel is its index
+     * or its name, apart from the other arguments: `channelAction(0, 'set_power', 0.05)`. On a device with one channel, `action('set_power', 0.05)`
+     * does the same. The same function at every render. */
+    channelAction: <A extends keyof KnownActions<K> & string>(channel: number | string, name: A, ...args: Arguments<KnownActions<K>[A]>) => Promise<unknown>;
 };
 ```
 
@@ -153,7 +158,7 @@ export function useDevices(): Record<string, Device>;
 
 ### useAction
 
-Runs actions of a device for a button: `run` never rejects; a failure is kept in `error` (the device's message, null at the next run), so show `error` (in `ErrorText`, or as a `Tile`'s `problem`). Use `useDevice(id).action(...)` (which rejects) when you need the result or handle the failure yourself.
+Runs actions of a device (with `channel`, of that channel: its index or name) for a button: `run` never rejects; a failure is kept in `error` (the device's message, null at the next run), so show `error` (in `ErrorText`, or as a `Tile`'s `problem`). Use `useDevice(id).action(...)` (which rejects) when you need the result or handle the failure yourself.
 
 ```tsx wrap
 const { run, error } = useAction(device);
@@ -165,7 +170,7 @@ return (
 ```
 
 ```ts wrap
-export function useAction(device: string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null };
+export function useAction(device: string, channel?: number | string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null };
 ```
 
 ### Devices (types of your devices)

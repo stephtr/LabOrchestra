@@ -38,7 +38,7 @@ def test_every_template_makes_a_procedure_that_loads_and_the_scan_runs_and_puts_
     assert set(templates) == {"blank", "parameter_scan", "analysis"} and templates["parameter_scan"]["needs"] == "action"
     invoke(lab, "scaffold_device", "frequency_generator", "rf", "none", None)
     lab.rf.wait_ready(60)
-    lab.rf.set_frequency(0, 5e6)
+    lab.rf.set_frequency(5e6)  # one channel: none to name
 
     for template, name in (("blank", "my_blank"), ("analysis", "summary")):
         made = invoke(lab, "scaffold_procedure", template, name, None, None)
@@ -46,8 +46,8 @@ def test_every_template_makes_a_procedure_that_loads_and_the_scan_runs_and_puts_
     made = invoke(lab, "scaffold_procedure", "parameter_scan", "rf_scan", "rf", "set_frequency")
     text = (workspace / made["file"]).read_text()
     assert "{{" not in text and "}}" not in text
-    assert 'before = lab.rf.state["channels"][channel]["frequency"]' in text  # where the value is kept, so that it is put back
-    assert "channel: int = 0" in text and "values: list[float]" in text and "in Hz" in text  # the other parameter, the type and the unit
+    assert 'before = lab.rf.channel(channel).state["frequency"]' in text  # where the value is kept, so that it is put back
+    assert 'channel: str = "channel_0"' in text and "values: list[float]" in text and "in Hz" in text  # the other parameter, the type and the unit
 
     found = wait_for(lambda: (p := procedures(lab)) and {"my_blank", "summary", "rf_scan"} <= set(p) and p, 30, "the new procedures")
     assert not any(p.get("error") for p in found.values()), found

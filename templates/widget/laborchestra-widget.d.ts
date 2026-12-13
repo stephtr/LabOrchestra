@@ -79,6 +79,10 @@ declare module '@laborchestra/widget' {
 		/** Calls an action and resolves when it has finished (its effects are in `state` by then); rejects with the device's error. The same function at
 		 * every render. For a button that only shows a failure, `useAction` is shorter. */
 		action: <A extends keyof KnownActions<K> & string>(name: A, ...args: Arguments<KnownActions<K>[A]>) => Promise<unknown>;
+		/** Calls an action of one channel (an action whose first parameter is `channel`: `set_power`, `set_frequency`): the channel is its index
+		 * or its name, apart from the other arguments: `channelAction(0, 'set_power', 0.05)`. On a device with one channel, `action('set_power', 0.05)`
+		 * does the same. The same function at every render. */
+		channelAction: <A extends keyof KnownActions<K> & string>(channel: number | string, name: A, ...args: Arguments<KnownActions<K>[A]>) => Promise<unknown>;
 	};
 
 	/** A device by id; undefined while it does not exist. The component renders again only when this device changes. With an id the editor knows (a device
@@ -97,10 +101,10 @@ declare module '@laborchestra/widget' {
 	 * stream's own (which part, how many points); a change of them subscribes again. The server sends the newest frame whenever the page can take one, so a
 	 * slow page gets fewer frames, not a growing backlog. */
 	export function useStream(device: string, stream: string, params?: Record<string, unknown>): StreamFrame | null;
-	/** Runs actions of a device for a button: `run` never rejects; a failure is kept in `error` (the device's message, null at the next run), so show
+	/** Runs actions of a device (with `channel`, of that channel: its index or name) for a button: `run` never rejects; a failure is kept in `error` (the device's message, null at the next run), so show
 	 * `error` (in `ErrorText`, or as a `Tile`'s `problem`). Use `useDevice(id).action(...)` (which rejects) when you need the result or handle the failure
 	 * yourself. */
-	export function useAction(device: string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null };
+	export function useAction(device: string, channel?: number | string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null };
 
 	/** Start/Stop of a device with the actions `start`/`stop` and the state field `running` (oscilloscopes, cameras); a device with `record_data`
 	 * in its state gets the switch beside it that leaves its data out of recordings. Fills its width. */

@@ -52,7 +52,7 @@ export function NumberWidget({ device, info, props }: WidgetProps) {
 	const path = String(props.path ?? '');
 	const action = String(props.action ?? '');
 	const channel = typeof props.channel === 'number' ? props.channel : undefined;
-	const { run, error } = useRun(device);
+	const { run, error } = useRun(device, channel);
 	const value = getPath(info.state, path);
 	const unit = unitFor(info.schema?.units, path);
 	const known = info.schema?.actions.some((a) => a.name === action);
@@ -63,7 +63,7 @@ export function NumberWidget({ device, info, props }: WidgetProps) {
 					value={typeof value === 'number' ? value : undefined}
 					format={(v) => (unit === 'Hz' ? formatSI(v, 'Hz') : String(Number(v.toPrecision(6))))}
 					parse={unit === 'Hz' ? parseFrequency : Number}
-					onCommit={(v) => run(action, ...(channel === undefined ? [v] : [channel, v]))}
+					onCommit={(v) => run(action, v)}
 					testId={`number-input-${device}-${path}`}
 					label={path}
 					suffix={unit !== 'Hz' ? unit : undefined}

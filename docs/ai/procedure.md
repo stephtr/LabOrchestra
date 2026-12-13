@@ -20,11 +20,11 @@ async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60):
     base = lab.rf.state["channels"][0]["frequency"]
     try:
         for i, offset in enumerate(lab.progress(offsets_khz)):
-            await lab.rf.set_frequency(0, base + offset * 1e3)
+            await lab.rf.set_frequency(base + offset * 1e3)
             async with lab.recording(f"scan {i:03d}", tags={"offset_khz": offset}):
                 await lab.sleep(duration_s)
     finally:
-        await lab.rf.set_frequency(0, base)      # abort runs this too
+        await lab.rf.set_frequency(base)      # abort runs this too
 ```
 
 Start from a template: `laborchestra new procedure <name>` (blank), `--template parameter_scan --device rf --action set_frequency` (steps one number parameter of an action over a list of values, a recording per step, the value before is restored at the end), `--template analysis` (runs after every recording and reads it). The person has the same as "New procedure…" on the Procedures page.

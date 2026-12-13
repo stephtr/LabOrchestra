@@ -143,13 +143,13 @@ LAB_GROUPS = [
 SCRIPT_DEVICE_GROUPS = [
     ("A device's state", "`device` here is what `lab.vacuum_gauge` gives. Its state is pushed by the server: reading it costs no round trip.",
      ["state", "status", "error", "changed", "schema"]),
-    ("Calling a device", "An action is a method of the device (`lab.vacuum_gauge.set_pressure(0, 1e-3)`); it returns when the device is done, and its effects are in `state` by then.",
-     ["call", "wait_for", "wait_ready"]),
+    ("Calling a device", "An action is a method of the device (`lab.vacuum_gauge.set_pressure(1e-3)`), and an action of a channel a method of the channel (`lab.vacuum_gauge.chamber.set_pressure(1e-3)`, or `lab.vacuum_gauge.channel(1)`); it returns when the device is done, and its effects are in `state` by then.",
+     ["call", "channel", "wait_for", "wait_ready"]),
     ("Looking after a device", "Its log and a restart, as on the Devices page.", ["logs", "restart"]),
 ]
 
 RUN_GROUPS = [
-    ("Its devices", "`lab.<id>` is a declared device; its actions are coroutines (`await lab.rf.set_frequency(0, 1e6)`) and wait while the run is paused.",
+    ("Its devices", "`lab.<id>` is a declared device; its actions are coroutines (`await lab.rf.set_frequency(1e6)`, `await lab.stage.qwp.set_position(45)`) and wait while the run is paused.",
      ["device"]),
     ("Progress and pausing", "A pause takes effect at the next of these, at a device call or at the start of a recording.",
      ["progress", "sleep", "checkpoint", "status"]),
@@ -177,7 +177,7 @@ FAKE_GROUPS = [
 RECORDING_GROUPS = [
     ("What was going on", "The state of every device at the start and every change during the recording.",
      ["devices", "state_at", "changes", "series", "tag"]),
-    ("Oscilloscope data", "The raw channels and their spectra. Channels are numbered as in the file names: 1 is the first input (`channels[0]` in the state).",
+    ("Oscilloscope data", "The raw channels and their spectra. Channels are numbered as in the file names: 1 is the first input (`channels[0]` in the state), or named as they were in that recording (`\"photodiode\"`).",
      ["channel", "sample_rate", "spectrum", "saved_spectrum"]),
     ("Camera data", "The frames of a camera as one array of shape (N, height, width), and when each was taken.",
      ["frames", "frame_rate", "frame_times"]),
@@ -349,8 +349,8 @@ def ai_profiles() -> str:
     body = profiles_body()
     body = re.sub(r" See also the \[device contract\]\([^)]*\)\.", "", body)
     notes = (
-        "Rules for every profile: **Do not put `name` into your channel dicts**: the server adds the channel's name (from `channel_names` in "
-        "`devices.json`, else `Channel <index>`). A value with no valid reading is `None` and the channel's `status` says why (`\"ok\"` otherwise): "
+        "Rules for every profile: **Do not put `name` or `label` into your channel dicts**: the server adds the channel's `label` (from `channel_names` in "
+        "`devices.json`, else \"Channel <index>\") and `name` (made from the label: `chamber`, else `channel_<index>`). A value with no valid reading is `None` and the channel's `status` says why (`\"ok\"` otherwise): "
         "never `0`. An action marked *(optional)* may be left out; one that is there must have these parameter names. A state that does not fit "
         "is logged as an error (`get_problems` shows it) and the device keeps running; extra fields and actions are fine. "
         "A stop pattern for stages: keep one `threading.Event` per channel (your own name, not `_stop`), move in small steps and check it between "
@@ -582,7 +582,8 @@ export default function BigPressure({ device, props }: WidgetProps) {
 if (!d) return <Tile label={device}>–</Tile>;
 d.state.channels[0].pressure; // live
 d.ready; // its values are current and it takes actions
-await d.action('set_frequency', 0, 80e6); // rejects with the device's error""",
+await d.action('set_frequency', 80e6); // a device with one channel; rejects with the device's error
+await d.channelAction('pump', 'set_power', 0.05); // an action of one channel, by its name or index""",
     "useAction": """const { run, error } = useAction(device);
 return (
 	<Tile label={device} problem={error}>

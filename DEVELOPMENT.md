@@ -45,7 +45,7 @@ From a script (same machine):
 import laborchestra
 lab = laborchestra.connect(token="...")      # or LABORCHESTRA_URL / LABORCHESTRA_TOKEN
 lab.pressure.state["channels"][0]
-lab.pressure.set_pressure(0, 1e-3)
+lab.pressure.chamber.set_pressure(1e-3)
 ```
 
 `devices.json` is watched: added devices start, removed ones stop, changed ones restart; a broken file is reported in the server log and changes nothing. An option can refer to a stored secret: `"api_key": {"secret": "openai"}` (set with `lab.set_secret("openai", "...")`; the value never appears in the workspace, the logs or the state).
@@ -99,7 +99,7 @@ A client tells the server `received` when a frame arrives (this sizes how many f
 
 ```python
 with lab.recording("scan 1", tags={"detuning": 1.5}):   # also: lab.start_recording / stop_recording
-    lab.cavity_detuning.set_frequency(0, 1500)
+    lab.cavity_detuning.set_frequency(1500)
 lab.snapshot("before the scan")
 
 rec = laborchestra.load_recording("<recordings folder>/scan 1")     # pip install laborchestra[analysis]
@@ -228,11 +228,11 @@ async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60):
     base = lab.rf.state["channels"][0]["frequency"]
     try:
         for i, offset in enumerate(lab.progress(offsets_khz)):
-            await lab.rf.set_frequency(0, base + offset * 1e3)
+            await lab.rf.set_frequency(base + offset * 1e3)
             async with lab.recording(f"scan_{i:03d}", tags={"offset_khz": offset}):
                 await lab.sleep(duration_s)
     finally:
-        await lab.rf.set_frequency(0, base)   # runs when the procedure is aborted, too
+        await lab.rf.set_frequency(base)   # runs when the procedure is aborted, too
 ```
 
 The **Procedures** page lists them with a form made from the signature; **Run…** starts one. It shows progress, the log, **Pause** (takes effect at the next `lab.sleep`, `async for` step or device call), **Abort** (the function is cancelled, so `finally` blocks run; killed after `abort_grace_s`, 30 s by default) and the result or the error with its traceback. List the devices a procedure uses: they are reserved against other procedures while it runs, and it may call no others. A recording that a run leaves open is stopped by the server and says so in its header, together with the procedure, its source hash and parameters. From a script: `run = lab.start_procedure("detuning_scan", offsets_khz=[-100, 0, 100], duration_s=5); lab.wait_for_run(run["id"])`.
