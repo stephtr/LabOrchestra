@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 @procedure(devices=["gauge"])
 async def typed(lab: "ProcedureLab", pressure: float = 1e-3, channel: int = 0):
-    await lab.gauge.channel(channel).set_pressure(pressure)
+    await lab.gauge.channels[channel].set_pressure(pressure)
     return lab.gauge.state["channels"][channel]["pressure"]
 '''
 

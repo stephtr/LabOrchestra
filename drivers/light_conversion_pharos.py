@@ -30,7 +30,7 @@ opened") is the burst size, the pulse picker is disabled, and `fire_burst` enabl
 rate, at least 10 ms) and disables it again. `external`: the pulse picker is triggered by its trigger input (`PpTriggerSource`,
 `ExternalActiveHigh` or `ExternalActiveLow` from the option `external_trigger`); Light Conversion allows changing the trigger source
 only while the laser is standing by, so leaving or entering `external` is refused otherwise. A mode the laser's server does not offer
-(no `/Advanced/TargetPulseCount`, no `/ExternalControl`) is left out of `modes`. `set_on(channel, True)` in continuous mode also enables
+(no `/Advanced/TargetPulseCount`, no `/ExternalControl`) is left out of `modes`. `set_on(True)` in continuous mode also enables
 the pulse picker if it is disabled (so that pulses leave); switching to burst disables it.
 
 **Nothing changes at a (re)start:** connecting only reads (GET requests); the output, divider, attenuator and pulse settings stay as
@@ -48,13 +48,31 @@ Proxies of the environment are not used.
 refusals), so the driver's own HTTP code runs; `simulate_connection_loss` makes it drop every request for a while.
 
 Sources: Light Conversion's "PHAROS Supervisor REST API documentation" (version v0: endpoints, units kHz / W / uJ / %, the states, the
-403 refusals, the burst and external-control endpoints) and Light Conversion's `lightcon` package (MIT; `laser_clients`: port 20022,
-`/v1/`, `EnableOutput`, `CloseOutput`, `TargetPpDivider`, PUT bodies as plain JSON text). Burst size and `fire_burst` follow the
-author's earlier C# driver (which used the low-level `PHAROS_API.dll`: sync register 55 = burst size, pulse picker enable, disable
-after 10 ms). Guesses: that a positive target pulse count makes one opening of the pulse picker release that many pulses and that it
-must be disabled again before the next burst; that `IsRemoteInterlockActive` true means the interlock keeps the laser off; the JSON
-form of a string PUT (`"Internal"`); that the GET of `PpTriggerSource` may say `ExternalLow`/`ExternalHigh` (the documentation names
-both spellings). Older PHAROS units without the REST server (only the USB `PHAROS_API.dll`) are not supported. **Untested on hardware.**"""
+403 refusals, the burst and external-control endpoints) and Light Conversion's `lightcon` package (MIT; read again in version 1.7.0,
+class `Pharos` of `laser_clients`: port 20022, `/v1/`, `/Basic`, `/Basic/ActualOutputFrequency` in kHz, `/Basic/ActualPpDivider`,
+`/Basic/TargetPpDivider` (PUT, the number as JSON text), `/Basic/EnableOutput`, `/Basic/CloseOutput` (POST)). Burst size and
+`fire_burst` follow the author's earlier C# driver (low-level `PHAROS_API.dll`: sync register 55 = burst size, 0 = continuous, register
+54 its divider, `Sync_Set_PP_Enable` on, off again after 10 ms).
+
+Checked against the vendor SDK the author has (`PHAROS_APID.dll` + `LC_ifD.dll`, x64 debug builds, with `PHAROS_API_test.exe`; read
+statically, never loaded): it is **not** a client of the REST server but the low-level USB API of the laser's controllers (WinUSB, CAN
+messages to the boards: Sync, Sync2, Synchronizer, RA, Osc, HV, HG, Motor, Shutter, Supervisor, Chiller, Mains; no HTTP, no sockets, no
+JSON, no REST paths in it). So it confirms none of the REST names above. It does confirm the calls the old driver used and their types:
+`PHAROS_API_Sync_Set_Internal_Register(idx, unsigned char address, unsigned long value, unsigned char persist)`,
+`PHAROS_API_Sync_Get_Internal_Register(idx, unsigned char address, unsigned long *value)`, `PHAROS_API_Sync_Set_PP_Enable(idx,
+unsigned char)`, `PHAROS_API_Sync_Set_PP_Mode`, `PHAROS_API_Sync_Set_Internal_Frequency(idx, unsigned char low_freq_mode, double Hz)`,
+`PHAROS_API_HG_Set_OutputHarmonic(idx, unsigned char)`, `PHAROS_API_Shutter_Set_Register(idx, unsigned short, unsigned int)`; register
+numbers (55, 54, the shutter's 4096) are not named anywhere in it.
+
+Guesses (neither the SDK nor `lightcon` says): that `/Advanced/TargetPulseCount` is what register 55 was, so that a positive count makes
+one opening of the pulse picker release that many pulses and it must be disabled again before the next burst; the `/Advanced` and
+`/ExternalControl` paths, `IsPpEnabled`, `EnablePp`/`DisablePp`, `IsRemoteInterlockActive` (true = the interlock keeps the laser off),
+`ResetRemoteInterlock`, `/Basic/Errors`, `/Basic/Warnings`, `TurnOn`, `GoToStandby` and the fields of `/Basic` other than those above
+are from the REST documentation only; the JSON form of a string PUT (`"Internal"`); that the GET of `PpTriggerSource` may say
+`ExternalLow`/`ExternalHigh` (the documentation names both spellings); that `TargetAttenuatorPercentage` takes the plain number
+(`lightcon`'s client of another product, CRONUS-3P, sends `{"AttenuatorPercentage": x}` to its endpoint of that name: if a PHAROS
+answers HTTP 400 there, that is why). Older PHAROS units without the REST server (only the USB `PHAROS_API.dll`, the SDK above) are not
+supported. **Untested on hardware.**"""
 
 import http.client
 import json

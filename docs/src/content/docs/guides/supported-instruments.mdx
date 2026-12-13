@@ -19,7 +19,7 @@ These instruments have a driver that comes with LabOrchestra: add the device and
 | Toptica iBeam smart CW diode laser | `optics` | Python, `shipped:toptica_ibeam_smart` | serial port (RS-232 or USB) |
 | NKT Photonics Koheras fiber laser (BASIK, BASIK MIKRO; the BASIK in an ADJUSTIK or BOOSTIK; wavelength tuning) | `optics` | Python, `shipped:nkt_koheras` | serial port (USB or RS-485 adapter); no vendor library |
 | Light Conversion PHAROS femtosecond laser (attenuator, pulse picker, bursts) | `optics` | Python, `shipped:light_conversion_pharos` | network: the PHAROS Supervisor REST API (port 20022); older units with only PHAROS_API.dll are not supported |
-| EKSPLA pulsed lasers with a CPU8000 controller (and their OPO) | `optics` | Python, `shipped:ekspla` | EKSPLA's REMOTECONTROL library and its REMOTECONTROL.CSV, installed by you (Windows) |
+| EKSPLA pulsed lasers with a CPU8000 controller (OPO tuning where the laser's configuration has it) | `optics` | Python, `shipped:ekspla` | EKSPLA's REMOTECONTROL library and its REMOTECONTROL.CSV, installed by you (Windows) |
 | Thorlabs FW102C / FW212C motorized filter wheel (6 or 12 positions) | `optics` | Python, `shipped:thorlabs_fw102c` | USB (a virtual COM port) |
 | Attocube ANC300 piezo controller (ANM150/200/300 modules: steps, offset voltage) | `motion` | Python, `shipped:attocube_anc300` | USB or serial port, or network (option **host**, telnet with the controller's password) |
 | Attocube ANC350 closed-loop piezo controller | `motion` | Python, `shipped:attocube_anc350` | USB (raw USB through libusb; on Windows a libusb or WinUSB driver for it) |

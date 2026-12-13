@@ -34,7 +34,7 @@ from typing import Any, Callable, Iterable
 from ._load import load_file
 from ._schema import _json_default, coerce
 from .errors import LabOrchestraError, SchemaError
-from .lab import AsyncChannel, AsyncDevice, AsyncLab
+from .lab import AsyncChannel, AsyncChannels, AsyncDevice, AsyncLab
 
 # --- declaring a procedure ----------------------------------------------------------------------------------------------
 #: The events a procedure can be started by (``on=``). The server publishes them; the event itself is passed as the parameter ``event`` if the procedure has one.
@@ -259,10 +259,11 @@ class _Device:
     async def wait_ready(self, timeout: float = 30) -> dict:
         return await self._device.wait_ready(timeout)
 
-    def channel(self, channel: int | str) -> AsyncChannel:
-        """One channel of the device, by its name or index (the same as ``lab.<device>.<channel name>``); its actions wait while paused."""
-        found = self._device.channel(channel)  # refuses an index where it would be ambiguous
-        return AsyncChannel(self._device, found.id, before=self._run.checkpoint)
+    @property
+    def channels(self) -> AsyncChannels:
+        """The device's channels (``lab.<device>.channels[0]``, ``["name"]``, the same as ``lab.<device>.<channel name>``); their actions
+        wait while paused. A mounted profile's are reached by its mount (``lab.osc.generator[0]``)."""
+        return AsyncChannels(self._device, "channels", before=self._run.checkpoint)
 
     def __getattr__(self, name: str):
         if name.startswith("_"):
@@ -270,6 +271,8 @@ class _Device:
         action = getattr(self._device, name)
         if isinstance(action, AsyncChannel):
             return AsyncChannel(self._device, name, before=self._run.checkpoint)
+        if isinstance(action, AsyncChannels):
+            return AsyncChannels(self._device, action._path, before=self._run.checkpoint)
 
         async def call(*args: Any) -> Any:
             await self._run.checkpoint()

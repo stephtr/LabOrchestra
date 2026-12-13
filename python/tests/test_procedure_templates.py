@@ -46,7 +46,7 @@ def test_every_template_makes_a_procedure_that_loads_and_the_scan_runs_and_puts_
     made = invoke(lab, "scaffold_procedure", "parameter_scan", "rf_scan", "rf", "set_frequency")
     text = (workspace / made["file"]).read_text()
     assert "{{" not in text and "}}" not in text
-    assert 'before = lab.rf.channel(channel).state["frequency"]' in text  # where the value is kept, so that it is put back
+    assert 'before = lab.rf.channels[channel].state["frequency"]' in text  # where the value is kept, so that it is put back
     assert 'channel: str = "channel_0"' in text and "values: list[float]" in text and "in Hz" in text  # the other parameter, the type and the unit
 
     found = wait_for(lambda: (p := procedures(lab)) and {"my_blank", "summary", "rf_scan"} <= set(p) and p, 30, "the new procedures")

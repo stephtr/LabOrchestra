@@ -76,29 +76,28 @@ class AsyncDevice:
         """Log entries of this device (see ``lab.logs``)."""
         return await self._lab.logs(f"device:{self.id}", level, since, limit)
 
-    def channel(self, channel: int | str) -> "AsyncChannel":
-        """One channel of the device, by its name or its index (``lab.laser.channel("pump")``, the same as ``lab.laser.pump``; an index for
-        code that goes through all channels). Its actions are those of the device that take a channel, called without it. An index counts in
-        the device's own ``channels`` (an oscilloscope's inputs, not its generator's ``generator.channels``, which are reached by name); a device
-        whose channels are all in mounted lists (the inputs and the outputs of a DAQ device) takes only names."""
-        if not isinstance(channel, str):
-            lists = channel_lists(self._info.get("state") or {})
-            if len(lists) > 1 and "channels" not in lists:
-                names = [c.get("name") for found in lists.values() for c in found]
-                raise LabOrchestraError(f"Device '{self.id}' has several lists of channels ({', '.join(lists)}): ask for a channel by its name "
-                                        f"({', '.join(map(str, names))}), not by an index")
-        return AsyncChannel(self, channel)
+    @property
+    def channels(self) -> "AsyncChannels":
+        """The device's channels (its own ``channels`` list): ``lab.stage.channels[1]`` by index, ``lab.stage.channels["qwp"]`` by name (the
+        same as ``lab.stage.qwp``), ``for channel in lab.stage.channels``, ``len(...)``. A mounted profile's list is reached by its mount
+        (``lab.osc.generator[0]``, ``lab.daq.inputs[10]``)."""
+        return AsyncChannels(self, "channels")
 
     def __getattr__(self, name: str):
         if name.startswith("_"):
             raise AttributeError(name)
         names = [a["name"] for a in (self._info.get("schema") or {}).get("actions", [])]
         if name not in names:
-            channels = [c.get("name") for found in channel_lists(self._info.get("state") or {}).values() for c in found]
+            lists = channel_lists(self._info.get("state") or {})
+            if f"{name}.channels" in lists:
+                return AsyncChannels(self, f"{name}.channels")  # a mounted profile's channels: lab.osc.generator[0]
+            channels = [c.get("name") for found in lists.values() for c in found]
             if name in channels:
                 return AsyncChannel(self, name)
+            mounts = [path.removesuffix(".channels") for path in lists if path != "channels"]
             raise AttributeError(f"Device '{self.id}' has no action or channel '{name}' (actions: {', '.join(names)}"
-                                 + (f"; channels: {', '.join(map(str, channels))}" if channels else "") + ")")
+                                 + (f"; channels: {', '.join(map(str, channels))}" if channels else "")
+                                 + (f"; lists of channels: channels, {', '.join(mounts)}" if mounts else "") + ")")
 
         async def call(*args: Any) -> Any:
             return await self._lab._call(self.id, name, args)
@@ -110,13 +109,52 @@ class AsyncDevice:
         return f"<device {self.id}>"
 
 
-class AsyncChannel:
-    """One channel of a device (``lab.laser.pump``): the device's actions that take a channel, called without it, and the channel's state.
-    The server finds the channel by its name (or index) at every call, in the list of channels that the action addresses (a mounted
-    profile's own, such as an oscilloscope's ``generator.channels``)."""
+def _no_list(device: str, path: str, lists: dict) -> str:
+    """Why ``lab.<device>.<list>`` has no channels: the lists the device has instead."""
+    mounts = [p.removesuffix(".channels") for p in lists]
+    what = "no channels of its own" if path == "channels" else f"no list of channels '{path.removesuffix('.channels')}'"
+    return f"Device '{device}' has {what}" + (f" (its lists: {', '.join(mounts)})" if mounts else "")
 
-    def __init__(self, device: AsyncDevice, channel: int | str, before=None):
-        self._device, self._channel, self._before = device, channel, before
+
+class AsyncChannels:
+    """A list of channels of a device: ``lab.osc.channels`` (its own), ``lab.osc.generator``, ``lab.daq.inputs`` (a mounted profile's).
+    ``[1]`` is a channel by its index in this list, ``["pump"]`` by its name; iterating gives every channel, ``len()`` counts them."""
+
+    def __init__(self, device: AsyncDevice, path: str, before=None):
+        self._device, self._path, self._before = device, path, before
+
+    def _list(self) -> list[dict] | None:
+        return channel_lists(self._device._info.get("state") or {}).get(self._path)
+
+    def __getitem__(self, key: int | str) -> "AsyncChannel":
+        if isinstance(key, bool) or not isinstance(key, (int, str)):
+            raise TypeError(f"A channel is asked for by its index or its name, not {key!r}")
+        found = self._list()
+        if found is None and self._device._info.get("state"):
+            raise LabOrchestraError(_no_list(self._device.id, self._path, channel_lists(self._device._info["state"])))
+        if isinstance(key, int) and found is not None:
+            if not -len(found) <= key < len(found):
+                raise IndexError(f"Device '{self._device.id}' has {len(found)} channels in {self._path}, no channel {key}")
+            key %= len(found)
+        return AsyncChannel(self._device, key, self._before, self._path)
+
+    def __len__(self) -> int:
+        return len(self._list() or [])
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
+
+    def __repr__(self) -> str:
+        return f"<channels {', '.join(str(c.get('name')) for c in self._list() or [])} of {self._device.id}>"
+
+
+class AsyncChannel:
+    """One channel of a device (``lab.laser.pump``, ``lab.laser.channels[0]``): the device's actions that take a channel, called without
+    it, and the channel's state. The server finds the channel by its name at every call, in the list of channels that the action addresses
+    (a mounted profile's own, such as an oscilloscope's ``generator.channels``)."""
+
+    def __init__(self, device: AsyncDevice, channel: int | str, before=None, path: str | None = None):
+        self._device, self._channel, self._before, self._path = device, channel, before, path
 
     @property
     def id(self) -> int | str:
@@ -134,26 +172,40 @@ class AsyncChannel:
     def _locate(self, state: dict) -> tuple[str, dict]:
         """The path of the channel's list and the channel."""
         lists = channel_lists(state)
+        if self._path is not None and self._path not in lists:
+            raise LabOrchestraError(_no_list(self._device.id, self._path, lists))
         if isinstance(self._channel, str):
             for path, found in lists.items():
-                for c in found:
-                    if c.get("name") == self._channel:
-                        return path, c
-            names = [c.get("name") for found in lists.values() for c in found]
-            raise LabOrchestraError(f"Device '{self._device.id}' has no channel '{self._channel}' (channels: {', '.join(map(str, names)) or 'none'})")
-        path = "channels" if "channels" in lists else next(iter(lists)) if len(lists) == 1 else None
-        if path is None:
-            raise LabOrchestraError(f"Device '{self._device.id}' has {'several lists of channels (' + ', '.join(lists) + '): ask for a channel by its name' if lists else 'no channels'}")
-        found = lists[path]
+                if self._path in (None, path):
+                    for c in found:
+                        if c.get("name") == self._channel:
+                            return path, c
+            names = [c.get("name") for path, found in lists.items() if self._path in (None, path) for c in found]
+            raise LabOrchestraError(f"Device '{self._device.id}' has no channel '{self._channel}'"
+                                    + (f" in {self._path.removesuffix('.channels')}" if self._path not in (None, "channels") else "")
+                                    + f" (channels: {', '.join(map(str, names)) or 'none'})")
+        found = lists[self._path]
         if not 0 <= self._channel < len(found):
-            raise LabOrchestraError(f"Device '{self._device.id}' has {len(found)} channels, no channel {self._channel}")
-        return path, found[self._channel]
+            raise LabOrchestraError(f"Device '{self._device.id}' has {len(found)} channels in {self._path}, no channel {self._channel}")
+        return self._path, found[self._channel]
+
+    def _address(self) -> int | str:
+        """What the server is told: the channel's name (an index is looked up in its own list, so that it cannot mean a channel of another
+        list); the index itself only for the device's own list while its state is not known yet."""
+        if isinstance(self._channel, str):
+            return self._channel
+        try:
+            return self._locate(self._device._info.get("state") or {})[1].get("name") or self._channel
+        except LabOrchestraError:
+            if self._path == "channels" and not self._device._info.get("state"):
+                return self._channel
+            raise
 
     async def call(self, action: str, *args: Any) -> Any:
         """Calls an action of the channel by its name (the same as ``channel.<action>(...)``)."""
         if self._before is not None:
             await self._before()
-        return await self._device._lab._call(self._device.id, action, args, self._channel)
+        return await self._device._lab._call(self._device.id, action, args, self._address())
 
     async def wait_for(self, predicate, timeout: float = 30) -> dict:
         """Wait until the device is ready and ``predicate(channel_state)`` is true; returns the channel's state."""
@@ -168,7 +220,7 @@ class AsyncChannel:
         try:
             path = self._locate(state)[0]
         except LabOrchestraError:
-            path = None  # not known yet: the server says what is wrong at the call
+            path = self._path  # not known yet: the server says what is wrong at the call
         # the actions of this channel's list (an output of a DAQ device has set_voltage, not the inputs' set_range)
         actions = [a for a, at in addressed.items() if path is None or at in (path, None)]
         if name not in actions:
@@ -600,9 +652,11 @@ class SyncDevice:
     def wait_ready(self, timeout: float = 30) -> dict:
         return self._lab._run(self._device.wait_ready(timeout))
 
-    def channel(self, channel: int | str) -> "SyncChannel":
-        """One channel of the device, by its name or its index (``lab.laser.channel("pump")``, the same as ``lab.laser.pump``)."""
-        return SyncChannel(self._lab, self._device.channel(channel))
+    @property
+    def channels(self) -> "SyncChannels":
+        """The device's channels: ``lab.stage.channels[1]`` by index, ``lab.stage.channels["qwp"]`` by name (the same as ``lab.stage.qwp``),
+        ``for channel in lab.stage.channels``; a mounted profile's by its mount (``lab.osc.generator[0]``, ``lab.daq.inputs[10]``)."""
+        return SyncChannels(self._lab, self._device.channels)
 
     def __getattr__(self, name: str):
         if name.startswith("_"):
@@ -610,6 +664,8 @@ class SyncDevice:
         async_call = getattr(self._device, name)
         if isinstance(async_call, AsyncChannel):
             return SyncChannel(self._lab, async_call)
+        if isinstance(async_call, AsyncChannels):
+            return SyncChannels(self._lab, async_call)
 
         def call(*args: Any) -> Any:
             return self._lab._run(async_call(*args))
@@ -619,6 +675,25 @@ class SyncDevice:
 
     def __repr__(self) -> str:
         return f"<device {self.id}>"
+
+
+class SyncChannels:
+    """A list of channels of a device, blocking: see ``AsyncChannels``."""
+
+    def __init__(self, lab: "Lab", channels: AsyncChannels):
+        self._lab, self._channels = lab, channels
+
+    def __getitem__(self, key: int | str) -> "SyncChannel":
+        return SyncChannel(self._lab, self._channels[key])
+
+    def __len__(self) -> int:
+        return len(self._channels)
+
+    def __iter__(self):
+        return (SyncChannel(self._lab, c) for c in self._channels)
+
+    def __repr__(self) -> str:
+        return repr(self._channels)
 
 
 class SyncChannel:

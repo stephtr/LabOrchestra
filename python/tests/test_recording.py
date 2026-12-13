@@ -4,6 +4,7 @@ import pytest
 import yaml
 
 from laborchestra import load_recording
+from laborchestra.recording import Recording
 
 HEADER = {
     "format": 1,
@@ -79,3 +80,17 @@ def test_snapshots_have_no_events(tmp_path):
     (tmp_path / "snap.yaml").write_text(yaml.safe_dump({**HEADER, "kind": "snapshot", "name": "snap", "time": "x"}))
     rec = load_recording(tmp_path / "snap")
     assert rec.kind == "snapshot" and rec.events == [] and rec.state_at()["name_tag"]["name"] == "Ada"
+
+
+def test_a_stream_is_found_by_the_channel_name_of_that_recording_or_alone_without_one(tmp_path):
+    np = pytest.importorskip("numpy")
+    channels = [{"name": "reference", "label": "Reference"}, {"name": "photodiode", "label": "Photodiode"}]
+    rec = Recording(tmp_path, {"devices": {"osc": {"state": {"channels": channels}}}}, [])
+    np.save(tmp_path / "osc_C2.npy", np.arange(4, dtype=np.float32))  # only the second input was on
+    assert list(rec.channel("osc")) == [0, 1, 2, 3]  # the only stream: no channel needed
+    assert list(rec.channel("osc", "Photodiode")) == list(rec.channel("osc", 2))
+    with pytest.raises(FileNotFoundError, match=r"no stream of reference .*written: 2 \(photodiode\)"):
+        rec.channel("osc", "reference")
+    np.save(tmp_path / "osc_C1.npy", np.zeros(4, dtype=np.float32))
+    with pytest.raises(ValueError, match=r"wrote 2 streams .*say which \(1 \(reference\), 2 \(photodiode\)\)"):
+        rec.channel("osc")

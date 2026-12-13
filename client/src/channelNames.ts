@@ -3,7 +3,7 @@
  * it follows the signal when the cables are swapped. Used by the device dialog to show the names and what is wrong before anything is saved. */
 
 /** What a device has in a script besides its actions (`lab.<device>.<this>`): a channel cannot be called like that. */
-export const DEVICE_MEMBERS = new Set(['id', 'state', 'status', 'schema', 'changed', 'error', 'call', 'channel', 'wait_for', 'wait_ready', 'restart', 'logs']);
+export const DEVICE_MEMBERS = new Set(['id', 'state', 'status', 'schema', 'changed', 'error', 'call', 'channels', 'wait_for', 'wait_ready', 'restart', 'logs']);
 
 const SNAKE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 
@@ -81,7 +81,9 @@ export type Row = { path: string; index: number; name: string; label: string; pr
 /** What every channel will be called, as the host decides it (`name_channels`): the defaults are taken first, then each label in order; a
  * label whose name is taken (another channel, an action, a member of a device in a script) is not used and says why. */
 export function checkLabels(lists: { path: string; count: number }[], labels: Labels, actions: Iterable<string>): Row[] {
-	const reserved = new Set([...DEVICE_MEMBERS, ...actions]);
+	// a mounted profile's list is a member too (lab.osc.generator[0])
+	const members = new Set([...DEVICE_MEMBERS, ...lists.filter((l) => l.path !== 'channels').map((l) => l.path.slice(0, -'.channels'.length).replaceAll('.', '_'))]);
+	const reserved = new Set([...members, ...actions]);
 	const used = new Set(lists.flatMap((l) => Array.from({ length: l.count }, (_, i) => defaultName(l.path, i))));
 	const rows: Row[] = [];
 	for (const { path, count } of lists) {
@@ -93,7 +95,7 @@ export function checkLabels(lists: { path: string; count: number }[], labels: La
 			if (raw.trim()) {
 				const wish = snakeName(raw);
 				if (!wish) problem = 'needs a letter or a digit for its name in scripts';
-				else if (reserved.has(wish)) problem = `would be ${wish} in scripts, which is ${DEVICE_MEMBERS.has(wish) ? 'taken by the device itself' : 'an action of the device'}`;
+				else if (reserved.has(wish)) problem = `would be ${wish} in scripts, which is ${members.has(wish) ? 'taken by the device itself' : 'an action of the device'}`;
 				else if (used.has(wish) && wish !== name) problem = `would be ${wish} in scripts, like another channel`;
 				else {
 					used.delete(name);

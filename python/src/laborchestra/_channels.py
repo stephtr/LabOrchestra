@@ -15,8 +15,9 @@ import re
 import unicodedata
 from typing import Any
 
-#: What a device has in a script besides its actions (``lab.<device>.<this>``): a channel cannot be called like that.
-DEVICE_MEMBERS = frozenset({"id", "state", "status", "schema", "changed", "error", "call", "channel", "wait_for", "wait_ready", "restart", "logs"})
+#: What a device has in a script besides its actions (``lab.<device>.<this>``): a channel cannot be called like that, nor like a list of
+#: channels of a mounted profile (``lab.osc.generator``).
+DEVICE_MEMBERS = frozenset({"id", "state", "status", "schema", "changed", "error", "call", "channels", "wait_for", "wait_ready", "restart", "logs"})
 
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 
@@ -54,7 +55,6 @@ def name_channels(state: dict, names: list | dict | None = None, reserved: set[s
     (``channel_0`` "Channel 0", ``generator_0`` "Generator 0"). A label whose name is taken (by another channel, an action in ``reserved``
     or a member of a device in a script) is not used: the channel keeps its defaults. Returns what was wrong with the labels given, for the log."""
     wanted = {"channels": names} if isinstance(names, list) else dict(names or {})
-    reserved_all = set(DEVICE_MEMBERS) | set(reserved)
     problems: list[str] = []
     lists: list[tuple[str, list[dict]]] = []
 
@@ -67,6 +67,8 @@ def name_channels(state: dict, names: list | dict | None = None, reserved: set[s
                 walk(value, here)
 
     walk(state, "")
+    members = set(DEVICE_MEMBERS) | {path.removesuffix(".channels").replace(".", "_") for path, _ in lists if path != "channels"}
+    reserved_all = members | set(reserved)
     # the defaults first, so that a given name cannot take the default of a channel that comes later
     defaults = {(path, i): default_name(path, i) for path, channels in lists for i in range(len(channels))}
     used = set(defaults.values())
@@ -81,7 +83,7 @@ def name_channels(state: dict, names: list | dict | None = None, reserved: set[s
                 if not wish:
                     problems.append(f"the channel {str(raw)!r} ({path}[{i}]) has no letters or digits for its name in scripts")
                 elif wish in reserved_all:
-                    problems.append(f"the channel {str(raw)!r} ({path}[{i}]) would be {wish!r} in scripts, which is also {'a member' if wish in DEVICE_MEMBERS else 'an action'} of the device: choose another")
+                    problems.append(f"the channel {str(raw)!r} ({path}[{i}]) would be {wish!r} in scripts, which is also {'a member' if wish in members else 'an action'} of the device: choose another")
                 elif wish in used and wish != name:
                     problems.append(f"the channel {str(raw)!r} ({path}[{i}]) would be {wish!r} in scripts, like another channel: the names must differ within a device")
                 else:

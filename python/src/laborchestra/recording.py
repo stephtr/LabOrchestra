@@ -4,7 +4,7 @@
     rec.tags, rec.tag_units, rec.duration
     t, p = rec.series("pressure.channels.1.pressure")   # every value the field had, with its time
     rec.state_at(12.5)["pressure"]                       # the state of every device at t = 12.5 s
-    rec.channel("het", 1)                                # data stream (numpy memory map)
+    rec.channel("het", "photodiode")                     # data stream (numpy memory map), by the channel's name
 
 Needs ``pip install laborchestra[analysis]`` (pyyaml, numpy). Recordings that a crash left open are read up to the
 last complete event.
@@ -138,27 +138,44 @@ class Recording:
             raise FileNotFoundError(f"{self.base.name} has no {file}")
         return path
 
-    def channel(self, device: str, index: int | str, mmap: bool = True):
-        """A data stream the device wrote (``<device>_C<index>.npy``), by default as a memory map. ``index`` is the number in the file name:
-        1 for the first input (the state's ``channels`` count from 0); or the channel's name (``"photodiode"``), looked up in this
-        recording's own header, so that the same name finds the right input in recordings made before and after the cables were swapped."""
+    def channel(self, device: str, channel: int | str | None = None, mmap: bool = True):
+        """A data stream the device wrote (``<device>_C<n>.npy``), by default as a memory map. ``channel`` is the channel's name
+        (``"photodiode"``), looked up in this recording's own header, so that the same name finds the right input in recordings made before and
+        after the cables were swapped; or the number in the file name (1 for the first input: the state's ``channels`` count from 0). Left out
+        when the device wrote one stream (an oscilloscope with one input on)."""
         import numpy as np
 
-        return np.load(self._data(device, f"{device}_C{self._file_index(device, index)}.npy"), mmap_mode="r" if mmap else None)
+        return np.load(self._data(device, f"{device}_C{self._file_index(device, channel)}.npy"), mmap_mode="r" if mmap else None)
 
-    def _file_index(self, device: str, channel: int | str) -> int:
-        """The number of a channel in the file names (1 for the first): as given, or found by its name in the state at the start. A name
-        matches the channel's name or its label written as a name ("Photodiode" and "photodiode" alike; older recordings have labels only)."""
-        if not isinstance(channel, str):
-            return int(channel)
+    def _saved(self, device: str) -> list[int]:
+        """The numbers of the streams the device wrote (``<device>_C<n>.npy``)."""
+        prefix = f"{device}_C"
+        return sorted(int(f.stem[len(prefix):]) for f in self.base.glob(f"{prefix}*.npy") if f.stem[len(prefix):].isdigit())
+
+    def _file_index(self, device: str, channel: int | str | None) -> int:
+        """The number of a channel in the file names (1 for the first): as given, found by its name in the state at the start, or the only
+        stream the device wrote. A name matches the channel's name or its label written as a name ("Photodiode" and "photodiode" alike;
+        older recordings have labels only)."""
         from ._channels import snake
 
-        channels = (self._initial().get(device) or {}).get("channels") or []
+        channels = [c if isinstance(c, dict) else {} for c in (self._initial().get(device) or {}).get("channels") or []]
+        saved = self._saved(device)
+        described = ", ".join(f"{n} ({channels[n - 1].get('name')})" if n <= len(channels) and channels[n - 1].get("name") else str(n) for n in saved)
+        if channel is None:
+            if len(saved) == 1:
+                return saved[0]
+            if not saved:
+                self._data(device, f"{device}_C1.npy")  # says why nothing was written (record_data off) or that nothing is there
+            raise ValueError(f"{device} wrote {len(saved)} streams in {self.base.name}: say which ({described})")
+        if not isinstance(channel, str):
+            return int(channel)
         wanted = snake(channel)
         for i, c in enumerate(channels):
-            if isinstance(c, dict) and wanted in (snake(c.get("name") or ""), snake(c.get("label") or "")):
+            if wanted in (snake(c.get("name") or ""), snake(c.get("label") or "")):
+                if saved and i + 1 not in saved:
+                    raise FileNotFoundError(f"{device} wrote no stream of {channel} in {self.base.name} (it was off); written: {described}")
                 return i + 1
-        names = [c.get("name") for c in channels if isinstance(c, dict)]
+        names = [c.get("name") for c in channels]
         raise KeyError(f"{device} has no channel '{channel}' in {self.base.name} (channels then: {', '.join(map(str, names)) or 'none'})")
 
     def frames(self, device: str, mmap: bool = True):
@@ -235,9 +252,9 @@ class Recording:
             raise KeyError(f"The device '{device}' has no sample_rate in its state: it did not write a stream with a known rate")
         return float(rate)
 
-    def spectrum(self, device: str, channel: int | str, fft_length: int = 8192, window: str = "blackman", start_s: float = 0,
+    def spectrum(self, device: str, channel: int | str | None = None, fft_length: int = 8192, window: str = "blackman", start_s: float = 0,
                  stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None):
-        """The power spectrum of a stream (``channel`` as in :meth:`channel`: 1 for the first input, or its name) averaged over the whole recording (or ``start_s`` to ``stop_s``): segments of ``fft_length``
+        """The power spectrum of a stream (``channel`` as in :meth:`channel`: its name, or 1 for the first input; left out when there is one) averaged over the whole recording (or ``start_s`` to ``stop_s``): segments of ``fft_length``
         samples with half of them overlapping, each windowed (``"blackman"``, ``"hann"``, ``"rectangular"``), as a one-sided power spectral
         density in V²/Hz (the area under a peak is its power, in V²). Returns ``(frequencies, psd)`` as numpy arrays, cut to ``fmin``..``fmax``.
         The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header)."""
@@ -273,8 +290,8 @@ class Recording:
             keep &= frequencies <= fmax
         return frequencies[keep], psd[keep]
 
-    def saved_spectrum(self, device: str, channel: int | str):
-        """The spectrum an oscilloscope showed when the recording ended (its live average, in dB; ``channel`` 1 for the first input, or its name), as ``(frequencies, db)``: what was on the
+    def saved_spectrum(self, device: str, channel: int | str | None = None):
+        """The spectrum an oscilloscope showed when the recording ended (its live average, in dB; ``channel`` as in :meth:`channel`), as ``(frequencies, db)``: what was on the
         screen, not an average over the whole recording (that is :meth:`spectrum`)."""
         import numpy as np
 

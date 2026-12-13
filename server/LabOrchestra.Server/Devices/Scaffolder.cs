@@ -281,13 +281,17 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 
 		var extraParams = new StringBuilder();
 		var extraDocs = new StringBuilder();
-		// an action of one channel is called on the channel (lab.rf.channel(channel).set_frequency(value)): the channel is a parameter of the
-		// procedure, by its name (the first channel of the list the action addresses) where the device has names
+		// an action of one channel is called on the channel (lab.rf.channels[channel].set_frequency(value), lab.osc.generator[channel] for a
+		// mounted profile's list): the channel is a parameter of the procedure, by its name (the first channel of the list the action
+		// addresses) where the device has names
 		var byChannel = parameters.Count > 0 && (string)parameters[0]["name"]! == "channel" && parameters[0] != scanned;
+		var accessor = "channels";
 		if (byChannel)
 		{
 			var lists = entry.State is null ? [] : ChannelAddress.Lists(entry.State);
-			var first = ChannelAddress.ListOf(schema, found, lists.Keys) is { } listOf && lists.GetValueOrDefault(listOf) is [var firstName, ..] && firstName.Length > 0 ? firstName : null;
+			var listOf = ChannelAddress.ListOf(schema, found, lists.Keys);
+			if (listOf is not null && listOf != "channels") accessor = listOf[..^".channels".Length];
+			var first = listOf is not null && lists.GetValueOrDefault(listOf) is [var firstName, ..] && firstName.Length > 0 ? firstName : null;
 			extraParams.Append(first is null ? ", channel: int = 0" : $", channel: str = {PythonLiteral(first)}");
 			extraDocs.Append($"\n        channel: the channel of {device} to step (its name)");
 			others = others.Skip(1).ToList();
@@ -305,7 +309,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		}
 		var passed = byChannel ? parameters.Skip(1).ToList() : parameters;
 		var callArgs = string.Join(", ", passed.Select(p => p == scanned ? "value" : (string)p["name"]!));
-		var target = byChannel ? $"lab.{device}.channel(channel)" : $"lab.{device}";
+		var target = byChannel ? $"lab.{device}.{accessor}[channel]" : $"lab.{device}";
 		var (read, unit) = ReadBack(entry.State, schema, action!, scannedName, byChannel);
 		return new()
 		{

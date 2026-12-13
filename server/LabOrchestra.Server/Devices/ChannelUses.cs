@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace LabOrchestra.Server.Devices;
 
-/// <summary>Where the workspace's code uses a channel by its name (<c>lab.laser.pump</c>, <c>.channel("pump")</c>): shown before a label is
+/// <summary>Where the workspace's code uses a channel by its name (<c>lab.laser.pump</c>, <c>lab.laser.channels["pump"]</c>): shown before a label is
 /// changed so that the name in scripts changes too, so that whoever renames a channel knows which files to look at. A plain search of the text,
 /// good enough to warn: it may find a mention in a comment and miss a name put together at run time.</summary>
 public static class ChannelUses
@@ -17,7 +17,7 @@ public static class ChannelUses
 	{
 		var wanted = names.Where(n => n.Length > 0).Distinct().ToList();
 		var patterns = wanted.ToDictionary(n => n, n => new Regex(
-			$@"\b{Regex.Escape(device)}\s*\.\s*(?:{Regex.Escape(n)}\b|channel\(\s*[""']{Regex.Escape(n)}[""']\s*\))|channelAction\(\s*[""']{Regex.Escape(n)}[""']",
+			$@"\b{Regex.Escape(device)}\s*\.\s*(?:{Regex.Escape(n)}\b|\w+\s*\[\s*[""']{Regex.Escape(n)}[""']\s*\])|channelAction\(\s*[""']{Regex.Escape(n)}[""']",
 			RegexOptions.CultureInvariant));
 		var found = wanted.ToDictionary(n => n, _ => new List<string>());
 		if (wanted.Count == 0 || !Directory.Exists(workspace)) return found;

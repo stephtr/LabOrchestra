@@ -20,7 +20,7 @@ async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60, n
         raise ValueError(f"The offset(s) {too_far} kHz are beyond the limit of {max_offset_khz:g} kHz")
     if duration_s <= 0:
         raise ValueError("duration_s must be greater than 0")
-    output = lab.rf.channel(channel)
+    output = lab.rf.channels[channel]
     base = output.state["frequency"]
     try:
         for i, offset in enumerate(lab.progress(offsets_khz, "offsets")):

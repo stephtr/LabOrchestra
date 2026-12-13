@@ -87,20 +87,19 @@ def test_script_reads_state_and_calls_actions(lab):
     assert lab.pressure.schema["class"] == "DemoPressure"
     assert [a["name"] for a in lab.pressure.schema["actions"]] == ["set_pressure"]
 
-    assert lab.pressure.channel(0).set_pressure(4.5e-3) is None
+    assert lab.pressure.channels[0].set_pressure(4.5e-3) is None
     wait_for(lambda: lab.pressure.state["channels"][0]["pressure"] == 4.5e-3, message="state update")
 
 
 def test_two_clients_see_the_same_state(server, lab):
     with laborchestra.connect(server.url, PASSPHRASE) as other:
-        lab.pressure.channel(0).set_pressure(1.25e-2)
+        lab.pressure.channels[0].set_pressure(1.25e-2)
         wait_for(lambda: other.pressure.state["channels"][0]["pressure"] == 1.25e-2, message="state in second client")
 
 
 def test_errors_reach_the_caller(lab):
-    with pytest.raises(RemoteError) as e:
-        lab.pressure.channel(7).set_pressure(1.0)
-    assert e.value.type == "ValueError" and "no channel 7" in e.value.message
+    with pytest.raises(IndexError, match="no channel 7"):
+        lab.pressure.channels[7]
     with pytest.raises(RemoteError) as e:
         lab.pressure.chamber.set_pressure(-1.0)
     assert e.value.type == "ValueError" and "not negative" in e.value.message and "Traceback" in e.value.traceback
@@ -439,7 +438,7 @@ def test_killed_worker_is_reported_and_restarted(lab):
     os.kill(pid, signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGTERM)
     wait_for(lambda: lab.pressure.status in ("error", "starting"), 10, "status after the kill", interval=0.005)
     wait_for(lambda: lab.pressure.status == "ready" and lab.pressure.state["process_id"] != pid, 20, "restart")
-    assert lab.pressure.channel(1).set_pressure(2e-8) is None  # works again
+    assert lab.pressure.channels[1].set_pressure(2e-8) is None  # works again
     wait_for(lambda: lab.pressure.state["channels"][1]["pressure"] == 2e-8, message="state after restart")
 
 
@@ -449,14 +448,14 @@ def test_a_channel_is_part_of_the_address_not_an_argument(server, lab, reset_dev
     assert [c["name"] for c in lab.pressure.state["channels"]] == ["fore_vacuum", "chamber"]  # "Fore vacuum" made snake_case
     lab.pressure.chamber.set_pressure(2e-7)
     assert lab.pressure.chamber.state["pressure"] == 2e-7
-    lab.pressure.channel(0).set_pressure(0)
-    assert lab.pressure.state["channels"][0]["pressure"] == 0 and lab.pressure.channel("chamber").state["pressure"] == 2e-7
+    lab.pressure.channels[0].set_pressure(0)
+    assert lab.pressure.state["channels"][0]["pressure"] == 0 and lab.pressure.channels["chamber"].state["pressure"] == 2e-7
     with pytest.raises(RemoteError, match="has 2 channels \\(fore_vacuum, chamber\\): say which"):
         lab.pressure.set_pressure(1e-3)
     with pytest.raises(RemoteError, match="takes 1 argument \\(pressure\\), 2 given. The channel is not an argument"):
         lab.pressure.set_pressure(1, 1e-3)  # the old form
     with pytest.raises(RemoteError, match="no channel 'turbo'"):
-        lab.pressure.channel("turbo").set_pressure(1)
+        lab.pressure.channels["turbo"].set_pressure(1)
 
     shutil.copy(DEVICES / "lamp.py", server.workspace / "devices" / "lamp.py")
     write_devices(server, {**BASE_DEVICES, "lamp": {"file": "devices/lamp.py"}})
@@ -467,7 +466,7 @@ def test_a_channel_is_part_of_the_address_not_an_argument(server, lab, reset_dev
     lab.lamp.stop()  # an optional channel left out: the driver's default
     assert lab.lamp.state["stopped"] in ("all", 0)
 
-    # several lists of channels: one set of names, the action decides the list, and an index would be ambiguous
+    # several lists of channels: one set of names, the action decides the list, an index counts in the list it is taken from
     shutil.copy(DEVICES / "daq.py", server.workspace / "devices" / "daq.py")
     labels = {"inputs.channels": ["Photodiode", "PMT"], "outputs.channels": ["Piezo X"]}
     write_devices(server, {**BASE_DEVICES, "lamp": {"file": "devices/lamp.py"}, "daq": {"file": "devices/daq.py", "config": {"channel_names": labels}}})
@@ -482,7 +481,10 @@ def test_a_channel_is_part_of_the_address_not_an_argument(server, lab, reset_dev
         lab.daq.photodiode.call("set_voltage", 1.0)
     with pytest.raises(RemoteError, match="does not say which of the device's channel lists"):
         lab.daq.pmt.zero()
-    with pytest.raises(laborchestra.LabOrchestraError, match="ask for a channel by its name"):
-        lab.daq.channel(0)
+    lab.daq.outputs[0].set_voltage(0.5)  # an index counts in its own list (sent as the channel's name)
+    assert lab.daq.piezo_x.state["target_voltage"] == 0.5
+    assert [c.state["name"] for c in lab.daq.inputs] == [c["name"] for c in lab.daq.state["inputs"]["channels"]]
+    with pytest.raises(laborchestra.LabOrchestraError, match=r"no channels of its own \(its lists: inputs, outputs\)"):
+        lab.daq.channels[0]
     with pytest.raises(RemoteError, match="something a script's lab already has"):
         lab.add_device("history", "devices/lamp.py")

@@ -602,7 +602,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 								labels={labels} fallback={labelsFrom(schema.config.find((p) => p.name === 'channel_names')?.default)} onChange={setLabels}
 								before={editing && live?.state ? Object.fromEntries(channelLists(live.state).map((l) => [l.path, l.channels.map((c) => String(c.name ?? ''))])) : undefined} />
 						)}
-						<FormRow label="Description (optional)" htmlFor="device-description">
+						<FormRow label="Description (optional)" htmlFor="device-description" hint="A note for this lab: what the device is for or what is connected to it. AI assistants read it too.">
 							<Input id="device-description" value={description} onChange={(e) => setDescription(e.target.value)} />
 						</FormRow>
 						{isPython && (schema || editing) && !picking && (

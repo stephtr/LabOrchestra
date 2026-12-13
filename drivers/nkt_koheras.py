@@ -10,47 +10,68 @@
 Single-frequency CW fiber lasers of NKT Photonics, spoken to in NKT's Interbus protocol, which this driver implements itself (no vendor
 DLL, so it runs on every system): a telegram is SOT (0x0D), destination (the module address), source (the host, 0xA2), message type,
 register, little-endian data, a CRC-16-CCITT (XModem: polynomial 0x1021, start 0) sent MSB first, EOT (0x0A); 0x0A, 0x0D and 0x5E inside
-are sent as 0x5E followed by the byte + 0x40. 115200 baud, 8N1. A BASIK module is reached through NKT's USB-to-RS-485 adapter (hardware
-handshake off, the SDK manual says), an ADJUSTIK or BOOSTIK through its own USB port (`rtscts` on is what NKT recommends for a system).
-Each request waits for its answer (a datagram for a read, an acknowledge for a write; a Nack is a ValueError with the register); a
-timeout, a busy module or a damaged answer is tried `attempts` times. A lost port or a laser that does not answer makes the device offline,
-and it connects again by itself.
+(the CRC bytes included) are sent as 0x5E followed by the byte + 0x40. 115200 baud, 8N1. A BASIK module is reached through NKT's
+USB-to-RS-485 adapter (hardware handshake off, the SDK manual says), an ADJUSTIK or BOOSTIK through its own USB port (`rtscts` on is
+what NKT recommends for a system). Each request waits for its answer (a datagram for a read, an acknowledge for a write; a Nack is a
+ValueError with the register); a timeout, a busy module or a damaged answer is tried `attempts` times. A lost port or a laser that does
+not answer makes the device offline, and it connects again by itself.
 
 **The driver talks to the BASIK laser module** (`address`, 1 from the factory). In an ADJUSTIK or BOOSTIK that is the seed laser module
-inside; the amplifier stage of a BOOSTIK is not controlled by this driver. The older BasiK K80-1 (module type 0x21) has other registers
-and is refused, as is the address of a system's mainboard.
+inside, reached through the system's port (the mainboard passes the telegrams on; NKT's manual recommends talking to a system's
+mainboard rather than its modules, which this driver does only for the modulation gain); the amplifier stage of a BOOSTIK is not
+controlled by this driver. The older BasiK K80-1 (module type 0x21) has other registers and is refused, as is the address of a
+system's mainboard.
 
-One channel (0) with the `laser` profile:
+One channel with the `laser` profile, so a script needs none (`lab.laser.set_on(True)`):
 
 * `is_on` is the emission (register 0x30, status bit 0). **No (re)start switches emission on or off: connecting only reads.** A laser
-  with the factory's Auto-start bit (0x31 bit 10) emits after power-up by itself; that is the laser's setting, not the driver's.
-  `set_on(0, True)` is refused while the interlock is open (status bit 1) or the module is disabled (bit 4).
+  with the Auto-start setup bit (0x31 bit 10) emits after power-up by itself; that is the laser's setting, not the driver's.
+  Switching on is refused while the interlock is open (status bit 1) or the module is disabled (bit 4).
 * `target_power` in W (setpoint 0x22, 0.01 mW steps; `power_unit` "W": the BASIK regulates its output power), `actual_power` (0x17).
   A module in constant-current mode (0x31 bit 8; `pump_mode` "current") ignores the power setpoint, so `set_power` is refused there.
-  `power_max` is the option of that name (the module's own limit is not in a documented register), else the register's 655.35 mW.
+  `power_max` is the option of that name (no register gives the module's limit), else the register's 655.35 mW.
 * `tuning`: the BASIK is thermally tunable by a wavelength offset from its standard wavelength (0x32, 0.1 pm). The `tuning` part fits:
   `target_wavelength` = standard + setpoint (0x2A, 0.1 pm, signed 16 bit), `actual_wavelength` = standard + the module's
-  measured/calculated offset (0x72), `wavelength_min/max` = standard + the options `offset_min`/`offset_max` (pm; NKT does not publish
-  the range in a register: "approximately 1 nm", contact NKT). `set_wavelength` waits until the offset readout is within
-  `wavelength_tolerance` (pm) of the target, at most `settle_timeout` s (thermal tuning takes seconds).
+  measured/calculated offset (0x72), `wavelength_min/max` = standard + the options `offset_min`/`offset_max` (pm; no register gives
+  the range: "approximately 1 nm", contact NKT). `set_wavelength` waits until the offset readout is within `wavelength_tolerance` (pm)
+  of the target and the module no longer reports its fiber laser temperature settling (status bit 13), at most `settle_timeout` s
+  (thermal tuning takes seconds).
 * `temperature` is the module temperature (0x1C, 0.1 degC); `status` is "ok" or the status register's reasons (interlock open, module
-  disabled, supply voltage low, module temperature out of range, waiting for the temperature to drop, error code from 0x67).
-* Extras: `serial_number`, `module_type`, `standard_wavelength` (nm), `pump_mode`, `supply_voltage` (V, 0x1E), and
-  `modulation_gain` / `set_modulation_gain` on an ADJUSTIK's mainboard (option `mainboard_address`, 128 for a K822; 0: none).
+  disabled, supply voltage low, temperatures out of range, current limit, waiting for the temperature to drop, the error code of 0x67
+  with its meaning).
+* Extras: `serial_number`, `module_type`, `standard_wavelength` (nm), `pump_mode`, `supply_voltage` (V, 0x1E), `is_settling` (status
+  bit 13), and `modulation_gain` / `set_modulation_gain` on an ADJUSTIK's mainboard (option `mainboard_address`, 128 for a K822; 0: none).
 
 Everything is read every `poll_seconds`, so changes made in NKT's CONTROL software show.
 
 `simulate = True` answers the Interbus telegrams from a BASIK K1x2 at 1550.12 nm that is not there (the same framing, CRC and escaping
-code as a real port); its offset readout follows the setpoint at 2 nm/s, `simulate_interlock` opens and closes its interlock.
+code as a real port); its offset readout follows the setpoint at 2 nm/s (status bit 13 set meanwhile), `simulate_interlock` opens and
+closes its interlock.
 
-Written from NKT Photonics' "Software Development Kit Instruction Manual" (v2.1.3, 2018; chapter 2 the Interbus protocol and its three
-examples, which the test checks byte for byte; 6.3 ADJUSTIK K822, 6.5 BASIK MIKRO K0x2, 6.6 BASIK K1x2) and the "Koheras BASIK Product
-Guide" (setup bits, Auto-start, emission delay), and from the author's earlier C# driver (registers 0x66, 0x30, 0x22, 0x2A, 0x38).
-From the old driver only, not in NKT's documents: the modulation gain (U32 register 0x38 of the mainboard, written as `39 << 16 | gain
-* 10`, read as the low 16 bits / 10; taken as percent). Where they differ: the product guide gives 0x2A in pm, the SDK manual (and the
-old driver) in 0.1 pm (this driver follows the SDK manual); the old driver took status bit 13 as "not settled", the manual has bit 14
-"wavelength stabilized (X15 modules only)" (not used). Guesses: the tuning range +-500 pm, that 0x72 converges to the setpoint, that a
-power setpoint above the module's limit is refused or clipped by the module. **Untested on hardware.**"""
+Sources: NKT Photonics' "SDK Instruction Manual" v2.1.16 (May 2026; chapter 2 the Interbus protocol and its three examples, which the
+test checks byte for byte; 6.2 general registers, 6.4 ADJUSTIK K822, 6.6 BASIK MIKRO K0x2, 6.7 BASIK K1x2), the SDK's register files
+33.txt (K1x2), 36.txt (K0x2) and 34.txt (K822 mainboard), the "Koheras BASIK Product Guide" (setup bits, Auto-start, emission delay),
+and the author's earlier C# driver through NKTPDLL (registers 0x66, 0x30, 0x22, 0x2A, 0x38; status bit 13 as "not settled"). Every
+register address, type and scaling above agrees between the manual and the register files; where the sources differ:
+
+* Modulation gain: from the old driver only (U32 register 0x38 of the mainboard at 128, written as `39 << 16 | gain * 10`, read as the
+  low 16 bits / 10; taken as percent). Neither the manual nor 34.txt has a register 0x38; they give the mainboard's wavelength
+  modulation level as 0x24 (U16, 0.1 %) and the K1x2's own as 0x2B. The old driver's register is kept because it worked.
+* 0x2A: the product guide gives pm, the SDK manual, both register files and the old driver (counts / 10000 nm) 0.1 pm; 0.1 pm is used.
+* Status 0x66: the manual says 16 bit; 33.txt and 36.txt also list bits 16 to 19 ("Error 3/6/12/16 detected"), so the driver takes
+  however many bytes come and uses bits 0 to 15. Bits 3, 7, 8 and 10 are "not used" in the manual but "sanity", "pump temp high", "FL
+  temp range" and "current limit reached" in the register files: reported when set. Bit 13 is "fiber laser temperature settling"
+  (manual), "Fiberlaser searching" (register files) and "not settled" (old driver). Bit 14 ("wavelength stabilized", X15 modules
+  only; "Wavelength locked" in 33.txt) is not used.
+* Setup bit 10 (Auto-start): the manual lists it for the K0x2 (FW 1.01 or newer), not for the K1x2 (bits 0 to 9 only); the product
+  guide has it. The driver only mentions it.
+* Error codes (0x67): the meanings come from the register files (33.txt and 36.txt differ a little: 4, 9 only in 36.txt, 17 only in
+  33.txt; 7 is "module" or "board temperature range").
+* Power: no register gives the module's maximum; the old driver capped its laser at 40 mW by hand (here: the option `power_max`).
+
+Guesses: the tuning range +-500 pm (no register in the manual or the register files gives it; set `offset_min`/`offset_max`), that
+0x72 converges to the setpoint, that a power setpoint above the module's limit is refused or clipped by the module. **Untested on
+hardware.**"""
 
 import struct
 import threading
@@ -65,18 +86,27 @@ HOST = 0xA2  # the host address of the SDK manual's examples (hosts are above 16
 NACK, CRC_ERROR, BUSY, ACK, READ, WRITE, DATAGRAM = 0, 1, 2, 3, 4, 5, 8
 KINDS = {NACK: "Nack", CRC_ERROR: "CRC error", BUSY: "busy", ACK: "acknowledge", READ: "read", WRITE: "write", DATAGRAM: "datagram"}
 
-# registers of the BASIK K1x2 and K0x2 (SDK manual 6.5, 6.6; 0x61, 0x65 to 0x67 are the general ones of 6.1)
+# registers of the BASIK K1x2 and K0x2 (SDK manual v2.1.16 6.6, 6.7 and register files 33.txt, 36.txt; 0x61, 0x65 to 0x67 are the
+# general ones of 6.2)
 EMISSION, SETUP, POWER_SETPOINT, OFFSET_SETPOINT = 0x30, 0x31, 0x22, 0x2A
 OUTPUT_POWER, STANDARD_WAVELENGTH, OFFSET_READOUT, MODULE_TEMPERATURE, SUPPLY_VOLTAGE = 0x17, 0x32, 0x72, 0x1C, 0x1E
 MODULE_TYPE, SERIAL_NUMBER, STATUS, ERROR_CODE = 0x61, 0x65, 0x66, 0x67
-MODULATION_GAIN = 0x38  # of an ADJUSTIK's mainboard; from the author's old driver only
+MODULATION_GAIN = 0x38  # of an ADJUSTIK's mainboard; from the author's old driver only (not in the manual or 34.txt)
 
 BASIK_TYPES = {0x33: "Koheras BASIK (K1x2)", 0x36: "Koheras BASIK MIKRO (K0x2)"}
 OTHER_TYPES = {0x21: "a Koheras BasiK K80-1, whose registers differ (not supported)",
                0x34: "the mainboard of a Koheras ADJUSTIK/ACOUSTIK (K822/K852): set 'address' to its laser module (1)",
                0x20: "the mainboard of an older Koheras AdjustiK/BoostiK (K81-1 to K83-1), not supported"}
-STATUS_BITS = {1: "interlock open", 4: "module disabled", 5: "supply voltage low", 6: "module temperature out of range",
-               11: "waiting for the temperature to drop"}
+# status bits (0x66) that keep the laser from emitting as set; 3, 7, 8 and 10 are named only in the register files ("not used" in the manual)
+STATUS_BITS = {1: "interlock open", 3: "sanity check failed", 4: "module disabled", 5: "supply voltage low",
+               6: "module temperature out of range", 7: "pump temperature high", 8: "fiber laser temperature out of range",
+               10: "current limit reached", 11: "waiting for the temperature to drop"}
+SETTLING_BIT = 1 << 13  # fiber laser temperature settling (manual), "Fiberlaser searching" (register files), "not settled" (old driver)
+ERROR_BIT = 1 << 15  # error code present (0x67)
+# error codes (0x67) of the register files 33.txt and 36.txt
+ERROR_CODES = {2: "interlock", 3: "low voltage", 4: "memory problem", 6: "bad emission LED", 7: "module temperature out of range",
+               8: "module disabled", 9: "fiber laser NTC problem", 12: "pump temperature out of range", 15: "pump overcurrent",
+               16: "sanity check failed", 17: "piezo short"}
 CURRENT_MODE_BIT = 1 << 8  # setup bits (0x31): pump operation constant current
 FORMATS = {"u8": "<B", "u16": "<H", "s16": "<h", "u32": "<I", "s32": "<i"}
 POWER_STEP = 1e-5  # W per count of 0x22 and 0x17 (0.01 mW)
@@ -157,6 +187,7 @@ class _FakeKoheras(Transport):
         self.power, self.offset, self.gain = 2000, 0, (39 << 16) | 500  # 20 mW, offset 0, gain 50 %
         self.readout, self._at = 0.0, time.monotonic()
         self.unplugged, self.corrupt_next = False, 0
+        self.error_code, self.status_bytes = 0, 2  # the register files list status bits up to 19: a firmware may send 4 bytes
         self.received: list[bytes] = []  # the raw telegrams, as they came over the wire
         self._in, self._out = b"", b""
         self._mutex = threading.Lock()
@@ -206,9 +237,11 @@ class _FakeKoheras(Transport):
         if address == self.mainboard:
             return {MODULE_TYPE: ("u8", 0x34), MODULATION_GAIN: ("u32", self.gain)}
         self._advance()
-        status = (self.emission & 1) | (2 if self.interlock_open else 0)
+        status = (self.emission & 1) | (2 if self.interlock_open else 0) | (SETTLING_BIT if self.readout != self.offset else 0)
+        status |= ERROR_BIT if self.error_code else 0
         return {
-            MODULE_TYPE: ("u8", 0x33), STATUS: ("u16", status), ERROR_CODE: ("u8", 0), EMISSION: ("u8", self.emission),
+            MODULE_TYPE: ("u8", 0x33), STATUS: ("u16" if self.status_bytes == 2 else "u32", status), ERROR_CODE: ("u8", self.error_code),
+            EMISSION: ("u8", self.emission),
             SETUP: ("u16", self.setup), POWER_SETPOINT: ("u16", self.power), OFFSET_SETPOINT: ("s16", self.offset),
             OUTPUT_POWER: ("u16", self.power if self.emission else 0), STANDARD_WAVELENGTH: ("u32", self.STANDARD),
             OFFSET_READOUT: ("s32", round(self.readout)), MODULE_TEMPERATURE: ("s16", 251), SUPPLY_VOLTAGE: ("u16", 12010),
@@ -273,7 +306,7 @@ class NktKoheras(Device):
 
     units = {"standard_wavelength": "nm", "supply_voltage": "V", "modulation_gain": "%"}
     state = {"simulated": False, "module_type": None, "serial_number": None, "standard_wavelength": None, "pump_mode": None,
-             "supply_voltage": None, "modulation_gain": None, "channels": []}
+             "supply_voltage": None, "is_settling": None, "modulation_gain": None, "channels": []}
     _fake = None  # the simulated laser, kept across restarts of the device in the same worker (a laser keeps its settings)
 
     def connect(self):
@@ -366,16 +399,25 @@ class NktKoheras(Device):
     def _read(self, address: int, register: int, fmt: str) -> int:
         return unpack(fmt, self._exchange(address, READ, register, b"", f"the read of register 0x{register:02X}"))
 
+    def _read_status(self) -> int:
+        """The status bits (0x66) in however many bytes the module sends (16 bit in the manual, up to bit 19 in the register files)."""
+        data = self._exchange(self.address, READ, STATUS, b"", "the read of the status (register 0x66)")
+        if len(data) < 2:
+            raise ValueError(f"Expected at least 2 status bytes, got {data.hex(' ') or 'none'}")
+        return int.from_bytes(data, "little")
+
     def _write(self, address: int, register: int, fmt: str, value: int, what: str) -> None:
         self._exchange(address, WRITE, register, pack(fmt, value), what)
 
     # state -------------------------------------------------------------------------------------------------------------------------
     def _read_channel(self, old: dict | None) -> dict:
         a = self.address
-        status = self._read(a, STATUS, "u16")
+        status = self._read_status()
         reasons = [text for bit, text in STATUS_BITS.items() if status & (1 << bit)]
-        if status & (1 << 15):
-            reasons.append(f"error code {self._read(a, ERROR_CODE, 'u8')}")
+        if status & ERROR_BIT:
+            code = self._read(a, ERROR_CODE, "u8")
+            reasons.append(f"error {code}" + (f" ({ERROR_CODES[code]})" if code in ERROR_CODES else ""))
+        self.state["is_settling"] = bool(status & SETTLING_BIT)
         setup = self._read(a, SETUP, "u16")
         self.state["pump_mode"] = "current" if setup & CURRENT_MODE_BIT else "power"
         self.state["supply_voltage"] = self._read(a, SUPPLY_VOLTAGE, "u16") / 1000
@@ -447,7 +489,8 @@ class NktKoheras(Device):
     @action
     def set_wavelength(self, channel: int, wavelength: float):
         """The wavelength in nm, within the channel's tuning.wavelength_min to wavelength_max (0.1 pm steps). Returns once the laser's offset
-        readout is within wavelength_tolerance of it (thermal tuning: seconds), or raises after settle_timeout."""
+        readout is within wavelength_tolerance of it and the laser no longer reports settling (thermal tuning: seconds), or raises after
+        settle_timeout."""
         self._check(channel)
         offset = (wavelength - self._standard) * 1000  # pm
         if not self.offset_min - 1e-9 <= offset <= self.offset_max + 1e-9:
@@ -464,7 +507,8 @@ class NktKoheras(Device):
         while True:  # not under the lock: the poll goes on meanwhile
             with self.lock:
                 readout = self._read(self.address, OFFSET_READOUT, "s32") * OFFSET_STEP
-            if abs(readout - counts * OFFSET_STEP) <= self.wavelength_tolerance:
+                settling = self._read_status() & SETTLING_BIT
+            if abs(readout - counts * OFFSET_STEP) <= self.wavelength_tolerance and not settling:
                 with self.lock:
                     self._refresh()
                 return

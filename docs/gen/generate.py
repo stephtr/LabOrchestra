@@ -143,8 +143,8 @@ LAB_GROUPS = [
 SCRIPT_DEVICE_GROUPS = [
     ("A device's state", "`device` here is what `lab.vacuum_gauge` gives. Its state is pushed by the server: reading it costs no round trip.",
      ["state", "status", "error", "changed", "schema"]),
-    ("Calling a device", "An action is a method of the device (`lab.vacuum_gauge.set_pressure(1e-3)`), and an action of a channel a method of the channel (`lab.vacuum_gauge.chamber.set_pressure(1e-3)`, or `lab.vacuum_gauge.channel(1)`); it returns when the device is done, and its effects are in `state` by then.",
-     ["call", "channel", "wait_for", "wait_ready"]),
+    ("Calling a device", "An action is a method of the device (`lab.vacuum_gauge.set_pressure(1e-3)`), and an action of a channel a method of the channel (`lab.vacuum_gauge.chamber.set_pressure(1e-3)`, or `lab.vacuum_gauge.channels[1]`); it returns when the device is done, and its effects are in `state` by then.",
+     ["call", "channels", "wait_for", "wait_ready"]),
     ("Looking after a device", "Its log and a restart, as on the Devices page.", ["logs", "restart"]),
 ]
 

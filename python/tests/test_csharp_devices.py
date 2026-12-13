@@ -58,11 +58,11 @@ def test_state_changes_of_the_run_loop_and_of_actions_arrive_as_patches(cs_serve
     before = lab.demo.state["count"]
     assert lab.demo.increment() is None
     assert lab.demo.state["count"] == before + 5  # the option step; and there at once when the call returns
-    lab.demo.channel(1).set_channel(2.5)
+    lab.demo.channels[1].set_channel(2.5)
     assert lab.demo.state["channels"][1]["value"] == 2.5
 
     with lab.recording(f"cs {int(time.time() * 1000)}") as _:
-        lab.demo.channel(0).set_channel(9.0)
+        lab.demo.channels[0].set_channel(9.0)
         name = lab.get_recording()["name"]
         time.sleep(0.4)
     rec = laborchestra.load_recording(cs_server[2] / "recordings" / name)
@@ -73,14 +73,16 @@ def test_state_changes_of_the_run_loop_and_of_actions_arrive_as_patches(cs_serve
 
 
 def test_errors_reach_the_caller_with_type_message_and_traceback(lab):
-    with pytest.raises(RemoteError, match="no channel 7") as e:
-        lab.demo.channel(7).set_channel(1.0)
+    with pytest.raises(IndexError, match="no channel 7"):
+        lab.demo.channels[7]  # the client knows the channels
+    with pytest.raises(RemoteError, match="no channel 7") as e:  # an index as the dashboard and MCP send it
+        lab._run(lab._async._call("demo", "set_channel", (1.0,), 7))
     assert e.value.type == "ValueError"  # refused by the server before the driver is called
     with pytest.raises(RemoteError, match="Parameter 'value' must be") as e:
-        lab.demo.channel(0).set_channel("x")
+        lab.demo.channels[0].set_channel("x")
     assert e.value.type == "ValueError"
     with pytest.raises(RemoteError, match="missing the argument 'value'"):
-        lab.demo.channel(0).call("set_channel")
+        lab.demo.channels[0].call("set_channel")
     with pytest.raises(RemoteError) as e:
         lab.demo.call("nope")
     assert e.value.type == "LookupError"

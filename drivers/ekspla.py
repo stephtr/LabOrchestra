@@ -2,54 +2,74 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-# title: EKSPLA pulsed laser (REMOTECONTROL; CPU8000 controller, OPO systems)
+# title: EKSPLA pulsed laser (REMOTECONTROL; CPU8000 pump controller, OPO/OPG)
 # maker: EKSPLA
 # category: optics
-"""EKSPLA pulsed lasers with a CPU8000 controller (and the tunable OPO systems built on them), over USB, RS-232 or TCP; needs EKSPLA's REMOTECONTROL library (Windows).
+"""EKSPLA pulsed lasers with a CPU8000 pump controller (and their OPO/OPG), over USB, RS-232 or TCP; needs EKSPLA's REMOTECONTROL library (Windows).
 
 **Connection:** EKSPLA's library `REMOTECONTROL64.dll` (`REMOTECONTROL.dll` for a 32-bit Python), with its helper libraries
 (`usbcand64.dll`, `canrs23264.dll`, `cantcp64.dll`), comes with EKSPLA's software for the laser and is not shipped. It reads the laser's
-configuration file `REMOTECONTROL.CSV` (also from EKSPLA, one per laser: the devices and registers of that laser) from the current folder
-when it connects, so `config_folder` names the folder that holds it (empty: the folder of the library); the driver switches to that
-folder for the connect only. `library` is the path of the DLL (empty: in `config_folder`, else on the system's search path).
-`connection` is `usb`, `rs232` (then `port`, e.g. `COM3`) or `tcp` (the address is not an argument of the library's connect: it comes
-from EKSPLA's own configuration, how exactly is not known). The library holds one connection per process; every LabOrchestra device runs
-in its own process, but two devices (or EKSPLA's own program) on one laser will fight over it. A laser that does not answer (switched
-off, chiller off, cable out) makes the device offline, and it connects again by itself.
+configuration file `REMOTECONTROL.CSV` (one per laser: its devices and registers) from the current folder when it connects, so
+`config_folder` names the folder that holds it (empty: the folder of the library); the driver switches to that folder for the connect
+only. `library` is the path of the DLL (empty: in `config_folder`, else on the system's search path). `connection` is `usb`, `rs232`
+(then `port`, e.g. `COM3`) or `tcp` (the address is not an argument of the library's connect: it comes from EKSPLA's own configuration,
+how exactly is not known). The library holds one connection per process; every LabOrchestra device runs in its own process, but two
+devices (or EKSPLA's own program) on one laser will fight over it, so one device serves the whole laser. A laser that does not answer
+(switched off, chiller off, cable out) makes the device offline, and it connects again by itself.
 
-**Models:** the library addresses registers by device and register name (`CPU8000:16` / `Frequency divider`), and the names differ between
-lasers, so `model` picks a preset of names. `opo` (the only one so far) is the author's tunable OPO system: pump controller `CPU8000:16`
-(`Power` OFF/ON/FAULT, `Continuous / Burst mode / Trigger burst`, `Burst length`, `Frequency divider`, `Fault source`, `Output Energy
-level`) and the OPO `PG_CAN:31` (`WaveLength` in nm, `Status`, `OPO`: the pulse energy in mJ). For another laser look at its
-`REMOTECONTROL.CSV` (column "Name" is the register; the device is the first column without its spaces, a colon and the decimal value of
-the column "ID": `CPU8000 ;$10` is `CPU8000:16`) and change what differs with `preset`, a JSON object over the preset
-(`{"device": "CPU8000:17", "tuning": null}`; `null` leaves a part out).
+**Registers:** the library addresses a register by device and name: the device is the first column of `REMOTECONTROL.CSV` without
+its trailing spaces, a colon and the decimal value of the column "ID" (`CPU8000 ;$10` is `CPU8000:16`), the register is the last
+"Name" column (`Frequency divider`). `controller` is the pump controller the driver switches and sets (`CPU8000:16`; a laser with two,
+like the author's, has a second one at `CPU8000:17`, synchronised to the first: only its faults are read). The driver uses `Power`
+(OFF/ON/FAULT), `Continuous / Burst mode / Trigger burst` (Continuous/Burst/Trigger), `Burst length` (1 to 50000), `Frequency divider`
+(1 to 5000), and reads, where the laser's `REMOTECONTROL.CSV` has them (an older or shorter one lacks some; each is checked at the
+connect, and one that is missing is left out with one INFO line): `Repetition rate`, `Synchronization mode`, `Burst pulses to go`,
+`Fault source`, the five interlock states, `Diode current ON`, `Display Current`, `Output Energy level` of the controller, the
+`Fault source` of the other CPU8000 controllers, the OPO's `PG_CAN:31` `Status` (and `WaveLength`), and `Display temperature` and
+`Stable` of the crystal ovens (devices `TK6 ...`). A laser whose names differ changes them with `preset`, a JSON object over `PRESET`
+(`{"opo": {"device": "PG_CAN:32"}}`; a dict merges one level down, `null` leaves a part out).
 
-**State:** one channel (never named by the driver). `is_on` is the `Power` register (FAULT is off, with the fault in `status`);
-`pulses.mode` is continuous or burst (`modes`; the register has no external trigger mode), `divider` the frequency divider,
-`burst.size` the burst length (a burst of 1 is a single pulse). `repetition_rate` is `base_repetition_rate` / divider: the laser does not
-report its own rate, so set `base_repetition_rate` (Hz, from its data sheet), else it is `None`. `fire_burst` writes "Trigger" into the
-mode register (in burst mode only) and returns at once; a register that still says "Trigger" from the burst before is set back to "Burst"
-first (as the author's earlier driver did when it read "Trigger"). The power is a fixed 100 %: REMOTECONTROL has no power setting for
-these lasers (the `Output Energy level` OFF/Adjust/MAX is shown as `energy_level`, set on the laser), so `set_power` takes only 100.
-An OPO adds `tuning` (`set_wavelength` returns once the OPO's status is "Ok."; `actual_wavelength` is `None` while it tunes) and
-`pulses.pulse_energy` (J). Connecting and restarts only read: nothing is switched on and no pulse setting is changed. A value the laser
-refuses (out of its limits, a register it does not let a user write) is a `ValueError` with the library's reason; `set_on` is refused
-while the controller reports a fault, and when the laser does not stay on.
+**State:** one channel (never named by the driver; the channel is addressed on the device: `lab.laser.set_on(True)`). `is_on` is
+`Power` (FAULT is off, with the fault in `status`). `status` is "ok", the fault of this or another controller (`fault: COOLING`,
+`fault on CPU8000:17: DRIVER`), `interlock open: flow, cooling 2`, or `diode current off` (`Power` ON with `Diode current ON` OFF);
+`is_interlock_ok` is False when an interlock state says NOT OK or a controller's fault is INTERLOCK; `actual_current` is the pump
+diode current (A). `pulses.repetition_rate` is `Repetition rate` / divider (the controller's own rate before the divider); with
+`Synchronization mode` External the pulses follow the trigger input, so the mode is `external` instead of `continuous` (`modes` is
+`["external", "burst"]`) and the rate is `None`. The synchronization mode is set in EKSPLA's software (the register is writable only
+with administrator rights), never by the driver. `pulses.burst` has `size` (a burst of 1 is a single pulse) and `remaining` (`Burst
+pulses to go`). `fire_burst` writes "Trigger" into the mode register (in burst mode only, refused while a burst still has pulses to go)
+and returns at once; a register that still says "Trigger" from the burst before is set back to "Burst" first (as the author's earlier
+driver did). The power is a fixed 100 %: REMOTECONTROL has no power setting for these lasers (`Output Energy level` OFF/Adjust/MAX is
+shown as `energy_level`; a user cannot write it), so `set_power` takes only 100. The `Repetition rate` is not offered as a setting
+(writable only with administrator or service rights). `opo_status` is the OPO's status (Off, Initiation, Tuning..., Ok.); `ovens` the
+crystal ovens' temperature and whether they are stable (`{"sh": {"temperature": 48.66, "is_stable": true}}`). **Tuning** (`tuning`,
+`set_wavelength`) only where the configuration has a `WaveLength` register on the OPO (an EKSPLA configuration of 2013 had one, 3 to 2600
+nm; the author's laser of today has none, so it has no tuning); `set_wavelength` returns once the OPO's status is "Ok."
+(`actual_wavelength` is `None` while it tunes). There is no pulse energy: the OPO's `Raw data OPO` is a detector count, not joules (a
+register in mJ can be named with `{"opo": {"pulse_energy": "<name>"}}`). Connecting and restarts only read: nothing is switched on and
+no pulse setting is changed. A value the laser refuses (out of its limits, a register a user may not write) is a `ValueError` with the
+library's reason; `set_on` is refused while a controller reports a fault or an interlock is open, and when the laser does not stay on.
 
-`simulate = True` replaces the library with a stand-in that has the same functions, return codes and the registers of the `opo` preset
-(a 50 Hz pump unless `base_repetition_rate` says otherwise), so the driver's own register code runs.
+`simulate = True` replaces the library with a stand-in that has the same functions, return codes and the registers, values, value lists,
+limits and user rights of the author's laser (two CPU8000, an OPO without `WaveLength`, two ovens), so the driver's own register code runs.
 
 **Sources:** EKSPLA's documentation of REMOTECONTROL was not found online. Function names come from the DLL's exports; the signatures,
-the connection types (USB 0, RS-232 1, TCP 2), the return codes, the register names and values and the device name format from the
-author's earlier C# driver (experiment-components, `EKSPLA/`) and the `REMOTECONTROL.CSV` of the author's laser. Guesses: the calling
-convention of the 32-bit DLL (stdcall, as .NET used it), that numeric registers such as the divider are read and written as plain numbers,
-that `OPO` is the measured pulse energy, the OPO's range (3 to 2600 nm, the register's limits in that CSV; the laser's own range is
-narrower), and how "Trigger" behaves after a burst. Untested on hardware."""
+the connection types (USB 0, RS-232 1, TCP 2) and the return codes from the author's earlier C# driver (experiment-components,
+`EKSPLA/`); the register names, value lists, limits, formats and user rights from the `REMOTECONTROL.CSV` export of the author's laser
+(2026: CPU8000 at 16 and 17, LDCO48BP TEC modules 24 and 25, PG_CAN 31, HV40W 40, TK6 SH 44 and TK6 TH 45) and the shorter
+configuration of 2013 that came with the earlier driver. Still guessed: the calling convention of the 32-bit DLL (stdcall, as .NET used
+it); that the library's text of a register is the number without its unit (as the export's "Value" column shows: `100.5` for `%.1fHz`;
+a unit after it is ignored), which is why scaled registers (rate, current, temperatures) are read as text and only plain counts (divider,
+burst length, pulses to go) as numbers; that a device name keeps a space inside it (`TK6 SH:44`: the ovens are found among the library's
+device names by their prefix, so that does not matter for them); that the rate applies before the divider; what the controller does
+when the user role may not read a register (it is then left out like a missing one); and how "Trigger" behaves after a burst.
+Untested on hardware."""
 
+import copy
 import ctypes
 import ctypes.util
 import os
+import re
 import struct
 import sys
 import threading
@@ -70,35 +90,50 @@ LINK = {7, 8, 18}  # the laser does not answer: offline, connect again
 REFUSED = {9, 11, 12, 13}  # the laser (or its configuration) refuses the value: a ValueError for the caller
 LOG_OVERFLOW = 0x80000000  # a flag on a successful result, not an error
 
-PRESETS = {
-    "opo": {
-        "title": "Tunable OPO system (CPU8000 pump controller, PG_CAN OPO)",
-        "device": "CPU8000:16",
-        "power": {"register": "Power", "off": "OFF", "on": "ON", "fault": "FAULT"},
-        "mode": {"register": "Continuous / Burst mode / Trigger burst", "continuous": "Continuous", "burst": "Burst", "trigger": "Trigger"},
-        "burst_size": {"register": "Burst length", "max": 50000},
-        "divider": {"register": "Frequency divider"},
-        "fault": {"register": "Fault source", "none": "NONE", "interlock": "INTERLOCK"},
-        "energy_level": {"register": "Output Energy level"},
-        "tuning": {"device": "PG_CAN:31", "wavelength": "WaveLength", "status": "Status", "ready": "Ok.", "pulse_energy": "OPO",
-                   "wavelength_min": 3.0, "wavelength_max": 2600.0},
-    },
+PRESET = {  # register names of the author's laser (REMOTECONTROL.CSV); parts after "divider" are optional and checked at the connect
+    "power": {"register": "Power", "off": "OFF", "on": "ON", "fault": "FAULT"},
+    "mode": {"register": "Continuous / Burst mode / Trigger burst", "continuous": "Continuous", "burst": "Burst", "trigger": "Trigger"},
+    "burst_size": {"register": "Burst length", "max": 50000},
+    "divider": {"register": "Frequency divider"},
+    "burst_remaining": {"register": "Burst pulses to go"},
+    "repetition_rate": {"register": "Repetition rate"},  # Hz, before the divider
+    "sync": {"register": "Synchronization mode", "internal": "Internal", "external": "External"},
+    "fault": {"register": "Fault source", "none": "NONE", "interlock": "INTERLOCK"},
+    "interlocks": {"open": "NOT OK", "registers": {"External interlock state": "external", "Cooling interlock state": "cooling",
+                                                   "Cooling interlock 2 state": "cooling 2", "Cooling interlock 3 state": "cooling 3",
+                                                   "Flow interlock state": "flow"}},
+    "diode": {"register": "Diode current ON", "off": "OFF"},
+    "current": {"register": "Display Current"},  # A
+    "energy_level": {"register": "Output Energy level"},
+    "controllers": {"prefix": "CPU8000"},  # the other pump controllers: their Fault source
+    "opo": {"device": "PG_CAN:31", "status": "Status", "ready": "Ok.", "wavelength": "WaveLength", "wavelength_min": 3.0,
+            "wavelength_max": 2600.0, "pulse_energy": None},  # pulse_energy: a register in mJ, where a laser has one
+    "ovens": {"prefix": "TK6", "temperature": "Display temperature", "stable": "Stable", "is_stable": "Stable"},
 }
+REQUIRED = ("power", "mode", "burst_size", "divider")
 
 
 def merge(preset: dict, changes: dict) -> dict:
     """The preset with the user's changes: a dict merges one level down, None leaves the part out."""
-    unknown = sorted(set(changes) - set(preset) - {"title"})
+    unknown = sorted(set(changes) - set(preset))
     if unknown:
-        raise ValueError(f"'preset' has unknown keys {unknown}; it may change {sorted(k for k in preset if k != 'title')}")
+        raise ValueError(f"'preset' has unknown keys {unknown}; it may change {sorted(preset)}")
     merged = {}
     for key, value in preset.items():
         new = changes.get(key, value)
         if key in changes and isinstance(value, dict) and isinstance(new, dict):
             new = {**value, **new}
+        if new is None and key in REQUIRED:
+            raise ValueError(f"'preset' cannot leave out '{key}': the driver needs it")
         if new is not None:
-            merged[key] = new
+            merged[key] = copy.deepcopy(new)  # the connect changes its own copy (parts this laser lacks)
     return merged
+
+
+def number(text: str) -> float | None:
+    """The number at the start of a register's text ("100.5", or "100.5Hz" if the library adds the unit); None for anything else."""
+    match = re.match(r"\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", text)
+    return float(match.group(0)) if match else None
 
 
 # --- the library ------------------------------------------------------------------------------------------------------------
@@ -211,41 +246,79 @@ class _RemoteControl:
         self.call(f"{device} / {register} = {value:g}", "rcSetRegFromDouble", _bytes(device), _bytes(register), float(value))
 
 
-class _FakeRemoteControl:
-    """REMOTECONTROL that is not there, for `simulate`: the registers of the `opo` preset with the limits and values of the author's
-    REMOTECONTROL.CSV, the library's return codes, and a laser that follows what is written (a fault makes `Power` read FAULT; tuning
-    takes a moment). `unplugged` makes every call time out, as a laser that is switched off does; `writes` lists what was written."""
+MODE_REGISTER = "Continuous / Burst mode / Trigger burst"
 
-    def __init__(self):
-        cpu, opo = "CPU8000:16", "PG_CAN:31"
-        self.registers = {  # (device, register): [value, allowed values or (min, max), writable]
-            (cpu, "Power"): ["OFF", ("OFF", "ON", "FAULT"), True],
-            (cpu, "Continuous / Burst mode / Trigger burst"): ["Continuous", ("Continuous", "Burst", "Trigger"), True],
-            (cpu, "Burst length"): [1.0, (1, 50000), True],
-            (cpu, "Frequency divider"): [1.0, (1, 5000), True],
-            (cpu, "Fault source"): ["NONE", ("NONE", "DRIVER", "COOLING", "INTERLOCK"), False],
-            (cpu, "Output Energy level"): ["MAX", ("OFF", "Adjust", "MAX"), False],
-            (opo, "WaveLength"): [450.0, (3, 2600), True],
-            (opo, "Status"): ["Ok.", ("Off", "Initiation", "Tuning...", "Ok."), False],
-            (opo, "OPO"): [37.6, (0, 55), False],
-        }
+
+def _laser_registers(tuning: bool = False) -> dict:
+    """The registers the driver touches, as in the REMOTECONTROL.CSV export of the author's laser: (device, register): [value, allowed
+    values or (min, max), writable by a user (rights with "U" and without "Ur"), text format]. `tuning` adds the `WaveLength` of the
+    configuration of 2013."""
+    interlock = ("OK", "NOT OK", "Defeated")
+    registers = {}
+    for address, sync, rate, external, current in ((16, "Internal", 100.5, "OK", 145.3), (17, "External", 101.2, "Defeated", 141.2)):
+        d = f"CPU8000:{address}"
+        registers.update({
+            (d, "Power"): ["OFF" if address == 16 else "ON", ("OFF", "ON", "FAULT"), True, None],  # AUS
+            (d, "Diode current ON"): ["ON", ("OFF", "ON"), True, None],  # AUS
+            (d, "Display Current"): [current, (0, 130.0), False, "%.1f"],  # ArUrSr, A
+            (d, "Fault source"): ["NONE", ("NONE", "DRIVER", "COOLING", "INTERLOCK"), False, None],  # ArUrSr
+            (d, "Synchronization mode"): [sync, ("Internal", "External"), False, None],  # ASr: the administrator writes it
+            (d, "Repetition rate"): [rate, (0.1, 1100.0), False, "%.1f"],  # AS: administrator and service; Hz
+            (d, "Output Energy level"): ["MAX", ("OFF", "Adjust", "MAX"), False, None],  # AUrS
+            (d, "Frequency divider"): [1, (1, 5000), True, "%d"],  # AUS
+            (d, "Burst length"): [1, (1, 50000), True, "%d"],  # AUS
+            (d, "Burst pulses to go"): [0, (1, 50000), False, "%d"],  # ArUrSr
+            (d, MODE_REGISTER): ["Continuous", ("Continuous", "Burst", "Trigger"), True, None],  # AUS
+            (d, "External interlock state"): [external, interlock, False, None],  # ArUrSr, all five
+            (d, "Cooling interlock state"): ["OK", interlock, False, None],
+            (d, "Cooling interlock 2 state"): ["Defeated", interlock, False, None],
+            (d, "Cooling interlock 3 state"): ["OK", interlock, False, None],
+            (d, "Flow interlock state"): ["OK", interlock, False, None],
+        })
+    registers[("PG_CAN:31", "Status")] = ["Ok.", ("Off", "Initiation", "Tuning...", "Ok."), False, None]  # ArUrSr
+    registers[("PG_CAN:31", "OPG locked")] = [0, (0, 65535), True, "%d"]  # AUS
+    for name, temperature in (("TK6 SH:44", 48.66), ("TK6 TH:45", 57.11)):
+        registers[(name, "Power")] = ["ON", ("OFF", "ON"), True, None]  # AUS
+        registers[(name, "Display temperature")] = [temperature, (-2.56, 256.84), False, "%.2f"]  # ArUrSr, degC
+        registers[(name, "Stable")] = ["Stable", ("Not Stable", "Stable"), False, None]  # ArUrSr
+    if tuning:
+        registers[("PG_CAN:31", "WaveLength")] = [450.0, (3, 2600), True, "%.0f"]  # AUS, nm (the configuration of 2013)
+    return registers
+
+
+class _FakeRemoteControl:
+    """REMOTECONTROL that is not there, for `simulate`: the registers of the author's laser (`_laser_registers`) with their limits, value
+    lists and user rights, the library's return codes, and a laser that follows what is written (a fault or an open interlock makes `Power`
+    read FAULT; a burst counts its pulses down at the repetition rate; tuning takes a moment). `unplugged` makes every call time out, as a
+    laser that is switched off does; `writes` lists what was written, `bursts` the bursts fired."""
+
+    DEVICES = ["UCP:4", "CPU8000:16", "CPU8000:17", "LDCO48BP:24", "LDCO48BP:25", "PG_CAN:31", "HV40W:40", "TK6 SH:44", "TK6 TH:45"]
+
+    def __init__(self, tuning: bool = False):
+        self.registers = _laser_registers(tuning)
         self.connected, self.unplugged, self.writes, self.bursts, self._tuned_at = False, False, [], [], 0.0
-        self._devices, self._next = [cpu, "CPU8000:17", opo], 0
+        self._running = {}  # controller: (start, size) of the burst it fires
+        self._next = 0
 
     def _check(self, device, register):
         if self.unplugged:
             return 8
         if not self.connected:
             return 18
-        if device.decode() not in self._devices:
+        if device.decode() not in self.DEVICES:
             return 5
         if (device.decode(), register.decode()) not in self.registers:
             return 6
         return 0
 
     def _value(self, key):
+        device, register = key
         if key == ("PG_CAN:31", "Status") and time.monotonic() < self._tuned_at:
             return "Tuning..."
+        if register == "Burst pulses to go" and device in self._running:
+            start, size = self._running[device]
+            rate = self.registers[(device, "Repetition rate")][0] / self.registers[(device, "Frequency divider")][0]
+            return max(0, size - int((time.monotonic() - start) * rate))
         return self.registers[key][0]
 
     def _write(self, device, register, value):
@@ -265,13 +338,20 @@ class _FakeRemoteControl:
         elif value < allowed[0]:
             return 12
         self.writes.append((key[1], value))
-        mode_key = ("CPU8000:16", "Continuous / Burst mode / Trigger burst")
-        if key == ("CPU8000:16", "Power") and value == "ON" and self.registers[("CPU8000:16", "Fault source")][0] != "NONE":
-            value = "FAULT"
-        if key == mode_key and value == "Trigger":
+        controller = key[0]
+        if key[1] == "Power" and value == "ON" and controller.startswith("CPU8000"):
+            if self.registers[(controller, "Fault source")][0] != "NONE":
+                value = "FAULT"
+            elif any(v[0] == "NOT OK" for (d, r), v in self.registers.items() if d == controller and r.endswith("interlock state")):
+                self.registers[(controller, "Fault source")][0], value = "INTERLOCK", "FAULT"
+        if key[1] == MODE_REGISTER and value == "Trigger":
             if entry[0] != "Burst":
                 return 13  # only from burst mode (it stays "Trigger" afterwards)
-            self.bursts.append(int(self.registers[("CPU8000:16", "Burst length")][0]))
+            if self._value((controller, "Burst pulses to go")):
+                return 13
+            size = int(self.registers[(controller, "Burst length")][0])
+            self.bursts.append(size)
+            self._running[controller] = (time.monotonic(), size)
         if key == ("PG_CAN:31", "WaveLength"):
             self._tuned_at = time.monotonic() + 0.2
         entry[0] = value
@@ -295,16 +375,19 @@ class _FakeRemoteControl:
         return self.rcGetNextDeviceName(buffer, size)
 
     def rcGetNextDeviceName(self, buffer, size):
-        if self._next >= len(self._devices):
+        if self.unplugged:
+            return 8
+        if self._next >= len(self.DEVICES):
             return 1
-        buffer.value, self._next = self._devices[self._next].encode(), self._next + 1
+        buffer.value, self._next = self.DEVICES[self._next].encode(), self._next + 1
         return 0
 
     def rcGetRegAsString(self, device, register, buffer, size, timeout, stamp):
         code = self._check(device, register)
         if not code:
-            value = self._value((device.decode(), register.decode()))
-            buffer.value = (value if isinstance(value, str) else f"{value:g}").encode()
+            key = (device.decode(), register.decode())
+            value = self._value(key)
+            buffer.value = (value if isinstance(value, str) else (self.registers[key][3] or "%g") % value).encode()
         return code
 
     def rcGetRegAsDouble(self, device, register, value, timeout, stamp):
@@ -326,37 +409,31 @@ class _FakeRemoteControl:
 # --- the device --------------------------------------------------------------------------------------------------------------
 class Ekspla(Device):
     """An EKSPLA pulsed laser through EKSPLA's REMOTECONTROL library: emission, continuous or burst mode, frequency divider, burst length,
-    and the wavelength of an OPO."""
+    faults and interlocks, the crystal ovens, and the wavelength of an OPO that has a WaveLength register."""
 
     profiles = [Laser]
+    units = {"channels.*.ovens.*.temperature": "degC"}
 
-    model = "opo"  # the preset of device and register names (see the module's description)
-    preset: dict = {}  # changes to the preset as JSON ({"device": "CPU8000:17", "tuning": null}); {}: the preset as it is
+    controller = "CPU8000:16"  # the pump controller that is switched and set (device name: see the module's description)
+    preset: dict = {}  # changes to the register names as JSON ({"opo": {"device": "PG_CAN:32"}}, {"ovens": null}); {}: as they are
     connection = "usb"  # usb, rs232 or tcp
     port: str = ""  # with rs232: the COM port, e.g. "COM3"
-    option_choices = {"model": "models", "connection": "connections", "port": "serial_ports"}
+    option_choices = {"connection": "connections", "port": "serial_ports"}
     config_folder: str = ""  # the folder with the laser's REMOTECONTROL.CSV (from EKSPLA); empty: the folder of the library
     library: str = ""  # path of REMOTECONTROL64.dll; empty: in config_folder, else the system's search path
-    base_repetition_rate: float = 0.0  # Hz, the laser's own pulse rate before the divider (data sheet); 0: unknown, so repetition_rate is None
     timeout_ms = 100  # how long the library waits for the laser's answer to a read (the old driver's value)
     poll_seconds = 1.0  # how often the registers are read
     tuning_timeout_s = 60.0  # set_wavelength gives up when the OPO is not "Ok." after this long
-    simulate = False  # no hardware: a stand-in for the library with the registers of the opo preset
+    simulate = False  # no hardware: a stand-in for the library with the registers of the author's laser
 
-    state = {"simulated": False, "model": None, "channels": []}
-
-    @staticmethod
-    def models():
-        return [(name, f"{name}: {p['title']}") for name, p in PRESETS.items()]
+    state = {"simulated": False, "channels": []}
 
     @staticmethod
     def connections():
         return [("usb", "USB"), ("rs232", "RS-232 (set port)"), ("tcp", "TCP/IP (address from EKSPLA's configuration)")]
 
     def connect(self):
-        if self.model not in PRESETS:
-            raise ValueError(f"'model' is one of {sorted(PRESETS)}, not {self.model!r}")
-        self._preset = p = merge(PRESETS[self.model], self.preset or {})
+        self._preset = merge(PRESET, self.preset or {})
         if self.connection not in CONNECTIONS:
             raise ValueError(f"'connection' is one of {sorted(CONNECTIONS)}, not {self.connection!r}")
         com = 0
@@ -383,33 +460,69 @@ class Ekspla(Device):
                 self._rc.connect(CONNECTIONS[self.connection], com)
             finally:
                 os.chdir(here)
-        self.state["simulated"], self.state["model"] = self.simulate, self.model
+        self.state["simulated"] = self.simulate
         try:
-            self._probe(p)
+            self._probe()
             self.state["channels"] = [self._read_channel()]
         except Exception:
             self._rc.disconnect()
             raise
 
-    def _probe(self, p):
-        """Which optional parts this laser answers to (a register the configuration does not know leaves its part out)."""
-        rc, device = self._rc, p["device"]
+    def _has(self, device: str, register: str) -> bool:
+        """Whether the library answers for this register (no: not in this laser's REMOTECONTROL.CSV, or not readable for this user)."""
+        try:
+            self._rc.get_string(device, register)
+            return True
+        except (RemoteControlError, ValueError):
+            return False
+
+    def _probe(self):
+        """Which optional registers this laser's configuration has (each one that is missing leaves its part out)."""
+        p, rc, device = self._preset, self._rc, self.controller
         try:
             rc.get_string(device, p["power"]["register"])  # the laser answers at all (the old driver: else the chiller may be off)
         except RemoteControlError as e:
             if e.code in (5, 6):
-                names = rc.device_names()
-                raise RuntimeError(f"{e}: the laser's configuration has the devices {names}; change 'device' (or the register) with the "
-                                   f"option 'preset'") from e
+                raise RuntimeError(f"{e}: the laser's configuration has the devices {rc.device_names()}; set 'controller' to its pump "
+                                   f"controller (or change the register names with the option 'preset')") from e
             raise
-        for part, read in (("fault", lambda q: rc.get_string(device, q["register"])), ("energy_level", lambda q: rc.get_string(device, q["register"])),
-                           ("tuning", lambda q: rc.get_number(q["device"], q["wavelength"]))):
-            if part in p:
-                try:
-                    read(p[part])
-                except RemoteControlError as e:
-                    self.log.warning("Leaving out %s: %s (change it with the option 'preset', or set it to null)", part, e)
-                    p.pop(part)
+        try:
+            names = rc.device_names()
+        except RemoteControlError:
+            names = []
+        missing = []
+        for part in ("burst_remaining", "repetition_rate", "sync", "fault", "diode", "current", "energy_level"):
+            if part in p and not self._has(device, p[part]["register"]):
+                missing.append(p.pop(part)["register"])
+        self._interlocks = {}
+        if "interlocks" in p:
+            for register, label in p["interlocks"]["registers"].items():
+                if self._has(device, register):
+                    self._interlocks[register] = label
+                else:
+                    missing.append(register)
+        self._others = []
+        if "controllers" in p and "fault" in p:
+            self._others = [n for n in names if n.startswith(p["controllers"]["prefix"]) and n != device and self._has(n, p["fault"]["register"])]
+        if "opo" in p:
+            o = p["opo"]
+            if not self._has(o["device"], o["status"]):
+                missing.append(f"{o['device']} / {o['status']}")
+                p.pop("opo")
+            else:
+                for key in ("wavelength", "pulse_energy"):
+                    if o.get(key) and not self._has(o["device"], o[key]):
+                        missing.append(f"{o['device']} / {o[key]}")
+                        o[key] = None
+        self._ovens = {}
+        if "ovens" in p:
+            o = p["ovens"]
+            for name in names:
+                if name.startswith(o["prefix"]) and self._has(name, o["temperature"]):
+                    key = name.split(":")[0][len(o["prefix"]):].strip().lower().replace(" ", "_") or name.split(":")[-1]
+                    self._ovens[key] = name
+        if missing:
+            self.log.info("Not in this laser's REMOTECONTROL.CSV, so not shown: %s", ", ".join(missing))
 
     def close(self):
         rc = getattr(self, "_rc", None)
@@ -421,56 +534,90 @@ class Ekspla(Device):
             self._rc = None
 
     # --- reading -----------------------------------------------------------------------------------------------------------
-    def _mode(self, value: str) -> str:
+    def _mode(self, value: str, external: bool = False) -> str:
         m = self._preset["mode"]
         if value in (m["burst"], m["trigger"]):
             return "burst"
         if value == m["continuous"]:
-            return "continuous"
-        raise RuntimeError(f"The register '{m['register']}' says {value!r}, which this preset does not know ({m['continuous']}, {m['burst']}, {m['trigger']})")
+            return "external" if external else "continuous"
+        raise RuntimeError(f"The register '{m['register']}' says {value!r}, which the driver does not know ({m['continuous']}, {m['burst']}, {m['trigger']})")
 
     def _read_channel(self) -> dict:
-        p, rc = self._preset, self._rc
-        device = p["device"]
+        p, rc, device = self._preset, self._rc, self.controller
+
+        def text(part, register_device=device):
+            return rc.get_string(register_device, p[part]["register"])
+
         with self.lock:
-            power = rc.get_string(device, p["power"]["register"])
-            mode = rc.get_string(device, p["mode"]["register"])
+            power, mode = text("power"), text("mode")
             divider = round(rc.get_number(device, p["divider"]["register"]))
             size = round(rc.get_number(device, p["burst_size"]["register"]))
-            fault = rc.get_string(device, p["fault"]["register"]) if "fault" in p else None
-            energy = rc.get_string(device, p["energy_level"]["register"]) if "energy_level" in p else None
-            if "tuning" in p:
-                t = p["tuning"]
-                wavelength = rc.get_number(t["device"], t["wavelength"])
-                opo_status = rc.get_string(t["device"], t["status"])
-                pulse_energy = rc.get_number(t["device"], t["pulse_energy"]) if t.get("pulse_energy") else None
-        status = "ok"
-        if fault is not None and fault != p["fault"]["none"]:
-            status = f"fault: {fault}"
+            remaining = round(rc.get_number(device, p["burst_remaining"]["register"])) if "burst_remaining" in p else None
+            rate = number(text("repetition_rate")) if "repetition_rate" in p else None
+            sync = text("sync") if "sync" in p else None
+            fault = text("fault") if "fault" in p else None
+            others = {name: text("fault", name) for name in self._others}
+            open_interlocks = [label for register, label in self._interlocks.items() if rc.get_string(device, register) == p["interlocks"]["open"]]
+            diode = text("diode") if "diode" in p else None
+            current = number(text("current")) if "current" in p else None
+            energy = text("energy_level") if "energy_level" in p else None
+            if "opo" in p:
+                o = p["opo"]
+                opo_status = rc.get_string(o["device"], o["status"])
+                wavelength = rc.get_number(o["device"], o["wavelength"]) if o.get("wavelength") else None
+                pulse_energy = number(rc.get_string(o["device"], o["pulse_energy"])) if o.get("pulse_energy") else None
+            ovens = {}
+            if self._ovens:
+                o = p["ovens"]
+                ovens = {key: {"temperature": number(rc.get_string(name, o["temperature"])),
+                               "is_stable": rc.get_string(name, o["stable"]) == o["is_stable"]} for key, name in self._ovens.items()}
+        none = p["fault"]["none"] if "fault" in p else None
+        faults = ([f"fault: {fault}"] if fault is not None and fault != none else []) + [
+            f"fault on {name}: {value}" for name, value in others.items() if value != none]
+        self._blocking = "; ".join(faults) or (f"interlock open: {', '.join(open_interlocks)}" if open_interlocks else None)
+        if self._blocking:
+            status = self._blocking
         elif power == p["power"]["fault"]:
             status = "fault"
+        elif diode is not None and power == p["power"]["on"] and diode == p["diode"]["off"]:
+            status = "diode current off"
+        else:
+            status = "ok"
+        external = sync is not None and sync == p["sync"]["external"]
+        burst = {"size": size, **({"size_max": p["burst_size"]["max"]} if p["burst_size"].get("max") else {}),
+                 **({"remaining": remaining} if remaining is not None else {})}
         channel = {
             "is_on": power == p["power"]["on"], "target_power": 100.0, "power_unit": "%", "power_min": 100.0, "power_max": 100.0,
             "status": status,
-            "pulses": {"repetition_rate": self.base_repetition_rate / divider if self.base_repetition_rate > 0 and divider > 0 else None,
-                       "mode": self._mode(mode), "modes": ["continuous", "burst"], "divider": divider,
-                       "burst": {"size": size, **({"size_max": p["burst_size"]["max"]} if p["burst_size"].get("max") else {})}},
+            "pulses": {"repetition_rate": rate / divider if rate is not None and divider > 0 and not external else None,
+                       "mode": self._mode(mode, external), "modes": ["external" if external else "continuous", "burst"], "divider": divider,
+                       "burst": burst},
         }
-        if fault is not None:
-            channel["is_interlock_ok"] = fault != p["fault"]["interlock"]
+        if fault is not None or self._interlocks:
+            interlock = p["fault"]["interlock"] if "fault" in p else None
+            channel["is_interlock_ok"] = not open_interlocks and interlock not in (fault, *others.values())
+        if current is not None:
+            channel["actual_current"] = current
         if energy is not None:
             channel["energy_level"] = energy
-        if "tuning" in p:
-            t = p["tuning"]
-            channel["tuning"] = {"target_wavelength": wavelength, "actual_wavelength": wavelength if opo_status == t["ready"] else None,
-                                 "wavelength_min": float(t["wavelength_min"]), "wavelength_max": float(t["wavelength_max"])}
+        if "opo" in p:
+            o = p["opo"]
             channel["opo_status"] = opo_status
-            if t.get("pulse_energy"):
-                channel["pulses"]["pulse_energy"] = pulse_energy / 1000  # mJ -> J
+            if o.get("wavelength"):
+                channel["tuning"] = {"target_wavelength": wavelength, "actual_wavelength": wavelength if opo_status == o["ready"] else None,
+                                     "wavelength_min": float(o["wavelength_min"]), "wavelength_max": float(o["wavelength_max"])}
+            if o.get("pulse_energy"):
+                channel["pulses"]["pulse_energy"] = pulse_energy / 1000 if pulse_energy is not None else None  # mJ -> J
+        if ovens:
+            channel["ovens"] = ovens
         return channel
 
     def _refresh(self):
-        self.state["channels"][0].update(self._read_channel())
+        channel = self.state["channels"][0]
+        new = self._read_channel()
+        for key in set(channel) - set(new) - {"name", "label"}:
+            del channel[key]  # a part the laser no longer reports
+        channel.update(new)
 
     def _channel(self, channel):
         if channel != 0 or isinstance(channel, bool):
@@ -480,17 +627,16 @@ class Ekspla(Device):
     # --- actions -----------------------------------------------------------------------------------------------------------
     @action
     def set_on(self, channel: int, is_on: bool):
-        """Switches emission on or off (the register Power). Refused while the controller reports a fault, and when the laser does not
-        stay on (its status says why)."""
+        """Switches emission on or off (the register Power). Refused while a controller reports a fault or an interlock is open, and when
+        the laser does not stay on (its status says why)."""
         self._channel(channel)
         p = self._preset
         with self.lock:
-            if is_on and "fault" in p:
-                fault = self._rc.get_string(p["device"], p["fault"]["register"])
-                if fault != p["fault"]["none"]:
-                    self._refresh()  # the state shows the fault the caller is told about
-                    raise ValueError(f"The laser reports a fault ({fault}): clear it on the laser first")
-            self._rc.set_string(p["device"], p["power"]["register"], p["power"]["on"] if is_on else p["power"]["off"])
+            if is_on:
+                self._refresh()  # the state shows the fault the caller is told about
+                if self._blocking:
+                    raise ValueError(f"The laser cannot switch on: {self._blocking} (clear it on the laser first)")
+            self._rc.set_string(self.controller, p["power"]["register"], p["power"]["on"] if is_on else p["power"]["off"])
             self._refresh()
         state = self.state["channels"][0]
         if is_on and not state["is_on"]:
@@ -506,13 +652,18 @@ class Ekspla(Device):
 
     @action
     def set_pulse_mode(self, channel: int, mode: str):
-        """continuous (free running) or burst (pulses only on fire_burst)."""
-        self._channel(channel)
+        """continuous (free running) or burst (pulses only on fire_burst); external instead of continuous where the controller is synchronised
+        to its trigger input (set in EKSPLA's software)."""
+        state = self._channel(channel)
+        modes = state["pulses"]["modes"]
+        if mode not in modes:
+            if mode in ("continuous", "external"):
+                raise ValueError(f"The controller's synchronization is {'external' if 'external' in modes else 'internal'} (set in EKSPLA's "
+                                 f"software, not by LabOrchestra), so the mode is one of {modes}, not {mode!r}")
+            raise ValueError(f"The mode is one of {modes}, not {mode!r}")
         m = self._preset["mode"]
-        if mode not in ("continuous", "burst"):
-            raise ValueError(f"The mode is continuous or burst, not {mode!r} (this laser's register has no external trigger mode)")
         with self.lock:
-            self._rc.set_string(self._preset["device"], m["register"], m[mode])
+            self._rc.set_string(self.controller, m["register"], m["burst"] if mode == "burst" else m["continuous"])
             self._refresh()
 
     @action
@@ -522,7 +673,7 @@ class Ekspla(Device):
         if int(divider) != divider or divider < 1:
             raise ValueError(f"The divider is a whole number of at least 1, not {divider!r}")
         with self.lock:
-            self._rc.set_number(self._preset["device"], self._preset["divider"]["register"], int(divider))
+            self._rc.set_number(self.controller, self._preset["divider"]["register"], int(divider))
             self._refresh()
 
     @action
@@ -532,18 +683,25 @@ class Ekspla(Device):
         if int(size) != size or size < 1:
             raise ValueError(f"The burst size is a whole number of at least 1, not {size!r}")
         with self.lock:
-            self._rc.set_number(self._preset["device"], self._preset["burst_size"]["register"], int(size))
+            self._rc.set_number(self.controller, self._preset["burst_size"]["register"], int(size))
             self._refresh()
 
     @action
     def fire_burst(self, channel: int):
-        """Releases pulses.burst.size pulses (burst mode only); returns once the laser has the command, not when the burst has ended."""
+        """Releases pulses.burst.size pulses (burst mode only); returns once the laser has the command, not when the burst has ended
+        (pulses.burst.remaining counts down). Refused while the burst before still has pulses to go."""
         state = self._channel(channel)
-        m, device = self._preset["mode"], self._preset["device"]
+        p, device = self._preset, self.controller
+        m = p["mode"]
         with self.lock:
             current = self._rc.get_string(device, m["register"])
             if self._mode(current) != "burst":
-                raise ValueError("fire_burst needs burst mode: the laser runs continuously (set_pulse_mode(0, 'burst') first)")
+                raise ValueError("fire_burst needs burst mode: the laser runs continuously (set_pulse_mode('burst') first)")
+            if "burst_remaining" in p:
+                remaining = round(self._rc.get_number(device, p["burst_remaining"]["register"]))
+                if remaining > 0:
+                    self._refresh()
+                    raise ValueError(f"The burst before is still running ({remaining} pulses to go)")
             if current == m["trigger"]:  # still says "Trigger" from the burst before: armed again first
                 self._rc.set_string(device, m["register"], m["burst"])
             self._rc.set_string(device, m["register"], m["trigger"])
@@ -552,23 +710,24 @@ class Ekspla(Device):
 
     @action
     def set_wavelength(self, channel: int, wavelength: float):
-        """The OPO's wavelength in nanometres; returns once the OPO reports "Ok." (tuning_timeout_s at most)."""
+        """The OPO's wavelength in nanometres; returns once the OPO reports "Ok." (tuning_timeout_s at most). Only for a laser whose
+        configuration has the OPO's WaveLength register."""
         state = self._channel(channel)
-        t = self._preset.get("tuning")
-        if t is None:
-            raise ValueError("This laser has no tunable OPO (the preset has no 'tuning')")
-        if not t["wavelength_min"] <= wavelength <= t["wavelength_max"]:
-            raise ValueError(f"The wavelength is {t['wavelength_min']:g} to {t['wavelength_max']:g} nm, not {wavelength:g}")
+        o = self._preset.get("opo")
+        if o is None or not o.get("wavelength"):
+            raise ValueError("This laser has no tunable OPO: its REMOTECONTROL.CSV has no WaveLength register on the OPO (another name: the option preset)")
+        if not o["wavelength_min"] <= wavelength <= o["wavelength_max"]:
+            raise ValueError(f"The wavelength is {o['wavelength_min']:g} to {o['wavelength_max']:g} nm, not {wavelength:g}")
         with self.lock:
-            self._rc.set_number(t["device"], t["wavelength"], float(wavelength))
+            self._rc.set_number(o["device"], o["wavelength"], float(wavelength))
             self._refresh()  # the register holds the new target; actual_wavelength is None while the OPO tunes
         try:
             deadline = time.monotonic() + self.tuning_timeout_s
             while True:
                 time.sleep(0.1)
                 with self.lock:
-                    status = self._rc.get_string(t["device"], t["status"])
-                if status == t["ready"]:
+                    status = self._rc.get_string(o["device"], o["status"])
+                if status == o["ready"]:
                     break
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"The OPO did not reach {wavelength:g} nm within {self.tuning_timeout_s:g} s (status {status!r})")

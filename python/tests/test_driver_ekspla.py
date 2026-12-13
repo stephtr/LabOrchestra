@@ -4,6 +4,7 @@ author's earlier driver declared. No hardware here."""
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -22,46 +23,90 @@ def ekspla(**config):
 
 
 def test_ekspla_switches_modes_and_bursts_and_refuses_what_the_laser_refuses():
-    driver, device = ekspla(base_repetition_rate=50, tuning_timeout_s=5)
+    """The registers of the author's laser (REMOTECONTROL.CSV export): two CPU8000 controllers, an OPO without WaveLength, two ovens."""
+    driver, device = ekspla()
     fake = driver._FakeRemoteControl()
     fake.registers[("CPU8000:16", "Power")][0] = "ON"  # left on by EKSPLA's own program: connecting must not change it
-    fake.registers[("CPU8000:16", "Frequency divider")][0] = 5.0
+    fake.registers[("CPU8000:16", "Frequency divider")][0] = 5
     device._fake = fake
     device.connect()
     assert fake.writes == []
     laser = device.state["channels"][0]
-    assert Laser.validate({**device.state, "channels": [{**laser, "name": "Channel 0"}]}) == []
+    assert Laser.validate({**device.state, "channels": [{**laser, "name": "channel_0", "label": "Channel 0"}]}) == []
     assert laser["is_on"] and laser["status"] == "ok" and laser["is_interlock_ok"] and laser["energy_level"] == "MAX"
-    assert laser["pulses"] == {"repetition_rate": 10.0, "mode": "continuous", "modes": ["continuous", "burst"], "divider": 5,
-                               "burst": {"size": 1, "size_max": 50000}, "pulse_energy": pytest.approx(0.0376)}
-    assert laser["tuning"]["actual_wavelength"] == 450
+    assert laser["actual_current"] == 145.3 and laser["opo_status"] == "Ok." and "tuning" not in laser
+    assert laser["ovens"] == {"sh": {"temperature": 48.66, "is_stable": True}, "th": {"temperature": 57.11, "is_stable": True}}
+    assert laser["pulses"] == {"repetition_rate": pytest.approx(20.1), "mode": "continuous", "modes": ["continuous", "burst"], "divider": 5,
+                               "burst": {"size": 1, "size_max": 50000, "remaining": 0}}
 
     device.set_on(0, False)
     device.set_divider(0, 2)
-    assert not laser["is_on"] and laser["pulses"]["repetition_rate"] == 25.0
+    assert not laser["is_on"] and laser["pulses"]["repetition_rate"] == pytest.approx(50.25)
     with pytest.raises(ValueError, match="fire_burst needs burst mode"):
         device.fire_burst(0)
     device.set_pulse_mode(0, "burst")
     device.set_burst_size(0, 20)
     assert device.fire_burst(0) == 20 and laser["pulses"]["mode"] == "burst"  # the register now says "Trigger": still burst mode
+    assert laser["pulses"]["burst"]["remaining"] > 0
+    with pytest.raises(ValueError, match="still running"):
+        device.fire_burst(0)
+    time.sleep(0.5)  # 20 pulses at 50 Hz
     device.set_burst_size(0, 1)
     device.fire_burst(0)  # armed again ("Burst") before the next "Trigger"
     assert fake.bursts == [20, 1]
     assert fake.writes[-2:] == [("Continuous / Burst mode / Trigger burst", "Burst"), ("Continuous / Burst mode / Trigger burst", "Trigger")]
 
     for call, match in ((lambda: device.set_divider(0, 5001), "above the upper limit"), (lambda: device.set_burst_size(0, 0), "at least 1"),
-                        (lambda: device.set_pulse_mode(0, "external"), "no external"), (lambda: device.set_power(0, 50), "fixed 100 %"),
-                        (lambda: device.set_on(1, True), "one channel"), (lambda: device.set_wavelength(0, 3000), "3 to 2600 nm")):
+                        (lambda: device.set_pulse_mode(0, "external"), "synchronization is internal"), (lambda: device.set_power(0, 50), "fixed 100 %"),
+                        (lambda: device.set_on(1, True), "one channel"), (lambda: device.set_wavelength(0, 532), "no WaveLength")):
         with pytest.raises(ValueError, match=match):
             call()
     assert laser["pulses"]["divider"] == 2
 
-    assert device.set_wavelength(0, 532) == 532 and laser["tuning"]["target_wavelength"] == 532
+    fake.registers[("CPU8000:16", "Flow interlock state")][0] = "NOT OK"
+    device._refresh()
+    assert laser["status"] == "interlock open: flow" and laser["is_interlock_ok"] is False
+    with pytest.raises(ValueError, match="cannot switch on: interlock open: flow"):
+        device.set_on(0, True)
+    fake.registers[("CPU8000:16", "Flow interlock state")][0] = "OK"
+    fake.registers[("CPU8000:17", "Fault source")][0] = "COOLING"  # the second pump controller
+    with pytest.raises(ValueError, match="fault on CPU8000:17: COOLING"):
+        device.set_on(0, True)
+    fake.registers[("CPU8000:17", "Fault source")][0] = "NONE"
     fake.registers[("CPU8000:16", "Fault source")][0] = "INTERLOCK"
-    with pytest.raises(ValueError, match="fault \\(INTERLOCK\\)"):
+    with pytest.raises(ValueError, match="fault: INTERLOCK"):
         device.set_on(0, True)
     assert not laser["is_on"] and laser["status"] == "fault: INTERLOCK" and laser["is_interlock_ok"] is False
+    assert ("Power", "ON") not in fake.writes
     device.close()
+
+
+def test_ekspla_second_controller_is_synchronised_externally_and_an_older_configuration_can_tune():
+    driver, device = ekspla(controller="CPU8000:17")
+    device.connect()
+    laser = device.state["channels"][0]
+    assert laser["pulses"]["mode"] == "external" and laser["pulses"]["modes"] == ["external", "burst"]
+    assert laser["pulses"]["repetition_rate"] is None  # the trigger input sets the rate
+    with pytest.raises(ValueError, match="synchronization is external"):
+        device.set_pulse_mode(0, "continuous")
+    device.set_pulse_mode(0, "burst")
+    device.set_pulse_mode(0, "external")
+    assert device._fake.registers[("CPU8000:17", "Continuous / Burst mode / Trigger burst")][0] == "Continuous"
+    device.close()
+
+    driver, device = ekspla(tuning_timeout_s=5)
+    device._fake = driver._FakeRemoteControl(tuning=True)  # the configuration of 2013 had the OPO's WaveLength
+    device.connect()
+    laser = device.state["channels"][0]
+    assert Laser.validate({**device.state, "channels": [{**laser, "name": "channel_0", "label": "Channel 0"}]}) == []
+    assert laser["tuning"]["actual_wavelength"] == 450 and "pulse_energy" not in laser["pulses"]
+    with pytest.raises(ValueError, match="3 to 2600 nm"):
+        device.set_wavelength(0, 3000)
+    assert device.set_wavelength(0, 532) == 532 and laser["tuning"]["target_wavelength"] == 532
+    device.close()
+
+    with pytest.raises(RuntimeError, match="'controller'"):
+        ekspla(controller="CPU8000:18")[1].connect()
 
 
 def test_ekspla_without_an_answer_is_offline_and_connects_again():
@@ -119,7 +164,7 @@ def test_ekspla_calls_remotecontrol_with_its_c_signatures(tmp_path):
     subprocess.run([compiler, "-shared", "-fPIC", "-o", str(library), str(tmp_path / "fake.c")], check=True)
     config = tmp_path / "laser"
     config.mkdir()
-    driver, device = ekspla(simulate=False, library=str(library), config_folder=str(config), preset={"fault": None, "energy_level": None, "tuning": None})
+    driver, device = ekspla(simulate=False, library=str(library), config_folder=str(config))  # registers it lacks are left out
     with pytest.raises(RuntimeError, match="no REMOTECONTROL.CSV"):
         device.connect()
     (config / "REMOTECONTROL.CSV").write_text("Device: UCP\n")

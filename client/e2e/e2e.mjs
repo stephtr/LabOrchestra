@@ -1606,7 +1606,7 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
 	await page.getByTestId('create-procedure').click();
 	await page.getByTestId('new-procedure-done').waitFor();
 	const scanFile = fs.readFileSync(path.join(dir, 'workspace/procedures/pressure_scan.py'), 'utf8');
-	assert.ok(scanFile.includes('await lab.pressure.channel(channel).set_pressure(value)') && scanFile.includes('before = lab.pressure.channel(channel).state["pressure"]'));
+	assert.ok(scanFile.includes('await lab.pressure.channels[channel].set_pressure(value)') && scanFile.includes('before = lab.pressure.channels[channel].state["pressure"]'));
 	await page.getByTestId('new-procedure-dialog').getByRole('button', { name: 'Done' }).click();
 	await page.getByTestId('procedure-pressure_scan').waitFor();
 	ok('new procedure: a parameter scan for a chosen action, listed at once');

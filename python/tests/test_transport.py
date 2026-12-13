@@ -112,7 +112,7 @@ def test_open_transport_picks_by_options():
 
 def test_a_late_reply_is_dropped_instead_of_answering_the_next_command():
     """A reply that comes after the timeout must not be taken for the answer to the command after it (every reply would be one behind)."""
-    s = FakeScpiServer(lambda c: (time.sleep(0.4), "late")[1] if c == "SLOW?" else {"VOLT?": "1.5", "CURR?": "0.2"}.get(c))
+    s = FakeScpiServer(lambda c: (time.sleep(0.3), "late")[1] if c == "SLOW?" else {"VOLT?": "1.5", "CURR?": "0.2"}.get(c))
     try:
         with Tcp(s.host, s.port, timeout=0.2) as t:
             with pytest.raises(TransportTimeout):

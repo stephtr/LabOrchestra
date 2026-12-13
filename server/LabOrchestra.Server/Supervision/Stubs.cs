@@ -300,7 +300,10 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 			.Append("#     lab = cast(\"Lab\", laborchestra.connect())                  # a script\n")
 			.Append("#     async def scan(lab: \"ProcedureLab\", values: list[float]):  # a procedure\n")
 			.Append("#\n# The types of the state are guessed from its values when the file was written.\n")
-			.Append("from typing import Any, Callable, TypedDict\n\nimport laborchestra\nimport laborchestra.lab\nimport laborchestra.procedures\n");
+			.Append("from typing import Any, Callable, Generic, Iterator, TypedDict, TypeVar\n\nimport laborchestra\nimport laborchestra.lab\nimport laborchestra.procedures\n")
+			.Append("\n_C = TypeVar(\"_C\")\n\n\nclass _Channels(Generic[_C]):\n")
+			.Append("    \"\"\"A list of channels of a device: [index] or [name], iterable.\"\"\"\n")
+			.Append("    def __getitem__(self, key: int | str) -> _C: ...\n    def __len__(self) -> int: ...\n    def __iter__(self) -> Iterator[_C]: ...\n");
 		var typed = new List<(string Id, string Class)>();
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var device in devices)
@@ -346,8 +349,13 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 				text.Append($"\n\nclass {cls}{suffix}:\n");
 				if (lists.Count > 0)
 				{
-					var one = string.Join(" | ", lists.Select(p => listClass[p][..^7] + channelSuffix + "Channel"));
-					text.Append($"    def channel(self, channel: {(lists.Count == 1 ? "int | str" : "str")}) -> {one}: ...\n");
+					// lab.<device>.channels[0], and a mounted profile's list by its mount: lab.osc.generator[0]
+					foreach (var path in lists)
+					{
+						var accessor = path == "channels" ? "channels" : path[..^".channels".Length];
+						if (path == "channels" || (!accessor.Contains('.') && !actionNames.Contains(accessor) && !PythonKeywords.Contains(accessor) && !DeviceMembers.Contains(accessor)))
+							text.Append($"    {accessor}: _Channels[{listClass[path][..^7]}{channelSuffix}Channel]\n");
+					}
 					foreach (var path in lists)
 						foreach (var name in device.Channels[path].Where(n => n.Length > 0 && !actionNames.Contains(n) && !DeviceMembers.Contains(n) && !PythonKeywords.Contains(n)).Distinct())
 							text.Append($"    {name}: {listClass[path][..^7]}{channelSuffix}Channel\n");

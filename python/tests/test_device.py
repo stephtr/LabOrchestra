@@ -199,6 +199,7 @@ def test_channels_get_names_from_the_framework_the_driver_never_mentions_them():
     assert [c["name"] for c in named["channels"]] == ["pump", "channel_1"] and named["generator"]["channels"][0]["name"] == "generator_0"
     assert len(problems) == 2 and any("like another channel" in p for p in problems) and any("a member" in p for p in problems)
     assert "an action" in name_channels(named, ["Set power"], {"set_power"})[0]
+    assert "a member" in name_channels(named, ["Generator"])[0]  # the list lab.<device>.generator[...]
     name_channels(named, None)
     assert named["channels"][0]["name"] == "channel_0"  # no option: the default
 

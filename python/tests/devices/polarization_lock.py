@@ -74,9 +74,9 @@ class PolarizationLock(Device):
                         self.sleep(1)
                         continue
                 if correct_qwp_next:
-                    plates.channel(self.qwp_channel).set_position(qwp["target_position"] + eta / 2)
+                    plates.channels[self.qwp_channel].set_position(qwp["target_position"] + eta / 2)
                 else:
-                    plates.channel(self.hwp_channel).set_position(hwp["target_position"] + theta / 2)
+                    plates.channels[self.hwp_channel].set_position(hwp["target_position"] + theta / 2)
                 correct_qwp_next = not correct_qwp_next
             except Exception:
                 self.log.exception("The lock could not correct")

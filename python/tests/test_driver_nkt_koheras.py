@@ -63,7 +63,7 @@ def test_simulated_basik_switches_sets_tunes_and_refuses():
 
         device.set_wavelength(0, 1550.3)  # +180 pm: waits until the readout is there
         assert fake.offset == 1800 and ch["tuning"]["target_wavelength"] == pytest.approx(1550.3)
-        assert ch["tuning"]["actual_wavelength"] == pytest.approx(1550.3, abs=0.001)
+        assert ch["tuning"]["actual_wavelength"] == pytest.approx(1550.3, abs=0.001) and device.state["is_settling"] is False
 
         sent = len(fake.received)
         with pytest.raises(ValueError, match="between 0 and 0.04 W"):
@@ -79,6 +79,11 @@ def test_simulated_basik_switches_sets_tunes_and_refuses():
         with pytest.raises(ValueError, match="interlock open"):
             device.set_on(0, True)
         device.simulate_interlock(False)
+
+        fake.error_code, fake.status_bytes = 12, 4  # status bit 15 with its code (33.txt); a status of 4 bytes, as the register files allow
+        device._refresh()
+        assert ch["status"] == "error 12 (pump temperature out of range)"
+        fake.error_code = 0
 
         fake.corrupt_next = 1  # a damaged answer is asked again
         device.set_on(0, True)

@@ -12,7 +12,7 @@ CALLS = {  # something to do with each template once it runs
     "blank": lambda d: d.set_value(2.5),
     "pressure_sensor": lambda d: None,
     "frequency_generator": lambda d: d.set_frequency(2e6),
-    "positioner": lambda d: d.channel(0).set_position(12.5),
+    "positioner": lambda d: d.channels[0].set_position(12.5),
 }
 CHECKS = {
     "blank": lambda s: s["value"] == 2.5,

@@ -613,7 +613,7 @@ What the device offers: options, actions with their parameters, units, profiles.
 
 ### Calling a device
 
-An action is a method of the device (`lab.vacuum_gauge.set_pressure(1e-3)`), and an action of a channel a method of the channel (`lab.vacuum_gauge.chamber.set_pressure(1e-3)`, or `lab.vacuum_gauge.channel(1)`); it returns when the device is done, and its effects are in `state` by then.
+An action is a method of the device (`lab.vacuum_gauge.set_pressure(1e-3)`), and an action of a channel a method of the channel (`lab.vacuum_gauge.chamber.set_pressure(1e-3)`, or `lab.vacuum_gauge.channels[1]`); it returns when the device is done, and its effects are in `state` by then.
 
 #### `device.call()`
 
@@ -623,13 +623,10 @@ device.call(action: str, *args: Any) -> Any
 
 Calls an action by its name (the same as `device.<action>(...)`); returns when the device is done.
 
-#### `device.channel()`
+#### `device.channels`
 
-```python
-device.channel(channel: int | str) -> 'SyncChannel'
-```
-
-One channel of the device, by its name or its index (`lab.laser.channel("pump")`, the same as `lab.laser.pump`).
+The device's channels: `lab.stage.channels[1]` by index, `lab.stage.channels["qwp"]` by name (the same as `lab.stage.qwp`),
+`for channel in lab.stage.channels`; a mounted profile's by its mount (`lab.osc.generator[0]`, `lab.daq.inputs[10]`).
 
 #### `device.wait_for()`
 
@@ -1215,12 +1212,13 @@ The raw channels and their spectra. Channels are numbered as in the file names: 
 #### `rec.channel()`
 
 ```python
-rec.channel(device: str, index: int | str, mmap: bool = True)
+rec.channel(device: str, channel: int | str | None = None, mmap: bool = True)
 ```
 
-A data stream the device wrote (`<device>_C<index>.npy`), by default as a memory map. `index` is the number in the file name:
-1 for the first input (the state's `channels` count from 0); or the channel's name (`"photodiode"`), looked up in this
-recording's own header, so that the same name finds the right input in recordings made before and after the cables were swapped.
+A data stream the device wrote (`<device>_C<n>.npy`), by default as a memory map. `channel` is the channel's name
+(`"photodiode"`), looked up in this recording's own header, so that the same name finds the right input in recordings made before and
+after the cables were swapped; or the number in the file name (1 for the first input: the state's `channels` count from 0). Left out
+when the device wrote one stream (an oscilloscope with one input on).
 
 #### `rec.sample_rate()`
 
@@ -1233,10 +1231,10 @@ Samples per second of the streams a device wrote (its state field `sample_rate` 
 #### `rec.spectrum()`
 
 ```python
-rec.spectrum(device: str, channel: int | str, fft_length: int = 8192, window: str = 'blackman', start_s: float = 0, stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None)
+rec.spectrum(device: str, channel: int | str | None = None, fft_length: int = 8192, window: str = 'blackman', start_s: float = 0, stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None)
 ```
 
-The power spectrum of a stream (`channel` as in `channel`: 1 for the first input, or its name) averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
+The power spectrum of a stream (`channel` as in `channel`: its name, or 1 for the first input; left out when there is one) averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
 samples with half of them overlapping, each windowed (`"blackman"`, `"hann"`, `"rectangular"`), as a one-sided power spectral
 density in V²/Hz (the area under a peak is its power, in V²). Returns `(frequencies, psd)` as numpy arrays, cut to `fmin`..`fmax`.
 The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header).
@@ -1244,10 +1242,10 @@ The data is read in blocks from the memory map, so a recording of any length fit
 #### `rec.saved_spectrum()`
 
 ```python
-rec.saved_spectrum(device: str, channel: int | str)
+rec.saved_spectrum(device: str, channel: int | str | None = None)
 ```
 
-The spectrum an oscilloscope showed when the recording ended (its live average, in dB; `channel` 1 for the first input, or its name), as `(frequencies, db)`: what was on the
+The spectrum an oscilloscope showed when the recording ended (its live average, in dB; `channel` as in `channel`), as `(frequencies, db)`: what was on the
 screen, not an average over the whole recording (that is `spectrum`).
 
 ### Camera data

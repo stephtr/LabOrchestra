@@ -14,7 +14,7 @@ public static partial class ChannelNames
 	public const string Option = "channel_names";
 
 	/// <summary>What a device has in a script besides its actions (<c>lab.&lt;device&gt;.&lt;this&gt;</c>).</summary>
-	public static readonly HashSet<string> DeviceMembers = ["id", "state", "status", "schema", "changed", "error", "call", "channel", "wait_for", "wait_ready", "restart", "logs"];
+	public static readonly HashSet<string> DeviceMembers = ["id", "state", "status", "schema", "changed", "error", "call", "channels", "wait_for", "wait_ready", "restart", "logs"];
 
 	[GeneratedRegex("[a-z0-9]+")]
 	private static partial Regex Word();
@@ -52,7 +52,9 @@ public static partial class ChannelNames
 			foreach (var p in map.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array)) wanted[p.Name] = Texts(p.Value);
 		var lists = new List<(string Path, List<object?> Channels)>();
 		Walk(state, "", lists);
-		var reserved = new HashSet<string>(DeviceMembers);
+		// a mounted profile's list is a member too (lab.osc.generator[0])
+		var members = new HashSet<string>(DeviceMembers.Concat(lists.Where(l => l.Path != "channels").Select(l => l.Path[..^".channels".Length].Replace('.', '_'))));
+		var reserved = new HashSet<string>(members);
 		if (actions is not null) reserved.UnionWith(actions);
 		var used = new HashSet<string>(lists.SelectMany(l => Enumerable.Range(0, l.Channels.Count).Select(i => DefaultName(l.Path, i))));
 		var problems = new List<string>();
@@ -68,7 +70,7 @@ public static partial class ChannelNames
 				{
 					var wish = Snake(raw);
 					if (wish.Length == 0) problems.Add($"the channel '{raw}' ({path}[{i}]) has no letters or digits for its name in scripts");
-					else if (reserved.Contains(wish)) problems.Add($"the channel '{raw}' ({path}[{i}]) would be '{wish}' in scripts, which is also {(DeviceMembers.Contains(wish) ? "a member" : "an action")} of the device: choose another");
+					else if (reserved.Contains(wish)) problems.Add($"the channel '{raw}' ({path}[{i}]) would be '{wish}' in scripts, which is also {(members.Contains(wish) ? "a member" : "an action")} of the device: choose another");
 					else if (used.Contains(wish) && wish != name) problems.Add($"the channel '{raw}' ({path}[{i}]) would be '{wish}' in scripts, like another channel: the names must differ within a device");
 					else { used.Remove(name); name = wish; label = LabelOf(raw); used.Add(name); }
 				}

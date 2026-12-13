@@ -11,7 +11,7 @@ import laborchestra
 
 lab = laborchestra.connect()                 # on the lab PC: finds the local server; elsewhere give url and token
 lab.rf.set_frequency(1.5e6)                  # calls the action; returns when its effect is in the state
-lab.stage.qwp.set_position(45.0)             # an action of a channel: on the channel, by its name (lab.stage.channel(0) by index)
+lab.stage.qwp.set_position(45.0)             # an action of a channel: on the channel, by its name (lab.stage.channels[0] by index)
 print(lab.pressure.state["channels"][1]["pressure"])
 lab.stage.wait_for(lambda s: not s["channels"][0]["moving"], timeout=30)
 
@@ -21,7 +21,7 @@ with lab.recording("alignment", tags={"note": "after realignment"}):
 
 Rules:
 
-- **Channels:** an action whose first parameter is `channel` is called on the channel, without that parameter: `lab.stage.qwp.set_position(45.0)` (the channel's name, `state["channels"][i]["name"]`, made from its label "QWP"), or `lab.stage.channel(i)` by index (not on a device with several channel lists: use names there). A device with one channel needs none (`lab.rf.set_frequency(1e6)`). Never pass the channel as the first argument: that is refused (one argument too many). `lab.stage.qwp.state` is that channel's state.
+- **Channels:** an action whose first parameter is `channel` is called on the channel, without that parameter: `lab.stage.qwp.set_position(45.0)` (the channel's name, `state["channels"][i]["name"]`, made from its label "QWP"), or `lab.stage.channels[i]` by index (`for stage in lab.stage.channels:` goes through them; a mounted profile's list has its own name: `lab.osc.generator[0]`, `lab.daq.inputs[3]`). A device with one channel needs none (`lab.rf.set_frequency(1e6)`). Never pass the channel as the first argument: that is refused (one argument too many). `lab.stage.qwp.state` is that channel's state.
 - Calling a device blocks until the action is done; the state you read afterwards includes its effect. `lab.<device>.state` is cached and pushed, so reads are cheap.
 - `lab.<device>.wait_ready()` and `.wait_for(lambda state: ..., timeout=...)` instead of polling in a loop.
 - An error of the device arrives as a Python exception with the device's message.
