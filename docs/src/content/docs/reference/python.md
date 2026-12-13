@@ -1284,6 +1284,9 @@ rec.changes(device: str | None = None, by: str | None = None) -> Iterator[dict]
 
 Events, optionally of one device and/or caused by `by` (one caller exactly: "ui", "script", "device", `device:<id>`, `run:<id>`, `mcp:<name>`, ...).
 
+Each is a line of `events.jsonl`: `kind` `value` (`field`, `value`), `removed` (`field`), `action`
+(`action`, `args`) or `status` (`status`, `error`), with `t`, `device` and `by`.
+
 #### `rec.series()`
 
 ```python

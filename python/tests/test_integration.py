@@ -323,7 +323,8 @@ def test_recording_captures_every_change_with_its_cause(server, lab):
     with pytest.raises(RemoteError, match="already exists|Nothing"):
         lab.stop_recording()
 
-    lab.start_recording(name, tags={"detuning": 1.5, "run": 3})
+    tricky = {"mode": "on", "serial": "0123", "note": "a: b # c", "empty": ""}  # text a YAML reader could take for something else
+    lab.start_recording(name, tags={"detuning": 1.5, "run": 3, **tricky})
     assert lab.get_recording()["active"] and lab.get_recording()["name"] == name
     with pytest.raises(RemoteError, match="Already recording"):
         lab.start_recording("other")
@@ -336,18 +337,19 @@ def test_recording_captures_every_change_with_its_cause(server, lab):
     time.sleep(0.5)
     lab.stop_recording()
     assert not lab.get_recording()["active"]
-    assert name in [r["name"] for r in lab.list_recordings()]
+    assert next(r for r in lab.list_recordings() if r["name"] == name)["tags"] == {"detuning": 1.5, "run": 3, **tricky}
 
     rec = laborchestra.load_recording(server.recordings / name)
     assert rec.kind == "recording" and not rec.interrupted and rec.duration > 0
-    assert rec.tags == {"detuning": 1.5, "run": 3} and {"counter", "pressure"} <= set(rec.devices)
-    assert rec.header["format"] == 1 and rec.header["started_by"] == "script" and rec.start_time.tzinfo is not None and rec.end_time > rec.start_time
+    assert rec.tags == {"detuning": 1.5, "run": 3, **tricky} and {"counter", "pressure"} <= set(rec.devices)
+    assert rec.header["format"] == 2 and rec.header["started_by"] == "script" and rec.start_time.tzinfo is not None and rec.end_time > rec.start_time
 
     actions = list(rec.changes(device="counter", by="script"))
-    assert [e["action"] for e in actions if "action" in e][:2] == ["increment", "scramble"]
-    assert any("set" in e for e in actions)  # the changes made by the actions carry the caller
-    assert any(e["device"] == "pressure" and e.get("status") == "starting" for e in rec.events)
-    assert any(e["device"] == "pressure" and "state" in e and e["by"] == "device" for e in rec.events)
+    assert [e["action"] for e in actions if e["kind"] == "action"][:2] == ["increment", "scramble"]
+    assert any(e["kind"] == "value" for e in actions)  # the changes made by the actions carry the caller
+    assert any(e["device"] == "pressure" and e["kind"] == "status" and e["status"] == "starting" for e in rec.events)
+    # the new worker registers again: only the fields that differ are written (its process id), not its whole state
+    assert any(e["device"] == "pressure" and e.get("field") == "process_id" and e["by"] == "device" for e in rec.events)
     assert [e["t"] for e in rec.events] == sorted(e["t"] for e in rec.events)
 
     # the header's final state and the states rebuilt from the start state and the events agree
@@ -356,6 +358,15 @@ def test_recording_captures_every_change_with_its_cause(server, lab):
         assert rebuilt[device] == final[device]["state"], device
     t, count = rec.series("counter.count")
     assert count[0] == start and count[-1] == start + 1 and t[0] == 0.0
+
+    # the events file alone has everything (the state at the start is its first lines), and a list of plain values has one name
+    alone: dict = {}
+    for event in rec.events:
+        rec._apply(alone, event)
+    assert {device: alone[device] for device in ("counter", "pressure")} == {device: final[device]["state"] for device in ("counter", "pressure")}
+    assert rec.events[0]["t"] == 0 and rec.events[0]["by"] == "start"
+    fields = {e["field"] for e in rec.events if e["device"] == "counter" and e["kind"] == "value"}
+    assert "channels" in fields and not any(f.startswith("channels.") for f in fields)
 
     snapshot = f"snap {int(time.time() * 1000)}"
     lab.take_snapshot(snapshot, tags={"purpose": "test"})
@@ -403,7 +414,8 @@ def test_interrupted_recording_is_repaired_when_the_server_starts_again(tmp_path
         log1.close()
     yaml_file = data / "recordings" / "crash.yaml"
     assert "end_time" not in yaml_file.read_text()
-    assert not (data / "recordings" / "crash" / "events.json").read_text().rstrip().endswith("]")
+    with open(data / "recordings" / "crash" / "events.jsonl", "a") as f:
+        f.write('{"t": 99, "kind": "val')  # a line the crash cut in half
 
     second, log2 = launch(workspace, data, f"http://127.0.0.1:{free_port()}")
     try:
@@ -411,7 +423,8 @@ def test_interrupted_recording_is_repaired_when_the_server_starts_again(tmp_path
         rec = laborchestra.load_recording(data / "recordings" / "crash")
         assert rec.interrupted and rec.tags == {"why": "kill"}
         assert len([e for e in rec.events if e.get("action") == "increment"]) == 5
-        assert rec.state_at()["counter"]["count"] == 5 and rec.duration > 0
+        assert rec.state_at()["counter"]["count"] == 5 and 0 < rec.duration < 99
+        assert (data / "recordings" / "crash" / "events.jsonl").read_text().endswith("}\n")  # the cut line is gone
     finally:
         second.terminate()
         try:

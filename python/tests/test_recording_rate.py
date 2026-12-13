@@ -44,9 +44,11 @@ def test_continuous_numbers_are_written_once_per_interval_and_discrete_changes_a
                 time.sleep(0.8)
             lab.stop_recording()
             seconds = time.time() - started
-        events = json.loads((tmp_path / "rec" / name / "events.json").read_text())
-        positions = [e for e in events if "position" in e.get("set", {})]
-        steps = [e for e in events if "steps" in e.get("set", {})]
+        events = [json.loads(line) for line in (tmp_path / "rec" / name / "events.jsonl").read_text().splitlines()]
+        assert {e["field"] for e in events if e["by"] == "start" and e["kind"] == "value"} >= {"position", "steps"}  # the state at the start
+        events = [e for e in events if e["by"] != "start"]
+        positions = [e for e in events if e.get("field") == "position"]
+        steps = [e for e in events if e.get("field") == "steps"]
         assert len(steps) == 5
         assert 3 <= len(positions) <= seconds / 0.5 + 3, (len(positions), seconds)  # not 20 per second
         assert [e["t"] for e in events] == sorted(e["t"] for e in events)

@@ -65,6 +65,7 @@ export default defineConfig({
 						// by what one is doing: writing code, configuring, using a tool
 						{ label: 'Code', items: ['reference/python', 'reference/widget-sdk', 'reference/profiles'] },
 						{ label: 'Configuration', items: ['reference/devices-json', 'reference/server-settings'] },
+						{ label: 'Files', items: ['reference/recording-files'] },
 						{ label: 'Tools', items: ['reference/cli', 'reference/mcp-tools'] },
 					],
 				},

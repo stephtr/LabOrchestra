@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
@@ -19,16 +20,19 @@ namespace LabOrchestra.Server.Recording;
 /// Recordings and snapshots in one directory:
 /// <code>
 /// name.yaml           header: format version, start/end, tags, the state of all devices at the start (and the end)
-/// name/events.json    JSON array, one event per line: every change of any device with its time and its cause
+/// name/events.jsonl   JSON lines, one per changed field, action and status: {"t", "kind", "device", "field", "value", "by"}
 /// name/device_C1.npy  data streams of devices (written by the devices that have them)
 /// </code>
-/// The events file is written so that a crash loses at most the last line and the file can be repaired by closing the array.
+/// A change is written as the fields (dotted paths to plain values) that differ from the state the file has so far, so that the file is a long
+/// table (time, device, field, value) that pandas and other tools read without LabOrchestra. A crash loses at most the last line.
+/// Format 1 wrote events.json, a JSON array of patches; <c>load_recording</c> reads both.
 /// </summary>
 public sealed partial class RecordingService(RecordingDirectory folders, DeviceRegistry registry, IHubContext<ControlHub> control, ILogger<RecordingService> log)
 {
-	public const int FormatVersion = 1;
-	private static readonly JsonSerializerOptions Json = new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
-	private static readonly ISerializer Yaml = new SerializerBuilder().DisableAliases().WithTypeConverter(new FloatConverter()).Build();
+	public const int FormatVersion = 2;
+	// text is written as it is (µm, Kühlung), not as \u escapes: the file is UTF-8 and meant to be read
+	private static readonly JsonSerializerOptions Json = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping, Converters = { new EventFloat(), new EventSingle() } };
+	private static readonly ISerializer Yaml = new SerializerBuilder().DisableAliases().WithTypeConverter(new FloatConverter()).WithTypeConverter(new StringConverter()).Build();
 	private static readonly string ServerVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0";
 
 	private sealed class Active
@@ -37,6 +41,8 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		public string Id { get; } = Guid.NewGuid().ToString("N");
 		public required string Base { get; init; }
 		public required DateTimeOffset Start { get; init; }
+		/// <summary>The monotonic clock at the start: the times in the events file count from it.</summary>
+		public long StartTimestamp { get; } = Stopwatch.GetTimestamp();
 		public required string By { get; init; }
 		public required Dictionary<string, object?> Tags { get; init; }
 		/// <summary>The units of tags typed with one ("833 kHz": tag 833, unit kHz), see <see cref="TagValues"/>.</summary>
@@ -74,7 +80,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		lock (_gate)
 			return _active is null
 				? new() { ["active"] = false, ["numbering"] = folders.Numbering }
-				: new() { ["active"] = true, ["numbering"] = folders.Numbering, ["started_by"] = _active.By, ["name"] = _active.Name, ["start_time"] = Iso(_active.Start), ["elapsed_s"] = Math.Round((DateTimeOffset.UtcNow - _active.Start).TotalSeconds, 1), ["events"] = Interlocked.Read(ref _active.Count), ["tags"] = _active.Tags, ["tag_units"] = _active.TagUnits };
+				: new() { ["active"] = true, ["numbering"] = folders.Numbering, ["started_by"] = _active.By, ["name"] = _active.Name, ["start_time"] = Iso(_active.Start), ["elapsed_s"] = Math.Round(Stopwatch.GetElapsedTime(_active.StartTimestamp).TotalSeconds, 1), ["events"] = Interlocked.Read(ref _active.Count), ["tags"] = _active.Tags, ["tag_units"] = _active.TagUnits };
 	}
 
 	private TagUsage? _tagUsage;
@@ -95,9 +101,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 			Directory.CreateDirectory(basePath);
 			folders.Remember(directory);
 			var active = new Active { Name = name, Base = basePath, Start = DateTimeOffset.UtcNow, By = by, Tags = tagValues, TagUnits = tagUnits };
-			active.Events = new StreamWriter(new FileStream(Path.Combine(basePath, "events.json"), FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { NewLine = "\n" };
-			active.Events.Write("[\n");
-			active.Events.Flush();
+			active.Events = new StreamWriter(new FileStream(Path.Combine(basePath, "events.jsonl"), FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { NewLine = "\n" };
 			active.Listener = e => active.Queue.Writer.TryWrite(e);
 			active.Initial = registry.SnapshotAndSubscribe(active.Listener); // states and events join up without a gap
 			WriteHeader(active, null);
@@ -167,7 +171,6 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		registry.Unsubscribe(active.Listener);
 		active.Queue.Writer.Complete();
 		active.Writer.Wait();
-		active.Events.Write("]\n");
 		active.Events.Dispose();
 		if (discard)
 		{
@@ -254,22 +257,30 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		if (!m.Success) return null;
 		try
 		{
-			var parsed = new DeserializerBuilder().Build().Deserialize<Dictionary<string, object?>>(m.Value);
-			if (parsed?.GetValueOrDefault(key) is not Dictionary<object, object?> map) return new();
-			return map.ToDictionary(e => e.Key.ToString() ?? "", e => Scalar(e.Value));
+			var stream = new YamlDotNet.RepresentationModel.YamlStream();
+			stream.Load(new StringReader(m.Value));
+			if (stream.Documents.FirstOrDefault()?.RootNode is not YamlDotNet.RepresentationModel.YamlMappingNode root) return new();
+			if (root.Children.FirstOrDefault().Value is not YamlDotNet.RepresentationModel.YamlMappingNode map) return new();
+			return map.Children.ToDictionary(e => (e.Key as YamlDotNet.RepresentationModel.YamlScalarNode)?.Value ?? "", e => Scalar(e.Value));
 		}
 		catch (YamlException) { return null; }
 	}
 
-	private static object? Scalar(object? value) => value switch
+	/// <summary>A value of a tag: a quoted scalar is text ("on", "0123" stay text), a plain one is read as YAML reads it.</summary>
+	private static object? Scalar(YamlDotNet.RepresentationModel.YamlNode node)
 	{
-		"true" => true,
-		"false" => false,
-		"null" or "~" => null,
-		string s when long.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var l) => l,
-		string s when double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) => d,
-		_ => value,
-	};
+		if (node is not YamlDotNet.RepresentationModel.YamlScalarNode { Value: var value } scalar) return node.ToString();
+		if (scalar.Style is ScalarStyle.SingleQuoted or ScalarStyle.DoubleQuoted) return value;
+		return value switch
+		{
+			"true" => true,
+			"false" => false,
+			null or "" or "null" or "~" => null,
+			_ when long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) => l,
+			_ when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) => d,
+			_ => value,
+		};
+	}
 
 	/// <summary>Recordings that were open when the server died: close their events file and mark them as interrupted.</summary>
 	public void RepairInterrupted()
@@ -278,16 +289,35 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		{
 			var text = File.ReadAllText(file);
 			if (!text.Contains("\nkind: recording") || text.Contains("\nend_time:") || text.Contains("\ninterrupted:")) continue;
-			var events = Path.Combine(Path.ChangeExtension(file, null), "events.json");
+			var folder = Path.ChangeExtension(file, null);
 			double? last = null;
-			if (File.Exists(events))
+			var lines = Path.Combine(folder, "events.jsonl");
+			var array = Path.Combine(folder, "events.json"); // format 1
+			if (File.Exists(lines))
 			{
-				var content = File.ReadAllText(events);
+				// an incomplete last line is cut off; the time of the last complete one is the duration
+				using (var stream = new FileStream(lines, FileMode.Open, FileAccess.ReadWrite))
+				{
+					var length = stream.Length;
+					var tail = new byte[Math.Min(length, 1 << 16)];
+					stream.Seek(length - tail.Length, SeekOrigin.Begin);
+					stream.ReadExactly(tail);
+					var cut = Array.LastIndexOf(tail, (byte)'\n');
+					var keep = cut >= 0 ? length - tail.Length + cut + 1 : length > tail.Length ? length : 0;
+					if (keep < length) stream.SetLength(keep);
+					var complete = Encoding.UTF8.GetString(tail, 0, Math.Max(0, cut + 1));
+					var match = Regex.Matches(complete, "^\\{\"t\":([0-9.eE+-]+)", RegexOptions.Multiline).LastOrDefault();
+					if (match is not null) last = double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+				}
+			}
+			else if (File.Exists(array))
+			{
+				var content = File.ReadAllText(array);
 				var cut = content.LastIndexOf('\n'); // everything after the last newline is an incomplete line
 				content = cut >= 0 ? content[..(cut + 1)] : "[\n";
 				if (!content.TrimEnd().EndsWith(']'))
 				{
-					File.WriteAllText(events, content + "]\n");
+					File.WriteAllText(array, content + "]\n");
 					content += "]\n";
 				}
 				var match = Regex.Matches(content, "\"t\":([0-9.eE+-]+)").LastOrDefault();
@@ -302,70 +332,125 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 
 	// -------------------------------------------------------------------------------------
 	/// <summary>How often a continuously changing number (a position, a pressure: a floating-point value) is written to the events file, per field:
-	/// the first change at once, later ones only the latest value once the interval is over. A reading that changes in its last digit ten times a
-	/// second would otherwise fill the file. Whole numbers, booleans, text and everything else are always written at once. Zero writes every change.</summary>
+	/// a change at once if the field was not written within the interval (the line at the start counts), else only the latest value once the
+	/// interval is over, and before any other change of the same device. A reading that changes in its last digit ten times a second would
+	/// otherwise fill the file. Whole numbers, booleans, text and everything else are always written at once. Zero writes every change.</summary>
 	public TimeSpan ContinuousInterval { get; set; } = TimeSpan.FromSeconds(1);
 
 	private async Task WriteEvents(Active active)
 	{
 		var reader = active.Queue.Reader;
-		var last = new Dictionary<(string Device, string Key), DateTimeOffset>();
-		var pending = new Dictionary<(string Device, string Key), (object? Value, string By)>();
-		void Write(DateTimeOffset time, string device, string by, Dictionary<string, object?> data)
+		// the state of each device as the file has it so far: a change is written as the fields that differ from it
+		var states = active.Initial.ToDictionary(kv => kv.Key, kv => kv.Value.GetValueOrDefault("state") is Dictionary<string, object?> s
+			? (Dictionary<string, object?>)Plain.Clone(s)! : new Dictionary<string, object?>());
+		var interval = (long)(ContinuousInterval.TotalSeconds * Stopwatch.Frequency);
+		var last = new Dictionary<(string Device, string Field), long>(); // when a value of the field was last written
+		var pending = new Dictionary<(string Device, string Field), (object? Value, string By)>(); // a newer value, written when its interval is over
+
+		var written = active.StartTimestamp; // the times in the file never go back (a value flushed by the clock, then an event made before it)
+		void Write(long timestamp, string kind, string device, string by, params (string Key, object? Value)[] fields)
 		{
+			timestamp = written = Math.Max(written, timestamp);
 			var line = new Dictionary<string, object?>
 			{
-				["t"] = Math.Round((time - active.Start).TotalSeconds, 6),
+				["t"] = Math.Round(Stopwatch.GetElapsedTime(active.StartTimestamp, timestamp).TotalSeconds, 6),
+				["kind"] = kind,
 				["device"] = device,
-				["by"] = by,
 			};
-			foreach (var (key, value) in data) line[key] = value;
-			active.Events.Write((Interlocked.Read(ref active.Count) == 0 ? "" : ",") + JsonSerializer.Serialize(line, Json) + "\n");
+			foreach (var (key, value) in fields) line[key] = value;
+			line["by"] = by;
+			active.Events.Write(JsonSerializer.Serialize(line, Json) + "\n");
 			Interlocked.Increment(ref active.Count);
 		}
-		void FlushPending(bool all)
+		void WritePending(long timestamp, Func<(string Device, string Field), bool> which)
 		{
-			var now = DateTimeOffset.UtcNow;
-			foreach (var group in pending.Where(p => all || now - last[p.Key] >= ContinuousInterval).GroupBy(p => (p.Key.Device, p.Value.By)).ToList())
+			foreach (var key in pending.Keys.Where(which).ToList())
 			{
-				Write(now, group.Key.Device, group.Key.By, new() { ["set"] = group.ToDictionary(p => p.Key.Key, p => p.Value.Value) });
-				foreach (var p in group) { pending.Remove(p.Key); last[p.Key] = now; }
+				var (value, by) = pending[key];
+				Write(timestamp, "value", key.Device, by, ("field", key.Field), ("value", value));
+				pending.Remove(key);
+				last[key] = timestamp;
 			}
 		}
+		static bool Finite(object? value) => value is double or float && double.IsFinite(Convert.ToDouble(value, CultureInfo.InvariantCulture));
+		static bool Integer(object? value) => value is int or long or short or byte or sbyte or uint or ulong or ushort;
+		// a reading, or a list of readings (positions: [1.2, 3.4]), which is written whole
+		bool Continuous(object? value) => interval > 0 && (Finite(value)
+			|| value is List<object?> { Count: > 0 } list && list.All(v => v is null || Finite(v) || Integer(v)) && list.Any(Finite));
+		static bool WholeNumbers(object? value) => Integer(value) || value is List<object?> { Count: > 0 } list && list.All(Integer);
+
+		void Handle(DeviceEvent e)
+		{
+			switch (e.Kind)
+			{
+				case "patch" or "replace":
+				{
+					if (!states.TryGetValue(e.Device, out var state)) states[e.Device] = state = new();
+					var lines = e.Kind == "patch" ? EventLines.Patch(state, e.Data)
+						: e.Data.GetValueOrDefault("state") is Dictionary<string, object?> whole ? EventLines.Replace(state, whole) : [];
+					// a change that is not a number (is_moving false, a status text, a field removed): the readings that wait for their interval
+					// are written first, so that the position is in the file before the move is over
+					if (lines.Any(l => l.Removed || !(Continuous(l.Value) || WholeNumbers(l.Value))))
+					{
+						foreach (var l in lines) pending.Remove((e.Device, l.Field));
+						WritePending(e.Timestamp, key => key.Device == e.Device);
+					}
+					foreach (var l in lines)
+					{
+						var key = (e.Device, l.Field);
+						if (l.Removed) { pending.Remove(key); Write(e.Timestamp, "removed", e.Device, e.By, ("field", l.Field)); continue; }
+						if (Continuous(l.Value) && last.TryGetValue(key, out var when) && e.Timestamp - when < interval) { pending[key] = (l.Value, e.By); continue; }
+						pending.Remove(key);
+						if (Continuous(l.Value)) last[key] = e.Timestamp;
+						else last.Remove(key); // after "no reading" (null) the next reading is written at once, not an interval later
+						Write(e.Timestamp, "value", e.Device, e.By, ("field", l.Field), ("value", l.Value));
+					}
+					break;
+				}
+				case "action":
+					WritePending(e.Timestamp, key => key.Device == e.Device);
+					Write(e.Timestamp, "action", e.Device, e.By, ("action", e.Data.GetValueOrDefault("action")), ("args", e.Data.GetValueOrDefault("args")));
+					break;
+				case "status":
+					WritePending(e.Timestamp, key => key.Device == e.Device);
+					Write(e.Timestamp, "status", e.Device, e.By, ("status", e.Data.GetValueOrDefault("status")), ("error", e.Data.GetValueOrDefault("error")));
+					break;
+			}
+		}
+
 		try
 		{
+			// the state at the start, field by field, so that the file is complete without the header; a reading counts as written now
+			foreach (var (device, info) in active.Initial)
+			{
+				Write(active.StartTimestamp, "status", device, "start", ("status", info.GetValueOrDefault("status")), ("error", info.GetValueOrDefault("error")));
+				foreach (var l in EventLines.Whole(states[device]))
+				{
+					if (Continuous(l.Value)) last[(device, l.Field)] = active.StartTimestamp;
+					Write(active.StartTimestamp, "value", device, "start", ("field", l.Field), ("value", l.Value));
+				}
+			}
+			active.Events.Flush();
 			var wait = reader.WaitToReadAsync().AsTask();
 			while (true)
 			{
 				if (pending.Count > 0)
 				{
-					var due = pending.Keys.Min(k => last[k]) + ContinuousInterval - DateTimeOffset.UtcNow;
-					if (await Task.WhenAny(wait, Task.Delay(due > TimeSpan.Zero ? due : TimeSpan.Zero)) != wait) { FlushPending(false); active.Events.Flush(); continue; }
+					var due = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), pending.Keys.Min(k => last[k]) + interval);
+					if (await Task.WhenAny(wait, Task.Delay(due > TimeSpan.Zero ? due : TimeSpan.Zero)) != wait)
+					{
+						var now = Stopwatch.GetTimestamp();
+						WritePending(now, key => now - last[key] >= interval);
+						active.Events.Flush();
+						continue;
+					}
 				}
 				if (!await wait) break;
-				while (reader.TryRead(out var e))
-				{
-					var data = e.Data;
-					if (ContinuousInterval > TimeSpan.Zero && e.Kind == "patch" && data.TryGetValue("set", out var set) && set is Dictionary<string, object?> values)
-					{
-						var now = new Dictionary<string, object?>();
-						foreach (var (key, value) in values)
-						{
-							if (value is not (double or float) || !double.IsFinite(Convert.ToDouble(value, CultureInfo.InvariantCulture))) { now[key] = value; pending.Remove((e.Device, key)); continue; }
-							var id = (e.Device, key);
-							if (!last.TryGetValue(id, out var when) || e.Time - when >= ContinuousInterval) { now[key] = value; last[id] = e.Time; pending.Remove(id); }
-							else pending[id] = (value, e.By);
-						}
-						data = new Dictionary<string, object?>(data) { ["set"] = now };
-						if (now.Count == 0 && !data.ContainsKey("del")) continue;
-						if (now.Count == 0) data.Remove("set");
-					}
-					Write(e.Time, e.Device, e.By, data);
-				}
+				while (reader.TryRead(out var e)) Handle(e);
 				active.Events.Flush(); // to the operating system: survives a crash of the server
 				wait = reader.WaitToReadAsync().AsTask();
 			}
-			FlushPending(true);
+			WritePending(Stopwatch.GetTimestamp(), _ => true);
 			active.Events.Flush();
 		}
 		catch (Exception e)
@@ -387,7 +472,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 			["tags"] = active.Tags,
 			["software"] = new Dictionary<string, object?> { ["server"] = ServerVersion },
 			["devices"] = Describe(active.Initial),
-			["events"] = new Dictionary<string, object?> { ["file"] = $"{active.Name}/events.json" },
+			["events"] = new Dictionary<string, object?> { ["file"] = $"{active.Name}/events.jsonl" },
 		};
 		if (active.TagUnits.Count > 0) header["tag_units"] = active.TagUnits;
 		if (RunInfo?.Invoke(active.By) is { } run) header["run"] = run;
@@ -395,8 +480,8 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		{
 			if (endReason is not null) { header["interrupted"] = true; header["end_reason"] = endReason; }
 			header["end_time"] = Iso(e);
-			header["duration_s"] = Math.Round((e - active.Start).TotalSeconds, 3);
-			header["events"] = new Dictionary<string, object?> { ["file"] = $"{active.Name}/events.json", ["count"] = active.Count };
+			header["duration_s"] = Math.Round(Stopwatch.GetElapsedTime(active.StartTimestamp).TotalSeconds, 3); // the clock of the events' times, not the wall clock
+			header["events"] = new Dictionary<string, object?> { ["file"] = $"{active.Name}/events.jsonl", ["count"] = active.Count };
 			header["final_state"] = registry.All().ToDictionary(kv => kv.Key, kv => (object?)new Dictionary<string, object?> { ["status"] = kv.Value["status"], ["state"] = kv.Value["state"] });
 		}
 		WriteYaml(active.Base + ".yaml", header);
@@ -464,5 +549,48 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 			}
 			emitter.Emit(new Scalar(null, null, text, ScalarStyle.Plain, true, false));
 		}
+	}
+
+	/// <summary>Writes text plain only when no YAML reader can take it for anything else (a number, a date, true, on, null): a tag "on" or a
+	/// serial number "0123" stays text in PyYAML (YAML 1.1) and in YAML 1.2 readers alike.</summary>
+	private sealed partial class StringConverter : IYamlTypeConverter
+	{
+		[GeneratedRegex(@"^[\p{L}_]([\p{L}\p{Nd}_ .\-]*[\p{L}\p{Nd}_.\-])?$")]
+		private static partial Regex Safe();
+
+		private static readonly HashSet<string> Words = new(StringComparer.OrdinalIgnoreCase) { "y", "n", "yes", "no", "true", "false", "on", "off", "null" };
+
+		public bool Accepts(Type type) => type == typeof(string);
+
+		public object? ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer) => throw new NotSupportedException();
+
+		public void WriteYaml(IEmitter emitter, object? value, Type type, ObjectSerializer serializer)
+		{
+			var text = (string?)value ?? "";
+			var plain = Safe().IsMatch(text) && !Words.Contains(text);
+			emitter.Emit(new Scalar(null, null, text, plain ? ScalarStyle.Plain : ScalarStyle.DoubleQuoted, plain, !plain));
+		}
+	}
+
+	/// <summary>A float in the events file: always with a decimal point or exponent (20.0, not 20), so that a reader keeps it a float; NaN and
+	/// infinity, which JSON lacks, are null (an invalid reading).</summary>
+	private sealed class EventFloat : JsonConverter<double>
+	{
+		public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetDouble();
+
+		public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options) => Raw(writer, value, value.ToString("R", CultureInfo.InvariantCulture));
+
+		internal static void Raw(Utf8JsonWriter writer, double value, string text)
+		{
+			if (!double.IsFinite(value)) writer.WriteNullValue();
+			else writer.WriteRawValue(text.Contains('.') || text.Contains('E') ? text : text + ".0");
+		}
+	}
+
+	private sealed class EventSingle : JsonConverter<float>
+	{
+		public override float Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetSingle();
+
+		public override void Write(Utf8JsonWriter writer, float value, JsonSerializerOptions options) => EventFloat.Raw(writer, value, value.ToString("R", CultureInfo.InvariantCulture));
 	}
 }

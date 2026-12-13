@@ -8,6 +8,10 @@
 
 Needs ``pip install laborchestra[analysis]`` (pyyaml, numpy). Recordings that a crash left open are read up to the
 last complete event.
+
+The files are open formats that need no LabOrchestra (see "Recording files" in the reference): the header is YAML,
+``events.jsonl`` has one JSON line per changed field (``{"t", "kind", "device", "field", "value", "by"}``), and data
+streams are ``.npy``. Format 1 (``events.json``, a JSON array of patches) is read too.
 """
 
 from __future__ import annotations
@@ -19,6 +23,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from ._patch import apply_patch
+
+FORMAT = 2  # the newest format this package reads
 
 
 def _yaml_load(text: str) -> dict:
@@ -41,13 +47,43 @@ def _as_time(value: Any) -> datetime | None:
     return value
 
 
-def _read_events(file: Path) -> list[dict]:
-    if not file.exists():
+def _read_events(base: Path) -> list[dict]:
+    lines = base / "events.jsonl"
+    if lines.exists():
+        text = lines.read_text(encoding="utf-8")
+        # the writer died: everything after the last newline is incomplete
+        return [json.loads(line) for line in text[: text.rfind("\n") + 1].splitlines() if line]
+    array = base / "events.json"  # format 1
+    if not array.exists():
         return []
-    text = file.read_text(encoding="utf-8")
-    if not text.rstrip().endswith("]"):  # the writer died: everything after the last newline is incomplete
+    text = array.read_text(encoding="utf-8")
+    if not text.rstrip().endswith("]"):
         text = text[: text.rfind("\n") + 1] + "]"
     return json.loads(text)
+
+
+def _set(state: Any, path: list[str], value: Any) -> None:
+    """Sets a field of format 2; its parent exists (a new object or list is written empty before its fields)."""
+    for part in path[:-1]:
+        state = state[int(part)] if isinstance(state, list) else state.setdefault(part, {})
+    key = path[-1]
+    if isinstance(state, list):
+        index = int(key)
+        state.extend([None] * (index + 1 - len(state)))
+        state[index] = value
+    else:
+        state[key] = value
+
+
+def _remove(state: Any, path: list[str]) -> None:
+    parent = _get(state, path[:-1])
+    try:
+        if isinstance(parent, list):
+            del parent[int(path[-1])]
+        elif isinstance(parent, dict):
+            parent.pop(path[-1], None)
+    except (IndexError, ValueError):
+        pass
 
 
 def _get(state: Any, path: list[str]) -> Any:
@@ -85,9 +121,14 @@ class Recording:
     @staticmethod
     def _apply(states: dict[str, dict], event: dict) -> None:
         device = event["device"]
-        if "state" in event:
+        kind = event.get("kind")
+        if kind == "value":
+            _set(states.setdefault(device, {}), event["field"].split("."), copy.deepcopy(event["value"]))
+        elif kind == "removed":
+            _remove(states.get(device), event["field"].split("."))
+        elif kind is None and "state" in event:  # format 1
             states[device] = copy.deepcopy(event["state"])
-        elif ("set" in event or "del" in event) and device in states:
+        elif kind is None and ("set" in event or "del" in event) and device in states:
             apply_patch(states[device], event)
 
     def state_at(self, t: float | None = None) -> dict[str, dict]:
@@ -100,7 +141,10 @@ class Recording:
         return states
 
     def changes(self, device: str | None = None, by: str | None = None) -> Iterator[dict]:
-        """Events, optionally of one device and/or caused by ``by`` (one caller exactly: "ui", "script", "device", ``device:<id>``, ``run:<id>``, ``mcp:<name>``, ...)."""
+        """Events, optionally of one device and/or caused by ``by`` (one caller exactly: "ui", "script", "device", ``device:<id>``, ``run:<id>``, ``mcp:<name>``, ...).
+
+        Each is a line of ``events.jsonl``: ``kind`` ``value`` (``field``, ``value``), ``removed`` (``field``), ``action``
+        (``action``, ``args``) or ``status`` (``status``, ``error``), with ``t``, ``device`` and ``by``."""
         for event in self.events:
             if (device is None or event["device"] == device) and (by is None or by in event["by"].split(",")):
                 yield event
@@ -308,5 +352,8 @@ def load_recording(path: str | Path) -> Recording:
     yaml_file = Path(text if text.endswith(".yaml") else text + ".yaml")
     base = Path(str(yaml_file)[: -len(".yaml")])
     header = _yaml_load(yaml_file.read_text(encoding="utf-8"))
-    events = _read_events(base / "events.json") if header.get("kind", "recording") == "recording" else []
+    if isinstance(header.get("format"), int) and header["format"] > FORMAT:
+        raise ValueError(f"{yaml_file.name} has format {header['format']}, newer than this laborchestra package reads ({FORMAT}): "
+                         "pip install -U laborchestra")
+    events = _read_events(base) if header.get("kind", "recording") == "recording" else []
     return Recording(base, header, events)

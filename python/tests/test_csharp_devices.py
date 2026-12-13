@@ -67,10 +67,11 @@ def test_state_changes_of_the_run_loop_and_of_actions_arrive_as_patches(cs_serve
         name = lab.get_recording()["name"]
         time.sleep(0.4)
     rec = laborchestra.load_recording(cs_server[2] / "recordings" / name)
-    by_script = [e for e in rec.changes(device="demo", by="script") if "set" in e]
-    # a patch of the value, not the whole list (a tick of the run loop in the same 50 ms may come along: both are in one patch)
-    assert by_script and by_script[0]["set"]["channels.0.value"] == 9.0 and set(by_script[0]["set"]) <= {"channels.0.value", "ticks"}
-    assert any(e["by"] == "device" and "ticks" in json.dumps(e) for e in rec.events)  # the run loop is not blamed on the script
+    by_script = [e for e in rec.changes(device="demo", by="script") if e["kind"] == "value"]
+    # the field, not the whole list of channels (a tick of the run loop in the same 50 ms may come along in the same patch)
+    assert {"field": "channels.0.value", "value": 9.0} in [{"field": e["field"], "value": e["value"]} for e in by_script]
+    assert {e["field"] for e in by_script} <= {"channels.0.value", "ticks"}
+    assert any(e["by"] == "device" and e.get("field") == "ticks" for e in rec.events)  # the run loop is not blamed on the script
 
 
 def test_errors_reach_the_caller_with_type_message_and_traceback(lab):

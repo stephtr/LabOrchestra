@@ -38,7 +38,7 @@ public sealed class StreamRegistry
 	}
 }
 
-/// <summary>What a device needs from a recording that is running: a place for its own data files (next to events.json).</summary>
+/// <summary>What a device needs from a recording that is running: a place for its own data files (next to events.jsonl).</summary>
 public interface IRecordingSession
 {
 	string Name { get; }

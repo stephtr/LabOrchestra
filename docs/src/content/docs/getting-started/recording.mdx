@@ -75,7 +75,7 @@ A recording named `42 alignment` is a file and a folder:
 ```text
 42 alignment.yaml           when, who started it, tags, and the state of every device at the start and the end
 42 alignment/
-    events.json             every change of every device: time, device, what changed, and who changed it
+    events.jsonl            every change of every device: time, device, what changed, and who changed it
     acq_C1.npy, acq_C2.npy  streamed data, one file per oscilloscope channel (NumPy format)
 ```
 
@@ -85,7 +85,7 @@ A camera writes `cam.npy` (all frames, shape frames × height × width). Frame *
 
 A value that changes all the time, such as a position read ten times a second, is written at most once per second per field (the first change at once, then the latest value), so the file stays small. Whole numbers, switches and text are always written at once. The server setting [`recording_float_interval_s`](/docs/reference/server-settings/) changes the interval; `0` writes every change.
 
-Months later, you can still see at what pressure, laser power and detuning a measurement was taken, without having written any of it down.
+Months later, you can still see at what pressure, laser power and detuning a measurement was taken, without having written any of it down. The files are YAML, JSON Lines and NumPy, readable without LabOrchestra: [Recording files](/docs/reference/recording-files/) describes them.
 
 ## Reading recordings in Python
 

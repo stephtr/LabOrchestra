@@ -38,7 +38,7 @@ def finished(events):
     return "[\n" + ",".join(json.dumps(e) + "\n" for e in events) + "]\n"
 
 
-def test_reads_header_events_and_reconstructs_states(tmp_path):
+def test_reads_header_events_and_reconstructs_states(tmp_path):  # format 1
     rec = load_recording(write(tmp_path, finished(EVENTS)))  # a name with a dot is not an extension
     assert rec.tags == {"detuning": 1.5} and rec.kind == "recording" and not rec.interrupted
     assert rec.start_time.year == 2026 and rec.start_time.tzinfo is not None and rec.end_time is None
@@ -74,6 +74,38 @@ def test_a_recording_that_was_cut_off_is_read_up_to_the_last_complete_event(tmp_
     rec = load_recording(write(tmp_path, cut, header))
     assert rec.interrupted and len(rec.events) == 3 and rec.duration == 2.1
     assert rec.state_at()["pressure"]["channels"][0]["pressure"] == 1
+
+
+LINES = [  # format 2: one line per field, a new object or list empty before its fields
+    {"t": 1.0, "kind": "value", "device": "pressure", "field": "channels.1.pressure", "value": 3.0e-8, "by": "device"},
+    {"t": 2.0, "kind": "action", "device": "pressure", "action": "set_pressure", "args": [0, 1], "by": "script"},
+    {"t": 2.1, "kind": "status", "device": "pressure", "status": "error", "error": "gone", "by": "supervisor"},
+    {"t": 3.0, "kind": "removed", "device": "pressure", "field": "channels.1", "by": "device"},
+    {"t": 3.0, "kind": "value", "device": "pressure", "field": "ranges", "value": {}, "by": "device"},
+    {"t": 3.0, "kind": "value", "device": "pressure", "field": "ranges.0", "value": 10, "by": "device"},
+    {"t": 3.5, "kind": "value", "device": "pressure", "field": "channels.1", "value": {}, "by": "device"},
+    {"t": 3.5, "kind": "value", "device": "pressure", "field": "channels.1.pressure", "value": None, "by": "device"},
+    {"t": 4.0, "kind": "removed", "device": "name_tag", "field": "name", "by": "ui"},
+]
+
+
+def test_format_2_has_a_line_per_field_and_a_cut_last_line_is_dropped(tmp_path):
+    base = write(tmp_path, "", {**HEADER, "format": 2})
+    (base / "events.json").unlink()
+    (base / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in LINES) + '{"t": 9, "kind": "val')
+    rec = load_recording(base)
+    assert len(rec.events) == len(LINES) and rec.duration == 4.0
+    assert rec.state_at(2.5)["pressure"]["channels"][1]["pressure"] == 3.0e-8
+    assert rec.state_at(3.0)["pressure"] == {"channels": [{"pressure": 1.0e-2}], "ranges": {"0": 10}}  # an object, though its key is a number
+    assert rec.state_at()["pressure"]["channels"] == [{"pressure": 1.0e-2}, {"pressure": None}]
+    assert rec.state_at()["name_tag"] == {}
+    t, v = rec.series("pressure.channels.1.pressure")
+    assert list(t) == [0.0, 1.0, 3.0] and list(v) == [2.0e-8, 3.0e-8, None]
+    assert [e["kind"] for e in rec.changes(by="script")] == ["action"]
+
+    (tmp_path / "run 1.5.yaml").write_text(yaml.safe_dump({**HEADER, "format": 3}))
+    with pytest.raises(ValueError, match="format 3, newer"):
+        load_recording(base)
 
 
 def test_snapshots_have_no_events(tmp_path):

@@ -138,9 +138,9 @@ def test_the_lock_brings_the_polarization_to_zero_and_its_actions_are_attributed
         name = lab.get_recording()["name"]
     rec = laborchestra.load_recording(drivers_server[1] / "recordings" / name)
 
-    moves = [e for e in rec.changes(device="elliptec") if "action" in e]
+    moves = [e for e in rec.changes(device="elliptec") if e["kind"] == "action"]
     assert moves and all(e["by"] == "device:polarization_lock" and e["action"] == "set_position" for e in moves)
-    assert any(e["device"] == "polarization_lock" and e["by"] == "script" and "is_locking" in json.dumps(e) for e in rec.events)
+    assert any(e["device"] == "polarization_lock" and e["by"] == "script" and e.get("field") == "is_locking" for e in rec.events)
     t, target = rec.series("elliptec.channels.1.target_position")
     assert target[0] == 42.0 and abs(target[-1] - 40) < 0.05 and all(a != b for a, b in zip(target, target[1:]))
 
