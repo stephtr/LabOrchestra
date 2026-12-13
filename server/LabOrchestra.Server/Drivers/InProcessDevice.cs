@@ -23,6 +23,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 
 	private readonly string _connection = $"{ConnectionPrefix}{id}:{Guid.NewGuid():N}";
 	private readonly JsonSerializerOptions _json = Wire.NewJson();
+	private readonly JsonSerializerOptions _outJson = Wire.NewSentJson(); // state and results: a float stays a float
 	private readonly SemaphoreSlim _flushGate = new(1, 1);
 	private readonly SemaphoreSlim _dirty = new(0);
 	private readonly HashSet<string> _callers = new();
@@ -108,8 +109,8 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		var parts = new List<(string Mount, JsonElement State)>();
 		lock (_device.StateLock)
 		{
-			element = JsonSerializer.SerializeToElement(_device.StateObject, _json);
-			foreach (var (mount, part) in _parts) parts.Add((mount, JsonSerializer.SerializeToElement(part.StateObject, part.StateObject.GetType(), _json)));
+			element = JsonSerializer.SerializeToElement(_device.StateObject, _outJson);
+			foreach (var (mount, part) in _parts) parts.Add((mount, JsonSerializer.SerializeToElement(part.StateObject, part.StateObject.GetType(), _outJson)));
 		}
 		var state = (Dictionary<string, object?>)Plain.FromJson(element)!;
 		foreach (var (mount, partState) in parts) state[mount] = Plain.FromJson(partState); // the part's own state, at its mount
@@ -283,7 +284,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 			["ndarray"] = new Dictionary<string, object?> { ["dtype"] = array.Dtype, ["shape"] = array.Shape.Select(n => (object?)n).ToList(), ["data"] = array.Data },
 		},
 		IDictionary<string, object?> map => map.ToDictionary(kv => kv.Key, kv => Result(kv.Value)),
-		_ => Plain.FromJson(JsonSerializer.SerializeToElement(value, value.GetType(), _json)),
+		_ => Plain.FromJson(JsonSerializer.SerializeToElement(value, value.GetType(), _outJson)),
 	};
 
 	private object?[] Arguments(ActionInfo action, object?[] given, CancellationToken cancel)

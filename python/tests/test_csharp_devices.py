@@ -61,6 +61,9 @@ def test_state_changes_of_the_run_loop_and_of_actions_arrive_as_patches(cs_serve
     assert lab.demo.state["count"] == before + 5  # the option step; and there at once when the call returns
     lab.demo.channels[1].set_channel(2.5)
     assert lab.demo.state["channels"][1]["value"] == 2.5
+    lab.demo.channels[1].set_channel(3.0)
+    value = lab.demo.state["channels"][1]["value"]
+    assert value == 3.0 and isinstance(value, float)  # a C# double stays a float, also when it is whole (it came as 3)
 
     with lab.recording(f"cs {int(time.time() * 1000)}") as _:
         lab.demo.channels[0].set_channel(9.0)
@@ -69,7 +72,7 @@ def test_state_changes_of_the_run_loop_and_of_actions_arrive_as_patches(cs_serve
     rec = laborchestra.load_recording(cs_server[2] / "recordings" / name)
     by_script = [e for e in rec.changes(device="demo", by="script") if e["kind"] == "value"]
     # the field, not the whole list of channels (a tick of the run loop in the same 50 ms may come along in the same patch)
-    assert {"field": "channels.0.value", "value": 9.0} in [{"field": e["field"], "value": e["value"]} for e in by_script]
+    assert any(e["field"] == "channels.0.value" and e["value"] == 9.0 and isinstance(e["value"], float) for e in by_script)
     assert {e["field"] for e in by_script} <= {"channels.0.value", "ticks"}
     assert any(e["by"] == "device" and e.get("field") == "ticks" for e in rec.events)  # the run loop is not blamed on the script
 
