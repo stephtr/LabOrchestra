@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
-from typing import Any
+from typing import Any, Callable
 
 from ._arrays import decode as decode_arrays
 from ._channels import action_lists, channel_lists, is_channel_action
@@ -14,7 +14,10 @@ from ._local import resolve
 from ._patch import PatchError, apply_patch
 from ._versions import warn_if_outdated
 from .stream import AsyncStream, SyncStream
-from .errors import LabOrchestraError
+from .errors import LabOrchestraError, RemoteError, RunFailed, UnknownDevice
+
+# errors that say the call was refused (a wrong value, a stopped move): the device's traceback adds nothing to the message
+_REFUSALS = frozenset({"ValueError", "TypeError", "KeyError", "LookupError", "IndexError", "InterruptedError", "DeviceNotReady", "PermissionError"})
 
 DEFAULT_URL = "http://127.0.0.1:5095"
 
@@ -29,7 +32,7 @@ class AsyncDevice:
         try:
             return self._lab._devices[self.id]
         except KeyError:
-            raise LabOrchestraError(f"Device '{self.id}' does not exist (devices: {', '.join(self._lab.devices)})") from None
+            raise UnknownDevice(f"Device '{self.id}' does not exist (devices: {', '.join(self._lab.devices)})") from None
 
     @property
     def state(self) -> dict:
@@ -72,9 +75,9 @@ class AsyncDevice:
         """Stop the worker of this device and start it again."""
         await self._lab.restart_device(self.id)
 
-    async def logs(self, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
-        """Log entries of this device (see ``lab.logs``)."""
-        return await self._lab.logs(f"device:{self.id}", level, since, limit)
+    async def get_logs(self, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
+        """Log entries of this device (see ``lab.get_logs``)."""
+        return await self._lab.get_logs(f"device:{self.id}", level, since, limit)
 
     @property
     def channels(self) -> "AsyncChannels":
@@ -99,8 +102,9 @@ class AsyncDevice:
     def __getattr__(self, name: str):
         if name.startswith("_"):
             raise AttributeError(name)
-        names = [a["name"] for a in (self._info.get("schema") or {}).get("actions", [])]
-        if name not in names:
+        schema = self._info.get("schema")
+        names = [a["name"] for a in (schema or {}).get("actions", [])]
+        if schema is not None and name not in names:
             mounts = _mounts(self._info)
             if name in mounts:
                 return AsyncPart(self, name)  # lab.laser.aom, lab.osc.generator
@@ -389,7 +393,7 @@ class AsyncLab:
             info = await self._hub.invoke("get_info")
         except asyncio.TimeoutError:
             await self._hub.close()
-            raise LabOrchestraError(f"Could not connect to {self.url} within {timeout} s") from None
+            raise TimeoutError(f"Could not connect to {self.url} within {timeout} s: is the server running, and is the address right?") from None
         except BaseException:
             await self._hub.close()
             raise
@@ -506,10 +510,16 @@ class AsyncLab:
             self._resyncing.discard(device_id)
 
     async def _call(self, device_id: str, action: str, args: tuple, channel: int | str | None = None) -> Any:
-        if channel is None:
-            result = await self._hub.invoke("action", device_id, action, list(args), timeout=None)
-        else:
-            result = await self._hub.invoke("channel_action", device_id, channel, action, list(args), timeout=None)
+        try:
+            if channel is None:
+                result = await self._hub.invoke("action", device_id, action, list(args), timeout=None)
+            else:
+                result = await self._hub.invoke("channel_action", device_id, channel, action, list(args), timeout=None)
+        except RemoteError as e:
+            e.device, e.action = device_id, action
+            if e.traceback and e.type not in _REFUSALS:  # a failure of the device: its side of the story, printed with the script's traceback
+                e.add_note(f"The traceback of {device_id}.{action} on the device's side:\n{e.traceback.rstrip()}")
+            raise
         return decode_arrays(result, f"The result of {device_id}.{action}")  # an array in it becomes a numpy array
 
     async def get_recording(self) -> dict:
@@ -574,12 +584,15 @@ class AsyncLab:
         """Resumes a paused procedure run."""
         await self._hub.invoke("resume_run", run_id)
 
-    async def wait_for_run(self, run_id: str, timeout: float = 3600) -> dict:
-        """Waits until the run is over and returns it. Raises TimeoutError."""
+    async def wait_for_run(self, run_id: str, timeout: float = 3600, check: bool = True) -> dict:
+        """Waits until the run is over and returns it. A run that did not finish (failed, crashed, aborted) raises :class:`RunFailed`
+        (its ``run`` has the error), unless ``check=False``. Raises TimeoutError when it is still going after ``timeout`` seconds."""
         end = asyncio.get_running_loop().time() + timeout
         while True:
             run = await self.get_run(run_id)
             if run["ended"] is not None:
+                if check and run.get("status") != "finished":
+                    raise RunFailed(run)
                 return run
             if asyncio.get_running_loop().time() > end:
                 raise TimeoutError(f"The run {run_id} is still going after {timeout} s")
@@ -609,13 +622,11 @@ class AsyncLab:
         """What a device file offers, without starting it: class, doc, options (name, type, default, required), actions."""
         return await self._hub.invoke("describe_device_file", file, timeout=180)
 
-    @staticmethod
-    def _device_entry(file, config, python, description, driver=None, remote=None) -> dict:
-        entry = {"file": file, "driver": driver, "config": config, "python": python, "description": description, "remote": remote or None}
-        return {k: v for k, v in entry.items() if v is not None}
+    _KINDS = ("file", "driver", "package", "remote")  # what runs a device: exactly one of them in its entry
 
     async def list_drivers(self) -> list[dict]:
-        """C# drivers that can be used with ``driver=``: driver, class, doc."""
+        """The C# drivers that can be used with ``driver=``: driver, class, doc (``driver=`` also takes the Python drivers that come with
+        LabOrchestra, listed in "Add device" and on the docs' page of supported instruments)."""
         return await self._hub.invoke("list_drivers")
 
     async def describe_driver(self, driver: str) -> dict:
@@ -630,10 +641,17 @@ class AsyncLab:
             request["options"] = {k: str(v) for k, v in options.items()}
         return await self._hub.invoke("list_choices", request)
 
-    async def add_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None, remote: bool = False) -> None:
-        """Add a device to devices.json and start it: a Python ``file``, a C# ``driver``, or ``remote=True`` for a worker on another machine
-        (then ``create_worker_token`` gives that worker its token). ``config`` holds its options; a value ``{"secret": "name"}`` refers to a secret."""
-        await self._hub.invoke("add_device", device_id, self._device_entry(file, config, python, description, driver, remote))
+    async def add_device(self, device_id: str, *, file: str | None = None, driver: str | None = None, package: str | None = None,
+                         entry: str | None = None, remote: bool = False, python: str | None = None, config: dict | None = None,
+                         description: str | None = None, auto_restart: bool | None = None) -> None:
+        """Add a device to devices.json and start it. What runs it, exactly one of: a Python ``file`` of the workspace, a ``driver`` (C#, or a
+        Python driver that comes with LabOrchestra), a ``package`` (``"laborchestra-elliptec==1.2"``, a folder or a wheel; ``entry`` picks
+        one of its devices), or ``remote=True`` for a worker on another machine (``create_worker_token`` gives it its token). ``config`` holds
+        its options (a value ``{"secret": "name"}`` refers to a secret), ``python`` the Python version or interpreter for its environment.
+        The keys are those of devices.json."""
+        given = {"file": file, "driver": driver, "package": package, "entry": entry, "remote": remote or None, "python": python,
+                 "config": config, "description": description, "auto_restart": auto_restart}
+        await self._hub.invoke("add_device", device_id, {k: v for k, v in given.items() if v is not None})
 
     async def list_environments(self) -> list[dict]:
         """The Python environments of the devices: key, python, dependencies, size_mb, last_used (unix time), used_by (device ids)."""
@@ -660,9 +678,22 @@ class AsyncLab:
         """Revokes a token: whoever uses it cannot connect again."""
         await self._hub.invoke("revoke_token", token_id)
 
-    async def update_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None) -> None:
-        """Replace the entry of a device (it restarts if anything but the description changed)."""
-        await self._hub.invoke("update_device", device_id, self._device_entry(file, config, python, description, driver))
+    async def update_device(self, device_id: str, *, file: str | None = None, driver: str | None = None, package: str | None = None,
+                            entry: str | None = None, remote: bool | None = None, python: str | None = None, config: dict | None = None,
+                            description: str | None = None, auto_restart: bool | None = None) -> None:
+        """Change the entry of a device in devices.json: what is given replaces what was there (``config`` as a whole), the rest stays;
+        ``""`` removes a text (``python=""``: the default Python again). Giving what runs it (``file``, ``driver``, ``package``, ``remote``)
+        replaces the old one. The device restarts if anything but the description changed."""
+        current = dict(await self.get_device_entry(device_id))
+        given = {"file": file, "driver": driver, "package": package, "entry": entry, "remote": remote, "python": python,
+                 "config": config, "description": description, "auto_restart": auto_restart}
+        if any(given[kind] not in (None, False) for kind in self._KINDS):  # another way to run it: the old one (and its entry) goes
+            for kind in (*self._KINDS, "entry"):
+                current.pop(kind, None)
+        for key, value in given.items():
+            if value is not None:
+                current[key] = value
+        await self._hub.invoke("update_device", device_id, {k: v for k, v in current.items() if v not in (None, "", False) or k == "auto_restart" and v is False})
 
     async def remove_device(self, device_id: str) -> None:
         """Stops a device and removes it from ``devices.json`` (its file stays in the workspace)."""
@@ -684,26 +715,75 @@ class AsyncLab:
         """Deletes a stored secret."""
         await self._hub.invoke("delete_secret", name)
 
-    async def events(self, device: str | None = None, kind: str | None = None, since: float = 0, until: float = 0, limit: int = 500) -> list[dict]:
+    async def get_events(self, device: str | None = None, kind: str | None = None, since: float = 0, until: float = 0, limit: int = 500) -> list[dict]:
         """What happened to devices, oldest first (persistent, also when nothing was recording): ``kind`` is "action" (data: action, args)
         or "status" (data: status, error); ``by`` says who caused it. ``since``/``until`` are unix times."""
         return await self._hub.invoke("get_events", device, kind, since, until, limit)
 
-    async def history(self, device: str, path: str, since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]:
-        """A numeric state field over time as [unix time, value] pairs, e.g. ``history("pressure", "channels.1.pressure", since=time.time() - 86400)``.
-        The server keeps a field's value when it changes, at most one per ten seconds (``history_interval_s``; a constant field adds nothing), for 30 days by default (``history_days``, set in the dashboard under Settings, Data); every stored value is returned unless you give ``max_points``, which averages a longer series down to that many points.
+    async def get_history(self, field: str | Callable[[Any], Any], since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]:
+        """A numeric state field over time as [unix time, value] pairs, e.g. ``get_history("pressure.chamber.pressure", since=time.time() - 86400)``.
+        ``field`` is its address, the device first, as in a script: a channel by its name (``pressure.chamber``) or index (``pressure.channels.1``),
+        also of a part (``"osc.generator.rf_out.frequency"``); or a function of the states for a quantity made of several fields,
+        ``lambda s: s.pressure.chamber.pressure / s.pressure.load_lock.pressure``: the history of each field it reads is fetched and the
+        function evaluated at every stored change (with the last value of the others; leaving out the times before all of them have one).
+        The server keeps a field's value when it changes, at most one per ten seconds (``history_interval_s``; a constant field adds nothing), for 30 days by default (``history_days``, set in the dashboard under Settings, Data); every stored value is returned unless you give ``max_points``, which averages a longer series down to that many points (with a function: each field it reads).
         A field that changes all the time gives about 260,000 pairs a month; more than 1,000,000 without ``max_points`` is an error that says so (give a shorter ``since`` or a ``max_points``)."""
-        return await self._hub.invoke("get_history", device, path, since, until, 0 if max_points is None else max_points)
+        from . import _fields
+
+        async def fetch(device: str, path: str) -> list[list[float]]:
+            return await self._hub.invoke("get_history", device, path, since, until, 0 if max_points is None else max_points)
+
+        states = {d: info.get("state") or {} for d, info in self._devices.items()}
+        if not callable(field):
+            device, _, rest = field.partition(".")
+            try:
+                device, path = _fields.resolve(states, field)
+            except KeyError as e:
+                # the field may be gone from the state now (or the device removed) while its history is still kept
+                points = await fetch(device, rest)
+                if points:
+                    return points
+                raise KeyError(e.args[0]) from None
+            return await fetch(device, _fields.text(path))
+        fetched: dict[tuple[str, str], list[list[float]]] = {}
+        for _ in range(8):  # a function that reads other fields in some cases: those are fetched too, and it is run again
+            _, reads = _fields.evaluate(field, states)
+            missing = reads - set(fetched)
+            if not missing and fetched:
+                break
+            for key in missing:
+                fetched[key] = await fetch(*key)
+        import copy
+
+        base = copy.deepcopy(states)
+        for device, path in fetched:
+            _fields.put(base.setdefault(device, {}), _fields.setter(path), None)
+        changes = sorted((t, device, path, value) for (device, path), points in fetched.items() for t, value in points)
+        result: list[list[float]] = []
+        i = 0
+        while i < len(changes):
+            t = changes[i][0]
+            while i < len(changes) and changes[i][0] == t:
+                _, device, path, value = changes[i]
+                _fields.put(base[device], _fields.setter(path), value)
+                i += 1
+            try:
+                value, _ = _fields.evaluate(field, base)
+            except (AttributeError, KeyError, IndexError, TypeError, ValueError, ArithmeticError):
+                continue  # a field it needs has no value yet
+            if value is not None and (not result or result[-1][1] != value):
+                result.append([t, value])
+        return result
 
     async def add_note(self, text: str, refs: list[str] | None = None) -> str:
         """A note, optionally pointing at devices, recordings or other ids (``refs``); returns its id."""
         return await self._hub.invoke("add_note", text, refs or [])
 
-    async def notes(self, ref: str | None = None, since: float = 0, limit: int = 200) -> list[dict]:
+    async def get_notes(self, ref: str | None = None, since: float = 0, limit: int = 200) -> list[dict]:
         """Notes (id, time, author, text, refs), oldest first; with ``ref`` only those that point at it."""
         return await self._hub.invoke("get_notes", ref, since, limit)
 
-    async def logs(self, source: str | None = None, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
+    async def get_logs(self, source: str | None = None, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
         """Log entries as dicts (seq, time, level, source, logger, message, traceback).
 
         ``source`` is "server", "device:<id>" or None for all. With ``since=0`` you get the latest entries,
@@ -769,8 +849,8 @@ class SyncDevice:
     def call(self, action: str, *args: Any) -> Any:
         return self._lab._run(self._device.call(action, *args))
 
-    def logs(self, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
-        return self._lab._run(self._device.logs(level, since, limit))
+    def get_logs(self, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
+        return self._lab._run(self._device.get_logs(level, since, limit))
 
     def restart(self) -> None:
         self._lab._run(self._device.restart())
@@ -939,20 +1019,20 @@ class Lab:
     def __exit__(self, *exc) -> None:
         self.close()
 
-    def logs(self, source: str | None = None, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
-        return self._run(self._async.logs(source, level, since, limit))
+    def get_logs(self, source: str | None = None, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
+        return self._run(self._async.get_logs(source, level, since, limit))
 
-    def events(self, device: str | None = None, kind: str | None = None, since: float = 0, until: float = 0, limit: int = 500) -> list[dict]:
-        return self._run(self._async.events(device, kind, since, until, limit))
+    def get_events(self, device: str | None = None, kind: str | None = None, since: float = 0, until: float = 0, limit: int = 500) -> list[dict]:
+        return self._run(self._async.get_events(device, kind, since, until, limit))
 
-    def history(self, device: str, path: str, since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]:
-        return self._run(self._async.history(device, path, since, until, max_points))
+    def get_history(self, field: str | Callable[[Any], Any], since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]:
+        return self._run(self._async.get_history(field, since, until, max_points))
 
     def add_note(self, text: str, refs: list[str] | None = None) -> str:
         return self._run(self._async.add_note(text, refs))
 
-    def notes(self, ref: str | None = None, since: float = 0, limit: int = 200) -> list[dict]:
-        return self._run(self._async.notes(ref, since, limit))
+    def get_notes(self, ref: str | None = None, since: float = 0, limit: int = 200) -> list[dict]:
+        return self._run(self._async.get_notes(ref, since, limit))
 
     def _stream(self, device: str, stream: str, parameters: dict | None = None, window: int = 8, max_fps: float = 30) -> SyncStream:
         """A continuous subscription (not public, see ``AsyncLab._stream``)."""
@@ -1004,8 +1084,8 @@ class Lab:
     def resume_run(self, run_id: str) -> None:
         self._run(self._async.resume_run(run_id))
 
-    def wait_for_run(self, run_id: str, timeout: float = 3600) -> dict:
-        return self._run(self._async.wait_for_run(run_id, timeout), timeout + 5)
+    def wait_for_run(self, run_id: str, timeout: float = 3600, check: bool = True) -> dict:
+        return self._run(self._async.wait_for_run(run_id, timeout, check), timeout + 5)
 
     def list_presets(self) -> list[dict]:
         return self._run(self._async.list_presets())
@@ -1034,8 +1114,11 @@ class Lab:
     def list_choices(self, driver: str, option: str, options: dict[str, str] | None = None) -> list[dict]:
         return self._run(self._async.list_choices(driver, option, options))
 
-    def add_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None, remote: bool = False) -> None:
-        self._run(self._async.add_device(device_id, file, config, python, description, driver, remote))
+    def add_device(self, device_id: str, *, file: str | None = None, driver: str | None = None, package: str | None = None,
+                   entry: str | None = None, remote: bool = False, python: str | None = None, config: dict | None = None,
+                   description: str | None = None, auto_restart: bool | None = None) -> None:
+        self._run(self._async.add_device(device_id, file=file, driver=driver, package=package, entry=entry, remote=remote, python=python,
+                                         config=config, description=description, auto_restart=auto_restart))
 
     def list_environments(self) -> list[dict]:
         return self._run(self._async.list_environments())
@@ -1055,8 +1138,11 @@ class Lab:
     def revoke_token(self, token_id: str) -> None:
         self._run(self._async.revoke_token(token_id))
 
-    def update_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None) -> None:
-        self._run(self._async.update_device(device_id, file, config, python, description, driver))
+    def update_device(self, device_id: str, *, file: str | None = None, driver: str | None = None, package: str | None = None,
+                      entry: str | None = None, remote: bool | None = None, python: str | None = None, config: dict | None = None,
+                      description: str | None = None, auto_restart: bool | None = None) -> None:
+        self._run(self._async.update_device(device_id, file=file, driver=driver, package=package, entry=entry, remote=remote, python=python,
+                                            config=config, description=description, auto_restart=auto_restart))
 
     def remove_device(self, device_id: str) -> None:
         self._run(self._async.remove_device(device_id))

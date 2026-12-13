@@ -36,11 +36,11 @@ options:
 A local MCP server (stdio) that forwards to LabOrchestra.
 
 ```text
-usage: laborchestra mcp serve [-h] --url URL [--token TOKEN] [--ca-file CA_FILE]
+usage: laborchestra mcp serve [-h] [--url URL] [--token TOKEN] [--ca-file CA_FILE]
 
 options:
   -h, --help         show this help message and exit
-  --url URL          the LabOrchestra server, e.g. https://lab-pc:5443
+  --url URL          the LabOrchestra server, e.g. https://lab-pc:5443 (or LABORCHESTRA_URL)
   --token TOKEN      an MCP token (or LABORCHESTRA_MCP_TOKEN)
   --ca-file CA_FILE  a CA file for a certificate from your IT (or LABORCHESTRA_CA_FILE); a
                      LabOrchestra certificate is trusted with laborchestra trust
@@ -51,14 +51,14 @@ options:
 Set up an AI client on this computer.
 
 ```text
-usage: laborchestra mcp install [-h] --url URL [--token TOKEN]
+usage: laborchestra mcp install [-h] [--url URL] [--token TOKEN]
                                 [--client {claude-code,claude-desktop,all,project}]
                                 [--bridge {python,uvx}] [--project PROJECT] [--claude CLAUDE]
                                 [--desktop-config DESKTOP_CONFIG]
 
 options:
   -h, --help            show this help message and exit
-  --url URL             the LabOrchestra server, e.g. https://lab-pc:5443
+  --url URL             the LabOrchestra server, e.g. https://lab-pc:5443 (or LABORCHESTRA_URL)
   --token TOKEN         an MCP token (or LABORCHESTRA_MCP_TOKEN)
   --client {claude-code,claude-desktop,all,project}
                         what to set up (default: all that are found; project: a .mcp.json in this
@@ -105,8 +105,9 @@ positional arguments:
 
 options:
   -h, --help     show this help message and exit
-  --url URL      the server (default: the one on this computer)
-  --token TOKEN  its passphrase (default: read from the server's data folder)
+  --url URL      the server (or LABORCHESTRA_URL; default: the one on this computer)
+  --token TOKEN  its passphrase (or LABORCHESTRA_TOKEN; default: read from the settings of the
+                 server on this computer)
 ```
 
 #### `laborchestra new device`
@@ -128,8 +129,9 @@ options:
   --connection {none,serial,tcp,visa}
                         how it talks to the instrument (default: none)
   --python PYTHON       the Python version or interpreter of its environment
-  --url URL             the server (default: the one on this computer)
-  --token TOKEN         its passphrase (default: read from the server's data folder)
+  --url URL             the server (or LABORCHESTRA_URL; default: the one on this computer)
+  --token TOKEN         its passphrase (or LABORCHESTRA_TOKEN; default: read from the settings of
+                        the server on this computer)
 ```
 
 #### `laborchestra new service`
@@ -149,8 +151,9 @@ options:
   --template TEMPLATE  blank (default), uploader, slack_notifier, slack_pumps, particle_name, or
                        the workspace's own
   --python PYTHON      the Python version or interpreter of its environment
-  --url URL            the server (default: the one on this computer)
-  --token TOKEN        its passphrase (default: read from the server's data folder)
+  --url URL            the server (or LABORCHESTRA_URL; default: the one on this computer)
+  --token TOKEN        its passphrase (or LABORCHESTRA_TOKEN; default: read from the settings of
+                       the server on this computer)
 ```
 
 #### `laborchestra new procedure`
@@ -171,8 +174,9 @@ options:
                        the workspace's own
   --device DEVICE      parameter_scan: the device whose action it steps
   --action ACTION      parameter_scan: the action, with a number parameter (set_frequency)
-  --url URL            the server (default: the one on this computer)
-  --token TOKEN        its passphrase (default: read from the server's data folder)
+  --url URL            the server (or LABORCHESTRA_URL; default: the one on this computer)
+  --token TOKEN        its passphrase (or LABORCHESTRA_TOKEN; default: read from the settings of
+                       the server on this computer)
 ```
 
 #### `laborchestra new widget`
@@ -188,8 +192,9 @@ positional arguments:
 options:
   -h, --help           show this help message and exit
   --template TEMPLATE  blank (default), device_control, or the workspace's own
-  --url URL            the server (default: the one on this computer)
-  --token TOKEN        its passphrase (default: read from the server's data folder)
+  --url URL            the server (or LABORCHESTRA_URL; default: the one on this computer)
+  --token TOKEN        its passphrase (or LABORCHESTRA_TOKEN; default: read from the settings of
+                       the server on this computer)
 ```
 
 ### `laborchestra check`
@@ -243,30 +248,26 @@ options:
 Run a device in this process, connected to a server (a worker on another computer; see laborchestra worker --help).
 
 ```text
-usage: laborchestra worker [-h] [--id ID] [--url URL] [--token TOKEN] [--config CONFIG]
-                           [--describe] [--list-choices OPTION] [--list-entry-points]
-                           [target]
+usage: laborchestra worker [-h] [--id ID] [--url URL] [--token TOKEN] [--config CONFIG] [target]
 
 Run one LabOrchestra device in this process, connected to a server (for a device on another
 computer: see the guide Remote workers).
 
 positional arguments:
-  target                path/to/device.py[:Class], module:Class, or entry:<name> (a device an
-                        installed package offers)
+  target           path/to/device.py[:Class], module:Class, or entry:<name> (a device an installed
+                   package offers)
 
 options:
-  -h, --help            show this help message and exit
-  --id ID               device id (snake_case; or LABORCHESTRA_DEVICE_ID)
-  --url URL             the LabOrchestra server (or LABORCHESTRA_URL; default:
-                        http://127.0.0.1:5095)
-  --token TOKEN         the token made for this device under Remote workers (or
-                        LABORCHESTRA_TOKEN)
-  --config CONFIG       options as JSON (or LABORCHESTRA_CONFIG; default: {})
-  --describe            print what the device offers (options, actions) and stop
-  --list-choices OPTION
-                        print what the device's lookup offers for an option (option_choices), and
-                        stop
-  --list-entry-points   print the devices and widgets that installed packages offer, and stop
+  -h, --help       show this help message and exit
+  --id ID          device id (snake_case; or LABORCHESTRA_DEVICE_ID)
+  --url URL        the LabOrchestra server (or LABORCHESTRA_URL; default: the one on this
+                   computer)
+  --token TOKEN    the token made for this device under Remote workers (or LABORCHESTRA_TOKEN)
+  --config CONFIG  options as JSON (or LABORCHESTRA_CONFIG; default: {})
+
+Exit codes: 0 the device was stopped, 1 it failed, 2 invalid arguments or a device that cannot be
+loaded, 3 it did not stop in time and was ended, 4 the server refused the connection (the token,
+or another version of the protocol).
 ```
 
 ### `laborchestra dev`
@@ -274,12 +275,14 @@ options:
 Run a device of the server in this process, for debugging (see laborchestra dev --help).
 
 ```text
-usage: laborchestra dev [-h] [--id ID] [--url URL] [--token TOKEN] [--setup-vscode] [target]
+usage: laborchestra dev [-h] [--id ID] [--url URL] [--token TOKEN] [target]
 
 ``laborchestra dev``: runs a device of the server **in this process**, so that it can be debugged and its errors are seen where it runs.
 
     laborchestra dev devices/gauge.py            run the device that this file is (also: --id <device> if several use it)
-    laborchestra dev --setup-vscode              write a debug configuration for each Python device into .vscode/launch.json
+
+The server keeps a debug configuration for each Python device in the workspace's .vscode/launch.json ("LabOrchestra: debug <id>"): pick one in
+VS Code (Run and Debug) and press F5.
 
 The server's own worker of that device stops while this runs (a serial port cannot be opened twice) and starts again when it ends, also when
 it is killed (the server watches this process). Its options, secrets and saved settings are the device's, and it shows in the dashboard as
@@ -287,14 +290,14 @@ it is killed (the server watches this process). Its options, secrets and saved s
 Python, this starts that one (a debugger that starts it there needs no such step: the VS Code configuration names that Python).
 
 positional arguments:
-  target          the device file (or entry:<name> of a package device)
+  target         the device file (or entry:<name> of a package device)
 
 options:
-  -h, --help      show this help message and exit
-  --id ID         the device, if several devices use the file
-  --url URL       the server (default: the one on this computer)
-  --token TOKEN   its passphrase (default: read from the server's data folder)
-  --setup-vscode  write the debug configurations into .vscode/launch.json of the workspace
+  -h, --help     show this help message and exit
+  --id ID        the device, if several devices use the file
+  --url URL      the server (or LABORCHESTRA_URL; default: the one on this computer)
+  --token TOKEN  its passphrase (or LABORCHESTRA_TOKEN; default: read from the settings of the
+                 server on this computer)
 ```
 
 ### `laborchestra trust`

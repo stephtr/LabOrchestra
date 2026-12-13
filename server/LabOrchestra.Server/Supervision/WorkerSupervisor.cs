@@ -297,13 +297,17 @@ public sealed class WorkerSupervisor(
 	}
 
 	private static bool UsesSecret(DeviceConfig device, string name) =>
-		device.Config?.Values.Any(v => v.ValueKind == JsonValueKind.Object && v.TryGetProperty("secret", out var s) && s.GetString() == name) == true;
+		device.Config?.Values.Any(v => SecretName(v) == name) == true;
 
 	private void StartRunner(string id, DeviceConfig device, string signature)
 	{
 		var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stop);
-		_runners[id] = new Runner(device, signature, cancel, Task.Run(() => device.Remote == true ? SuperviseRemoteAsync(id, cancel.Token) : device.Driver is null ? SuperviseAsync(id, device, cancel.Token) : SuperviseDriverAsync(id, device, cancel.Token), CancellationToken.None));
+		_runners[id] = new Runner(device, signature, cancel, Task.Run(() => device.Remote == true ? SuperviseRemoteAsync(id, cancel.Token) : RunsPython(device) ? SuperviseAsync(id, device, cancel.Token) : SuperviseDriverAsync(id, device, cancel.Token), CancellationToken.None));
 	}
+
+	/// <summary>Whether a device runs in a Python worker: a file, a package, or a Python driver that ships with LabOrchestra (<c>"driver"</c> names those
+	/// and C# drivers alike; a name that is both is refused when the device starts).</summary>
+	private bool RunsPython(DeviceConfig device) => device.Driver is null || (Workspace.IsShippedPython(device) && drivers.Find(device.Driver) is null);
 
 	private async Task StopRunnerAsync(string id)
 	{
@@ -317,27 +321,42 @@ public sealed class WorkerSupervisor(
 	private async Task SuperviseDriverAsync(string id, DeviceConfig device, CancellationToken stop)
 	{
 		var delay = TimeSpan.FromMilliseconds(250);
+		string? lost = null; // why the instrument could not be reached: while it stays away the device stays "offline" and the log says it once
 		registry.Declare(id);
 		while (!stop.IsCancellationRequested)
 		{
 			var started = DateTime.UtcNow;
 			try
 			{
-				registry.SetStatus(id, "starting");
+				if (lost is null) registry.SetStatus(id, "starting");
 				var type = drivers.Find(device.Driver!) ?? throw new InvalidOperationException(drivers.Missing(device.Driver!));
-				logs.Add($"device:{id}", "INFO", "supervisor", $"Starting the driver '{device.Driver}'");
-				await new Drivers.InProcessDevice(id, device, type, registry, logs, settings).RunAsync(stop);
+				if (Workspace.ShippedPythonFile(device.Driver!) is not null)
+					throw new InvalidOperationException($"'{device.Driver}' is both a C# driver (of a plugin) and a Python driver that ships with LabOrchestra: give the plugin's driver another name ([Driver(\"...\")])");
+				if (lost is null) logs.Add($"device:{id}", "INFO", "supervisor", $"Starting the driver '{device.Driver}'");
+				await new Drivers.InProcessDevice(id, device with { Config = ResolvedOptions(device) }, type, registry, logs, settings) // secrets resolved, as for a worker
+				{
+					Connected = () =>
+					{
+						if (lost is null) return;
+						lost = null;
+						logs.Add($"device:{id}", "INFO", "supervisor", "Online again");
+					},
+				}.RunAsync(stop);
 				break; // stopped
 			}
 			catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
-			catch (Exception e) when (IsConnectionLoss(e))
+			catch (Exception e) when (Drivers.ErrorTypes.IsConnectionLoss(e))
 			{
-				// the instrument cannot be reached: offline, not a broken driver (as a ConnectionError of a Python device)
+				// the instrument cannot be reached: offline, not a broken driver (as a ConnectionError of a Python device); said once, then tried
+				// again quietly until it answers or the reason changes
 				registry.SetStatus(id, "offline", e.Message);
-				logs.Add($"device:{id}", "WARNING", "supervisor", $"Connection lost: {e.Message}; trying again in {delay.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} s");
+				if (lost != e.Message)
+					logs.Add($"device:{id}", "WARNING", "supervisor", $"Connection lost: {e.Message}; trying again by itself (at least every {MaxDelay.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} s)");
+				lost = e.Message;
 			}
 			catch (Exception e)
 			{
+				lost = null;
 				registry.SetStatus(id, "error", e.Message);
 				log.LogWarning("The device {Device} failed: {Message}", id, e.Message);
 				logs.Add($"device:{id}", "ERROR", "supervisor", $"{e.GetType().Name}: {e.Message}; starting again in {delay.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} s", Tracebacks.Tidy(e.ToString()));
@@ -345,13 +364,10 @@ public sealed class WorkerSupervisor(
 			if (DateTime.UtcNow - started > TimeSpan.FromSeconds(30)) delay = TimeSpan.FromMilliseconds(250);
 			try { await Task.Delay(delay, stop); } catch (OperationCanceledException) { break; }
 			delay = TimeSpan.FromMilliseconds(Math.Min(delay.TotalMilliseconds * 2, MaxDelay.TotalMilliseconds));
-			registry.Declare(id);
+			if (lost is null) registry.Declare(id); // offline stays offline (with its reason) while it is tried again
 		}
 		registry.SetStatus(id, "stopped");
 	}
-
-	/// <summary>An exception that says "the link to the instrument is gone", not "the driver is wrong".</summary>
-	private static bool IsConnectionLoss(Exception e) => e is LabOrchestra.Sdk.ConnectionLostException or TimeoutException or System.IO.IOException or System.Net.Sockets.SocketException or System.Net.Http.HttpRequestException;
 
 	/// <summary>A device whose worker runs on another machine: nothing to start here, the worker connects with a token (create_token).</summary>
 	private async Task SuperviseRemoteAsync(string id, CancellationToken stop)
@@ -382,7 +398,7 @@ public sealed class WorkerSupervisor(
 				if (device.Package is not null) python = await environments.GetPackagePythonAsync(id, device.Package, device.Python, stop);
 				else
 				{
-					var file = Workspace.ResolveFile(workspace.Path, device.File!);
+					var file = workspace.PythonFile(device) ?? throw new InvalidOperationException($"There is no driver '{device.Driver}'");
 					if (!File.Exists(file))
 						throw new FileNotFoundException($"The file {device.File} does not exist: it was removed or renamed. Put it back, change \"file\" of the device in devices.json (or on the Devices page), or remove the device.");
 					lock (_loaded) _loaded[id] = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
@@ -399,10 +415,20 @@ public sealed class WorkerSupervisor(
 				output.Flush();
 				string[] lines;
 				lock (tail) lines = tail.ToArray();
-				if ((registry.Get(id)?.Registrations ?? 0) == registrations)
-					// never came up, so its log records were not sent over the hub: keep them in the device's log (the rest of its output is there already)
-					foreach (var entry in WorkerOutput.Group(lines).Where(e => e.Record)) logs.Add($"device:{id}", entry.Level, "process", entry.Message, entry.Trace);
-				var message = $"The worker ended with exit code {process.ExitCode}" + (lines.Length > 0 ? ":\n" + string.Join('\n', lines.TakeLast(15)) : "");
+				var records = WorkerOutput.Group(lines).Where(e => e.Record);
+				if ((registry.Get(id)?.Registrations ?? 0) != registrations)
+				{
+					// it came up and sent its records over the hub, but those of its last moments may not have gone out before it ended:
+					// keep those the device's log does not have
+					var known = logs.Get($"device:{id}", null, 0, 500).Select(e => e["message"] as string).ToHashSet();
+					records = records.Where(e => !known.Contains(e.Message)).ToList();
+				}
+				// never came up: its log records were not sent over the hub, so keep them all (the rest of its output is in the log already)
+				foreach (var entry in records) logs.Add($"device:{id}", entry.Level, "process", entry.Message, entry.Trace);
+				var crash = WorkerOutput.NativeCrash(process.ExitCode);
+				var message = $"The worker ended with exit code {process.ExitCode}"
+					+ (crash is null ? "" : $": {crash}, a crash inside native code (a vendor library the driver calls), not a Python error")
+					+ (lines.Length > 0 ? ":\n" + string.Join('\n', lines.TakeLast(15)) : "");
 				if (lines.Any(l => l.Contains("No module named 'laborchestra'") || l.Contains("No module named laborchestra")))
 					message += "\nThis Python does not have the laborchestra package. Install uv (https://docs.astral.sh/uv/) to get an environment per device, or pip install laborchestra into it.";
 				registry.SetStatus(id, "error", message);
@@ -418,7 +444,7 @@ public sealed class WorkerSupervisor(
 			{
 				if (e is MissingPackagesException missing) registry.SetMissingPackages(id, missing.Packages);
 				registry.SetStatus(id, "error", $"Could not start the worker: {e.Message}");
-				log.LogError("Could not start the worker of {Device}: {Message}", id, e.Message);
+				log.LogInformation("Could not start the worker of {Device}: {Message}", id, e.Message); // the device's own log has it as an ERROR
 				logs.Add($"device:{id}", "ERROR", "supervisor", $"Could not start the worker: {e.Message}; trying again in {delay.TotalSeconds:0.#} s");
 			}
 			finally
@@ -435,20 +461,23 @@ public sealed class WorkerSupervisor(
 	}
 
 	/// <summary>The options as JSON; {"secret": "name"} is replaced by the secret's value.</summary>
-	public string ResolveConfig(DeviceConfig device)
+	public string ResolveConfig(DeviceConfig device) => JsonSerializer.Serialize(ResolvedOptions(device), new JsonSerializerOptions { Encoder = StrictJson.Encoder });
+
+	/// <summary>The options with each secret reference replaced by the secret's value: for a Python worker and for a C# device alike.</summary>
+	public Dictionary<string, JsonElement> ResolvedOptions(DeviceConfig device)
 	{
-		var resolved = new Dictionary<string, object?>();
+		var resolved = new Dictionary<string, JsonElement>();
 		foreach (var (key, value) in device.Config ?? [])
-		{
-			if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("secret", out var name))
-			{
-				var secret = name.GetString() ?? "";
-				resolved[key] = secrets.Get(secret) ?? throw new InvalidOperationException($"The secret '{secret}' (option '{key}') is not defined");
-			}
-			else resolved[key] = value;
-		}
-		return JsonSerializer.Serialize(resolved);
+			resolved[key] = SecretName(value) is { } secret
+				? JsonSerializer.SerializeToElement(secrets.Get(secret) ?? throw new InvalidOperationException($"The secret '{secret}' (option '{key}') is not defined: set it on the Settings page, tab Python, Secrets"))
+				: value;
+		return resolved;
 	}
+
+	/// <summary>The name of the secret an option refers to: only an object with exactly one key, <c>secret</c>, whose value is text, is a reference
+	/// (an option whose value is an object that happens to have a key "secret" among others is the driver's own).</summary>
+	public static string? SecretName(JsonElement value) =>
+		value.ValueKind == JsonValueKind.Object && value.EnumerateObject().Count() == 1 && value.TryGetProperty("secret", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null;
 
 	private Process Start(string id, DeviceConfig device, string python, string token, Queue<string> tail, WorkerOutput output)
 	{
@@ -460,14 +489,15 @@ public sealed class WorkerSupervisor(
 			RedirectStandardError = true,
 			UseShellExecute = false,
 		};
-		foreach (var arg in new[] { "-u", "-m", "laborchestra.worker", device.Package is not null ? $"entry:{device.Entry}" : Workspace.ResolveFile(workspace.Path, device.File!) })
+		foreach (var arg in new[] { "-u", "-m", "laborchestra.worker", device.Package is not null ? $"entry:{device.Entry}" : workspace.PythonFile(device)! })
 			startInfo.ArgumentList.Add(arg);
 		startInfo.Environment["LABORCHESTRA_URL"] = info.WorkerUrl;
 		startInfo.Environment["LABORCHESTRA_TOKEN"] = token;
 		startInfo.Environment["LABORCHESTRA_DEVICE_ID"] = id;
+		startInfo.Environment["PYTHONFAULTHANDLER"] = "1"; // a crash in native code prints the Python stack of every thread
 		startInfo.Environment["LABORCHESTRA_CONFIG"] = ResolveConfig(device);
 		startInfo.Environment["LABORCHESTRA_WATCH_STDIN"] = "1";
-		if (settings.Load(id) is { } saved) startInfo.Environment["LABORCHESTRA_SETTINGS"] = saved;
+		if (settings.LoadText(id) is { } saved) startInfo.Environment["LABORCHESTRA_SETTINGS"] = saved;
 		startInfo.Environment["LABORCHESTRA_DIE_WITH_PARENT"] = "1"; // Linux: the kernel kills the worker when the server ends
 		startInfo.Environment["PYTHONUNBUFFERED"] = "1";
 		var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };

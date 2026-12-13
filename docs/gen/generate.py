@@ -124,7 +124,7 @@ DEVICE_GROUPS = [
 
 LAB_GROUPS = [
     ("Finding devices", "`lab.<id>` and `lab[\"<id>\"]` give one device; `lab.devices` lists them.", ["devices"]),
-    ("Logs, events and history", "What happened, also outside recordings: the server keeps it.", ["logs", "events", "history", "add_note", "notes"]),
+    ("Logs, events and history", "What happened, also outside recordings: the server keeps it.", ["get_logs", "get_events", "get_history", "add_note", "get_notes"]),
     ("Making recordings", "Start and stop recordings; `with lab.recording(...)` is the short form. To read one afterwards, see [Recordings](#recordings).",
      ["recording", "start_recording", "stop_recording", "discard_recording", "take_snapshot", "get_recording", "list_recordings"]),
     ("Procedures and presets", "Start the procedures of the workspace and follow their runs.",
@@ -145,7 +145,7 @@ SCRIPT_DEVICE_GROUPS = [
      ["state", "status", "error", "changed", "schema"]),
     ("Calling a device", "You call an action on what it belongs to: the device (`lab.daq.close_all()`), a part of it (`lab.osc.generator.state`, see below), or a channel (`lab.vacuum_gauge[1].set_pressure(1e-3)`, `lab.vacuum_gauge.chamber.set_pressure(1e-3)` by its name). Where there is only one channel it may be left out, with exactly the required arguments (`lab.rf.set_frequency(1e6)`); the channel is never an argument. A call returns when the device is done, and its effects are in `state` by then.",
      ["call", "channels", "wait_for", "wait_ready"]),
-    ("Looking after a device", "Its log and a restart, as on the Devices page.", ["logs", "restart"]),
+    ("Looking after a device", "Its log and a restart, as on the Devices page.", ["get_logs", "restart"]),
 ]
 
 PART_GROUPS = [
@@ -162,7 +162,7 @@ RUN_GROUPS = [
     ("Its devices", "`lab.<id>` is a declared device (every device id can be written so); its actions are coroutines (`await lab.rf.set_frequency(1e6)`, `await lab.stage.qwp.set_position(45)`) and wait while the run is paused.",
      []),
     ("Progress and pausing", "A pause takes effect at the next of these, at a device call or at the start of a recording.",
-     ["progress", "sleep", "checkpoint", "status"]),
+     ["progress", "sleep", "checkpoint", "set_status"]),
     ("Results", "", ["recording", "report"]),
 ]
 
@@ -277,8 +277,11 @@ def python_page() -> str:
 
     w("## Errors\n")
     w("```python\nfrom laborchestra import RemoteError\n```\n")
+    w("An error of a device or of the server is a `RemoteError` and also the built-in exception of its type: `except ValueError:` catches a "
+      "value a device refused, `except TimeoutError:` a timeout (see `RemoteError` for the types).\n")
     w("| Error | When |\n| --- | --- |")
-    for name in ["LabOrchestraError", "RemoteError", "AuthError", "ServerConnectionLost", "SchemaError"]:
+    for name in ["LabOrchestraError", "RemoteError", "DeviceNotReady", "DeviceNotResponding", "ReservationError", "RecordingError",
+                 "RunFailed", "UnknownDevice", "AuthError", "ServerConnectionLost", "SchemaError"]:
         cls = getattr(laborchestra, name)
         w(f"| `{name}` | {cell(' '.join((clean(cls.__doc__) or '*(no description yet)*').split()))} |")
     w()
@@ -350,6 +353,16 @@ def profiles_body() -> str:
                 tag = " *(optional)*" if getattr(f, "__lab_optional__", False) else ""
                 w(f"- `{signature(n, f)}`{tag}: {clean(f.__doc__)}")
             w()
+        for stream_name, stream in profile.streams.items():
+            w(f"**The `{stream_name}` stream**\n")
+            w(f"{stream.doc} A widget reads it with `useStream(device, '{stream_name}', parameters)` (`data` is a typed array of the frame's `dtype`); "
+              "scripts take data from the device's actions instead. Parameters a client may give (all optional):\n")
+            for title, entries in (("Parameter", stream.parameters), ("Meta", stream.meta)):
+                if title == "Meta":
+                    w("What every frame's `meta` says:\n")
+                rows = [f"| {title} | Type | Unit | Meaning |", "| --- | --- | --- | --- |"]
+                rows += [f"| `{n}` | `{cell(t)}` | {cell(u)} | {cell(m)} |" for n, t, u, m in entries]
+                w("\n".join(rows) + "\n")
     return b.getvalue()
 
 
@@ -425,9 +438,20 @@ def settings_page() -> str:
     missing = sorted(found - set(described) - set(described.get("_internal", [])))
     if missing:
         raise SystemExit(f"docs/gen/server-settings.json does not describe these server settings: {', '.join(missing)}")
+    # ServerConfigFile.Known is what config.json may hold (an unknown name is a warning at start): it must be exactly the described settings
+    known_text = re.search(r"Known =\s*\[(.*?)\];", (ROOT / "server/LabOrchestra.Server/ServerConfigFile.cs").read_text(encoding="utf-8"), re.S).group(1)
+    known = set(re.findall(r'"([a-z_]+)"', known_text)) - {"version"}
+    settings = {k for k in described if not k.startswith("_")} | set(described.get("_internal", []))
+    if known != settings or found - known:
+        raise SystemExit(f"ServerConfigFile.Known and docs/gen/server-settings.json differ: only in Known {sorted(known - settings)}, only described {sorted(settings - known)}, read but not known {sorted(found - known)}")
+    # the command lines of `laborchestra` (worker, mcp, check, ...) take --url, --token and --config: a server setting of those names would be confused with them
+    if clash := known & {"url", "token", "config"}:
+        raise SystemExit(f"No server setting may be called {', '.join(sorted(clash))}: the laborchestra command line uses these names")
     b = io.StringIO()
     w = lambda s="": b.write(s + "\n")  # noqa: E731
-    w("The server reads its settings from `config.json` in the app data folder (`%LOCALAPPDATA%\\LabOrchestra`, `~/Library/Application Support/LabOrchestra`, `~/.local/share/LabOrchestra`). LabOrchestra Server writes it from its **Settings** window; most people never edit it. It is a flat JSON object with `\"version\": 1`. Each setting can also be given as an environment variable (`LABORCHESTRA_` and the name in capitals: `LABORCHESTRA_RECORDINGS_DIR`) or on the command line (`--recordings_dir <folder>`); the command line wins over the environment, the environment over the file. Relative folders in the file count from the file's folder.\n")
+    w("The server reads its settings from `config.json` in the app data folder (`%LOCALAPPDATA%\\LabOrchestra`, `~/Library/Application Support/LabOrchestra`, `~/.local/share/LabOrchestra`). LabOrchestra Server writes it from its **Settings** window; most people never edit it. It is a flat JSON object with `\"version\": 1`. Each setting can also be given as an environment variable (`LABORCHESTRA_` and the name in capitals: `LABORCHESTRA_RECORDINGS_DIR`) or on the command line (`--recordings_dir <folder>`); the command line wins over the environment, the environment over the file. On the command line a name may also be written with hyphens (`--recordings-dir`). Another file is named with `--config_file <file>` or `LABORCHESTRA_CONFIG_FILE`.\n")
+    w("The file is plain JSON: no comments and no comma after the last setting (the server refuses to start and names the line). Switches are `true`/`false` and numbers are numbers (`\"history_days\": 30`); text such as `\"30\"` is read too. A name the server does not know (a typing mistake) is reported once in the log at start. A setting that cannot be read (`\"history_days\": \"many\"`) stops the start with a message that names it.\n")
+    w("**Relative paths.** `workspace`, `recordings_dir` and `data_dir` in the file count from the file's folder; given on the command line or in the environment, from the current folder. `plugin_dirs` counts from the workspace.\n")
     for group, names in described["_groups"].items():
         w(f"## {group}\n")
         w("| Setting | Default | Meaning |\n| --- | --- | --- |")

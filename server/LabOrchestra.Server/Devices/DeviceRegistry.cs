@@ -147,8 +147,7 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 	/// <summary>Errors that say the call was wrong or was stopped on purpose, not that the device has a problem.</summary>
 	private static readonly HashSet<string> CallerMistakes =
 	[
-		"ValueError", "TypeError", "KeyError", "LookupError", "IndexError", "SchemaError", "InterruptedError", "DeviceNotReady",
-		"ArgumentException", "ArgumentNullException", "ArgumentOutOfRangeException", "NotSupportedException", "OperationCanceledException",
+		"ValueError", "TypeError", "KeyError", "LookupError", "IndexError", "SchemaError", "InterruptedError", "DeviceNotReady", "NotImplementedError",
 	];
 
 	/// <summary>A device is ready. A device that runs inside the server hands over how to call it and its streams <b>in the same step</b>: clients react to the

@@ -57,7 +57,7 @@ It appears on the **Procedures** page as soon as you save the file.
 
 <Shot name="procedures" alt="The Procedures page with the detuning scan in the list of procedures, with the device rf it uses and a Run button." />
 
-- **The first parameter is the `lab`.** It gives you the devices (`lab.rf`) and what a run adds: `lab.progress(items)` for the progress bar, `lab.sleep(seconds)`, `lab.status("text")` for what it is doing, `lab.recording(name, tags)`. Every call of a device waits until the device is done, and `await lab.cryostat.wait_for(lambda s: s["temperature"] < 10, timeout=120)` waits for a state.
+- **The first parameter is the `lab`.** It gives you the devices (`lab.rf`) and what a run adds: `lab.progress(items)` for the progress bar, `lab.sleep(seconds)`, `lab.set_status("text")` for what it is doing, `lab.recording(name, tags)`. Every call of a device waits until the device is done, and `await lab.cryostat.wait_for(lambda s: s["temperature"] < 10, timeout=120)` waits for a state.
 - **The other parameters make the form.** Their type hints decide the field: `bool`, `int`, `float`, `str`, `list[float]` and so on; a default makes a field optional. The `Args:` section of the docstring becomes the hints under the fields.
 - **`devices=[...]` lists every device the procedure uses.** The procedure may call no others, and while it runs, these devices are reserved against other *procedures*. People and scripts can still use them: manual input stays possible at all times.
 - **A recording block ends the recording**, however the block ends. If a procedure dies with a recording open, the server stops it and notes in its header that it was interrupted.
@@ -102,7 +102,7 @@ The editor then completes `lab.rf.set_frequency` with its parameters and the key
 
 2. Fill in the form and click **Start**.
 
-3. The page shows the run: its progress (`lab.progress`), what it is doing (`lab.status`), its log, and the parameters it was started with.
+3. The page shows the run: its progress (`lab.progress`), what it is doing (`lab.set_status`), its log, and the parameters it was started with.
 
    <Shot name="procedures-run" alt="A detuning scan running: progress at step 2 of 7, its parameters, the live log, and the buttons Pause and Abort." />
 
@@ -130,6 +130,18 @@ A **preset** is a procedure with saved parameters. In the run dialog, **Save as 
 On the dashboard, the **Procedure** widget is a button with an arrow: the button repeats the preset that was used last, the arrow lists the others (and **Set parameters…**). It shows progress and an abort button while it runs. The **Record** button of the recording bar has the same arrow for the timed recordings.
 
 Presets of your lab are saved in `presets.json` in the workspace, a plain file you can keep in git. A preset that leaves a required parameter open asks for it when you start it.
+
+```json title="presets.json"
+{
+	"version": 1,
+	"presets": {
+		"scan_wide": { "title": "Wide scan", "procedure": "detuning_scan", "params": { "offsets_khz": [-500, 0, 500] } },
+		"record_30_min": { "hidden": true }
+	}
+}
+```
+
+The key is the preset's id (snake_case, starting with a letter). An entry has `title`, `procedure` and `params`, and no other keys; a preset with the id of a shipped one replaces it, and `{"hidden": true}` removes a shipped one from the lists. The file is plain JSON without comments (a `title` says what a preset is for). If it cannot be read, the problem is shown and the file is never written over.
 
 ## Start a procedure when something happens
 

@@ -29,7 +29,7 @@ instrument (DP811, DP1116A, the ranges of the Aim-TTi models), the DP811 and DP1
 are those of its widest range, and the instrument refuses what the range set at it does not allow.
 
 * **No restart switches an output on, and connect never switches one off either:** connecting only reads; the outputs stay as they are.
-* Every `poll_seconds` the measured voltage and current, the set values, the output, the protection and the mode are read, so changes
+* Every `poll_s` the measured voltage and current, the set values, the output, the protection and the mode are read, so changes
   at the front panel show. `mode` is None while the output is off.
 * After every setting the instrument's error queue is read (`SYST:ERR?`, Aim-TTi `EER?`); an error is a ValueError with its text.
 * `clear_trip` switches the output off first and then clears the protection, so it never comes back on by itself (some families restore
@@ -648,7 +648,7 @@ class ScpiPowerSupply(Device):
     family: str = "auto"  # auto: from *IDN?; or one of rigol_dp800, rigol_dp1116a, keysight_e3631a, keysight_e36300, keysight_e36100, rs_hmc804x, rs_nge100, siglent_spd3303x, aim_tti
     limits: list = []  # [[voltage_max, current_max], ...] per channel, for a model the driver does not know (or to allow less)
     simulate = False
-    poll_seconds = 1.0
+    poll_s = 1.0
     timeout_s = 2.0
     option_choices = {"port": "serial_ports", "family": "families"}
     units = {"channels.*.voltage_min": "V"}
@@ -725,7 +725,7 @@ class ScpiPowerSupply(Device):
 
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self._read_all()  # a lost link raises here: the device goes offline and reconnects by itself
 

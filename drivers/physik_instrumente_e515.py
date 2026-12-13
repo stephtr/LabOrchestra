@@ -25,7 +25,7 @@ With `remote_control` the module is switched to remote control (`DEV:CONT REM`) 
 end. Before it goes remote, the voltage and position set points are made equal to the measured values, so that the outputs do not jump
 (as pylablib does: switching to remote switches the servos off, a set point left from earlier would otherwise be applied).
 
-The positions are read every `poll_seconds`; a module that stops answering makes the device offline, and it reconnects by itself.
+The positions are read every `poll_s`; a module that stops answering makes the device offline, and it reconnects by itself.
 `simulate = True` runs a fake module on a local socket that answers the same commands for three channels.
 
 Written from pylablib's PhysikInstrumente.base (`PIE515`, Alexey Shkarin; ideas and the command names only, no code taken): PI's manual
@@ -131,7 +131,7 @@ class PhysikInstrumenteE515(Device):
     position_units: dict = {}  # a channel whose sensor is not in um, e.g. {"3": "urad"} for a tilt axis (um, urad, mrad)
     remote_control: bool = True  # remote control while the device runs (DEV:CONT REM), front panel again at the end
     simulate = False  # no hardware: a fake module with three channels
-    poll_seconds = 1.0
+    poll_s = 1.0
     timeout_s = 2.0
     settle_s = 0.05  # after a new set point, before the position is read
 
@@ -319,7 +319,7 @@ class PhysikInstrumenteE515(Device):
     def run(self):
         while self.running:
             self.update_positions()
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
 
     @action

@@ -92,16 +92,20 @@ public sealed class ControlHub(
 
 	/// <summary>Where the server looks for its devices: shown by the client when there are none.</summary>
 	[HubMethodName("get_info")]
-	public Dictionary<string, object?> GetInfo() => new()
+	public Dictionary<string, object?> GetInfo() => Info(workspace);
+
+	/// <summary>What get_info answers, and what the event <c>info</c> carries when it changes (devices.json became broken or was fixed).</summary>
+	public static Dictionary<string, object?> Info(Workspace workspace) => new()
 	{
 		["workspace"] = workspace.Path,
 		["devices_file"] = workspace.HasDevicesFile,
 		["version"] = Install.VersionText,
+		["workspace_problems"] = WorkspaceProblems.Of(workspace),
 	};
 
 	/// <summary>All views of the dashboard by id (shared by every client), each as JSON text.</summary>
 	[HubMethodName("list_views")]
-	public Dictionary<string, string> ListViews() => ViewStore.AsText(views.All());
+	public Dictionary<string, string> ListViews() => views.Texts();
 
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("save_view")]
@@ -360,10 +364,17 @@ public sealed class ControlHub(
 	[HubMethodName("list_plugins")]
 	public Dictionary<string, object?> ListPlugins() => new() { ["plugins"] = drivers.Plugins(), ["still_loaded"] = drivers.StillLoaded };
 
+	/// <summary>What a driver offers: a C# driver, or a Python driver that ships with LabOrchestra ("driver" names both; the latter is loaded in its
+	/// environment, as <c>describe_device_file</c> does).</summary>
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("describe_driver")]
-	public Dictionary<string, object?> DescribeDriver(string driver) =>
-		drivers.Find(driver) is { } type ? Drivers.DriverSchema.Build("describe", type) : throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
+	public async Task<object?> DescribeDriver(string driver)
+	{
+		if (drivers.Find(driver) is { } type) return Drivers.DriverSchema.Build("describe", type);
+		if (Workspace.ShippedPythonFile(driver) is null) throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
+		try { return await catalog.DescribeAsync(Workspace.ShippedPrefix + driver, Context.ConnectionAborted); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException) { throw DeviceFileError(e); }
+	}
 
 	/// <summary>The list an option is picked from, such as the connected units (value and label of each). <paramref name="request"/>: <c>option</c>,
 	/// and either <c>driver</c> (a C# driver) or <c>file</c> / <c>package</c> (+ <c>entry</c>, <c>python</c>) for a Python device, whose own lookup
@@ -380,6 +391,8 @@ public sealed class ControlHub(
 			? map.ToDictionary(kv => kv.Key, kv => kv.Value?.ToString() ?? "") : null;
 		try
 		{
+			if (Text("driver") is { } shipped && drivers.Find(shipped) is null && Workspace.ShippedPythonFile(shipped) is not null)
+				return await catalog.ListChoicesAsync(Workspace.ShippedPrefix + shipped, null, null, Text("python"), option, Context.ConnectionAborted);
 			if (Text("driver") is { } driver)
 			{
 				var type = drivers.Find(driver) ?? throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));

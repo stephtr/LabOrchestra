@@ -1,7 +1,9 @@
 """``laborchestra dev``: runs a device of the server **in this process**, so that it can be debugged and its errors are seen where it runs.
 
     laborchestra dev devices/gauge.py            run the device that this file is (also: --id <device> if several use it)
-    laborchestra dev --setup-vscode              write a debug configuration for each Python device into .vscode/launch.json
+
+The server keeps a debug configuration for each Python device in the workspace's .vscode/launch.json ("LabOrchestra: debug <id>"): pick one in
+VS Code (Run and Debug) and press F5.
 
 The server's own worker of that device stops while this runs (a serial port cannot be opened twice) and starts again when it ends, also when
 it is killed (the server watches this process). Its options, secrets and saved settings are the device's, and it shows in the dashboard as
@@ -49,9 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="laborchestra dev", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("target", nargs="?", help="the device file (or entry:<name> of a package device)")
     parser.add_argument("--id", help="the device, if several devices use the file")
-    parser.add_argument("--url", help="the server (default: the one on this computer)")
-    parser.add_argument("--token", help="its passphrase (default: read from the server's data folder)")
-    parser.add_argument("--setup-vscode", action="store_true", help="write the debug configurations into .vscode/launch.json of the workspace")
+    parser.add_argument("--url", help="the server (or LABORCHESTRA_URL; default: the one on this computer)")
+    parser.add_argument("--token", help="its passphrase (or LABORCHESTRA_TOKEN; default: read from the settings of the server on this computer)")
     parser.add_argument("--no-restart-in-environment", action="store_true", help=argparse.SUPPRESS)
     return parser
 
@@ -87,17 +88,8 @@ def _invoke(lab: Lab, method: str, *arguments):
 
 
 def _run(lab: Lab, args, argv: list[str], url: str) -> int:
-    if args.setup_vscode:
-        done = _invoke(lab, "setup_vscode")
-        print(f"{done['file']}")
-        for name in done["configurations"]:
-            print(f"  {name}")
-        for skipped in done["skipped"]:
-            print(f"  not for {skipped['id']}: {skipped['reason']}", file=sys.stderr)
-        print("Pick one in VS Code (Run and Debug) and press F5. Breakpoints stop the device; errors appear in the terminal.")
-        return 0
     if not args.target and not args.id:
-        print("Name the device file, e.g. laborchestra dev devices/gauge.py (or --id <device>, or --setup-vscode)", file=sys.stderr)
+        print("Name the device file, e.g. laborchestra dev devices/gauge.py (or --id <device>)", file=sys.stderr)
         return 2
     file = None if not args.target or args.target.startswith("entry:") else os.path.abspath(args.target)
     prepared = _invoke(lab, "prepare_editor_session", file, args.id)

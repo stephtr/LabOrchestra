@@ -24,11 +24,11 @@ public static class ChannelAddress
 	{
 		var (parameters, lists, listOf, ofChannel) = registry.Read(device, e => Describe(e, action));
 		if (parameters is null) // unknown action (the device says so) or no schema yet
-			return channel is null ? args : throw Error("ValueError", $"Device '{device}' has no action '{action}' to call on a channel");
+			return channel is null ? args : throw Error("TypeError", $"Device '{device}' has no action '{action}' to call on a channel");
 		var isChannelAction = ofChannel;
 		if (!isChannelAction)
 		{
-			if (channel is not null) throw Error("ValueError", $"{device}.{action} is not an action of a channel");
+			if (channel is not null) throw Error("TypeError", $"{device}.{action} is not an action of a channel");
 			return args;
 		}
 		var rest = parameters.Skip(1).Select(p => p.Name).ToList();
@@ -90,18 +90,18 @@ public static class ChannelAddress
 		if (channel is null)
 		{
 			if (names is null)
-				throw Error("ValueError", lists.Count == 0 ? $"{device}.{action} needs a channel, and the device has no channels to choose from yet"
+				throw Error("TypeError", lists.Count == 0 ? $"{device}.{action} needs a channel, and the device has no channels to choose from yet"
 					: $"{device}.{action} needs a channel, and " + (listOf == "channels" ? $"{device} has no channels of its own" : $"part {listOf![..^".channels".Length]} of {device} has no channels")
 					+ $" (its lists: {string.Join(", ", lists.Keys.Select(k => k == "channels" ? k : k[..^".channels".Length]))})");
 			if (names.Count == 1) return 0;
-			throw Error("ValueError", $"{device} has {names.Count} channels ({string.Join(", ", names)}): say which, lab.{device}.{names[0]}.{action[(action.LastIndexOf('.') + 1)..]}(...)");
+			throw Error("TypeError", $"{device} has {names.Count} channels ({string.Join(", ", names)}): say which, lab.{device}.{names[0]}.{action[(action.LastIndexOf('.') + 1)..]}(...)");
 		}
 		if (channel is string name)
 		{
 			if (names is not null && names.IndexOf(name) is var found and >= 0) return found;
 			var elsewhere = lists.Where(l => l.Key != listOf && l.Value.Contains(name)).Select(l => l.Key).FirstOrDefault();
-			if (elsewhere is not null) throw Error("ValueError", $"{name} is a channel of {device}'s {elsewhere}, which {action} does not address");
-			throw Error("ValueError", $"{device} has no channel '{name}'" + (names is null ? "" : $" (channels: {string.Join(", ", names)})"));
+			if (elsewhere is not null) throw Error("LookupError", $"{name} is a channel of {device}'s {elsewhere}, which {action} does not address");
+			throw Error("LookupError", $"{device} has no channel '{name}'" + (names is null ? "" : $" (channels: {string.Join(", ", names)})"));
 		}
 		var index = channel switch
 		{
@@ -110,7 +110,7 @@ public static class ChannelAddress
 			_ => throw Error("TypeError", $"A channel is an index or a name, not {channel}"),
 		};
 		if (names is not null && (index < 0 || index >= names.Count))
-			throw Error("ValueError", $"{device} has {names.Count} channel{(names.Count == 1 ? "" : "s")} ({string.Join(", ", names)}), no channel {index}");
+			throw Error("LookupError", $"{device} has {names.Count} channel{(names.Count == 1 ? "" : "s")} ({string.Join(", ", names)}), no channel {index}");
 		return index;
 	}
 

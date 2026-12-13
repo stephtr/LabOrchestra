@@ -37,7 +37,7 @@ cleared. `home` makes the reference move (`home_with`: `FRF` to the reference sw
 and waits until `FRF?` says the axis is referenced; a motor stage refuses absolute moves until then. `remote_control` sends `ONL 1`, so that the
 controller takes its commands from this interface rather than from its front panel or analog input (controllers without `ONL` ignore it).
 
-The positions are read every `poll_seconds`; a controller that stops answering makes the device offline, and it reconnects by itself.
+The positions are read every `poll_s`; a controller that stops answering makes the device offline, and it reconnects by itself.
 `simulate = True` runs a fake controller on a local socket that answers GCS for two axes (a motor stage in mm that has to be referenced,
 and a piezo stage in um with a sensor and an open-loop voltage), so the same code runs as with hardware.
 
@@ -400,7 +400,7 @@ class PhysikInstrumenteGcs(Device):
     remote_control: bool = True  # switch the controller to remote control (ONL 1); False: its front panel or analog input stays in charge
     home_with: str = "FRF"  # the reference move of home: FRF (reference switch), FNL or FPL (negative or positive limit switch)
     simulate = False  # no hardware: a fake controller with a motor stage (axis 1, mm) and a piezo stage (axis 2, um)
-    poll_seconds = 1.0  # how often the positions are read
+    poll_s = 1.0  # how often the positions are read
     timeout_s = 2.0  # for a reply
     probe_timeout_s = 0.5  # for a query at the start that the controller may not have
     move_timeout_s = 120.0  # a move or reference move that lasts longer is halted and fails
@@ -571,7 +571,7 @@ class PhysikInstrumenteGcs(Device):
     def run(self):
         while self.running:
             self.update_positions()
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
 
     # --- moving ----------------------------------------------------------------------------------

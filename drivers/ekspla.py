@@ -421,8 +421,8 @@ class Ekspla(Device):
     option_choices = {"connection": "connections", "port": "serial_ports"}
     config_folder: str = ""  # the folder with the laser's REMOTECONTROL.CSV (from EKSPLA); empty: the folder of the library
     library: str = ""  # path of REMOTECONTROL64.dll; empty: in config_folder, else the system's search path
-    timeout_ms = 100  # how long the library waits for the laser's answer to a read (the old driver's value)
-    poll_seconds = 1.0  # how often the registers are read
+    timeout_s = 0.1  # how long the library waits for the laser's answer to a read (the old driver's value)
+    poll_s = 1.0  # how often the registers are read
     tuning_timeout_s = 60.0  # set_wavelength gives up when the OPO is not "Ok." after this long
     simulate = False  # no hardware: a stand-in for the library with the registers of the author's laser
 
@@ -445,7 +445,7 @@ class Ekspla(Device):
         if self.simulate:
             if getattr(self, "_fake", None) is None:
                 self._fake = _FakeRemoteControl()
-            self._rc = _RemoteControl(self._fake, self.timeout_ms)
+            self._rc = _RemoteControl(self._fake, int(round(self.timeout_s * 1000)))
             self._rc.connect(CONNECTIONS[self.connection], com)
         else:
             lib = load_library(self.library, self.config_folder)
@@ -453,7 +453,7 @@ class Ekspla(Device):
             if not os.path.exists(os.path.join(folder, "REMOTECONTROL.CSV")):
                 raise RuntimeError(f"There is no REMOTECONTROL.CSV in {folder}: set 'config_folder' to the folder of EKSPLA's software that holds "
                                    "the laser's REMOTECONTROL.CSV")
-            self._rc = _RemoteControl(lib, self.timeout_ms)
+            self._rc = _RemoteControl(lib, int(round(self.timeout_s * 1000)))
             here = os.getcwd()
             os.chdir(folder)  # the library reads REMOTECONTROL.CSV from the current folder when it connects
             try:
@@ -748,7 +748,7 @@ class Ekspla(Device):
     # --- background --------------------------------------------------------------------------------------------------------
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             with self.lock:
                 self._refresh()

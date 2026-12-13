@@ -24,11 +24,11 @@ async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60, n
     base = output.state["frequency"]
     try:
         for i, offset in enumerate(lab.progress(offsets_khz, "offsets")):
-            lab.status(f"offset {offset:+g} kHz")
+            lab.set_status(f"offset {offset:+g} kHz")
             await output.set_frequency(base + offset * 1e3)
             async with lab.recording(f"{name}_{i:03d}", tags={"offset_khz": offset, "index": i, "base_frequency_hz": base}):
                 await lab.sleep(duration_s)
-        lab.status("scan finished")
+        lab.set_status("scan finished")
         return {"recordings": len(offsets_khz), "base_frequency_hz": base}
     finally:
         await output.set_frequency(base)

@@ -2,17 +2,17 @@
 	"version": 1,
 	"devices": {
 		"acq": {
-			"description": "Simulated oscilloscope: tones and noise, no hardware needed.",
-			"driver": "simulated_oscilloscope"
+			"driver": "simulated_oscilloscope",
+			"description": "Simulated oscilloscope: tones and noise, no hardware needed."
 		},
 		"acq2": {
+			"driver": "simulated_oscilloscope",
 			"config": {
 				"active_channels": 3
-			},
-			"driver": "simulated_oscilloscope"
+			}
 		},
 		"waveplates": {
-			"file": "shipped:thorlabs_elliptec",
+			"driver": "thorlabs_elliptec",
 			"config": {
 				"simulate": true,
 				"channels": [
@@ -28,7 +28,7 @@
 			}
 		},
 		"rf": {
-			"file": "shipped:rohde_schwarz_sma100b",
+			"driver": "rohde_schwarz_sma100b",
 			"config": {
 				"simulate": true
 			}
@@ -37,7 +37,7 @@
 			"file": "devices/demo_pressure.py"
 		},
 		"turbo": {
-			"file": "shipped:pfeiffer_turbo_pump",
+			"driver": "pfeiffer_turbo_pump",
 			"config": {
 				"simulate": true,
 				"pumps": [

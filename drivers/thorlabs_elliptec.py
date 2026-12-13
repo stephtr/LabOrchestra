@@ -18,7 +18,7 @@ an error that names both. Positions are degrees (rotation), micrometres (linear,
 Positioner profile).
 
 The bus is slow, times out when it is asked too often, and times out now and then even when it is not. That is why the
-positions are read only every `poll_seconds` (20 s), why there is a pause of `min_interval_s` between two accesses (a move sent too
+positions are read only every `poll_s` (20 s), why there is a pause of `min_interval_s` between two accesses (a move sent too
 soon after another can go to 0 instead), and why every access is tried `attempts` times before it counts as failed (absolute moves
 and reads are safe to repeat; a relative move is not, and is tried once). A reply that comes after its timeout is thrown away
 before the next command. The reply to a move says where the stage is, so after a move the actual position is known without asking
@@ -432,7 +432,7 @@ class ThorlabsElliptec(Device):
     option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
     channels = [{"address": "0"}]  # one entry per stage: its address (0 to F) and, if you like, its type ("rotation", "linear", "slider", "iris"; else taken from the model)
     simulate = False  # no hardware: stages that answer like the real ones
-    poll_seconds = 20.0  # how often the actual positions are read; the bus times out when it is asked too often
+    poll_s = 20.0  # how often the actual positions are read; the bus times out when it is asked too often
     attempts = 3  # tries per access before it counts as failed
     retry_delay_s = 0.2
     timeout_s = 1.0  # for the answer to a question
@@ -608,4 +608,4 @@ class ThorlabsElliptec(Device):
     def run(self):
         while self.running:
             self.update_positions()
-            self.sleep(self.poll_seconds)
+            self.sleep(self.poll_s)

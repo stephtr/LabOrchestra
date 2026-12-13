@@ -40,7 +40,7 @@ the laser has them. Extras: `start_laser` (`TurnOn`, with the selected preset; t
 **Connection:** `host` is the address of the computer running the PHAROS software (or the controller), `port` the REST server's port
 (20022, as Light Conversion's documentation and `lightcon` package give; newer systems show theirs on the app's "REST API" page; the
 Windows firewall may need it opened). The API version (`v1`, older software `v0`) is found by itself unless `api_version` is set. Every
-`poll_seconds` the laser is read (`/Basic` in one request, errors, warnings, pulse count, pulse picker, interlock, trigger source).
+`poll_s` the laser is read (`/Basic` in one request, errors, warnings, pulse count, pulse picker, interlock, trigger source).
 Reads are tried 3 times; commands once. No answer (or a refused connection) makes the device offline, and it connects again by itself.
 Proxies of the environment are not used.
 
@@ -193,7 +193,7 @@ class LightConversionPharos(Device):
     port: int = PORT  # the REST server's port (shown on the PHAROS app's "REST API" page)
     api_version: str = ""  # "v1" or "v0"; empty: found by itself
     timeout_s: float = 3.0  # how long to wait for an answer
-    poll_seconds: float = 1.0  # how often the laser is read
+    poll_s: float = 1.0  # how often the laser is read
     external_trigger: str = "active_high"  # the trigger edge of the external mode: "active_high" or "active_low"
     simulate = False  # no laser: a fake PHAROS Supervisor on a loopback port
 
@@ -505,7 +505,7 @@ class LightConversionPharos(Device):
     # --- background --------------------------------------------------------------------------------------------------------------
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             with self.lock:
                 self._read()

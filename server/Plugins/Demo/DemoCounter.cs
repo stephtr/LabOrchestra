@@ -13,7 +13,7 @@ public sealed class DemoCounter : Device<DemoCounter.Settings, DemoCounter.Data>
 	public sealed class Settings
 	{
 		public int Step { get; set; } = 1;
-		public double TickSeconds { get; set; } = 0.2;
+		public double TickS { get; set; } = 0.2;
 		public bool FailOnStart { get; set; }
 		/// <summary>A list of this many numbers in the state, to see what the server says to a state that is too large (a test).</summary>
 		public int Points { get; set; }
@@ -49,7 +49,7 @@ public sealed class DemoCounter : Device<DemoCounter.Settings, DemoCounter.Data>
 		{
 			while (!cancel.IsCancellationRequested)
 			{
-				await Task.Delay(TimeSpan.FromSeconds(Options.TickSeconds), cancel);
+				await Task.Delay(TimeSpan.FromSeconds(Options.TickS), cancel);
 				Update(s => s.Ticks++);
 			}
 		}

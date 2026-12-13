@@ -6,6 +6,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -25,6 +26,7 @@ def server(tmp_path_factory):
     shutil.copy(DEVICES / "knob.py", workspace / "devices" / "knob.py")
     (workspace / "procedures" / "tiny.py").write_text('from laborchestra import procedure\n\n\n@procedure(devices=["knob"])\nasync def turn(lab, value: float = 3.0):\n    await lab.knob.set_value(value)\n    return {"value": value}\n')
     (workspace / "devices.json").write_text(json.dumps({"devices": {"knob": {"file": "devices/knob.py", "description": "A value that a procedure can turn"}}}))
+    (workspace / "presets.json").write_text(json.dumps({"version": 1, "presets": {"turn_to_four": {"title": "Turn to 4", "procedure": "turn", "params": {"value": 4.0}}}}))
     url = f"http://127.0.0.1:{free_port()}"
     desktop = root / "claude_desktop_config.json"
     claude = root / ("claude.cmd" if os.name == "nt" else "claude")  # a stand-in for Claude Code that writes down what it was asked
@@ -108,13 +110,13 @@ def test_control_acts_and_the_event_log_says_who(server):
     invoke(lab, "set_mcp_mode", "control")
     token = invoke(lab, "create_mcp_token", "operator", "control")["token"]
     names = {t["name"] for t in rpc(url, token, "tools/list")["result"]["tools"]}
-    assert {"call_action", "start_procedure", "start_recording", "take_snapshot", "add_note"} <= names
+    assert {"call_action", "start_procedure", "start_preset", "start_recording", "take_snapshot", "add_note"} <= names
     result, text = call(url, token, "call_action", device="knob", action="set_value", args=[7.5])
     assert not result["isError"], text
     assert lab.knob.state["value"] == 7.5  # its effect is in the state when the call returns
     _, text = call(url, token, "describe_device", device="knob")
     assert "set_value" in text
-    events = [e for e in lab.events(device="knob") if e["kind"] == "action"]
+    events = [e for e in lab.get_events(device="knob") if e["kind"] == "action"]
     assert events[-1]["by"] == "mcp:operator"
     result, text = call(url, token, "call_action", device="knob", action="no_such_action", args=[])
     assert result["isError"] and text  # the device's own error reaches the model as text
@@ -304,7 +306,7 @@ def test_a_crash_is_one_log_entry_with_its_traceback_and_get_problems_follows_th
         stop_server(process, log, workspace, url)
 
 
-def test_call_action_wants_a_list_and_a_run_can_be_followed_by_run_id(server):
+def test_call_action_wants_a_list_and_a_run_can_be_followed_by_run_id_and_a_preset_started(server):
     url, lab, _, _ = server
     invoke(lab, "set_mcp_mode", "control")
     token = invoke(lab, "create_mcp_token", "strict", "control")["token"]
@@ -312,8 +314,21 @@ def test_call_action_wants_a_list_and_a_run_can_be_followed_by_run_id(server):
     assert result["isError"] and "must be a list" in text and "[0, 30]" in text  # an object used to be ignored: the action ran with its defaults
     _, text = call(url, token, "start_procedure", name="turn", params={"value": 2.0})
     run_id = json.loads(text)["run"]["id"]
-    _, text = call(url, token, "wait_for_run", run_id=run_id, timeout_s=30)  # run_id and id are the same argument
+    _, text = call(url, token, "wait_for_run", run_id=run_id, timeout_s=30)
     assert json.loads(text)["status"] == "finished"
+    _, text = call(url, token, "get_run", id=run_id)  # id is understood too
+    assert json.loads(text)["id"] == run_id
+    _, text = call(url, token, "start_preset", preset="turn_to_four")
+    run = json.loads(text)["run"]
+    assert run["preset"] == "turn_to_four"
+    _, text = call(url, token, "wait_for_run", run_id=run["id"], timeout_s=30)
+    assert json.loads(text)["result"] == {"value": 4.0}
+    now = time.time()
+    _, text = call(url, token, "get_history", device="knob", path="value", since=now - 600, until=now + 5)
+    points = json.loads(text)["points"]  # stored at most once per history interval, so not every value of this test
+    assert points and all(now - 600 <= t <= now + 5 for t, _ in points)
+    _, text = call(url, token, "get_history", device="knob", path="value", since=now - 600, until=now - 300)
+    assert json.loads(text)["points"] == []
     _, text = call(url, token, "get_state", device="knob")
     assert json.loads(text)["device_status"] == "ready"
     _, text = call(url, token, "list_widgets")

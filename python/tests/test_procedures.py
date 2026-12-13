@@ -11,7 +11,7 @@ import pytest
 
 import laborchestra
 from helpers import DEVICES, PASSPHRASE, build_server, free_port, launch, stop_server, wait_for
-from laborchestra import RemoteError
+from laborchestra import RemoteError, RunFailed
 
 HEAD = "import asyncio, os\nfrom laborchestra import procedure\n\n"
 
@@ -29,8 +29,8 @@ async def count_up(lab, times: int = 3, step_s: float = 0.05, label: str = "step
     for i in lab.progress(times, label):
         await lab.knob.set_value(float(i + 1))
         await lab.sleep(step_s)
-    lab.status("all done")
-    return {"value": lab.knob.state["value"]}
+    lab.set_status("all done")
+    return {"value": lab.knob.state["value"], "seen": [lab.knob.id, lab.knob.error, type(lab.knob.schema).__name__]}
 
 
 @procedure(devices=["knob"])
@@ -167,10 +167,10 @@ def test_a_run_reports_progress_and_result_keeps_its_log_and_stays_in_the_histor
     assert started["procedure"] == "count_up" and started["params"] == {"times": 4, "step_s": 0.05}
     run = lab.wait_for_run(started["id"], 60)
     assert run["status"] == "finished" and run["ended"] >= run["started"] and run["error"] is None
-    assert run["result"] == {"value": 4.0} and run["message"] == "all done"
+    assert run["result"] == {"value": 4.0, "seen": ["knob", None, "dict"]} and run["message"] == "all done"  # a device's members are values
     assert run["progress"] == {"done": 4, "total": 4, "label": "steps"}
     assert lab.knob.state["value"] == 4.0  # its effect is in the state
-    entries = lab.logs(f"run:{started['id']}")
+    entries = lab.get_logs(f"run:{started['id']}")
     assert any("starting to count" in e["message"] for e in entries)
     assert started["id"] in [r["id"] for r in lab.list_runs()] and lab.get_run(started["id"])["status"] == "finished"
     assert len(run["source_hash"]) == 12
@@ -178,14 +178,16 @@ def test_a_run_reports_progress_and_result_keeps_its_log_and_stays_in_the_histor
 
 def test_wrong_parameters_end_the_run_at_once_and_say_which(lab):
     for params, message in [({"times": "many"}, "must be int"), ({"nope": 1}, "Unknown parameter"), ({"times": True}, "must be int")]:
-        run = lab.wait_for_run(lab.start_procedure("count_up", **params)["id"], 60)
-        assert run["status"] == "failed" and message in run["error"]["message"], run
+        run = lab.wait_for_run(lab.start_procedure("count_up", **params)["id"], 60, check=False)
+        assert run["status"] == "failed" and message in run["error"]["message"] and run["error"]["type"] in ("TypeError", "ValueError"), run
     with pytest.raises(RemoteError, match="There is no procedure 'nothing'"):
         lab.start_procedure("nothing")
 
 
 def test_a_failing_procedure_ends_failed_with_the_error_of_the_procedure(lab):
-    run = lab.wait_for_run(lab.start_procedure("explode")["id"], 60)
+    with pytest.raises(RunFailed, match="ValueError: this went wrong") as e:
+        lab.wait_for_run(lab.start_procedure("explode")["id"], 60)
+    run = e.value.run
     assert run["status"] == "failed"
     assert run["error"]["type"] == "ValueError" and run["error"]["message"] == "this went wrong" and "explode" in run["error"]["traceback"]
     assert lab.knob.state["value"] == 5.0
@@ -196,7 +198,7 @@ def test_an_abort_runs_the_finally_block_and_closes_the_recording_with_the_run_i
     wait_for(lambda: lab.get_recording()["active"] and lab.knob.state["value"] == 7.0, 60, "the scan to be recording")
     assert lab.get_run(run["id"])["status"] == "running"
     lab.abort_run(run["id"])
-    done = lab.wait_for_run(run["id"], 30)
+    done = lab.wait_for_run(run["id"], 30, check=False)
     assert done["status"] == "aborted" and done["reason"] == "aborted by the user"
     assert lab.knob.state["value"] == -1.0  # the finally block ran: the device is in a defined state
     assert lab.get_recording()["active"] is False
@@ -210,14 +212,14 @@ def test_a_procedure_that_ignores_the_abort_is_killed_and_its_recording_is_still
     run = lab.start_procedure("stubborn")
     wait_for(lambda: lab.get_recording()["active"], 60, "the recording")
     lab.abort_run(run["id"])
-    done = lab.wait_for_run(run["id"], 30)  # the grace period of this server is 2 s
+    done = lab.wait_for_run(run["id"], 30, check=False)  # the grace period of this server is 2 s
     assert done["status"] == "aborted" and "did not stop in time" in done["reason"]
     assert lab.get_recording()["active"] is False
     assert recording_header(server, "scan_stubborn")["interrupted"] is True
 
 
 def test_a_procedure_whose_process_dies_ends_crashed_and_leaves_no_recording_open(server, lab):
-    run = lab.wait_for_run(lab.start_procedure("dies")["id"], 60)
+    run = lab.wait_for_run(lab.start_procedure("dies")["id"], 60, check=False)
     assert run["status"] == "crashed" and "exit code 3" in run["error"]["message"]
     assert lab.get_recording()["active"] is False
     header = recording_header(server, "scan_dies")
@@ -235,15 +237,15 @@ def test_a_device_is_reserved_for_the_procedure_that_declared_it_but_not_against
     lab.knob.set_value(3.0)  # manual input stays possible, from a script or the UI
     assert lab.knob.state["value"] == 3.0
     lab.abort_run(first["id"])
-    lab.wait_for_run(first["id"], 30)
+    lab.wait_for_run(first["id"], 30, check=False)
     assert lab.wait_for_run(lab.start_procedure("count_up", times=1)["id"], 60)["status"] == "finished"  # free again
 
 
 def test_a_procedure_uses_only_the_devices_it_declared_checked_in_the_lab_object_and_by_the_server(lab):
-    run = lab.wait_for_run(lab.start_procedure("undeclared")["id"], 60)
+    run = lab.wait_for_run(lab.start_procedure("undeclared")["id"], 60, check=False)
     assert run["status"] == "failed" and "did not declare the device 'knob'" in run["error"]["message"]
-    run = lab.wait_for_run(lab.start_procedure("sneaky")["id"], 60)
-    assert run["status"] == "failed" and run["error"]["type"] == "RemoteError" and "did not declare the device 'knob'" in run["error"]["message"]
+    run = lab.wait_for_run(lab.start_procedure("sneaky")["id"], 60, check=False)
+    assert run["status"] == "failed" and run["error"]["type"] == "PermissionError" and run["error"]["device"] == "knob" and "did not declare the device 'knob'" in run["error"]["message"]
     assert lab.knob.state["value"] != 9.0
 
 
@@ -301,4 +303,4 @@ def test_a_run_that_shows_as_finished_has_freed_its_devices(lab):
             seen = lab.get_run(run["id"])
             if seen["status"] in ("finished", "failed", "aborted", "crashed"):
                 break
-        assert seen["status"] == "finished" and seen["ended"] is not None and seen["result"] == {"value": 1.0}, seen
+        assert seen["status"] == "finished" and seen["ended"] is not None and seen["result"]["value"] == 1.0, seen

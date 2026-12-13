@@ -19,7 +19,7 @@ public static partial class ChannelNames
 	public static readonly HashSet<string> PartMembers = ["state", "channels", "call", "wait_for"];
 	public static readonly HashSet<string> ChannelMembers = ["name", "label", "index", "state", "call", "wait_for"];
 
-	public static readonly HashSet<string> DeviceMembers = ["id", "state", "status", "schema", "changed", "error", "call", "channels", "wait_for", "wait_ready", "restart", "logs"];
+	public static readonly HashSet<string> DeviceMembers = ["id", "state", "status", "schema", "changed", "error", "call", "channels", "wait_for", "wait_ready", "restart", "get_logs"];
 
 	[GeneratedRegex("[a-z0-9]+")]
 	private static partial Regex Word();

@@ -17,7 +17,7 @@ namespace LabOrchestra.Server.Mcp;
 /// the lower of the global mode and the token's mode (see <see cref="McpSettings"/>).</summary>
 public sealed class McpServer(
 	DeviceRegistry registry, ActionInvoker invoker, LogStore logs, EventLog eventLog, Procedures.ProcedureService procedures,
-	RecordingService recordings, McpSettings settings, Workspace workspace, AiDocs aiDocs, Supervision.WorkerSupervisor supervisor, Widgets.WidgetService widgets, Supervision.Improvements improvements, ILogger<McpServer> log)
+	RecordingService recordings, McpSettings settings, Workspace workspace, AiDocs aiDocs, Supervision.WorkerSupervisor supervisor, Widgets.WidgetService widgets, Supervision.Improvements improvements, Supervision.WorkspaceProblems workspaceProblems, ILogger<McpServer> log)
 {
 	private static readonly string[] ProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
 	private const int MaxText = 100_000;
@@ -156,10 +156,20 @@ public sealed class McpServer(
 			}
 			return Result(Serialize(value), isError: false, structured: value);
 		}
-		catch (Exception e) when (e is HubException or ArgumentException or InvalidOperationException or KeyNotFoundException or Procedures.ReservationException)
+		catch (Exception e) when (e is not OperationCanceledException || !cancel.IsCancellationRequested)
 		{
-			var (type, message) = e is HubException ? Errors.Parse(e.Message) : (e.GetType().Name, e.Message);
-			log.LogInformation("MCP {Caller}: {Tool} failed: {Type}: {Message}", caller, name, type, message);
+			// a refusal (the hub's errors, a wrong argument, a state that does not allow it now) is the caller's business; anything else is a fault of
+			// the server, logged as an ERROR. Every one gets the types the hub uses (Python's names), never a bare HTTP 500.
+			var refused = e is HubException or ArgumentException or InvalidOperationException or KeyNotFoundException or Procedures.ReservationException;
+			var (type, message) = e switch
+			{
+				HubException => Errors.Parse(e.Message),
+				Procedures.ReservationException => ("ReservationError", e.Message),
+				InvalidOperationException => ("ValueError", e.Message), // the server's own "not now" (a recording is going on), as the hub says it
+				_ => (Drivers.ErrorTypes.Of(e), Drivers.ErrorTypes.Message(e)),
+			};
+			if (refused) log.LogInformation("MCP {Caller}: {Tool} failed: {Type}: {Message}", caller, name, type, message);
+			else log.LogError(e, "MCP {Caller}: {Tool} failed: {Type}: {Message}", caller, name, e.GetType().Name, e.Message);
 			return Result($"{type}: {message}", isError: true);
 		}
 	}
@@ -210,8 +220,8 @@ public sealed class McpServer(
 		public string? Opt(string name) => json[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : json[name] is null ? null : json[name]!.ToString();
 		public double Num(string name, double fallback) => json[name] is JsonValue v && v.TryGetValue<double>(out var d) ? d : fallback;
 		public int Int(string name, int fallback) => (int)Num(name, fallback);
-		/// <summary>The id of a run: the argument is called id, run_id is understood too (the guides and the Python API say run_id).</summary>
-		public string Id() => Opt("id") ?? Opt("run_id") ?? throw new ArgumentException("The argument 'id' (the id of the run) is required");
+		/// <summary>The id of a run: the argument is called run_id (as in the Python API), id is understood too.</summary>
+		public string RunId() => Opt("run_id") ?? Opt("id") ?? throw new ArgumentException("The argument 'run_id' (the id of the run, from start_procedure or list_runs) is required");
 		/// <summary>A list argument. Anything else is refused: an object of named arguments used to be ignored, and the action ran with its defaults.</summary>
 		public object?[] List(string name) => json[name] is null ? [] : Plain(name) is List<object?> list ? [.. list] : throw new ArgumentException($"'{name}' must be a list of the positional arguments in the order of describe_device, e.g. [0, 30], not {(json[name] is JsonObject ? "an object" : "a single value")}");
 		public object? Plain(string name) => json[name] is null ? null : LabOrchestra.Server.Plain.FromJson(JsonSerializer.Deserialize<JsonElement>(json[name]!.ToJsonString()));
@@ -297,7 +307,7 @@ public sealed class McpServer(
 					return Task.FromResult<object?>(new Dictionary<string, object?> { ["topics"] = aiDocs.Topics().Select(t => new Dictionary<string, object?> { ["topic"] = t.Name, ["about"] = t.Description }).ToList() });
 				return Task.FromResult<object?>(aiDocs.Find(topic)?.Text ?? throw new ArgumentException($"No topic '{topic}'. Call get_docs without a topic for the list."));
 			}),
-			new("get_problems", "Everything that is failing right now: devices and services in error or degraded status, channels whose status is not ok (the device runs but a reading or a stage is not valid), procedure files that cannot be loaded, and the errors in the log that are still current (a device that keeps failing and restarting is in error only between its attempts, so look at recent_errors when ok is false and devices is empty) (a device\u0027s errors until it was restarted, other errors for 10 minutes). file_missing lists devices that run but whose file was removed or renamed (they will not start again). needs_restart lists devices whose file changed after they started (they still run the old code: restart_device). improvements lists the lab's device files that do not use something a newer LabOrchestra offers, with the items a file keeps on purpose (kept) (not a problem, and not counted in ok: the workspace file .laborchestra/improvements.md and the skill laborchestra-improve say what to change). ok is false while anything else here exists. Call this after something went wrong.", None, false, async (_, _, cancel) =>
+			new("get_problems", "Everything that is failing right now: workspace files that cannot be read (workspace: devices.json, a view, presets.json; each is left untouched until fixed by hand, and while devices.json is broken no device of it runs), devices and services in error or degraded status, channels whose status is not ok (the device runs but a reading or a stage is not valid), procedure files that cannot be loaded, and the errors in the log that are still current (a device that keeps failing and restarting is in error only between its attempts, so look at recent_errors when ok is false and devices is empty) (a device\u0027s errors until it was restarted, other errors for 10 minutes). file_missing lists devices that run but whose file was removed or renamed (they will not start again). needs_restart lists devices whose file changed after they started (they still run the old code: restart_device). improvements lists the lab's device files that do not use something a newer LabOrchestra offers, with the items a file keeps on purpose (kept) (not a problem, and not counted in ok: the workspace file .laborchestra/improvements.md and the skill laborchestra-improve say what to change). ok is false while anything else here exists. Call this after something went wrong.", None, false, async (_, _, cancel) =>
 			{
 				var sick = registry.All().Where(d => (string?)d.Value["status"] is not ("ready" or "stopped" or "waiting")).Select(d => new Dictionary<string, object?> { ["device"] = d.Key, ["status"] = d.Value["status"], ["error"] = d.Value["error"] }).ToList();
 				var broken = (await procedures.ListAsync(cancel)).Where(p => p.ContainsKey("error")).Select(p => new Dictionary<string, object?> { ["file"] = p["file"], ["error"] = p["error"] }).ToList();
@@ -305,7 +315,8 @@ public sealed class McpServer(
 				var channels = BadChannels();
 				var stale = registry.All().Where(d => d.Value["changed"] is true).Select(d => d.Key).Order().ToList();
 				var missing = registry.All().Where(d => d.Value["file_missing"] is true).Select(d => d.Key).Order().ToList();
-				return new Dictionary<string, object?> { ["devices"] = sick, ["channels"] = channels, ["needs_restart"] = stale, ["file_missing"] = missing, ["procedures"] = broken, ["recent_errors"] = current, ["improvements"] = improvements.List().Select(f => new Dictionary<string, object?> { ["file"] = f.File, ["devices"] = f.Devices, ["items"] = f.Items.Select(i => new Dictionary<string, object?> { ["id"] = i.Id, ["title"] = i.Title, ["reason"] = i.Reason }).ToList(), ["kept"] = f.Kept }).ToList(), ["ok"] = sick.Count == 0 && missing.Count == 0 && broken.Count == 0 && current.Count == 0 && channels.Count == 0 };
+				var files = workspaceProblems.List(); // devices.json, views, presets.json that could not be read (left untouched until fixed)
+				return new Dictionary<string, object?> { ["workspace"] = files, ["devices"] = sick, ["channels"] = channels, ["needs_restart"] = stale, ["file_missing"] = missing, ["procedures"] = broken, ["recent_errors"] = current, ["improvements"] = improvements.List().Select(f => new Dictionary<string, object?> { ["file"] = f.File, ["devices"] = f.Devices, ["items"] = f.Items.Select(i => new Dictionary<string, object?> { ["id"] = i.Id, ["title"] = i.Title, ["reason"] = i.Reason }).ToList(), ["kept"] = f.Kept }).ToList(), ["ok"] = files.Count == 0 && sick.Count == 0 && missing.Count == 0 && broken.Count == 0 && current.Count == 0 && channels.Count == 0 };
 			}),
 			new("get_logs", "Log entries (newest last). since_cursor: the cursor of an earlier call returns only newer entries. source: e.g. device:pressure, server, run:<id>.", Schema("\"source\":{\"type\":\"string\"},\"level\":{\"type\":\"string\",\"enum\":[\"DEBUG\",\"INFO\",\"WARNING\",\"ERROR\"]},\"since_cursor\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 			{
@@ -314,19 +325,25 @@ public sealed class McpServer(
 			}),
 			new("get_events", "What happened to devices: actions with who made them (ui, script, run:<id>, mcp:<label>) and status changes. Newest last.", Schema(Device + ",\"kind\":{\"type\":\"string\",\"description\":\"action, status, ...\"},\"last_minutes\":{\"type\":\"number\"},\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["events"] = eventLog.Events(a.Opt("device"), a.Opt("kind"), Now - 60 * a.Num("last_minutes", 60), 0, Math.Clamp(a.Int("limit", 100), 1, 500)) })),
-			new("get_history", "The recorded history of a numeric state field as [unix time, value] pairs (also outside recordings), averaged down to max_points.", Schema(Device + ",\"path\":{\"type\":\"string\"},\"last_minutes\":{\"type\":\"number\"},\"max_points\":{\"type\":\"integer\"}", "\"device\",\"path\""), false, (a, _, _) =>
-				Task.FromResult<object?>(new Dictionary<string, object?> { ["points"] = eventLog.History(a.Str("device"), a.Str("path"), Now - 60 * a.Num("last_minutes", 360), 0, Math.Clamp(a.Int("max_points", 200), 2, 1000)) })),
-			new("list_procedures", "The measurement procedures (Python functions, of the workspace and shipped ones such as timed_recording) with their parameters, devices they use and the events that start them, and the presets: saved parameter sets (start one with start_procedure and its params).", None, false, async (_, _, cancel) =>
+			new("get_history", "The recorded history of a numeric state field as [unix time, value] pairs (also outside recordings), averaged down to max_points. The range is since..until (unix times in seconds; until defaults to now), or the last last_minutes (default 360) when since is not given.", Schema(Device + ",\"path\":{\"type\":\"string\"},\"since\":{\"type\":\"number\",\"description\":\"unix time in seconds\"},\"until\":{\"type\":\"number\",\"description\":\"unix time in seconds, default now\"},\"last_minutes\":{\"type\":\"number\",\"description\":\"used when since is not given\"},\"max_points\":{\"type\":\"integer\"}", "\"device\",\"path\""), false, (a, _, _) =>
+			{
+				var until = a.Num("until", 0);
+				var since = a.Num("since", double.NaN);
+				if (double.IsNaN(since)) since = (until > 0 ? until : Now) - 60 * a.Num("last_minutes", 360);
+				if (until > 0 && until < since) throw new ArgumentException($"until ({until}) is before since ({since}): both are unix times in seconds");
+				return Task.FromResult<object?>(new Dictionary<string, object?> { ["points"] = eventLog.History(a.Str("device"), a.Str("path"), since, until, Math.Clamp(a.Int("max_points", 200), 2, 1000)) });
+			}),
+			new("list_procedures", "The measurement procedures (Python functions, of the workspace and shipped ones such as timed_recording) with their parameters, devices they use and the events that start them, and the presets: saved parameter sets (start one with start_preset).", None, false, async (_, _, cancel) =>
 				new Dictionary<string, object?> { ["procedures"] = await procedures.ListAsync(cancel), ["presets"] = (await procedures.ListPresetsAsync(cancel))["presets"] }),
 			new("list_runs", "The latest procedure runs with status, progress and outcome.", Schema("\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["runs"] = procedures.List(Math.Clamp(a.Int("limit", 20), 1, 200)) })),
-			new("get_run", "One procedure run: status, progress, message, result or error, and what it reported (`reports`: messages, and its latest pictures as images).", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"}"), false, (a, _, _) => Task.FromResult<object?>(WithPictures(procedures.Get(a.Id())))),
-			new("wait_for_run", "Waits until a procedure run has ended (finished, failed, aborted or crashed) or the time is up (at most 120 s), and returns it (with its reports, like get_run).", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"},\"timeout_s\":{\"type\":\"number\"}"), false, async (a, _, _) =>
+			new("get_run", "One procedure run: status, progress, message, result or error, and what it reported (`reports`: messages, and its latest pictures as images).", Schema("\"run_id\":{\"type\":\"string\",\"description\":\"the id of the run (from start_procedure, start_preset or list_runs)\"},\"id\":{\"type\":\"string\",\"description\":\"same as run_id\"}"), false, (a, _, _) => Task.FromResult<object?>(WithPictures(procedures.Get(a.RunId())))),
+			new("wait_for_run", "Waits until a procedure run has ended (finished, failed, aborted or crashed) or the time is up (at most 120 s), and returns it (with its reports, like get_run).", Schema("\"run_id\":{\"type\":\"string\",\"description\":\"the id of the run (from start_procedure, start_preset or list_runs)\"},\"id\":{\"type\":\"string\",\"description\":\"same as run_id\"},\"timeout_s\":{\"type\":\"number\"}"), false, async (a, _, _) =>
 			{
 				var end = DateTime.UtcNow.AddSeconds(Math.Clamp(a.Num("timeout_s", 60), 0, 120));
 				while (true)
 				{
-					var run = procedures.Get(a.Id());
+					var run = procedures.Get(a.RunId());
 					if (run["status"] is "finished" or "failed" or "aborted" or "crashed" || DateTime.UtcNow >= end) return WithPictures(run);
 					await Task.Delay(200, CancellationToken.None);
 				}
@@ -356,10 +373,12 @@ public sealed class McpServer(
 			}),
 			new("start_procedure", "Starts a measurement procedure (see list_procedures) with parameters, and returns the run at once; follow it with wait_for_run or get_run. Refused when a device it uses is reserved by another run.", Schema("\"name\":{\"type\":\"string\"},\"params\":{\"type\":\"object\"}", "\"name\""), true, async (a, caller, cancel) =>
 				new Dictionary<string, object?> { ["run"] = await procedures.StartAsync(a.Str("name"), a.Plain("params") as Dictionary<string, object?> ?? new(), caller, cancel) }),
-			new("abort_run", "Aborts a procedure run: its cleanup code runs, so devices return to a safe state. force kills it at once without cleanup (last resort).", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"},\"force\":{\"type\":\"boolean\"}"), true, async (a, _, _) =>
+			new("start_preset", "Starts a preset (a saved parameter set of a procedure, see list_procedures) and returns the run at once; follow it with wait_for_run or get_run. params fills or overrides parameters, and is needed for those the preset leaves open. Refused when a device it uses is reserved by another run.", Schema("\"preset\":{\"type\":\"string\",\"description\":\"the id of the preset\"},\"params\":{\"type\":\"object\"}", "\"preset\""), true, async (a, caller, cancel) =>
+				new Dictionary<string, object?> { ["run"] = await procedures.RunPresetAsync(a.Str("preset"), a.Plain("params") as Dictionary<string, object?> ?? new(), caller, cancel) }),
+			new("abort_run", "Aborts a procedure run: its cleanup code runs, so devices return to a safe state. force kills it at once without cleanup (last resort).", Schema("\"run_id\":{\"type\":\"string\",\"description\":\"the id of the run (from start_procedure, start_preset or list_runs)\"},\"id\":{\"type\":\"string\",\"description\":\"same as run_id\"},\"force\":{\"type\":\"boolean\"}"), true, async (a, _, _) =>
 			{
-				await procedures.AbortAsync(a.Id(), a.Plain("force") is true);
-				return new Dictionary<string, object?> { ["run"] = procedures.Get(a.Id()) };
+				await procedures.AbortAsync(a.RunId(), a.Plain("force") is true);
+				return new Dictionary<string, object?> { ["run"] = procedures.Get(a.RunId()) };
 			}),
 			new("start_recording", "Starts a recording of every change of every device (with the full state at start and end). tags: free key/values stored in its header. Only one recording at a time.", Schema("\"name\":{\"type\":\"string\",\"description\":\"file name, letters digits _ -\"},\"tags\":{\"type\":\"object\"}", "\"name\""), true, (a, caller, _) =>
 				Task.FromResult<object?>(recordings.Start(a.Str("name"), a.Plain("tags") as Dictionary<string, object?>, caller))),

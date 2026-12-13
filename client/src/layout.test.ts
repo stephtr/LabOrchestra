@@ -101,6 +101,9 @@ test('parseView accepts what it wrote and refuses nonsense and newer formats', (
 	assert.equal(typeof parseView('x'), 'string');
 	assert.match(String(parseView({ version: 99 })), /newer/);
 	assert.equal(typeof parseView({ root: { kind: 'split', id: 'a', dir: 'diagonal', children: [] } }), 'string');
+	// a widget by its older type name is read as the current one (preset -> procedure)
+	const old = parseView({ version: 2, title: 'T', root: { id: 'a', kind: 'area', widgets: [{ id: 'w', type: 'preset', props: { procedure: 'p' } }] } });
+	assert.equal(typeof old !== 'string' && allWidgets(old).map((w) => w.type).join(), 'procedure');
 });
 
 test('parseView repairs sizes that do not fit', () => {

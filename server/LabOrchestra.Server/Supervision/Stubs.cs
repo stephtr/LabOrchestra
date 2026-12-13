@@ -30,10 +30,10 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 	/// <summary>Members of <c>Lab</c>, <c>AsyncLab</c> and a procedure's <c>Run</c> (<c>LAB_MEMBERS</c> of the Python package; a test checks that both are
 	/// the same): a device of that name could not be written as <c>lab.x</c>, so no device may have it.</summary>
 	private static readonly HashSet<string> LabMembers = [.. ("abort_run add_device add_note checkpoint clean_up_environments close connect create_worker_token delete_preset " +
-		"delete_secret describe_device_file describe_driver devices discard_recording events get_device_entry get_recording get_run history list_choices " +
-		"list_device_files list_drivers list_environments list_presets list_procedures list_pythons list_recordings list_runs list_secrets list_tokens logs notes " +
+		"delete_secret describe_device_file describe_driver devices discard_recording get_device_entry get_events get_recording get_history get_run list_choices " +
+		"list_device_files list_drivers list_environments list_presets list_procedures list_pythons list_recordings list_runs list_secrets list_tokens get_logs get_notes " +
 		"pause_run progress recording remove_device report restart_device resume_run revoke_token save_preset set_secret sleep start_preset start_procedure " +
-		"start_recording status stop_recording take_snapshot update_device wait_for_run url token raw run_id name params").Split(' ')];
+		"set_status start_recording stop_recording take_snapshot update_device wait_for_run url token raw run_id name params").Split(' ')];
 
 	/// <summary>Why a device may not have this id (a script could not write it as <c>lab.x</c>), or null.</summary>
 	public static string? ReservedId(string id) =>

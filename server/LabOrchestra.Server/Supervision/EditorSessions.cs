@@ -42,11 +42,11 @@ public sealed class EditorSessions(
 		var (deviceId, device) = Find(file, id);
 		var python = device.Package is not null
 			? await environments.GetPackagePythonAsync("_editor", device.Package, device.Python, cancel)
-			: await environments.GetPythonAsync("_editor", Workspace.ResolveFile(workspace.Path, device.File!), device.Python, cancel);
+			: await environments.GetPythonAsync("_editor", workspace.PythonFile(device)!, device.Python, cancel);
 		return new()
 		{
 			["id"] = deviceId, ["python"] = python, ["workspace"] = workspace.Path,
-			["target"] = device.Package is not null ? $"entry:{device.Entry}" : Workspace.ResolveFile(workspace.Path, device.File!),
+			["target"] = device.Package is not null ? $"entry:{device.Entry}" : workspace.PythonFile(device)!,
 		};
 	}
 
@@ -55,13 +55,13 @@ public sealed class EditorSessions(
 		if (id is null)
 		{
 			if (string.IsNullOrWhiteSpace(file)) throw new ArgumentException("Name the device file, or its id");
-			var found = workspace.Devices.Where(d => d.Value.File is not null && SamePath(Workspace.ResolveFile(workspace.Path, d.Value.File), file)).Select(d => d.Key).Order().ToList();
+			var found = workspace.Devices.Where(d => workspace.PythonFile(d.Value) is { } path && SamePath(path, file)).Select(d => d.Key).Order().ToList();
 			if (found.Count == 0) throw new ArgumentException($"{file} is not a device of this server: add it to devices.json first (Devices page, “Add existing…”)");
 			if (found.Count > 1) throw new ArgumentException($"{Path.GetFileName(file)} is used by the devices {string.Join(", ", found)}: say which one (--id)");
 			id = found[0];
 		}
 		if (!workspace.Devices.TryGetValue(id, out var device)) throw new ArgumentException($"There is no device '{id}'");
-		if (device.Driver is not null) throw new ArgumentException($"'{id}' is a C# device, which runs inside the server: attach a debugger to the server instead");
+		if (device.Driver is not null && !Workspace.IsShippedPython(device)) throw new ArgumentException($"'{id}' is a C# device, which runs inside the server: attach a debugger to the server instead");
 		if (device.Remote == true) throw new ArgumentException($"'{id}' runs on another machine: start its worker there");
 		return (id, device);
 	}
@@ -84,7 +84,7 @@ public sealed class EditorSessions(
 		{
 			["device_id"] = id, ["url"] = info.WorkerUrl, ["token"] = token,
 			["config"] = Plain.FromJson(JsonDocument.Parse(config).RootElement),
-			["settings"] = settings.Load(id) is { } saved ? Plain.FromJson(JsonDocument.Parse(saved).RootElement) : new Dictionary<string, object?>(),
+			["settings"] = settings.Load(id) ?? new Dictionary<string, object?>(), // NaN and infinities too, which JSON lacks
 		};
 	}
 

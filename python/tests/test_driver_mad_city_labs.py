@@ -16,7 +16,7 @@ from laborchestra.worker import coerce_config
 def nanodrive(**config):
     driver = load_file(ROOT / "drivers" / "mad_city_labs_nanodrive.py", "lab_test_nanodrive")
     device = driver.MadCityLabsNanodrive()
-    device._setup("nanodrive", coerce_config(driver.MadCityLabsNanodrive, {"simulate": True, "settle_seconds": 0.02, **config}))
+    device._setup("nanodrive", coerce_config(driver.MadCityLabsNanodrive, {"simulate": True, "settle_s": 0.02, **config}))
     return driver, device
 
 

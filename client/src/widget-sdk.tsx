@@ -148,7 +148,7 @@ export function useAction(device: string, channel?: number | string): { run: (ac
 	return useRun(device, channel);
 }
 
-/** Start/Stop of a device with the actions `start` and `stop` and the state field `running`, as on the oscilloscope and the camera. A device
+/** Start/Stop of a device with the actions `start` and `stop` and the state field `is_running`, as on the oscilloscope and the camera. A device
  * that has `record_data` in its state (they do) gets the switch beside it that leaves its data out of recordings. Fills its width. */
 export function StartStop({ device, testId }: { device: string; testId?: string }) {
 	const info = useDeviceInfo(device);

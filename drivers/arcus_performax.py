@@ -379,7 +379,7 @@ class ArcusPerformax(Device):
     ignore_limit_errors = True  # 4EX/2EX: a limit stops only its own axis and latches no error (IERR=1)
     abrupt_stop = False  # stop without deceleration (ABORT instead of STOP)
     simulate = False  # no hardware: a fake controller that answers the same commands
-    poll_seconds = 0.5  # how often positions and status are read
+    poll_s = 0.5  # how often positions and status are read
     timeout_s = 1.0
     move_timeout_s = 300.0  # a move that takes longer is stopped and fails
 
@@ -647,7 +647,7 @@ class ArcusPerformax(Device):
     # --- background -----------------------------------------------------------------------------------------------------------
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self.update()
 

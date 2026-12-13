@@ -14,7 +14,7 @@ One channel per axis the controller has (X, Y, Z, aux, in that order; the axes c
 Z-only stage has one channel). Every channel is linear, in micrometres, and in closed loop (the Nano-Drive always reads the stage's
 sensor). Its range is 0 to the stage's calibration (`position_min`, `position_max`); `set_position` refuses a position outside it, it
 never clamps. `move_by` moves from the target. A move is a new setpoint that the controller reaches within milliseconds, so there is no
-`stop`: `set_position` writes the setpoint, waits `settle_seconds` and reads where the stage is (`actual_position`), then returns. The
+`stop`: `set_position` writes the setpoint, waits `settle_s` and reads where the stage is (`actual_position`), then returns. The
 setpoint is kept by the controller: after a restart of the device the target is read back where the firmware can (the "last commanded"
 position), and nothing moves at the start.
 
@@ -278,8 +278,8 @@ class MadCityLabsNanodrive(Device):
     serial: int = 0  # the Nano-Drive's serial number when several are connected (on its label and in Mad City Labs' software); 0: the first one free
     library: str = ""  # path of Madlib.dll (libmadlib.so); empty: the Nano-Drive software's folder or the system's search path
     simulate = False  # no hardware: a stand-in for the library with a three-axis Nano-Drive
-    poll_seconds = 0.5  # how often the positions are read
-    settle_seconds = 0.05  # after a new setpoint, how long to wait before the position is read and the move returns
+    poll_s = 0.5  # how often the positions are read
+    settle_s = 0.05  # after a new setpoint, how long to wait before the position is read and the move returns
 
     state = {"simulated": False, "serial_number": None, "product_id": None, "firmware_version": None, "resolution_bits": None,
              "library_version": None, "channels": []}
@@ -354,8 +354,8 @@ class MadCityLabsNanodrive(Device):
             axis = self._axes[channel]
             self._mcl.call("MCL_SingleWriteN", position, axis, self._handle)
             state["target_position"] = position
-            if self.settle_seconds > 0:
-                time.sleep(self.settle_seconds)
+            if self.settle_s > 0:
+                time.sleep(self.settle_s)
             state["actual_position"] = self._read(axis)
 
     @action
@@ -386,8 +386,8 @@ class MadCityLabsNanodrive(Device):
             axis = self._axes[channel]
             self._mcl.call("MCL_LoadWaveFormN", axis, len(values), float(interval_ms), (D * len(values))(*values), self._handle)
             state["target_position"] = values[-1]
-            if self.settle_seconds > 0:
-                time.sleep(self.settle_seconds)
+            if self.settle_s > 0:
+                time.sleep(self.settle_s)
             state["actual_position"] = self._read(axis)
 
     @action
@@ -402,7 +402,7 @@ class MadCityLabsNanodrive(Device):
     # --- background ----------------------------------------------------------------------------------------------------------
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self._poll()
 

@@ -15,7 +15,7 @@ def cs_server(tmp_path_factory):
     build_server()
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
     devices = {
-        "demo": {"driver": "demo_counter", "config": {"step": 5, "tick_seconds": 0.1}},
+        "demo": {"driver": "demo_counter", "config": {"step": 5, "tick_s": 0.1}},
         "long_list": {"driver": "demo_counter", "config": {"points": 600}},
         "short_list": {"driver": "demo_counter", "config": {"points": 100}},
         "failing": {"driver": "demo_counter", "config": {"fail_on_start": True}},
@@ -43,7 +43,7 @@ def test_a_csharp_device_registers_with_the_same_schema_as_a_python_one(lab):
     assert schema["class"] == "DemoCounter" and schema["doc"].startswith("A counter")
     options = {o["name"]: o for o in schema["config"]}
     assert (options["step"]["type"], options["step"]["default"], options["step"]["required"]) == ("int", 1, False)
-    assert options["tick_seconds"]["type"] == "float" and options["fail_on_start"]["type"] == "bool"
+    assert options["tick_s"]["type"] == "float" and options["fail_on_start"]["type"] == "bool"
     actions = {a["name"]: a for a in schema["actions"]}
     assert sorted(actions) == ["fail", "increment", "set_channel", "wait"]
     assert [(p["name"], p["type"], p["required"]) for p in actions["set_channel"]["params"]] == [("channel", "int", True), ("value", "float", True)]
@@ -82,10 +82,10 @@ def test_errors_reach_the_caller_with_type_message_and_traceback(lab):
         lab.demo.channels[7]  # the client knows the channels
     with pytest.raises(RemoteError, match="no channel 7") as e:  # an index as the dashboard and MCP send it
         lab._run(lab._async._call("demo", "set_channel", (1.0,), 7))
-    assert e.value.type == "ValueError"  # refused by the server before the driver is called
-    with pytest.raises(RemoteError, match="Parameter 'value' must be") as e:
+    assert e.value.type == "LookupError" and isinstance(e.value, LookupError)  # refused by the server before the driver is called
+    with pytest.raises(TypeError, match="Parameter 'value' must be") as e:  # a remote error is also the built-in exception of its type
         lab.demo.channels[0].set_channel("x")
-    assert e.value.type == "ValueError"
+    assert e.value.type == "TypeError" and isinstance(e.value, RemoteError)
     with pytest.raises(RemoteError, match="missing the argument 'value'"):
         lab.demo.channels[0].call("set_channel")
     with pytest.raises(RemoteError) as e:
@@ -95,9 +95,11 @@ def test_errors_reach_the_caller_with_type_message_and_traceback(lab):
     before = lab.demo.state["count"]
     with pytest.raises(RemoteError, match="boom") as e:
         lab.demo.fail("boom")
-    assert e.value.type == "InvalidOperationException" and "DemoCounter" in e.value.traceback
+    # a C# exception reaches the caller under its Python name, with the device, the action and the device's traceback (as a note)
+    assert e.value.type == "RuntimeError" and isinstance(e.value, RuntimeError) and "DemoCounter" in e.value.traceback
+    assert (e.value.device, e.value.action) == ("demo", "fail") and "DemoCounter" in "".join(e.value.__notes__)
     assert lab.demo.state["count"] == before + 100  # what the action changed before it failed is there
-    assert any("Action fail failed" in e["message"] and e["level"] == "WARNING" for e in lab.demo.logs(level="WARNING"))
+    assert any("Action fail failed" in e["message"] and e["level"] == "WARNING" for e in lab.demo.get_logs(level="WARNING"))
 
 
 def test_async_actions_return_their_result(lab):
@@ -105,7 +107,7 @@ def test_async_actions_return_their_result(lab):
 
 
 def test_logs_and_a_second_script_see_the_same_device(cs_server, lab):
-    assert any("Demo counter ready (step 5)" in e["message"] and e["source"] == "device:demo" for e in lab.demo.logs())
+    assert any("Demo counter ready (step 5)" in e["message"] and e["source"] == "device:demo" for e in lab.demo.get_logs())
     with laborchestra.connect(cs_server[0], PASSPHRASE) as other:
         lab.demo.increment()
         wait_for(lambda: other.demo.state["count"] == lab.demo.state["count"], message="state in the second client")
@@ -116,7 +118,7 @@ def test_devices_that_cannot_start_say_why_and_do_not_disturb_the_others(lab):
     wait_for(lambda: lab.bad_option.status == "error" and "nope" in lab.bad_option.error, 20, "bad option")
     wait_for(lambda: lab.no_such_driver.status == "error" and "does_not_exist" in lab.no_such_driver.error, 20, "unknown driver")
     assert "demo_counter" in lab.no_such_driver.error  # says which drivers there are
-    assert any(e["logger"] == "supervisor" and "starting again" in e["message"] for e in lab.failing.logs())
+    assert any(e["logger"] == "supervisor" and "starting again" in e["message"] for e in lab.failing.get_logs())
     assert lab.demo.status == "ready"
 
 
@@ -164,5 +166,5 @@ def test_a_csharp_state_with_a_very_long_list_is_an_error_in_the_log_and_is_stil
     lab.long_list.wait_ready(30)
     lab.short_list.wait_ready(30)
     assert len(lab.long_list.state["points"]) == 600  # the update is still sent
-    wait_for(lambda: any("The state is too large" in e["message"] and "points is a list of more than 500 elements" in e["message"] and e["level"] == "ERROR" for e in lab.long_list.logs()), message="the error")
-    assert not any("too large" in e["message"] for e in lab.short_list.logs())
+    wait_for(lambda: any("The state is too large" in e["message"] and "points is a list of more than 500 elements" in e["message"] and e["level"] == "ERROR" for e in lab.long_list.get_logs()), message="the error")
+    assert not any("too large" in e["message"] for e in lab.short_list.get_logs())

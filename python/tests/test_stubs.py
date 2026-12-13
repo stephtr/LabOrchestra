@@ -63,9 +63,9 @@ def test_the_types_of_the_devices_are_written_for_editors(tmp_path):
     (workspace / "devices" / "cryo.py").write_text(CRYO)
     (workspace / "devices.json").write_text(json.dumps({"devices": {
         "gauge": {"file": "devices/demo_pressure.py"},
-        "counter": {"driver": "demo_counter", "config": {"tick_seconds": 0.1}},
+        "counter": {"driver": "demo_counter", "config": {"tick_s": 0.1}},
         "cryo": {"file": "devices/cryo.py"},
-        "logs": {"file": "devices/demo_pressure.py"},  # a name of the lab itself (refused for a new device): it runs, and the log says to rename it
+        "get_logs": {"file": "devices/demo_pressure.py"},  # a name of the lab itself (refused for a new device): it runs, and the log says to rename it
     }}))
     url = f"http://127.0.0.1:{free_port()}"
     process, log = launch(workspace, data, url, env={"LABORCHESTRA_WORKSPACE_FILES": "true"})
@@ -82,7 +82,7 @@ def test_the_types_of_the_devices_are_written_for_editors(tmp_path):
             module = load_stub(stub)
             hints = typing.get_type_hints(module.Lab)
             assert hints["gauge"] is module.GaugeDevice and hints["counter"] is module.CounterDevice
-            assert "logs" not in module.Lab.__dict__.get("__annotations__", {})  # lab.logs is the lab's method
+            assert "get_logs" not in module.Lab.__dict__.get("__annotations__", {})  # lab.get_logs is the lab's method
             assert typing.get_type_hints(module.AsyncLab)["gauge"] is module.GaugeAsyncDevice
             assert typing.get_type_hints(module.ProcedureLab)["gauge"] is module.GaugeProcedureDevice
             assert issubclass(module.Lab, laborchestra.Lab) and issubclass(module.ProcedureLab, laborchestra.procedures.Run)
@@ -160,4 +160,4 @@ def test_the_types_of_the_devices_are_written_for_editors(tmp_path):
             assert dts.read_text() == "// mine\n"
     finally:
         server_log = stop_server(process, log, workspace, url)
-    assert "Device logs should be renamed in devices.json" in server_log
+    assert "Device get_logs should be renamed in devices.json" in server_log

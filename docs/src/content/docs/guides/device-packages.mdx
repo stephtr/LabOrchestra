@@ -50,12 +50,27 @@ The dialog has a **Look inside** button: it builds the environment and shows the
 
 A package can bring the widgets for its devices. It names them in a second entry point group and ships each as a built JavaScript file:
 
-```toml
+```toml title="pyproject.toml"
 [project.entry-points."laborchestra.widgets"]
 elliptec_panel = "laborchestra_elliptec.widgets"
+
+[tool.setuptools.package-data]
+"laborchestra_elliptec.widgets" = ["*.js"]
 ```
 
-The folder of that module must hold `elliptec_panel.js`: an ES module with the widget as default export and `meta`, built from the same code as a [workspace widget](/docs/guides/widgets/) (`react` and `@laborchestra/widget` stay external). LabOrchestra finds them when the devices are loaded and offers them in the picker as `pkg:<package>/<name>` (here `pkg:laborchestra-elliptec/elliptec_panel`: the package's name as Python normalises it, so that two packages may use the same widget name).
+- The name before `=` is the widget's name, in snake_case (lowercase letters, digits, underscores).
+- The value names a **package**, a folder (here `laborchestra_elliptec/widgets/`, with an `__init__.py`), not a module file. The widget is the file `<name>.js` directly in that folder: `laborchestra_elliptec/widgets/elliptec_panel.js`. LabOrchestra finds the folder without importing the package.
+- The `.js` files are not Python, so the build leaves them out unless they are listed as package data (`[tool.setuptools.package-data]` above; other build backends have their own setting).
+
+The `.js` file is an ES module with the widget as default export and `meta`, written like a [workspace widget](/docs/guides/widgets/) and built with `react`, `react/jsx-runtime`, `react-dom`, `react-dom/client` and `@laborchestra/widget` left external (the dashboard provides them). With [esbuild](https://esbuild.github.io/), the same way the server builds workspace widgets:
+
+```sh
+esbuild src/elliptec_panel.tsx --bundle --format=esm --jsx=automatic --target=es2022 \
+  --external:react --external:react/jsx-runtime --external:react-dom --external:react-dom/client \
+  --external:@laborchestra/widget --outfile=laborchestra_elliptec/widgets/elliptec_panel.js
+```
+
+LabOrchestra looks for widgets in the packages that a device in `devices.json` uses (when the devices are loaded and whenever the file changes), and offers them in the picker as `pkg:<package>/<name>` (here `pkg:laborchestra-elliptec/elliptec_panel`: the package's name as Python normalises it, so that two packages may use the same widget name). A widget of a package that no device uses is not offered. A widget that cannot be found (a wrong name, a module instead of a folder, a missing `.js` file) is listed with the reason, and the other widgets of the package still work.
 
 ## Publishing
 

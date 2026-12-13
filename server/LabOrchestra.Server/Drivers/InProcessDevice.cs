@@ -39,6 +39,9 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 
 	public Device Device => _device;
 
+	/// <summary>Called when the device has connected and is ready (the supervisor says "Online again" after a lost instrument).</summary>
+	public Action? Connected { get; init; }
+
 	/// <summary>Starts the device and keeps it running until <paramref name="stop"/>; throws if it cannot start or fails.</summary>
 	public async Task RunAsync(CancellationToken stop)
 	{
@@ -57,6 +60,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		CheckProfiles(_sent);
 		CheckSize(_sent);
 		registry.Registered(id, _connection, schema, _sent, (Invoke, _device.Streams, _device, FlushAsync));
+		Connected?.Invoke();
 		_device.StateChanged += OnChanged;
 		_device.ConnectionChanged += OnConnectionChanged;
 		using var publishing = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -68,7 +72,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 			await Task.WhenAny(run, stopped);
 			if (run.IsFaulted) ExceptionDispatchInfo.Capture(run.Exception!.InnerException!).Throw();
 			if (!run.IsCompleted) await run.ConfigureAwait(false);
-			else await stopped.ConfigureAwait(false); // RunAsync had nothing to do: the device stays until it is stopped
+			else await (await Task.WhenAny(stopped, _lost.Task)).ConfigureAwait(false); // RunAsync had nothing to do: the device stays until it is stopped, or an action finds the instrument gone
 		}
 		catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
 		finally
@@ -176,13 +180,12 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	{
 		try
 		{
-			if (settings.Load(id) is { } text)
+			if (settings.LoadElement(id) is { } root) // NaN and infinities as "NaN", "Infinity" (a Python device's file may have them as bare words)
 			{
-				using var document = JsonDocument.Parse(text);
-				_device.LoadSettings(document.RootElement);
+				_device.LoadSettings(root);
 				foreach (var (mount, part) in _parts)
 				{
-					if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty(mount, out var saved) || saved.ValueKind != JsonValueKind.Object) continue;
+					if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(mount, out var saved) || saved.ValueKind != JsonValueKind.Object) continue;
 					try { part.LoadSettings(saved); }
 					catch (Exception e) { logs.Add($"device:{id}", "WARNING", "supervisor", $"Not all saved settings of {mount} could be restored: {e.Message}", e.ToString()); }
 				}
@@ -264,13 +267,50 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		{
 			var cause = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
 			if (cause is DeviceActionException) throw cause;
-			var refused = cause is ArgumentException or FormatException or JsonException; // wrong arguments: the caller's mistake, not a failure of the device
-			if (refused) _device.Log.LogInformation("Action {Action} refused: {Message}", name, cause.Message);
+			if (cause is ArgumentMismatch) // the arguments do not fit the action (count, type): the caller's mistake, nothing ran
+			{
+				_device.Log.LogInformation("Action {Action} refused: {Message}", name, cause.Message);
+				throw new DeviceActionException("TypeError", cause.Message, null);
+			}
+			if (cause is OperationCanceledException) // stopped (a move interrupted by stop, as Python's InterruptedError), or the caller went away
+				_device.Log.LogInformation(cancel.IsCancellationRequested ? "Action {Action} was cancelled, its caller went away: {Message}" : "Action {Action} was stopped: {Message}", name, cause.Message);
+			else if (ErrorTypes.IsConnectionLoss(cause)) // the instrument is away: offline (the reconnect's log says so), no traceback
+			{
+				_device.Log.LogInformation("Action {Action} failed, the instrument cannot be reached: {Message}", name, cause.Message);
+				LostInAction(cause);
+			}
+			else if (cause is ArgumentException or FormatException && ThrownBy(cause, action.Method)) // refused on purpose by the action's own code
+				_device.Log.LogInformation("Action {Action} refused: {Message}", name, cause.Message);
 			else _device.Log.LogWarning(cause, "Action {Action} failed: {Type}: {Message}", name, cause.GetType().Name, cause.Message);
 			await FlushAsync(); // what the action changed before it failed
-			throw new DeviceActionException(refused ? "ValueError" : cause.GetType().Name, cause.Message, Tracebacks.Tidy(cause.ToString()));
+			throw new DeviceActionException(ErrorTypes.Of(cause), ErrorTypes.Message(cause), Tracebacks.Tidy(cause.ToString()));
 		}
 		finally { Caller.Value = null; }
+	}
+
+	/// <summary>Whether an exception was thrown by the action's own code (not by a library it called, nor by a bug deeper down): only then is an
+	/// ArgumentException a refusal that needs no traceback, as a ValueError raised in a Python action's own frame. An async action's code runs in a
+	/// state machine nested in the type that declares it, named after the method.</summary>
+	private static bool ThrownBy(Exception e, MethodInfo method)
+	{
+		var site = e.TargetSite;
+		if (site is null) return false;
+		if (site == method) return true;
+		var machine = site.DeclaringType;
+		return machine?.DeclaringType == method.DeclaringType && machine?.Name.StartsWith($"<{method.Name}>", StringComparison.Ordinal) == true;
+	}
+
+	/// <summary>The arguments do not fit the action: a TypeError for the caller, as in Python.</summary>
+	private sealed class ArgumentMismatch(string message) : Exception(message);
+
+	private readonly TaskCompletionSource _lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	/// <summary>An action found the instrument gone. A device with its own RunAsync finds out there too; one without ends here, so that the
+	/// supervisor shows it offline and connects it again (the Python worker does the same, <c>_lost_in_action</c>).</summary>
+	private void LostInAction(Exception cause)
+	{
+		if (driver.GetMethod(nameof(Device.RunAsync), [typeof(CancellationToken)])?.DeclaringType != typeof(Device)) return;
+		_lost.TrySetException(cause);
 	}
 
 	/// <summary>An action's result as plain values: objects through JSON (snake_case names), but bytes stay bytes, also as a value of a dictionary
@@ -290,7 +330,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private object?[] Arguments(ActionInfo action, object?[] given, CancellationToken cancel)
 	{
 		if (given.Length > action.Parameters.Length)
-			throw new ArgumentException($"{action.Name}() takes {action.Parameters.Length} argument(s), got {given.Length}");
+			throw new ArgumentMismatch($"{action.Name}() takes {action.Parameters.Length} argument(s), got {given.Length}");
 		var all = action.Method.GetParameters();
 		var result = new object?[all.Length];
 		var next = 0;
@@ -307,12 +347,12 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 				}
 				catch (JsonException)
 				{
-					throw new ArgumentException($"Parameter '{Wire.Name(parameter.Name!)}' must be {DriverSchema.TypeName(parameter.ParameterType)}");
+					throw new ArgumentMismatch($"Parameter '{Wire.Name(parameter.Name!)}' must be {DriverSchema.TypeName(parameter.ParameterType)}");
 				}
 				next++;
 			}
 			else if (parameter.HasDefaultValue) result[i] = parameter.DefaultValue;
-			else throw new ArgumentException($"{action.Name}() is missing the argument '{Wire.Name(parameter.Name!)}'");
+			else throw new ArgumentMismatch($"{action.Name}() is missing the argument '{Wire.Name(parameter.Name!)}'");
 		}
 		return result;
 	}

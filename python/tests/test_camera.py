@@ -71,6 +71,8 @@ def test_the_image_stream_scales_to_eight_bits_and_marks_saturation(lab):
     meta = frame.meta
     assert (meta["width"], meta["height"]) == (320, 240) and len(frame.data) == 320 * 240
     assert meta["min"] <= meta["mean"] <= meta["max"] <= 4095 and meta["sequence"] > 0
+    assert (meta["dtype"], meta["shape"]) == ("|u1", [240, 320]) and frame.array.shape == (240, 320)
+    assert meta["frame_rate"] >= 0 and meta["camera_clock"] is False and meta["timestamp"] > 0 and "running" not in meta
     with lab._stream("cam", "image", {"max_width": 320, "max_height": 240, "levels": [0, 100], "mark_saturated": True}) as frames:
         frame = next_frame(frames)
     data = np.frombuffer(frame.data, dtype=np.uint8)
@@ -86,10 +88,11 @@ def test_the_image_stream_scales_to_eight_bits_and_marks_saturation(lab):
 
 def test_the_region_and_the_binning_and_the_exact_depth(lab):
     lab.cam.start()
-    with lab._stream("cam", "image", {"region": [10, 20, 100, 50], "max_width": 50, "max_height": 25}) as frames:
+    region = {"x": 10, "y": 20, "width": 100, "height": 50}  # the shape of the state's roi
+    with lab._stream("cam", "image", {"region": region, "max_width": 50, "max_height": 25}) as frames:
         frame = next_frame(frames)
-    assert (frame.meta["width"], frame.meta["height"]) == (50, 25) and frame.meta["binning"] == 2
-    with lab._stream("cam", "image", {"region": [10, 20, 100, 50], "depth": 16}) as frames:
+    assert (frame.meta["width"], frame.meta["height"]) == (50, 25) and frame.meta["binning"] == 2 and frame.meta["region"] == region
+    with lab._stream("cam", "image", {"region": region, "depth": 16}) as frames:
         frame = next_frame(frames)
     pixels = frame.array  # uint16 of shape (height, width), from the meta
     assert pixels.dtype == np.uint16 and pixels.shape == (50, 100) and pixels.max() <= 4095 and frame.meta["depth"] == 16
@@ -288,6 +291,16 @@ def test_a_reference_and_the_contrast_against_it(lab):
     with lab._stream("cam", "image", {"view": "reference", "depth": 16}) as frames:
         reference = np.frombuffer(next_frame(frames).data, dtype="<u2")
     assert 100 < reference.mean() < 4095
+    # a page that looks at the reference and back at the live picture: the reference is numbered like its frames (a number a browser reads back
+    # exactly), and the flow control starts again with new parameters, so the picture goes on (it used to stop after a window of frames)
+    with lab._stream("cam", "image", {"max_width": 64, "max_height": 48}, window=2) as frames:
+        before = next_frame(frames).meta["sequence"]
+        frames.update({"view": "reference", "max_width": 64, "max_height": 48})
+        shown = next_frame(frames, lambda f: f.meta["view"] == "reference")
+        assert shown.meta["sequence"] < 2**53 and "timestamp" in shown.meta and "frame_rate" in shown.meta
+        frames.update({"max_width": 64, "max_height": 48})
+        live = [next_frame(frames, lambda f: f.meta["view"] == "raw") for _ in range(10)]
+    assert live[-1].meta["sequence"] > live[0].meta["sequence"] > before
     lab.cam.set_processing("referenced", 5)
     with lab._stream("cam", "image", {"view": "referenced", "depth": 16}) as frames:
         contrast = np.frombuffer(next_frame(frames, lambda f: f.meta["view"] == "referenced").data, dtype="<u2").astype(float)
@@ -322,7 +335,7 @@ def test_a_frame_too_large_for_one_call_is_refused_and_a_part_is_not(cam_server)
 
 def test_the_camera_fits_its_profile(lab):
     assert any(p["name"] == "camera" for p in lab.cam.schema["profiles"])
-    problems = [e for e in lab.cam.logs() if e["level"] == "ERROR"]
+    problems = [e for e in lab.cam.get_logs() if e["level"] == "ERROR"]
     assert not problems, problems
 
 

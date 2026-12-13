@@ -67,7 +67,7 @@ public sealed partial class Improvements(Workspace workspace, DeviceRegistry reg
 	/// <summary>The file a device is made from, if it is the lab's own: a file of the workspace or a package folder; null for shipped drivers, C# drivers, remote workers and packages from an index.</summary>
 	private string? LabFile(DeviceConfig device)
 	{
-		if (!string.IsNullOrWhiteSpace(device.File)) return device.File.StartsWith(Workspace.ShippedPrefix, StringComparison.Ordinal) ? null : device.File.Replace('\\', '/');
+		if (!string.IsNullOrWhiteSpace(device.File)) return device.File.Replace('\\', '/'); // a shipped driver is named by "driver"
 		if (!string.IsNullOrWhiteSpace(device.Package))
 		{
 			var folder = Path.IsPathRooted(device.Package) ? device.Package : Path.Combine(workspace.Path, device.Package);

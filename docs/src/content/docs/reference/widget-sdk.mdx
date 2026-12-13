@@ -187,7 +187,7 @@ export interface Devices {}
 
 **`useStream(device, stream, params)`**: The newest frame of a stream of a device (the oscilloscope's `display`, the camera's `image`), or null until the first arrives. `params` are the stream's own (which part, how many points); a change of them subscribes again. The server sends the newest frame whenever the page can take one, so a slow page gets fewer frames, not a growing backlog.
 
-**`StreamFrame`**: One frame of a stream: `meta` says what it holds (its size, range, units, depending on the stream), `data` the numbers.
+**`StreamFrame`**: One frame of a stream: `meta` says what it holds, `data` the numbers. Every meta has `dtype` (numpy's element type: `<f4` float32, `|u1` bytes, `<u2` unsigned 16 bit) and `shape` (the length of each axis, the last one fastest); `data` is the typed array of that type (a `Float32Array` for `<f4`, a `Uint8Array` for `|u1`, ...). The rest of the meta is the stream's own: the oscilloscope's `display` and the camera's `image` are described with their profiles (Reference, Profiles).
 
 ```tsx wrap
 // the oscilloscope's spectrum, at most 600 points
@@ -197,7 +197,13 @@ frame?.data; // Float32Array
 
 ```ts wrap
 export function useStream(device: string, stream: string, params?: Record<string, unknown>): StreamFrame | null;
-export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array; /** the same bytes, for streams that are not float32 (the camera's 8-bit images) */ bytes: Uint8Array };
+export type StreamFrame = {
+    sequence: number;
+    meta: { dtype: string; shape: number[] } & Record<string, any>;
+    data: Float32Array | Float64Array | Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array;
+    /** the same bytes as they came */
+    bytes: Uint8Array;
+};
 ```
 
 ### useRecording
@@ -424,7 +430,7 @@ export const ErrorText: (props: { children: ReactNode }) => ReactNode;
 
 ### StartStop
 
-Start/Stop of a device with the actions `start`/`stop` and the state field `running` (oscilloscopes, cameras); a device with `record_data` in its state gets the switch beside it that leaves its data out of recordings. Fills its width.
+Start/Stop of a device with the actions `start`/`stop` and the state field `is_running` (oscilloscopes, cameras); a device with `record_data` in its state gets the switch beside it that leaves its data out of recordings. Fills its width.
 
 <Example name="StartStop" client:visible />
 

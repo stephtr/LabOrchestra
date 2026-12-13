@@ -197,7 +197,7 @@ def test_a_new_plugin_project_builds_and_its_driver_is_there_at_once(built, tmp_
             lab.camera.stop_ramp()
             thread.join(10)
             assert result and "was stopped" in result[0], result
-            with_trace = [e for e in lab.camera.logs() if e.get("traceback")]
+            with_trace = [e for e in lab.camera.get_logs() if e.get("traceback")]
             assert with_trace and all(" in /" not in e["traceback"] and ":\\" not in e["traceback"] and ".cs:line" in e["traceback"] for e in with_trace), with_trace  # no paths of the building computer
     finally:
         print(stop_server(process, log, workspace, url))
@@ -229,11 +229,11 @@ def test_a_csharp_device_is_checked_against_its_profile_and_the_report_ends_when
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
             plugin.build(1, POSITIONER.replace("UNIT", ""))  # no `unit` in the channel: not a Positioner
             wait_for(lambda: call("list_devices")["probe"]["status"] == "ready", 60, "the device to start")
-            wait_for(lambda: any("does not fit the profile" in e["message"] and "channels[0].unit is missing" in e["message"] for e in lab.probe.logs()), 20, "the profile error in the log")
+            wait_for(lambda: any("does not fit the profile" in e["message"] and "channels[0].unit is missing" in e["message"] for e in lab.probe.get_logs()), 20, "the profile error in the log")
             plugin.build(2, POSITIONER.replace("UNIT", 'public string Unit { get; set; } = "um";'))  # fixed
             wait_for(lambda: call("list_devices")["probe"]["state"].get("version") == 2, 60, "the new version")
             time.sleep(1)
-            assert sum("does not fit the profile" in e["message"] for e in lab.probe.logs()) == 1  # the fixed device says nothing more
+            assert sum("does not fit the profile" in e["message"] for e in lab.probe.get_logs()) == 1  # the fixed device says nothing more
     finally:
         print(stop_server(process, log, workspace, url))
 
@@ -272,13 +272,26 @@ public sealed class Probe : Device<Options, State>
 
 	[Action] public double Value() => 1.5;
 }
+
+// no RunAsync: a loss is noticed by an action
+[Driver("reload_probe_quiet")]
+public sealed class Quiet : Device<Options, State>
+{
+	public override Task ConnectAsync(CancellationToken cancel)
+	{
+		if (!File.Exists(Options.Switch)) throw new ConnectionLostException("refused");
+		return Task.CompletedTask;
+	}
+
+	[Action] public double Read() => File.Exists(Options.Switch) ? 2.5 : throw new ConnectionLostException("no answer");
+}
 """
 
 
 def test_a_csharp_device_that_loses_its_instrument_is_offline_and_comes_back_by_itself(built, tmp_path):
     plugin, workspace, url, process, log = start(tmp_path, reload=False)
     switch = tmp_path / "on"
-    (workspace / "devices.json").write_text(json.dumps({"version": 1, "devices": {"probe": {"driver": "reload_probe", "config": {"switch": str(switch)}}}}))
+    (workspace / "devices.json").write_text(json.dumps({"version": 1, "devices": {"probe": {"driver": "reload_probe", "config": {"switch": str(switch)}}, "quiet": {"driver": "reload_probe_quiet", "config": {"switch": str(switch)}}}}))
     plugin.build(1, LOSS)
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
@@ -295,6 +308,16 @@ def test_a_csharp_device_that_loses_its_instrument_is_offline_and_comes_back_by_
                 lab.probe.value()
             (tmp_path / "on.cable").unlink()
             wait_for(lambda: status()["status"] == "ready", 20, "online again")
-            assert not [e for e in lab.probe.logs() if e["level"] == "ERROR" and "no driver" not in e["message"]]  # (before the plugin appeared the driver was missing) a lost link is a warning, never an error of the driver
+            # a device without RunAsync: the action that finds the instrument gone makes it offline, and it reconnects
+            assert lab.quiet.read() == 2.5
+            switch.unlink()
+            with pytest.raises(ConnectionError, match="no answer"):
+                lab.quiet.read()
+            wait_for(lambda: call("list_devices")["quiet"]["status"] == "offline", 20, "offline after the action lost the instrument")
+            switch.write_text("on")
+            wait_for(lambda: call("list_devices")["quiet"]["status"] == "ready", 60, "reconnected by itself")
+            assert lab.quiet.read() == 2.5
+            assert not [e for e in lab.probe.get_logs() if e["level"] == "ERROR" and "no driver" not in e["message"]]  # (before the plugin appeared the driver was missing) a lost link is a warning, never an error of the driver
+            assert not lab.get_logs("server", "ERROR"), "a refused call (the offline device above) is no error of the server"
     finally:
         print(stop_server(process, log, workspace, url))

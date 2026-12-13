@@ -309,6 +309,7 @@ recordings). Its drivers are written in C# (the data rate does not allow a proce
 | `record_data` | `bool` |  | whether a recording takes this device's raw data (false: it is only watched); set_record_data, not while a recording runs |
 | `sample_rate` | `float` | Hz | per channel; what the hardware took (set_sample_rate asks); the spectrum goes up to half of it |
 | `fft_length` | `int` |  |  |
+| `fft_resolution_bandwidth` | `float` | Hz | of one bin of the spectrum (the window's noise bandwidth x sample_rate / fft_length) |
 | `channels` | list of `OscilloscopeChannel` | | one entry per channel |
 | `ranges` | `list[int]` |  | the ranges set_range takes, smallest first (they depend on the model) |
 
@@ -332,6 +333,38 @@ Each entry of `channels` (`OscilloscopeChannel`):
 - `set_sample_rate(sample_rate: float)`: Samples per second and channel (the spectrum goes up to half of it); the hardware may take a rate close by, which the state shows.
 - `set_fft_length(length: int)`: The number of samples per FFT (a power of two).
 - `set_record_data(record: bool)` *(optional)*: Whether recordings take this device's raw data; refused while a recording runs.
+
+**The `display` stream**
+
+The spectrum or the time trace of the inputs that are on, thinned to what a screen shows, for every client in the range it asks for. A widget reads it with `useStream(device, 'display', parameters)` (`data` is a typed array of the frame's `dtype`); scripts take data from the device's actions instead. Parameters a client may give (all optional):
+
+| Parameter | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `mode` | `str` |  | "fft" (the spectrum) or "time" (the time trace); default: the state's `display_mode` |
+| `x_min` | `float` | Hz or s | the start of the part of the axis to send; default: the start of the axis |
+| `x_max` | `float` | Hz or s | its end; default: the end of the axis |
+| `max_points` | `int` |  | about how many points per input (default 2000); more are reduced to a (min, max) pair per bucket, so no peak is lost |
+
+What every frame's `meta` says:
+
+| Meta | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `dtype` | `str` |  | `"<f4"`: float32 |
+| `shape` | `list[int]` |  | `[len(channels), length]`: a row per input |
+| `mode` | `str` |  | "fft" or "time" |
+| `channels` | `list[int]` |  | the inputs in the rows (those that are on and have data) |
+| `length` | `int` |  | points per row |
+| `x_min` | `float` | Hz or s | where the data begins: point i is at x_min + i (x_max - x_min) / (length - 1) |
+| `x_max` | `float` | Hz or s | where it ends |
+| `x_extent` | `list[float]` | Hz or s | the whole axis, [min, max] (a spectrum 0 to sample_rate / 2, a trace 0 to (fft_length - 1) / sample_rate): how far a zoom can go out |
+| `x_unit` | `str` |  | "Hz" or "s" |
+| `unit` | `str` |  | "dBV" (spectrum) or "V" (time trace). A spectrum is in dBV rms, as on an oscilloscope: a sine of 1 V rms reads 0 dBV (0 dBm into 50 ohm is -13 dBV) whatever fft_length, sample_rate and the window are; noise reads its power in `resolution_bandwidth`, so its level moves with them. `get_fft` returns the same |
+| `envelope` | `bool` |  | the points are (min, max) pairs of buckets |
+| `sample_rate` | `float` | Hz | per input |
+| `fft_length` | `int` |  | samples per FFT |
+| `resolution_bandwidth` | `float` | Hz | the equivalent noise bandwidth of one bin of the spectrum (window x sample_rate / fft_length) |
+| `peaks` | `list[float]` | mV | per row, the largest \|sample\| of the last 0.1 to 0.2 s (as the input's `range`: the level meter) |
+| `clipped_ago` | `list[float \| None]` | s | per row, since the signal last reached the range (None: not since the start or the last change of the range) |
 
 ## TurboPump
 
@@ -417,4 +450,50 @@ are checked against. Every setting of the camera beyond these is reachable gener
 - `set_record_data(record: bool)` *(optional)*: Whether recordings take this device's frames; refused while a recording runs.
 - `set_frame_rate(frame_rate: float)` *(optional)*: The frame rate in hertz, for cameras that can set it; 0: run freely, as fast as the exposure allows (if the state has `can_run_free`).
 A camera that has it says what it is set to in `frame_rate_target` (0: free running); `frame_rate` is always the measured rate.
+
+**The `image` stream**
+
+The picture of the camera for a display: a region of the frame, binned to the size of the client's canvas and mapped to 8-bit grey by the levels it asks for (no compression), or the exact values of a small region. The raw frames, a processed view or the reference. A widget reads it with `useStream(device, 'image', parameters)` (`data` is a typed array of the frame's `dtype`); scripts take data from the device's actions instead. Parameters a client may give (all optional):
+
+| Parameter | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `view` | `str` |  | "raw" (default), "average", "differential", "referenced" (the processing stage's result, while it is in that mode) or "reference" |
+| `region` | `CameraRoi` |  | `{x, y, width, height}` (the shape of the state's `roi`), in pixels of the frame (the readout region starts at 0, 0); default: all of it |
+| `max_width` | `int` |  | the most pixels the client shows across (default 1280); the server bins to fit |
+| `max_height` | `int` |  | and down (default 1024) |
+| `levels` | `list[float]` |  | [low, high]: the values that become black and white (in the view's units); default: automatic, following the picture over about 0.5 s |
+| `mark_saturated` | `bool` |  | raw view: saturated pixels (or bins with one) become 255, everything else at most 254 |
+| `depth` | `int` |  | 8 (default) or 16: the exact values of the region (at most 1M pixels, cut at the bottom), not binned |
+
+What every frame's `meta` says:
+
+| Meta | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `dtype` | `str` |  | `"\|u1"` (8-bit grey) or `"<u2"` (depth 16: the values) |
+| `shape` | `list[int]` |  | `[height, width]` |
+| `width` | `int` |  | of the image sent |
+| `height` | `int` |  |  |
+| `depth` | `int` |  | 8 or 16 |
+| `view` | `str` |  | as asked for (a processed view that is not running gives the raw view) |
+| `region` | `CameraRoi` |  | `{x, y, width, height}`: the part of the frame shown, in pixels of the frame |
+| `binning` | `int` |  | frame pixels per image pixel, in each direction |
+| `sequence` | `int` |  | the newest camera frame in the image (frames count from 1 at the start of the acquisition; the reference: the newest frame that went into it) |
+| `timestamp` | `float` | s | of that frame: the camera's clock when `camera_clock`, else the time it arrived since the acquisition started (the reference: when it was made) |
+| `camera_clock` | `bool` |  | whether `timestamp` is the camera's own clock |
+| `frame_rate` | `float` | Hz | measured, as the state's `frame_rate` |
+| `frames` | `int` |  | processed views: the frames of the window |
+| `low` | `float` |  | 8-bit images: the value shown black (in the view's units) |
+| `high` | `float` |  | the value shown white |
+| `min` | `float` |  | the smallest value of the region (in the view's units) |
+| `max` | `float` |  | the largest |
+| `mean` | `float` |  | the mean |
+| `saturated` | `int` |  | pixels of the region at the top of the sensor's range (raw and reference views) |
+| `bit_depth` | `int` |  | significant bits of a raw value |
+| `sensor_width` | `int` |  | the size of the frames (the readout region) |
+| `sensor_height` | `int` |  |  |
+| `histogram` | `list[int]` |  | 256 bins of the region's values over a fixed range (from histogram_min to histogram_max) |
+| `histogram_min` | `float` |  | in the view's units |
+| `histogram_max` | `float` |  |  |
+| `offset` | `float` |  | differential and referenced views: a stored value is offset + value x scale (a difference in raw steps, a contrast as a fraction) |
+| `scale` | `float` |  |  |
 

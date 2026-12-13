@@ -19,7 +19,7 @@ def test_settings_come_from_the_file_and_the_environment_and_command_line_win(tm
     build_server()
     folder = tmp_path / "settings"
     folder.mkdir()
-    (folder / "config.json").write_text(json.dumps({"version": 1, "workspace": "my-workspace", "recordings_dir": "measured", "data_dir": str(tmp_path / "data"), "passphrase": "from-the-file", "recording_numbering": False}))
+    (folder / "config.json").write_text(json.dumps({"version": 1, "workspace": "my-workspace", "recordings_dir": "measured", "data_dir": str(tmp_path / "data"), "passphrase": "from-the-file", "recording_numbering": False, "recordings_folder": "x"}))
     url = f"http://127.0.0.1:{free_port()}"
     process = start(url, tmp_path / "server.log", LABORCHESTRA_CONFIG_FILE=str(folder / "config.json"), LABORCHESTRA_PASSPHRASE=PASSPHRASE)
     try:
@@ -33,8 +33,10 @@ def test_settings_come_from_the_file_and_the_environment_and_command_line_win(tm
     finally:
         process.terminate()
         process.wait(30)
+    assert "does not know" in (tmp_path / "server.log").read_text() and "recordings_folder" in (tmp_path / "server.log").read_text()  # a typing mistake is reported
     url = f"http://127.0.0.1:{free_port()}"
-    process = start(url, tmp_path / "second.log", "--config_file", str(folder / "config.json"), "--workspace", str(tmp_path / "other"), "--passphrase", PASSPHRASE)
+    # the command line takes kebab-case too (--config-file next to --config_file)
+    process = start(url, tmp_path / "second.log", "--config-file", str(folder / "config.json"), "--workspace", str(tmp_path / "other"), "--passphrase", PASSPHRASE)
     try:
         with wait_for(lambda: laborchestra.connect(url, PASSPHRASE), 60, "the server") as lab:
             assert lab._run(lab._async._hub.invoke("get_info"))["workspace"] == str(tmp_path / "other")  # the command line wins
@@ -46,7 +48,10 @@ def test_settings_come_from_the_file_and_the_environment_and_command_line_win(tm
 def test_a_file_that_cannot_be_used_stops_the_start_with_a_message_and_stays_as_it_is(tmp_path):
     build_server()
     file = tmp_path / "config.json"
-    for text, message in [("{not json", "is not valid"), ('{"version": 99}', "format version 99"), ('{"workspace": ["a"]}', "must be a single value"), ("[1]", "an object of settings")]:
+    data = json.dumps(str(tmp_path / "data"))
+    for text, message in [("{not json", "is not valid"), ('{"version": 99}', "format version 99"), ('{"workspace": ["a"]}', "must be a single value"), ("[1]", "an object of settings"),
+                          ('{"urls": "x", // mine\n "version": 1}', "has a comment (line 1)"), ('{"version": 1,}', "comma after the last item of a list or object (line 1)"),
+                          ('{"data_dir": ' + data + ', "history_days": "many"}', 'The setting history_days is "many", but it takes a number of days')]:
         file.write_text(text)
         done = subprocess.run([DOTNET, str(DLL), "--config_file", str(file), "--urls", f"http://127.0.0.1:{free_port()}"], capture_output=True, text=True, timeout=60)
         assert done.returncode == 2 and message in done.stderr, (text, done.stderr)

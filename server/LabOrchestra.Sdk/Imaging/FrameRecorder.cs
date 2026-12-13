@@ -138,7 +138,7 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 		}
 		finally
 		{
-			try { if (n > 0) Flush(times, ref n); } catch { }
+			try { if (n > 0) Flush(times, ref n); } catch (Exception e) { _error ??= e; } // the last frame times: a failure is the recording's error, not silence
 		}
 	}
 

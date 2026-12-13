@@ -688,13 +688,13 @@ Wait until the device is ready (registered and running); returns its state.
 
 Its log and a restart, as on the Devices page.
 
-#### `device.logs()`
+#### `device.get_logs()`
 
 ```python
-device.logs(level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]
+device.get_logs(level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]
 ```
 
-Log entries of this device (see `lab.logs`).
+Log entries of this device (see `lab.get_logs`).
 
 #### `device.restart()`
 
@@ -772,10 +772,10 @@ Wait until the device is ready and `predicate(channel_state)` is true; returns t
 
 What happened, also outside recordings: the server keeps it.
 
-#### `lab.logs()`
+#### `lab.get_logs()`
 
 ```python
-lab.logs(source: str | None = None, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]
+lab.get_logs(source: str | None = None, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]
 ```
 
 Log entries as dicts (seq, time, level, source, logger, message, traceback).
@@ -783,23 +783,27 @@ Log entries as dicts (seq, time, level, source, logger, message, traceback).
 `source` is "server", "device:<id>" or None for all. With `since=0` you get the latest entries,
 otherwise the entries after that `seq`, so that `since=entries[-1]["seq"]` follows the log.
 
-#### `lab.events()`
+#### `lab.get_events()`
 
 ```python
-lab.events(device: str | None = None, kind: str | None = None, since: float = 0, until: float = 0, limit: int = 500) -> list[dict]
+lab.get_events(device: str | None = None, kind: str | None = None, since: float = 0, until: float = 0, limit: int = 500) -> list[dict]
 ```
 
 What happened to devices, oldest first (persistent, also when nothing was recording): `kind` is "action" (data: action, args)
 or "status" (data: status, error); `by` says who caused it. `since`/`until` are unix times.
 
-#### `lab.history()`
+#### `lab.get_history()`
 
 ```python
-lab.history(device: str, path: str, since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]
+lab.get_history(field: str | Callable[[Any], Any], since: float = 0, until: float = 0, max_points: int | None = None) -> list[list[float]]
 ```
 
-A numeric state field over time as [unix time, value] pairs, e.g. `history("pressure", "channels.1.pressure", since=time.time() - 86400)`.
-The server keeps a field's value when it changes, at most one per ten seconds (`history_interval_s`; a constant field adds nothing), for 30 days by default (`history_days`, set in the dashboard under Settings, Data); every stored value is returned unless you give `max_points`, which averages a longer series down to that many points.
+A numeric state field over time as [unix time, value] pairs, e.g. `get_history("pressure.chamber.pressure", since=time.time() - 86400)`.
+`field` is its address, the device first, as in a script: a channel by its name (`pressure.chamber`) or index (`pressure.channels.1`),
+also of a part (`"osc.generator.rf_out.frequency"`); or a function of the states for a quantity made of several fields,
+`lambda s: s.pressure.chamber.pressure / s.pressure.load_lock.pressure`: the history of each field it reads is fetched and the
+function evaluated at every stored change (with the last value of the others; leaving out the times before all of them have one).
+The server keeps a field's value when it changes, at most one per ten seconds (`history_interval_s`; a constant field adds nothing), for 30 days by default (`history_days`, set in the dashboard under Settings, Data); every stored value is returned unless you give `max_points`, which averages a longer series down to that many points (with a function: each field it reads).
 A field that changes all the time gives about 260,000 pairs a month; more than 1,000,000 without `max_points` is an error that says so (give a shorter `since` or a `max_points`).
 
 #### `lab.add_note()`
@@ -810,10 +814,10 @@ lab.add_note(text: str, refs: list[str] | None = None) -> str
 
 A note, optionally pointing at devices, recordings or other ids (`refs`); returns its id.
 
-#### `lab.notes()`
+#### `lab.get_notes()`
 
 ```python
-lab.notes(ref: str | None = None, since: float = 0, limit: int = 200) -> list[dict]
+lab.get_notes(ref: str | None = None, since: float = 0, limit: int = 200) -> list[dict]
 ```
 
 Notes (id, time, author, text, refs), oldest first; with `ref` only those that point at it.
@@ -902,10 +906,11 @@ Starts a procedure with these parameters and returns the run (see `wait_for_run`
 #### `lab.wait_for_run()`
 
 ```python
-lab.wait_for_run(run_id: str, timeout: float = 3600) -> dict
+lab.wait_for_run(run_id: str, timeout: float = 3600, check: bool = True) -> dict
 ```
 
-Waits until the run is over and returns it. Raises TimeoutError.
+Waits until the run is over and returns it. A run that did not finish (failed, crashed, aborted) raises `RunFailed`
+(its `run` has the error), unless `check=False`. Raises TimeoutError when it is still going after `timeout` seconds.
 
 #### `lab.get_run()`
 
@@ -1005,7 +1010,8 @@ What a device file offers, without starting it: class, doc, options (name, type,
 lab.list_drivers() -> list[dict]
 ```
 
-C# drivers that can be used with `driver=`: driver, class, doc.
+The C# drivers that can be used with `driver=`: driver, class, doc (`driver=` also takes the Python drivers that come with
+LabOrchestra, listed in "Add device" and on the docs' page of supported instruments).
 
 #### `lab.describe_driver()`
 
@@ -1027,19 +1033,24 @@ A list that depends on other options (the cameras of a producer) takes them as `
 #### `lab.add_device()`
 
 ```python
-lab.add_device(device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None, remote: bool = False) -> None
+lab.add_device(device_id: str, *, file: str | None = None, driver: str | None = None, package: str | None = None, entry: str | None = None, remote: bool = False, python: str | None = None, config: dict | None = None, description: str | None = None, auto_restart: bool | None = None) -> None
 ```
 
-Add a device to devices.json and start it: a Python `file`, a C# `driver`, or `remote=True` for a worker on another machine
-(then `create_worker_token` gives that worker its token). `config` holds its options; a value `{"secret": "name"}` refers to a secret.
+Add a device to devices.json and start it. What runs it, exactly one of: a Python `file` of the workspace, a `driver` (C#, or a
+Python driver that comes with LabOrchestra), a `package` (`"laborchestra-elliptec==1.2"`, a folder or a wheel; `entry` picks
+one of its devices), or `remote=True` for a worker on another machine (`create_worker_token` gives it its token). `config` holds
+its options (a value `{"secret": "name"}` refers to a secret), `python` the Python version or interpreter for its environment.
+The keys are those of devices.json.
 
 #### `lab.update_device()`
 
 ```python
-lab.update_device(device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None) -> None
+lab.update_device(device_id: str, *, file: str | None = None, driver: str | None = None, package: str | None = None, entry: str | None = None, remote: bool | None = None, python: str | None = None, config: dict | None = None, description: str | None = None, auto_restart: bool | None = None) -> None
 ```
 
-Replace the entry of a device (it restarts if anything but the description changed).
+Change the entry of a device in devices.json: what is given replaces what was there (`config` as a whole), the rest stays;
+`""` removes a text (`python=""`: the default Python again). Giving what runs it (`file`, `driver`, `package`, `remote`)
+replaces the old one. The device restarts if anything but the description changed.
 
 #### `lab.remove_device()`
 
@@ -1210,10 +1221,10 @@ await lab.checkpoint() -> None
 Waits here while the run is paused (a pause takes effect at the next checkpoint; sleep, progress over `async for`, device calls and
 recordings have one). Never waits once the run is being aborted, so that cleanup can run.
 
-#### `lab.status()`
+#### `lab.set_status()`
 
 ```python
-lab.status(text: str) -> None
+lab.set_status(text: str) -> None
 ```
 
 A line that says what the run is doing now, shown next to the progress (and in the run's log).
@@ -1286,11 +1297,14 @@ Each is a line of `events.jsonl`: `kind` `value` (`field`, `value`), `removed` (
 #### `rec.series()`
 
 ```python
-rec.series(path: str)
+rec.series(field: str | Callable[[Any], Any])
 ```
 
-Times and values of one field, e.g. `"pressure.channels.1.pressure"`: the value at the start, then at
-every change. Returns numpy arrays if numpy is installed, else lists.
+Times and values of a state field: the value at the start, then at every change. `field` is its address, the device first
+(`"pressure.chamber.pressure"`: a channel by its name in this recording's header, or by index, `"pressure.channels.1.pressure"`),
+or a function of the states, for a quantity made of several fields: `lambda s: s.pressure.chamber.pressure - s.pressure.load_lock.pressure`
+(`s.<device>`, then fields, channels by name or `[index]`; `None` while a field it reads has no value). Returns numpy arrays if
+numpy is installed, else lists.
 
 #### `rec.tag()`
 
@@ -1330,12 +1344,12 @@ Samples per second of the streams a device wrote (its state field `sample_rate` 
 #### `rec.spectrum()`
 
 ```python
-rec.spectrum(device: str, channel: int | str | None = None, fft_length: int = 8192, window: str = 'blackman', start_s: float = 0, stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None)
+rec.spectrum(device: str, channel: int | str | None = None, fft_length: int = 8192, window: str = 'blackman', start_s: float = 0, stop_s: float | None = None, f_min: float | None = None, f_max: float | None = None)
 ```
 
 The power spectrum of a stream (`channel` as in `channel`: its name, or 0 for the first input; left out when there is one) averaged over the whole recording (or `start_s` to `stop_s`): segments of `fft_length`
 samples with half of them overlapping, each windowed (`"blackman"`, `"hann"`, `"rectangular"`), as a one-sided power spectral
-density in V²/Hz (the area under a peak is its power, in V²). Returns `(frequencies, psd)` as numpy arrays, cut to `fmin`..`fmax`.
+density in V²/Hz (the area under a peak is its power, in V²). Returns `(frequencies, psd)` as numpy arrays, cut to `f_min`..`f_max`.
 The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header).
 
 #### `rec.saved_spectrum()`
@@ -1344,8 +1358,9 @@ The data is read in blocks from the memory map, so a recording of any length fit
 rec.saved_spectrum(device: str, channel: int | str | None = None)
 ```
 
-The spectrum an oscilloscope showed when the recording ended (its live average, in dB; `channel` as in `channel`), as `(frequencies, db)`: what was on the
-screen, not an average over the whole recording (that is `spectrum`).
+The spectrum an oscilloscope showed when the recording ended (its live average, in dBV rms: a sine of 1 V rms is 0 dBV; `channel` as in
+`channel`), as `(frequencies, dbv)`: what was on the screen, not an average over the whole recording (that is `spectrum`).
+Recordings of format 1 stored another scale (10 log10(fft_length x the power spectral density)); they are converted to dBV.
 
 ### Camera data
 
@@ -1386,10 +1401,18 @@ the computer jitters). Frames the recording lost (`recording_dropped`) shift the
 from laborchestra import RemoteError
 ```
 
+An error of a device or of the server is a `RemoteError` and also the built-in exception of its type: `except ValueError:` catches a value a device refused, `except TimeoutError:` a timeout (see `RemoteError` for the types).
+
 | Error | When |
 | --- | --- |
 | `LabOrchestraError` | Base class of the package's own errors (timeouts are `TimeoutError`, wrong arguments `ValueError` or `KeyError`). |
-| `RemoteError` | An error that happened on the other side of a call. `type` and `traceback` come from the remote exception, if the other side sent them. An action that the device itself refused or that failed in its driver has the driver's exception name (`ValueError`, `TimeoutError`, `InterruptedError` for a stopped move, ...). The server's own types: - `ValueError`: an argument or a value is not acceptable (also a device or procedure that refuses it). - `TypeError`: the arguments do not fit the action (their number, or a channel that is missing or not wanted). - `LookupError` / `KeyError`: there is no such device, action, channel, run or token. - `PermissionError`: the caller may not do this (a procedure using a device it did not declare, something that works only on the server's own computer). - `DeviceNotReady`: the device is starting, stopped, in error or offline (the message says which). - `DeviceNotResponding`: the device's worker did not answer the call. - `ReservationError`: a device the procedure declares is reserved by another run. - `RecordingError`: a recording cannot be started, stopped or saved now (one is going on, none is, the folder is fixed). - `OSError`: a file of the workspace or the data folder could not be written. - `InstallError`, `RuntimeError`, `PatchError`: setting up an AI client, an editor session, and a worker's state. |
+| `RemoteError` | An error that happened on the other side of a call. `type` and `traceback` come from the remote exception, if the other side sent them. An action that the device itself refused or that failed in its driver has the driver's exception name (`ValueError`, `TimeoutError`, `InterruptedError` for a stopped move, ...; a C# device's errors have the same Python names). A `RemoteError` is also the built-in exception of that name, so `except ValueError:` or `except TimeoutError:` catches a device's error as it catches a local one (`ValueError`, `TypeError`, `KeyError`, `IndexError`, `LookupError`, `PermissionError`, `TimeoutError`, `InterruptedError`, `ConnectionError`, `FileNotFoundError`, `OSError`, `RuntimeError`, `NotImplementedError`). The server's own types: - `ValueError`: an argument or a value is not acceptable (also a device or procedure that refuses it). - `TypeError`: the arguments do not fit the action (their number or type, or a channel that is missing or not wanted). - `LookupError` / `KeyError`: there is no such device, action, channel, run or token. - `PermissionError`: the caller may not do this (a procedure using a device it did not declare, something that works only on the server's own computer). - `DeviceNotReady`: the device is starting, stopped, in error or offline (the message says which). - `DeviceNotResponding`: the device's worker did not answer the call (also a `TimeoutError`). - `ReservationError`: a device the procedure declares is reserved by another run. - `RecordingError`: a recording cannot be started, stopped or saved now (one is going on, none is, the folder is fixed). - `OSError`: a file of the workspace or the data folder could not be written. - `DeviceFileError`: a device file could not be loaded to describe it (the message has the reason). - `RuntimeError`: a fault of the server (its log has the details), and setting up an AI client or an editor session. An error of a device's action also says which: `device` and `action` (None for other calls), and its traceback (the device's side) is added to the exception's notes, so that it is printed with the script's own. |
+| `DeviceNotReady` | The device is starting, stopped, in error or offline: the message says which and why. |
+| `DeviceNotResponding` | The device's worker did not answer the call in time. |
+| `ReservationError` | A device the procedure declares is reserved by another run (the message names it). |
+| `RecordingError` | A recording cannot be started, stopped or saved now (one is going on, none is, the folder is fixed). |
+| `RunFailed` | A procedure run did not finish (`wait_for_run`): it failed, crashed or was aborted. `run` is the run (`outcome`, `error`, `reason`). |
+| `UnknownDevice` | There is no device of that id (`lab.<id>`): the message lists the devices. |
 | `AuthError` | The server rejected the token. |
 | `ServerConnectionLost` | The connection to the LabOrchestra server was lost while a call was pending. (A lost instrument is `laborchestra.transport.ConnectionLost`.) |
 | `SchemaError` | A device does not follow the conventions (names, types). |

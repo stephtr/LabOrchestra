@@ -16,14 +16,14 @@ async def {{name}}(lab, values: list[{{value_type}}], dwell_s: float = 10, recor
     before = {{read_before}}
     try:
         for i, value in enumerate(lab.progress(values, "values")):
-            lab.status(f"{{value_name}} = {value:g}")
+            lab.set_status(f"{{value_name}} = {value:g}")
             await {{target}}.{{action}}({{call_args}})
             if record:
                 async with lab.recording(f"{{name}} {i:03d}", tags={"{{value_name}}": value, "index": i}):
                     await lab.sleep(dwell_s)
             else:
                 await lab.sleep(dwell_s)
-        lab.status("finished")
+        lab.set_status("finished")
         return {"steps": len(values)}
     finally:
         if before is not None:

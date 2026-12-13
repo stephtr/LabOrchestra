@@ -28,6 +28,6 @@ async def timed_recording(lab, duration_s: float, name: str = "", tags: dict | N
             await lab.sleep(step)
             current = await lab.raw.get_recording()
             if not current.get("active") or current.get("start_time") != started:
-                lab.status("The recording was stopped by hand")
+                lab.set_status("The recording was stopped by hand")
                 return {"ended_early": True}
     return {"ended_early": False}

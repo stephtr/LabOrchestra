@@ -11,6 +11,10 @@
 
 The token is made in the dashboard of LabOrchestra (Settings, Access, AI access) and can be given as ``--token`` or in ``LABORCHESTRA_MCP_TOKEN``.
 Everything the AI may do is decided by the server (its mode and the token's); this program only carries messages.
+
+Every command reads an option that is not given from the environment: --url from LABORCHESTRA_URL, --token from LABORCHESTRA_TOKEN (the
+passphrase, or a worker's token; for mcp an MCP token, LABORCHESTRA_MCP_TOKEN). Without either, new, dev, worker and connect() use the server
+on this computer and its passphrase; trust and mcp need an address.
 """
 
 from __future__ import annotations
@@ -191,8 +195,9 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = top.add_parser("mcp", help="connect an AI client to LabOrchestra").add_subparsers(dest="action", required=True)
     for action, help_text in (("serve", "a local MCP server (stdio) that forwards to LabOrchestra"), ("install", "set up an AI client on this computer")):
         sub = mcp.add_parser(action, help=help_text)
-        sub.add_argument("--url", required=True, help="the LabOrchestra server, e.g. https://lab-pc:5443")
+        sub.add_argument("--url", help="the LabOrchestra server, e.g. https://lab-pc:5443 (or LABORCHESTRA_URL)")
         sub.add_argument("--token", help=f"an MCP token (or {TOKEN_ENV})")
+        sub.set_defaults(parser=sub)
     serve_parser = mcp.choices["serve"]
     serve_parser.add_argument("--ca-file", help="a CA file for a certificate from your IT (or LABORCHESTRA_CA_FILE); a LabOrchestra certificate is trusted with laborchestra trust")
     install_parser = mcp.choices["install"]
@@ -222,8 +227,8 @@ def build_parser() -> argparse.ArgumentParser:
     widget.add_argument("name", help="its name, snake_case: big_pressure")
     widget.add_argument("--template", default="blank", help="blank (default), device_control, or the workspace's own")
     for sub in (plugin, device, service, procedure, widget):
-        sub.add_argument("--url", help="the server (default: the one on this computer)")
-        sub.add_argument("--token", help="its passphrase (default: read from the server's data folder)")
+        sub.add_argument("--url", help="the server (or LABORCHESTRA_URL; default: the one on this computer)")
+        sub.add_argument("--token", help="its passphrase (or LABORCHESTRA_TOKEN; default: read from the settings of the server on this computer)")
     top.add_parser("check", help="find mistakes in device, service, procedure and widget files, without hardware or a server (see laborchestra check --help)", add_help=False)
     top.add_parser("worker", help="run a device in this process, connected to a server (a worker on another computer; see laborchestra worker --help)", add_help=False)
     top.add_parser("dev", help="run a device of the server in this process, for debugging (see laborchestra dev --help)", add_help=False)
@@ -232,6 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     trusting.add_argument("--fingerprint", help="SHA-256 fingerprint, as the LabOrchestra computer shows it (required unless --remove)")
     trusting.add_argument("--remove", action="store_true", help="stop trusting it")
     trusting.add_argument("--python-only", action="store_true", help="do not change the system's trust (browsers)")
+    trusting.set_defaults(parser=trusting)
     return parser
 
 
@@ -241,8 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     if given[:1] == ["worker"]:  # the options are the worker's own
         from . import worker
 
-        worker.main(given[1:])
-        return 0
+        worker.main(given[1:])  # ends the process with the worker's exit code
     if given[:1] == ["dev"]:  # has options of its own
         from . import dev
 
@@ -285,18 +290,20 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Created {made['path']}\n  {after}\n  laborchestra check \"{made['path']}\" finds mistakes without starting it.")
         return 0
     if args.command == "trust":
+        if not args.remove and not args.fingerprint:
+            args.parser.error("--fingerprint is needed: read it on the LabOrchestra computer (tray menu, Settings, Network tab)")
         try:
             if args.remove:
                 _trust.untrust(args.url, system=not args.python_only)
-            elif not args.fingerprint:
-                print("--fingerprint is needed: read it on the LabOrchestra computer (tray menu, Settings, Network tab).", file=sys.stderr)
-                return 2
             else:
                 _trust.trust(args.url, args.fingerprint, system=not args.python_only)
         except (_trust.TrustError, ValueError, OSError) as e:
             print(e, file=sys.stderr)
             return 1
         return 0
+    args.url = args.url or os.environ.get("LABORCHESTRA_URL")
+    if not args.url:
+        args.parser.error("--url is needed (or LABORCHESTRA_URL): the LabOrchestra server, e.g. https://lab-pc:5443")
     if args.action == "serve":
         token = args.token or os.environ.get(TOKEN_ENV)
         if not token:

@@ -100,7 +100,7 @@ def test_the_limit_is_shown_with_the_sizes_changed_from_the_hub_saved_and_fixed_
     finally:
         stop_server(process, log, workspace, url)
     saved = json.loads(config.read_text())
-    assert str(saved["event_log_max_mb"]) == "250.5" and str(saved["history_days"]) == "7"
+    assert saved["event_log_max_mb"] == 250.5 and saved["history_days"] == 7  # numbers, not text
     assert saved["history_interval_s"] == 5  # the other settings stay
     url, process, log = started({"LABORCHESTRA_CONFIG_FILE": str(config)})
     try:

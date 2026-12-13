@@ -93,17 +93,18 @@ Months later, you can still see at what pressure, laser power and detuning a mea
 import laborchestra
 
 rec = laborchestra.load_recording("D:/Recordings/2026-12-04/42 alignment")
-t, p = rec.series("vacuum_gauge.channels.1.pressure")   # a value over time
+t, p = rec.series("vacuum_gauge.chamber.pressure")     # a value over time (a channel by its name, or vacuum_gauge.channels.1.pressure)
+t, r = rec.series(lambda s: s.vacuum_gauge.chamber.pressure / s.vacuum_gauge.load_lock.pressure)  # computed from several fields
 rec.state_at(12.5)["vacuum_gauge"]                     # the state of a device 12.5 s after the start
 samples = rec.channel("acq", 0)                        # acq_C0.npy (the first channel), memory-mapped
 samples = rec.channel("acq", "photodiode")             # the same by the channel's name, as it was in this recording
-f, psd = rec.spectrum("acq", 0, fmin=40e3, fmax=45e3)  # power spectrum averaged over the whole recording
+f, psd = rec.spectrum("acq", 0, f_min=40e3, f_max=45e3)  # power spectrum averaged over the whole recording
 rec.tags                                               # {"measurement": "ground_state", "expected_peak": 42.5}
 rec.tag_units                                          # {"expected_peak": "kHz"}
 rec.tag("expected_peak", "Hz")                         # 42500.0: SI prefixes are converted
 ```
 
-`rec.spectrum(device, channel)` averages the spectrum over the **whole** recording (segments of `fft_length` samples, half overlapping, windowed; `start_s` and `stop_s` for a part of it). It is a power spectral density in V²/Hz, so the area under a peak is its power in V². The spectrum the oscilloscope showed when the recording ended is `rec.saved_spectrum(device, channel)` (in dB): that is the live average of the last moments, not of the whole recording.
+`rec.spectrum(device, channel)` averages the spectrum over the **whole** recording (segments of `fft_length` samples, half overlapping, windowed; `start_s` and `stop_s` for a part of it). It is a power spectral density in V²/Hz, so the area under a peak is its power in V². The spectrum the oscilloscope showed when the recording ended is `rec.saved_spectrum(device, channel)` (in dBV rms, as the oscilloscope showed it): that is the live average of the last moments, not of the whole recording.
 
 `load_recording` needs `pip install "laborchestra[analysis]"`, which adds NumPy and PyYAML.
 

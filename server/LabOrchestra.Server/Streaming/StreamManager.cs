@@ -17,7 +17,7 @@ namespace LabOrchestra.Server.Streaming;
 /// a busy client falls behind by two frames, not by seconds. The client says <c>received</c> when a frame arrives and <c>ack</c> when it
 /// is done with it (a simple client may only ack; that counts as both). Both are cumulative.</para>
 /// </summary>
-public sealed class StreamManager(DeviceRegistry registry, IHubContext<StreamHub> hub, ILogger<StreamManager> log)
+public sealed partial class StreamManager(DeviceRegistry registry, IHubContext<StreamHub> hub, ILogger<StreamManager> log)
 {
 	public const int MaxPerConnection = 32;
 	public const int MaxWindow = 64;
@@ -121,6 +121,28 @@ public sealed class StreamManager(DeviceRegistry registry, IHubContext<StreamHub
 		_byConnection.TryGetValue(connection, out var mine) && mine.TryGetValue(id, out var s) ? s
 			: throw new HubException(Errors.Json("LookupError", $"There is no subscription '{id}'"));
 
+	private readonly ConcurrentDictionary<string, bool> _warnedKeys = new();
+
+	[System.Text.RegularExpressions.GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
+	private static partial System.Text.RegularExpressions.Regex SnakeCase();
+
+	/// <summary>Every frame says what its data is, as an array of an action's result does: <c>dtype</c> (numpy's element type) and <c>shape</c>. A
+	/// stream that does not say gets float32 numbers in one row (bytes when their number is no multiple of 4). Names in the meta are snake_case (one name
+	/// everywhere): another one is logged once per device and name.</summary>
+	private void Describe(StreamFrame frame, string device, string stream)
+	{
+		var meta = frame.Meta;
+		if (!meta.ContainsKey("dtype"))
+		{
+			var floats = frame.Data.Length % 4 == 0;
+			meta["dtype"] = floats ? "<f4" : "|u1";
+			if (!meta.ContainsKey("shape")) meta["shape"] = new List<object?> { floats ? frame.Data.Length / 4 : frame.Data.Length };
+		}
+		foreach (var key in meta.Keys)
+			if (!SnakeCase().IsMatch(key) && _warnedKeys.TryAdd($"{device}\n{stream}\n{key}", true))
+				log.LogWarning("The stream {Stream} of {Device} has the name '{Key}' in its frames, which is not snake_case: name it in lowercase words joined by _", stream, device, key);
+	}
+
 	private async Task LoopAsync(Subscription s, string deviceId, string stream)
 	{
 		var cancel = s.Cancel.Token;
@@ -142,11 +164,19 @@ public sealed class StreamManager(DeviceRegistry registry, IHubContext<StreamHub
 					{
 						var force = s.Force;
 						s.Force = false;
+						if (force)
+						{
+							// new parameters may be another view with its own numbering (a camera's processed image or its reference), which can be lower
+							// than the frames still on their way: the counts start again, so that a lower number never waits behind a higher one
+							s.InFlight.Clear();
+							s.Waiting.Clear();
+						}
 						frame = source.Render(new StreamParameters(s.Parameters), force ? -1 : after);
 						if (frame is not null) break;
 					}
 					await Task.Delay(4, cancel);
 				}
+				Describe(frame, deviceId, stream);
 				if (after >= 0 && frame.Sequence > after + 1) Interlocked.Add(ref s.Skipped, frame.Sequence - after - 1); // newer data replaced these
 				after = frame.Sequence;
 				s.LastSequence = frame.Sequence;

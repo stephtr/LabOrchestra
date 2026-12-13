@@ -1,7 +1,10 @@
 """LabOrchestra: one control layer for all instruments of an experiment."""
 
 from .device import Device, Part, Service, action
-from .errors import AuthError, LabOrchestraError, RemoteError, SchemaError, ServerConnectionLost
+from .errors import (
+    AuthError, DeviceNotReady, DeviceNotResponding, LabOrchestraError, RecordingError, RemoteError, ReservationError, RunFailed, SchemaError,
+    ServerConnectionLost, UnknownDevice,
+)
 from .lab import AsyncLab, Lab, connect, connect_async
 from .procedures import procedure
 from .recording import Recording, load_recording
@@ -27,4 +30,10 @@ __all__ = [
     "AuthError",
     "ServerConnectionLost",
     "SchemaError",
+    "DeviceNotReady",
+    "DeviceNotResponding",
+    "ReservationError",
+    "RecordingError",
+    "RunFailed",
+    "UnknownDevice",
 ]

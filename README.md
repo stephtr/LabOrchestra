@@ -106,7 +106,7 @@ From another computer, give the address and the passphrase: `laborchestra.connec
 | `server/` | C# server, `LabOrchestra.Sdk`, built-in plugins (simulated oscilloscope and camera, PicoScope, GenTL cameras, demo devices) |
 | `client/` | Dashboard (Vite, React, Tailwind) and the widget SDK |
 | `python/` | The `laborchestra` package: device SDK, worker, scripts, CLI, MCP bridge, tests |
-| `drivers/` | First-party Python drivers (`thorlabs_elliptec`, `smaract_mcs2`, `pfeiffer_tpg`, ...: maker and product line), used in place by a device as `shipped:<name>` |
+| `drivers/` | First-party Python drivers (`thorlabs_elliptec`, `smaract_mcs2`, `pfeiffer_tpg`, ...: maker and product line), used in place by a device as `"driver": "<name>"` |
 | `desktop/` | Tray app and updater |
 | `packaging/` | Release packages, Windows installer, signing tool, tests |
 | `templates/` | Templates for new devices, services, procedures, widgets and C# plugins, and the demo setup |

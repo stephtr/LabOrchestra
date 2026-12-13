@@ -38,7 +38,7 @@ and closing does not switch it off either (the old driver sent `la off` when it 
 change the light on the table). `set_on(0, True)` reads `sta la` back: a laser that stays off (key switch or interlock of the control
 box open) is a ValueError that says so. The iBeam smart has no documented interlock query, so there is no `is_interlock_ok`.
 
-Every `poll_seconds` the driver reads emission, levels, power, current, temperature, the two channels, FINE and clip (nine short
+Every `poll_s` the driver reads emission, levels, power, current, temperature, the two channels, FINE and clip (nine short
 queries), so a change at the control box or by another program shows. The pause between accesses is `min_interval_s` (0.02 s, a guess: pylablib's notes
 say the laser misbehaves when commands come in rapid succession).
 
@@ -274,7 +274,7 @@ class TopticaIbeamSmart(Device):
     baudrate = 115200  # the laser's default
     wavelength = 0.0  # nm; 0: from the serial number (iBEAM-SMART-640-...), left out if it says none
     simulate = False  # no hardware: a fake iBeam smart that answers the same commands
-    poll_seconds = 1.0  # how often emission, power, current, temperature and the status are read
+    poll_s = 1.0  # how often emission, power, current, temperature and the status are read
     timeout_s = 2.0  # for a reply
     min_interval_s = 0.02  # pause between two accesses (a guess; the laser is said to misbehave when commands come too fast)
 
@@ -459,6 +459,6 @@ class TopticaIbeamSmart(Device):
 
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self._poll()

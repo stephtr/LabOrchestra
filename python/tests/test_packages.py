@@ -91,3 +91,25 @@ def test_a_package_device_is_added_and_changed_like_any_other_and_shown_in_the_e
     with pytest.raises(RemoteError, match="exactly one of"):
         invoke(lab, "add_device", "both", {"package": str(PACKAGE), "file": "devices/x.py"})
     invoke(lab, "remove_device", "second_counter")
+
+
+def test_widget_entry_points_are_found_without_importing_and_refused_when_not_a_package_folder(tmp_path, monkeypatch):
+    from importlib.metadata import EntryPoint
+
+    from laborchestra import worker
+
+    package = tmp_path / "boom_pkg"
+    (package / "widgets").mkdir(parents=True)
+    (package / "__init__.py").write_text("raise RuntimeError('imported')\n")  # finding the widget must not run this
+    (package / "widgets" / "__init__.py").write_text("")
+    (package / "widgets" / "tile.js").write_text("export default () => null\n")
+    (package / "flat.py").write_text("")
+    (package / "flat.js").write_text("")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    points = [EntryPoint("tile", "boom_pkg.widgets", worker.WIDGETS_GROUP), EntryPoint("flat", "boom_pkg.flat", worker.WIDGETS_GROUP),
+              EntryPoint("BadName", "boom_pkg.widgets", worker.WIDGETS_GROUP)]
+    monkeypatch.setattr(worker, "_entry_points", lambda group: points if group == worker.WIDGETS_GROUP else [])
+    found = {w["name"]: w for w in worker.entry_point_info()["widgets"]}
+    assert found["tile"]["file"] == str(package / "widgets" / "tile.js") and found["tile"]["error"] is None
+    assert "not the module boom_pkg.flat" in found["flat"]["error"]
+    assert "snake_case" in found["BadName"]["error"]

@@ -2,14 +2,14 @@
 	"version": 1,
 	"devices": {
 		"acq": {
-			"description": "Simulated oscilloscope: tones and noise, no hardware needed.",
-			"driver": "simulated_oscilloscope"
+			"driver": "simulated_oscilloscope",
+			"description": "Simulated oscilloscope: tones and noise, no hardware needed."
 		},
 		"acq2": {
+			"driver": "simulated_oscilloscope",
 			"config": {
 				"active_channels": 3
-			},
-			"driver": "simulated_oscilloscope"
+			}
 		},
 		"waveplates": {
 			"file": "devices/elliptec.py",

@@ -193,8 +193,8 @@ def check_python(path: Path, result: Result, workspace: Path | None) -> None:
         result.summary = ", ".join(f"procedure {f.__name__}" for f in procedures)
     if classes:
         if len(classes) > 1:
-            result.add("error", f"The file defines {len(classes)} Device classes ({', '.join(c.__name__ for c in classes)}): the server needs exactly one, "
-                       "or the class named in devices.json as file.py:Class")
+            result.add("error", f"The file defines {len(classes)} Device classes ({', '.join(c.__name__ for c in classes)}): a file is one device class; "
+                       "put each device class in its own file; code they share can go into a module whose name starts with _ (devices/_common.py), which the devices import and which is not listed as a driver")
         for cls in classes:
             _check_device(cls, result)
     if not procedures and not classes:

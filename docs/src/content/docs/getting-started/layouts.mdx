@@ -9,6 +9,7 @@ sources:
   - client/src/widgets.tsx
   - client/src/compact.tsx
   - client/src/WidgetSettingsDialog.tsx
+  - server/LabOrchestra.Server/Views.cs
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
@@ -61,6 +62,25 @@ Widgets cannot be used while you edit: in edit mode, every widget is the handle 
 **New view** in edit mode adds a tab. In edit mode, the active tab has buttons to rename, duplicate and delete it, and you reorder tabs by dragging them (or with Alt+← and Alt+→).
 
 Views are saved on the server, as one file per view in the `views/` folder of the workspace. Everyone who opens the dashboard sees the same views, and you can keep them in git together with the rest of your workspace.
+
+The dashboard writes these files; you rarely need to open one. `views/lab.json` is the view `lab` (the file name is its id, snake_case):
+
+```json title="views/lab.json"
+{
+	"version": 2,
+	"title": "Lab",
+	"order": 0,
+	"root": {
+		"kind": "split", "dir": "column", "id": "…",
+		"children": [
+			{ "kind": "main", "id": "…", "widget": { "id": "…", "type": "oscilloscope", "device": "acq" } },
+			{ "kind": "area", "id": "…", "widgets": [{ "id": "…", "type": "pressure", "device": "vacuum_gauge", "props": { "channel": 1 } }] }
+		]
+	}
+}
+```
+
+`root` is a tree: a `split` divides its room among its `children` (`dir` `row` or `column`), a `main` holds one large widget, an `area` the small widgets. A widget names its `type`, its `device` and its settings (`props`). The sizes you drag are not in the file (they would change it with every drag): the server keeps them in its data folder. Like `devices.json`, a view file is plain JSON without comments; one that cannot be read is shown as not valid and is never written over: fix or remove it by hand.
 
 ## Widgets of your own
 

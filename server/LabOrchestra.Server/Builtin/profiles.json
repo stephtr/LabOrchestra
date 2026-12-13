@@ -1235,6 +1235,11 @@
     "fft_length": {
      "type": "int"
     },
+    "fft_resolution_bandwidth": {
+     "optional": true,
+     "type": "float",
+     "unit": "Hz"
+    },
     "is_recording": {
      "type": "bool"
     },
@@ -1260,6 +1265,7 @@
    },
    "units": {
     "channels.*.range": "mV",
+    "fft_resolution_bandwidth": "Hz",
     "ranges.*": "mV",
     "sample_rate": "Hz"
    },

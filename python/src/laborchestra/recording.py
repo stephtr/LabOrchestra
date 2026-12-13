@@ -2,7 +2,7 @@
 
     rec = laborchestra.load_recording("D:/data/scan 1")
     rec.tags, rec.tag_units, rec.duration
-    t, p = rec.series("pressure.channels.1.pressure")   # every value the field had, with its time
+    t, p = rec.series("pressure.chamber.pressure")   # every value the field had, with its time (a channel by name or index)
     rec.state_at(12.5)["pressure"]                       # the state of every device at t = 12.5 s
     rec.channel("het", "photodiode")                     # data stream (numpy memory map), by the channel's name
 
@@ -20,7 +20,7 @@ import copy
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from ._patch import apply_patch
 
@@ -149,29 +149,67 @@ class Recording:
             if (device is None or event["device"] == device) and (by is None or by in event["by"].split(",")):
                 yield event
 
-    def series(self, path: str):
-        """Times and values of one field, e.g. ``"pressure.channels.1.pressure"``: the value at the start, then at
-        every change. Returns numpy arrays if numpy is installed, else lists."""
-        device, _, rest = path.partition(".")
-        parts = rest.split(".") if rest else []
-        states = self._initial()
-        if device not in states:
-            raise KeyError(f"No device '{device}' in this recording (devices: {', '.join(states)})")
-        times, values = [0.0], [_get(states[device], parts)]
-        for event in self.events:
-            if event["device"] != device:
-                continue
-            self._apply(states, event)
-            value = _get(states.get(device), parts)
-            if value != values[-1] or type(value) is not type(values[-1]):
-                times.append(event["t"])
-                values.append(value)
+    def series(self, field: str | Callable[[Any], Any]):
+        """Times and values of a state field: the value at the start, then at every change. ``field`` is its address, the device first
+        (``"pressure.chamber.pressure"``: a channel by its name in this recording's header, or by index, ``"pressure.channels.1.pressure"``),
+        or a function of the states, for a quantity made of several fields: ``lambda s: s.pressure.chamber.pressure - s.pressure.load_lock.pressure``
+        (``s.<device>``, then fields, channels by name or ``[index]``; ``None`` while a field it reads has no value). Returns numpy arrays if
+        numpy is installed, else lists."""
+        from . import _fields
+
+        if callable(field):
+            times, values = self._series_of(field)
+        else:
+            states = self._initial()
+            try:
+                device, path = _fields.resolve(states, field)
+            except KeyError:
+                device, path = _fields.resolve(self.state_at(), field)  # a field that appeared during the recording
+            keys = [str(k) for k in path]
+            times, values = [0.0], [_get(states[device], keys)]
+            for event in self.events:
+                if event["device"] != device:
+                    continue
+                self._apply(states, event)
+                value = _get(states.get(device), keys)
+                if value != values[-1] or type(value) is not type(values[-1]):
+                    times.append(event["t"])
+                    values.append(value)
         try:
             import numpy as np
 
             return np.array(times), np.array(values)
         except ImportError:
             return times, values
+
+    def _series_of(self, function: Callable[[Any], Any]) -> tuple[list[float], list[Any]]:
+        """Evaluates a function of the states after every change of a device it reads; a value that cannot be computed (a field not there
+        yet) is None, and a function that never gives a value raises its error."""
+        from . import _fields
+
+        states, devices, error = self._initial(), set(), None
+        times: list[float] = []
+        values: list[Any] = []
+
+        def run(t: float) -> None:
+            nonlocal error
+            try:
+                value, reads = _fields.evaluate(function, states)
+                devices.update(d for d, _ in reads)
+            except (AttributeError, KeyError, IndexError, TypeError, ValueError, ArithmeticError) as e:
+                value, error = None, e
+            if not values or value != values[-1] or type(value) is not type(values[-1]):
+                times.append(t)
+                values.append(value)
+
+        run(0.0)
+        for event in self.events:
+            self._apply(states, event)
+            if not devices or event["device"] in devices:
+                run(event["t"])
+        if error is not None and all(v is None for v in values):
+            raise error
+        return times, values
 
     def _data(self, device: str, file: str) -> Path:
         """The path of a data file of the recording; a missing one says why when the device's data was left out of the recording."""
@@ -305,10 +343,10 @@ class Recording:
         return float(rate)
 
     def spectrum(self, device: str, channel: int | str | None = None, fft_length: int = 8192, window: str = "blackman", start_s: float = 0,
-                 stop_s: float | None = None, fmin: float | None = None, fmax: float | None = None):
+                 stop_s: float | None = None, f_min: float | None = None, f_max: float | None = None):
         """The power spectrum of a stream (``channel`` as in :meth:`channel`: its name, or 0 for the first input; left out when there is one) averaged over the whole recording (or ``start_s`` to ``stop_s``): segments of ``fft_length``
         samples with half of them overlapping, each windowed (``"blackman"``, ``"hann"``, ``"rectangular"``), as a one-sided power spectral
-        density in V²/Hz (the area under a peak is its power, in V²). Returns ``(frequencies, psd)`` as numpy arrays, cut to ``fmin``..``fmax``.
+        density in V²/Hz (the area under a peak is its power, in V²). Returns ``(frequencies, psd)`` as numpy arrays, cut to ``f_min``..``f_max``.
         The data is read in blocks from the memory map, so a recording of any length fits. Needs numpy (name it in the procedure's header)."""
         import numpy as np
 
@@ -336,22 +374,53 @@ class Recording:
         psd[1:-1] *= 2  # one-sided: the negative frequencies' power
         frequencies = np.fft.rfftfreq(fft_length, 1 / rate)
         keep = np.ones(len(frequencies), bool)
-        if fmin is not None:
-            keep &= frequencies >= fmin
-        if fmax is not None:
-            keep &= frequencies <= fmax
+        if f_min is not None:
+            keep &= frequencies >= f_min
+        if f_max is not None:
+            keep &= frequencies <= f_max
         return frequencies[keep], psd[keep]
 
     def saved_spectrum(self, device: str, channel: int | str | None = None):
-        """The spectrum an oscilloscope showed when the recording ended (its live average, in dB; ``channel`` as in :meth:`channel`), as ``(frequencies, db)``: what was on the
-        screen, not an average over the whole recording (that is :meth:`spectrum`)."""
+        """The spectrum an oscilloscope showed when the recording ended (its live average, in dBV rms: a sine of 1 V rms is 0 dBV; ``channel`` as in
+        :meth:`channel`), as ``(frequencies, dbv)``: what was on the screen, not an average over the whole recording (that is :meth:`spectrum`).
+        Recordings of format 1 stored another scale (10 log10(fft_length x the power spectral density)); they are converted to dBV."""
         import numpy as np
 
-        return np.load(self._data(device, f"{device}_f.npy")), np.load(self._data(device, self._stream_file(device, "F", self._file_index(device, channel))))
+        frequencies = np.load(self._data(device, f"{device}_f.npy"))
+        values = np.load(self._data(device, self._stream_file(device, "F", self._file_index(device, channel))))
+        if self._format < 2 and len(frequencies) > 1:
+            import warnings
+
+            end = ((self.header.get("final_state") or {}).get(device) or {}).get("state") or {}
+            window = end.get("fft_window_function") or self._initial().get(device, {}).get("fft_window_function")
+            try:
+                values = values + np.float32(_old_scale_to_dbv(str(window), frequencies))
+            except ValueError as e:
+                warnings.warn(f"{self.base.name}: the spectrum of {device} is left in its old scale (not dBV): {e}", stacklevel=2)
+        return frequencies, values
 
     def __repr__(self) -> str:
         what = f"{len(self.events)} events, {self.duration} s" if self.kind == "recording" else "snapshot"
         return f"<{self.kind} '{self.name}': {what}{', interrupted' if self.interrupted else ''}>"
+
+
+def _old_scale_to_dbv(window: str, frequencies) -> float:
+    """What to add to a spectrum of format 1 (10 log10(N x one-sided PSD), the window scaled to sum(w²) = N²) to make it dBV rms:
+    10 log10(ENBW x df / N), with the bin width df and N = 2 (bins - 1) from the frequencies, ENBW of the window in bins."""
+    import math
+
+    import numpy as np
+
+    n = 2 * (len(frequencies) - 1)
+    df = float(frequencies[1] - frequencies[0])
+    x = 2 * np.pi * np.arange(n) / (n - 1)
+    coefficients = {"rectangular": [1.0], "hann": [0.5, -0.5], "blackman": [0.42, -0.5, 0.08], "nuttall": [0.355768, -0.487396, 0.144232, -0.012604],
+                    "blackman_nuttall": [0.3635819, -0.4891775, 0.1365995, -0.0106411]}.get(window.replace("-", "_"))
+    if coefficients is None or not df > 0:
+        raise ValueError(f"the window ({window}) or the frequencies are not known")
+    w = sum(c * np.cos(k * x) for k, c in enumerate(coefficients)) if len(coefficients) > 1 else np.ones(n)
+    bandwidth = n * float(np.sum(w * w)) / float(np.sum(w)) ** 2
+    return 10 * math.log10(bandwidth * df / n)
 
 
 def load_recording(path: str | Path) -> Recording:

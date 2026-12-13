@@ -1,4 +1,5 @@
-"""The Python drivers that ship with LabOrchestra are offered by "Add device" and used from where they are; a copy into the workspace is a choice."""
+"""The Python drivers that ship with LabOrchestra are offered by "Add device", named by "driver" like C# drivers and used from where they are; a copy
+into the workspace is a choice."""
 
 import json
 
@@ -22,30 +23,32 @@ def test_shipped_python_drivers_are_listed_used_in_place_and_copied_on_request(t
             assert names["scpi_frequency_generator"]["maker"] is None
             plugins = call("list_plugins")["plugins"]
             assert plugins and all(p["builtin"] for p in plugins)  # the server's own plugins/ folder: shown as "come with LabOrchestra", not as the lab's plugins
-            schema = call("describe_device_file", "shipped:thorlabs_elliptec")
-            assert schema.get("class") == "ThorlabsElliptec"
+            # "driver" names C# drivers and shipped Python drivers alike, so no name may be both
+            assert not set(names) & {d["driver"] for d in call("list_drivers")}
+            schema = call("describe_driver", "thorlabs_elliptec")
+            assert schema.get("class") == "ThorlabsElliptec" and call("describe_device_file", "shipped:thorlabs_elliptec")["class"] == "ThorlabsElliptec"
             options = {o["name"]: o for o in schema["config"]}
-            assert options["port"]["choices"] == "serial_ports" and "choices" not in options["poll_seconds"]  # the dialog offers the serial ports for "port"
+            assert options["port"]["choices"] == "serial_ports" and "choices" not in options["poll_s"]  # the dialog offers the serial ports for "port"
             ports = call("list_serial_ports")
             assert isinstance(ports, list) and all(set(p) == {"value", "label"} for p in ports)
-            call("add_device", "stages", {"file": "shipped:thorlabs_elliptec", "config": {"simulate": True}})
-            assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"]["file"] == "shipped:thorlabs_elliptec"
+            call("add_device", "stages", {"driver": "thorlabs_elliptec", "config": {"simulate": True}})
+            assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"] == {"driver": "thorlabs_elliptec", "config": {"simulate": True}}
             assert not (workspace / "devices").exists()  # nothing was copied
-            # a devices.json written before the drivers were renamed keeps working: the old name is read as the new one and saved so
-            call("add_device", "old_stages", {"file": "shipped:elliptec", "config": {"simulate": True}})
+            # a devices.json written before the drivers and their options were renamed keeps working: the old names are read as the new ones and saved so
+            call("add_device", "old_stages", {"file": "shipped:elliptec", "config": {"simulate": True, "poll_seconds": 30}})
             call("add_device", "old_camera", {"driver": "gentl", "config": {"producer": str(tmp_path / "missing.cti")}})
             saved = json.loads((workspace / "devices.json").read_text())["devices"]
-            assert saved["old_stages"]["file"] == "shipped:thorlabs_elliptec" and saved["old_camera"]["driver"] == "genicam_camera"
+            assert saved["old_stages"] == {"driver": "thorlabs_elliptec", "config": {"simulate": True, "poll_s": 30}} and saved["old_camera"]["driver"] == "genicam_camera"
             lab.old_stages.wait_ready(60)
             call("remove_device", "old_stages")
             call("remove_device", "old_camera")
             lab.stages.wait_ready(60)
             assert call("list_devices")["stages"]["file_missing"] is False
             try:
-                call("add_device", "bad", {"file": "shipped:nothing_here"})
-                raise AssertionError("an unknown shipped driver must be refused")
+                call("add_device", "bad", {"driver": "nothing_here"})
+                raise AssertionError("an unknown driver must be refused")
             except Exception as e:
-                assert "no shipped driver" in str(e)
+                assert "no driver 'nothing_here'" in str(e)
             own = call("customize_shipped_driver", "stages")
             assert own == "devices/thorlabs_elliptec.py" and (workspace / "devices" / "thorlabs_elliptec.py").exists()
             assert json.loads((workspace / "devices.json").read_text())["devices"]["stages"]["file"] == "devices/thorlabs_elliptec.py"

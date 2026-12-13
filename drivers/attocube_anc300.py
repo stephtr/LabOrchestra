@@ -210,7 +210,7 @@ class AttocubeAnc300(Device):
     password: str = "123456"  # Ethernet only: the console's authorization code (the factory setting is 123456)
     channels: list = []  # the axes to use, e.g. [{"axis": 1, "type": "linear"}, {"axis": 3, "type": "rotation"}] ("module" to override its kind); empty: every axis found
     simulate = False  # no hardware: a fake controller with an ANM300 on axes 1 and 2 and an ANM150 on axis 3 (or the axes listed)
-    poll_seconds = 1.0  # how often modes and output voltages are read
+    poll_s = 1.0  # how often modes and output voltages are read
     timeout_s = 2.0
     move_timeout_s = 600.0  # a move in step mode that has not ended this long after its last step is stopped
     ground_after_move = False  # connect the axis to ground after every move in step mode (less drift and noise at low temperature)
@@ -553,7 +553,7 @@ class AttocubeAnc300(Device):
 
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self._poll()  # a lost link raises here: the device goes offline and comes back by itself
 

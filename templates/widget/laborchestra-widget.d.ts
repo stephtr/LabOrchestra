@@ -16,8 +16,17 @@ declare module '@laborchestra/widget' {
 	};
 	/** The recording of the whole server: whether one runs, its name, since when, who started it, its tags. */
 	export type RecordingStatus = { active: boolean; name?: string; start_time?: string; elapsed_s?: number; events?: number; /** who started it: ui, script, run:<id>, ... */ started_by?: string; tags?: Record<string, unknown>; /** units of tags typed with one: "833 kHz" is tags.x = 833, tag_units.x = "kHz" */ tag_units?: Record<string, string> };
-	/** One frame of a stream: `meta` says what it holds (its size, range, units, depending on the stream), `data` the numbers. */
-	export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array; /** the same bytes, for streams that are not float32 (the camera's 8-bit images) */ bytes: Uint8Array };
+	/** One frame of a stream: `meta` says what it holds, `data` the numbers. Every meta has `dtype` (numpy's element type: `<f4` float32, `|u1` bytes,
+	 * `<u2` unsigned 16 bit) and `shape` (the length of each axis, the last one fastest); `data` is the typed array of that type (a `Float32Array` for
+	 * `<f4`, a `Uint8Array` for `|u1`, ...). The rest of the meta is the stream's own: the oscilloscope's `display` and the camera's `image` are described
+	 * with their profiles (Reference, Profiles). */
+	export type StreamFrame = {
+		sequence: number;
+		meta: { dtype: string; shape: number[] } & Record<string, any>;
+		data: Float32Array | Float64Array | Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array;
+		/** the same bytes as they came */
+		bytes: Uint8Array;
+	};
 
 	/** What a widget gets as props: `id` of the instance, the `device` it is placed for, and its settings (`props`, see `meta.props`). */
 	export type WidgetProps = {
@@ -107,7 +116,7 @@ declare module '@laborchestra/widget' {
 	 * yourself. */
 	export function useAction(device: string, channel?: number | string): { run: (action: string, ...args: unknown[]) => Promise<void>; error: string | null };
 
-	/** Start/Stop of a device with the actions `start`/`stop` and the state field `running` (oscilloscopes, cameras); a device with `record_data`
+	/** Start/Stop of a device with the actions `start`/`stop` and the state field `is_running` (oscilloscopes, cameras); a device with `record_data`
 	 * in its state gets the switch beside it that leaves its data out of recordings. Fills its width. */
 	export function StartStop(props: { device: string }): ReactNode;
 	/** What `useFlyout` gives; pass it to `Flyout`. */

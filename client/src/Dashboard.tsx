@@ -808,9 +808,9 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 			.filter((d) => d.needsDevice !== false && !d.generic && d.accepts(devices[id]!) && matches(id, d.title, d.description))
 			.flatMap((d) => (d.variants?.(devices[id]!) ?? [{ label: '' }]).map((v, _, all) => ({ d, v, many: all.length > 1 })));
 	const generic = defs.filter((d) => d.generic && matches(d.title, d.description));
-	const server = defs.filter((d) => d.needsDevice === false && d.type !== 'preset' && matches(d.title, d.description));
+	const server = defs.filter((d) => d.needsDevice === false && d.type !== 'procedure' && matches(d.title, d.description));
 	// one entry per procedure (its presets are in the arrow menu of the widget)
-	const presetDef = defs.find((d) => d.type === 'preset')!;
+	const procedureDef = defs.find((d) => d.type === 'procedure')!;
 	const procedureList = (useProcedures() ?? []).filter((p) => matches(p.title, p.name, p.doc ?? '', 'procedure'));
 	const def = chosen ? defs.find((d) => d.type === chosen.type) : undefined;
 	const [opened, setOpened] = useState<Record<string, boolean>>({ server: true });
@@ -901,7 +901,7 @@ function Picker({ chosen, setChosen, onPick, onClose, onNewWidget }: { /** A wid
 					{procedureList.length > 0 && (
 						<PickerGroup id="procedures" title="Procedures" hint="run with one click, with saved presets" count={procedureList.length} open={isOpen('procedures')} onToggle={() => toggle('procedures')}>
 							<div className="flex flex-wrap gap-2">
-								{procedureList.map((p) => <PreviewButton key={p.name} def={presetDef} device="" props={{ procedure: p.name }} testId={`add-procedure-${p.name}`} make={() => widget('preset', undefined, { procedure: p.name })} onClick={() => onPick(widget('preset', undefined, { procedure: p.name }))} />)}
+								{procedureList.map((p) => <PreviewButton key={p.name} def={procedureDef} device="" props={{ procedure: p.name }} testId={`add-procedure-${p.name}`} make={() => widget('procedure', undefined, { procedure: p.name })} onClick={() => onPick(widget('procedure', undefined, { procedure: p.name }))} />)}
 							</div>
 						</PickerGroup>
 					)}
@@ -994,7 +994,13 @@ export function Dashboard() {
 		const broken: Record<string, string> = {};
 		for (const [id, text] of Object.entries(views)) {
 			try {
-				const view = parseView(JSON.parse(text));
+				const raw = JSON.parse(text);
+				// a file the server could not read (not valid JSON): it sends why, and refuses to overwrite it, so it is never offered as a view
+				if (raw && typeof raw === 'object' && typeof raw.broken === 'string' && raw.root === undefined && raw.strip === undefined) {
+					broken[id] = raw.broken;
+					continue;
+				}
+				const view = parseView(raw);
 				if (typeof view === 'string') broken[id] = view;
 				else list.push({ id, view });
 			} catch (e) {

@@ -11,7 +11,7 @@ namespace LabOrchestra.Server.Supervision;
 public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, EnvironmentManager environments, IConfiguration config, ILogger<VsCodeSetup> log)
 {
 	private const string Prefix = "LabOrchestra: debug ";
-	private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, IndentCharacter = '\t', IndentSize = 1 };
+	private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, IndentCharacter = '\t', IndentSize = 1, Encoder = StrictJson.Encoder };
 
 	public async Task<Dictionary<string, object?>> WriteAsync(CancellationToken cancel)
 	{
@@ -19,7 +19,7 @@ public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, Envi
 		var skipped = new List<object?>();
 		foreach (var (id, device) in workspace.Devices.OrderBy(d => d.Key, StringComparer.Ordinal))
 		{
-			if (device.Driver is not null || device.Remote == true) continue; // nothing to start in an editor
+			if ((device.Driver is not null && !Workspace.IsShippedPython(device)) || device.Remote == true) continue; // nothing to start in an editor
 			try
 			{
 				var prepared = await editor.PrepareAsync(null, id, cancel);

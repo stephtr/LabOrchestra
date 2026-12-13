@@ -66,10 +66,9 @@ See `drivers/` for real ones and `workspace/devices/demo_pressure.py` for the sm
 
 ```sh
 laborchestra dev devices/gauge.py          # --id <device> if several devices use the file, or no file with --id
-laborchestra dev --setup-vscode            # a "LabOrchestra: debug <id>" configuration per Python device in <workspace>/.vscode/launch.json
 ```
 
-In VS Code: Run and Debug, pick the configuration, F5. The configurations name the device's interpreter (an absolute path: do not commit `.vscode/` to a shared repository). A `launch.json` with comments is not rewritten (the entries to add are printed). The server finds its address and passphrase from the settings file of the tray app (`LABORCHESTRA_CONFIG_FILE`, or `--url` and `--token`, for another place). While the debugger is stopped, the server may drop the connection (its pings are not answered): the device shows "reconnecting" and registers again when you go on. Code: `python/src/laborchestra/dev.py`, server `Supervision/EditorSessions.cs` and `VsCodeSetup.cs`. A C# device runs inside the server: attach the debugger to the server.
+The server keeps a "LabOrchestra: debug <id>" configuration per Python device in `<workspace>/.vscode/launch.json` (`WorkspaceFiles`, after a start and every change of devices.json). In VS Code: Run and Debug, pick the configuration, F5. The configurations name the device's interpreter (an absolute path: do not commit `.vscode/` to a shared repository). A `launch.json` with comments is not rewritten (the log says which entries to add). The server finds its address and passphrase from the settings file of the tray app (`LABORCHESTRA_CONFIG_FILE`, or `--url` and `--token`, for another place). While the debugger is stopped, the server may drop the connection (its pings are not answered): the device shows "reconnecting" and registers again when you go on. Code: `python/src/laborchestra/dev.py`, server `Supervision/EditorSessions.cs` and `VsCodeSetup.cs`. A C# device runs inside the server: attach the debugger to the server.
 
 ## C# devices, streams and the oscilloscope
 
@@ -103,7 +102,7 @@ with lab.recording("scan 1", tags={"detuning": 1.5}):   # also: lab.start_record
 lab.take_snapshot("before the scan")
 
 rec = laborchestra.load_recording("<recordings folder>/scan 1")     # pip install laborchestra[analysis]
-t, p = rec.series("pressure.channels.1.pressure")
+t, p = rec.series("pressure.channels.1.pressure")   # or "pressure.chamber.pressure", or lambda s: s.pressure.chamber.pressure
 rec.state_at(12.5)["pressure"]
 list(rec.changes(by="script"))
 ```

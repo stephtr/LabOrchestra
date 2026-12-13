@@ -23,7 +23,7 @@ public sealed class EventLog : IHostedService, IDisposable
 	private readonly EventBus _bus;
 	private readonly TimeSpan _historyInterval;
 	private long _maxBytes; // 0: no limit
-	private readonly Action<string, string>? _save; // (setting, value): the limit is kept in config.json
+	private readonly Action<string, object>? _save; // (setting, value): the limit is kept in config.json
 	private readonly SemaphoreSlim _enforcing = new(1, 1);
 	/// <summary>The unit of the limit: 1 MB is 2^20 bytes, so that 1024 MB is a GB as the page shows it (1 GB = 1024 MB).</summary>
 	public const long BytesPerMb = 1024 * 1024;
@@ -40,7 +40,7 @@ public sealed class EventLog : IHostedService, IDisposable
 	private readonly CancellationTokenSource _stopPrune = new();
 	private Action<DeviceEvent>? _listener;
 
-	public EventLog(string dataDir, EventBus bus, double historyIntervalSeconds, ILogger<EventLog> log, long maxBytes = 0, string? fixedBecause = null, Action<string, string>? save = null, double historyDays = DefaultHistoryDays, string? historyDaysFixed = null)
+	public EventLog(string dataDir, EventBus bus, double historyIntervalSeconds, ILogger<EventLog> log, long maxBytes = 0, string? fixedBecause = null, Action<string, object>? save = null, double historyDays = DefaultHistoryDays, string? historyDaysFixed = null)
 	{
 		(_maxBytes, Fixed, _save, _historyDays, HistoryDaysFixed) = (maxBytes, fixedBecause, save, historyDays, historyDaysFixed);
 		Directory.CreateDirectory(dataDir);
@@ -230,7 +230,7 @@ public sealed class EventLog : IHostedService, IDisposable
 	{
 		if (Fixed is not null) throw new InvalidOperationException($"The size of the event log cannot be changed here: it is {Fixed}");
 		if (double.IsNaN(megabytes) || megabytes < 0 || (megabytes > 0 && megabytes < LeastMaxMb)) throw new ArgumentException($"Give 0 (no limit) or at least {LeastMaxMb:0} MB.");
-		_save?.Invoke("event_log_max_mb", megabytes.ToString("0.###", CultureInfo.InvariantCulture));
+		_save?.Invoke("event_log_max_mb", Math.Round(megabytes, 3));
 		Interlocked.Exchange(ref _maxBytes, (long)(megabytes * BytesPerMb));
 		_log.LogInformation("The event log is limited to {Limit} from now on", megabytes == 0 ? "no size" : $"{megabytes:0.###} MB");
 		_ = Task.Run(async () =>
@@ -245,7 +245,7 @@ public sealed class EventLog : IHostedService, IDisposable
 	{
 		if (HistoryDaysFixed is not null) throw new InvalidOperationException($"The time the history is kept cannot be changed here: it is {HistoryDaysFixed}");
 		if (double.IsNaN(days) || days < LeastHistoryDays || days > MostHistoryDays) throw new ArgumentException($"Give a number of days from {LeastHistoryDays:0} to {MostHistoryDays:0}.");
-		_save?.Invoke("history_days", days.ToString("0.###", CultureInfo.InvariantCulture));
+		_save?.Invoke("history_days", Math.Round(days, 3));
 		Volatile.Write(ref _historyDays, days);
 		_log.LogInformation("The history of numeric fields is kept for {Days} days from now on", days);
 		_ = Task.Run(async () =>

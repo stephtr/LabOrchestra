@@ -353,7 +353,7 @@ class SmaractScu3d(Device):
     step_amplitude = 100.0  # V (15 to 100): the amplitude of steps until set_step_amplitude changes it
     step_frequency = 1000  # Hz (1 to 18500): steps per second until set_velocity changes it
     simulate = False  # no hardware: a stand-in for the library with three positioners
-    poll_seconds = 0.2  # how often positions and status are read
+    poll_s = 0.2  # how often positions and status are read
     move_timeout_s = 120.0  # a move that lasts longer is stopped and fails
 
     state = {"simulated": False, "device_id": None, "firmware": None, "library_version": None, "channels": []}
@@ -663,7 +663,7 @@ class SmaractScu3d(Device):
     # --- background ------------------------------------------------------------------------------------------------------
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self.update()
 

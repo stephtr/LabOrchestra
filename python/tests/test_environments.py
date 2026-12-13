@@ -38,9 +38,9 @@ def finished(data: Path) -> list[str]:
 
 
 def explain(lab, device: str) -> str:
-    entries = "\n".join(f"  {e['level']} {e['logger']}: {e['message']}" for e in lab[device].logs())
+    entries = "\n".join(f"  {e['level']} {e['logger']}: {e['message']}" for e in lab[device].get_logs())
     return f"{device}: status={lab[device].status}\nerror={lab[device].error}\nlog:\n{entries}\nserver log:\n" + "\n".join(
-        f"  {e['level']} {e['message']}" for e in lab.logs('server', limit=40)
+        f"  {e['level']} {e['message']}" for e in lab.get_logs('server', limit=40)
     )
 
 
@@ -122,7 +122,7 @@ def test_each_device_gets_the_environment_its_file_asks_for(uv_server, lab):
     assert lab.lab_vendor_lib.state["answer"] == "from the vendor"
     assert len(finished(data)) == 4, finished(data)  # plain (nothing extra), six, six + idna, the vendor's library
 
-    prepared = [d for d in ("six_a", "six_b", "names_itself") if any("Preparing the Python environment" in e["message"] for e in lab[d].logs())]
+    prepared = [d for d in ("six_a", "six_b", "names_itself") if any("Preparing the Python environment" in e["message"] for e in lab[d].get_logs())]
     assert len(prepared) == 1  # the others found it ready or waited for it
 
 
@@ -142,7 +142,7 @@ def test_an_environment_that_no_longer_works_is_built_again(uv_server, lab):
     (environment / "pyvenv.cfg").unlink()  # the interpreter now runs as the plain one, without the packages of the environment: like a Python that was removed
     lab.six_idna.restart()
     until(lab, "six_idna", lambda: (environment / "pyvenv.cfg").exists() and lab.six_idna.status == "ready", 120, "the environment to be built again")
-    assert any("no longer works" in e["message"] for e in lab.six_idna.logs())
+    assert any("no longer works" in e["message"] for e in lab.six_idna.get_logs())
     assert environment.name in finished(data)
 
 
@@ -152,7 +152,7 @@ def test_a_dependency_that_cannot_be_installed_is_reported_and_leaves_nothing_be
     assert "Could not start the worker" in lab.wrong.error
     # not on PyPI: the dashboard is told which, and the error says where such a library goes
     assert lab.wrong._device._info.get("missing_packages") == ["no-such-package-xyz-123"] and "vendor" in lab.wrong.error
-    assert any(e["logger"] == "uv" and e["level"] == "ERROR" for e in lab.wrong.logs())
+    assert any(e["logger"] == "uv" and e["level"] == "ERROR" for e in lab.wrong.get_logs())
     # between two attempts nothing half-built is left in the folder
     wait_for(lambda: all((d / ".ready").exists() for d in (data / "envs").iterdir()), 40, "cleaned up", interval=0.02)
 

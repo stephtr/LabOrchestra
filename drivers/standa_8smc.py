@@ -33,7 +33,7 @@ are what Standa's stage data sheets give (e.g. "full step 2.5 um"). The unit is 
 * `home` runs the controller's homing (`home`) with the settings stored in it (set them with XILab); `is_referenced` comes from
   the controller (its "homed" flag). `set_zero` (`zero`) makes the present place 0 (nothing moves).
 * `set_velocity` sets the speed of moves (`gmov`/`smov`, the other move settings kept), in the unit of the positions per second.
-* Every `poll_seconds` the status is read; a controller that has gone (the cable) makes the device offline, and it reconnects by
+* Every `poll_s` the status is read; a controller that has gone (the cable) makes the device offline, and it reconnects by
   itself. An alarm, overheating or a power problem is the channel's status.
 * `simulate = True` puts a fake controller behind the driver that answers the protocol byte for byte (CRC, error replies, the
   resynchronisation; moves take time), so the same code runs as with the hardware.
@@ -261,7 +261,7 @@ class Standa8smc(Device):
     stage_type = "linear"  # "linear" or "rotation"
     scale = 0.0  # full steps per mm (linear) or per degree (rotation), from the stage's data sheet; 0: positions in steps
     simulate = False  # no hardware: a fake controller that answers the protocol
-    poll_seconds = 0.5  # how often the status is read
+    poll_s = 0.5  # how often the status is read
     timeout_s = 1.0  # for an answer
     move_timeout_s = 600.0  # a move or homing that takes longer is stopped and fails
 
@@ -520,5 +520,5 @@ class Standa8smc(Device):
     def run(self):
         while self.running:
             self.update_status()  # a lost port or a silent controller raises here: the device goes offline and reconnects
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break

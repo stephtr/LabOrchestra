@@ -26,7 +26,7 @@ Never put passwords or keys into a file: secrets are stored in the app (Settings
 ## Rules for every name
 
 - `snake_case` everywhere: device ids, state keys, action names, procedure names, widget names. Acronyms are words (`dop`, `get_fft`).
-- Actions start with a verb (`set_`, `start_`, `stop_`, `get_`); booleans with `is_` or `has_`; `target_x` is what was asked, `actual_x` is what the instrument reports. No units in names: the unit is in the docstring.
+- Actions start with a verb (`set_`, `start_`, `stop_`, `get_`); booleans with `is_` or `has_`; `target_x` is what was asked, `actual_x` is what the instrument reports. No units in names: the unit is in the docstring. The one exception is a duration among the options, which is in seconds and ends in `_s` (`poll_s`, `timeout_s`; not `_seconds` or `_ms`).
 - A missing or invalid reading is `None` plus a `status` field, **never `0`**.
 - Hardware is touched only by real drivers. **A new device starts simulated** (`simulate = True`); switching to real hardware is the person's decision.
 - No silent fallback to fake data, no `except: pass`. An error must be visible: raise it, or log it and put it into `status`.
@@ -64,7 +64,8 @@ Arguments are named as shown; lists are lists (`args` is the **positional** argu
 | `get_problems` | none | what fails now: devices, channels whose `status` is not ok, `needs_restart`, procedures, current errors; `ok` is true when none |
 | `get_logs` | `source` (`device:<id>`, `server`, `run:<id>`), `level`, `since_cursor`, `limit` | log entries; an error comes with its traceback |
 | `list_widgets` | none | the widgets of the workspace and their build errors (`error: null` = built) |
-| `start_procedure`, `wait_for_run`, `get_run`, `abort_run` | `name`, `params`; `id` or `run_id`, `timeout_s`; `force` (abort_run) | procedures |
+| `start_procedure`, `start_preset`, `wait_for_run`, `get_run`, `abort_run` | `name` (or `preset`), `params`; `run_id`, `timeout_s`; `force` (abort_run) | procedures |
+| `get_history` | `device`, `path` (in Python: `lab.get_history("device.chamber.pressure")` or a lambda), `since`/`until` (unix times) or `last_minutes`, `max_points` | the stored history of a numeric field |
 
 ## Topics
 

@@ -127,3 +127,44 @@ def test_a_stream_is_found_by_the_channel_name_of_that_recording_or_alone_withou
     np.save(tmp_path / f"osc_C{first}.npy", np.zeros(4, dtype=np.float32))
     with pytest.raises(ValueError, match=r"wrote 2 streams .*say which \(0 \(reference\), 1 \(photodiode\)\)"):
         rec.channel("osc")
+
+
+def test_a_spectrum_saved_in_the_old_scale_is_read_in_dbv():
+    """Format 1 stored 10 log10(N x one-sided PSD) (window scaled to sum(w²) = N²); saved_spectrum converts it to dBV rms."""
+    import numpy as np
+
+    from laborchestra.recording import _old_scale_to_dbv
+
+    n, rate, amplitude = 4096, 1e6, 0.5
+    t = np.arange(n) / rate
+    x = 2 * np.pi * np.arange(n) / (n - 1)
+    w = 0.42 - 0.5 * np.cos(x) + 0.08 * np.cos(2 * x)
+    w *= n / np.sqrt(np.sum(w * w))
+    signal = amplitude * np.sin(2 * np.pi * (100 * rate / n) * t)  # on bin 100
+    old = 10 * np.log10(np.abs(np.fft.rfft(signal * w)) ** 2 * 2 / rate / n)
+    frequencies = np.fft.rfftfreq(n, 1 / rate)
+    assert abs(old.max() + _old_scale_to_dbv("blackman", frequencies) - 20 * np.log10(amplitude / np.sqrt(2))) < 0.01
+
+
+def test_a_series_is_named_as_in_a_script_or_computed_by_a_function(tmp_path):
+    gauge = {"channels": [{"name": "load_lock", "label": "Load lock", "pressure": 1.0e-2}, {"name": "chamber", "label": "Chamber", "pressure": 2.0e-8}],
+             "generator": {"channels": [{"name": "rf_out", "label": "RF out", "frequency": 1e6}]}}
+    header = {**HEADER, "format": 2, "devices": {"pressure": {"state": gauge}, "name_tag": {"state": {"name": "Ada"}}}}
+    base = write(tmp_path, "", header)
+    (base / "events.json").unlink()
+    lines = [{"t": 1.0, "kind": "value", "device": "pressure", "field": "channels.1.pressure", "value": 4.0e-8, "by": "device"},
+             {"t": 2.0, "kind": "value", "device": "pressure", "field": "channels.0.pressure", "value": 2.0e-2, "by": "device"},
+             {"t": 2.5, "kind": "value", "device": "name_tag", "field": "name", "value": "Grace", "by": "ui"},
+             {"t": 3.0, "kind": "value", "device": "pressure", "field": "generator.channels.0.frequency", "value": 2e6, "by": "script"}]
+    (base / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in lines))
+    rec = load_recording(base)
+    for address in ("pressure.chamber.pressure", "pressure.channels.1.pressure", "pressure.1.pressure", "pressure.Chamber.pressure"):
+        t, v = rec.series(address)
+        assert list(t) == [0.0, 1.0] and list(v) == [2.0e-8, 4.0e-8], address
+    assert list(rec.series("pressure.generator.rf_out.frequency")[1]) == list(rec.series("pressure.rf_out.frequency")[1]) == [1e6, 2e6]
+    t, ratio = rec.series(lambda s: s.pressure.load_lock.pressure / s.pressure.channels[1].pressure)
+    assert list(t) == [0.0, 1.0, 2.0] and list(ratio) == pytest.approx([5e5, 2.5e5, 5e5])  # evaluated at changes of the device it reads only
+    with pytest.raises(KeyError, match="there: channels, generator, load_lock, chamber, rf_out"):
+        rec.series("pressure.chamberr.pressure")
+    with pytest.raises(AttributeError, match="chamberr"):
+        rec.series(lambda s: s.pressure.chamberr.pressure)

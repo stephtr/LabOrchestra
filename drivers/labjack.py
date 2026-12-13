@@ -7,7 +7,7 @@
 # category: io
 """Analog inputs and outputs of a LabJack U6 (USB) or T4, T7, T8 (USB, Ethernet, WiFi); needs LabJack's LJM library or, for the U6, the UD driver / Exodriver.
 
-Reads the analog inputs named in `ains` (AIN numbers) every `poll_seconds` and sets the analog outputs named in `dacs` (DAC numbers).
+Reads the analog inputs named in `ains` (AIN numbers) every `poll_s` and sets the analog outputs named in `dacs` (DAC numbers).
 The device has two parts: `inputs` (profile `AnalogInput`) and `outputs` (`AnalogOutput`), so the state is
 `{"inputs": {"channels": [...]}, "outputs": {"channels": [...]}}` and a script reaches them as `lab.<device>.inputs[1]` and
 `lab.<device>.outputs[0].set_voltage(1.5)` (an index counts in that part's list), or by the channels' names. Name the channels with
@@ -418,7 +418,7 @@ class Labjack(Device):
     ains: list = [0, 1, 2, 3]  # AIN numbers to read, in this order (the channels of `inputs`)
     dacs: list = [0, 1]  # DAC numbers (0, 1), in this order (the channels of `outputs`)
     output_limits: list = []  # [[min, max], ...] in V per output, within the model's range; empty: the model's range
-    poll_seconds = 0.5  # how often the inputs are read
+    poll_s = 0.5  # how often the inputs are read
     simulate = False  # no hardware: a stand-in for the library (a T7, or the model named)
 
     state = {"simulated": False, "model": None, "serial_number": None, "connection": None}
@@ -537,7 +537,7 @@ class Labjack(Device):
     # --- reading -------------------------------------------------------------------------------------------------------------
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self._poll()
 

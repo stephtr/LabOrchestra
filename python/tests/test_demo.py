@@ -18,7 +18,7 @@ def test_the_demo_setup_fills_an_empty_workspace_once(tmp_path):
             result = call("load_demo")
             assert {"acq", "pressure", "turbo", "waveplates", "rf"} <= set(result["devices"])
             devices = json.loads((workspace / "devices.json").read_text())["devices"]
-            assert devices["waveplates"]["file"] == "shipped:thorlabs_elliptec"  # the shipped drivers are used in place
+            assert devices["waveplates"]["driver"] == "thorlabs_elliptec"  # the shipped drivers are used in place, named like C# drivers
             assert (workspace / "devices" / "demo_pressure.py").exists() and not (workspace / "devices" / "thorlabs_elliptec.py").exists()
             assert (workspace / "views" / "dashboard.json").exists() and (workspace / "procedures" / "detuning_scan.py").exists()
             lab.pressure.wait_ready(60)

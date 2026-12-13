@@ -28,6 +28,18 @@ class Unit:
         return f"Unit({self.symbol!r})"
 
 
+class Stream:
+    """A stream that devices of a profile offer (C# devices only): what a client may ask for (``parameters``) and what every frame says
+    about its data (``meta``). Each entry is ``(name, type, unit, meaning)``. Written down for the documentation; frames are not checked
+    against it. Every frame's meta also has ``dtype`` and ``shape`` (numpy's names), as an array in an action's result."""
+
+    def __init__(self, doc: str, parameters: list[tuple[str, str, str, str]], meta: list[tuple[str, str, str, str]]):
+        self.doc, self.parameters, self.meta = doc, parameters, meta
+
+    def __repr__(self) -> str:
+        return f"Stream({self.doc[:40]!r}...)"
+
+
 def optional(fn: Callable) -> Callable:
     """Marks an action of a profile as a capability: a driver may leave it out, but if it has it, it must fit."""
     fn.__lab_optional__ = True
@@ -43,6 +55,8 @@ class Profile:
     mount: typing.ClassVar[str | None] = None
     #: State fields that a driver may leave out (a capability: ``can_run_free``, ``frame_rate_target``): if it has one, it must fit. The UI hides what is missing.
     optional_fields: typing.ClassVar[tuple[str, ...]] = ()
+    #: The streams of the profile by name (``display`` of an oscilloscope, ``image`` of a camera): see :class:`Stream`.
+    streams: typing.ClassVar[dict[str, "Stream"]] = {}
 
     @classmethod
     def at(cls, key: str) -> "type[Profile]":

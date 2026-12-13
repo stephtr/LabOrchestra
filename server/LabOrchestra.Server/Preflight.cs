@@ -70,6 +70,11 @@ public static class Preflight
 			return;
 		}
 		using var _ = workspace;
+		if (workspace.Problem is { } broken)
+		{
+			problems.Add(new("workspace", broken));
+			return;
+		}
 		problems.AddRange(ViewStore.Problems(folder).Select(p => new Problem($"view:{p.Id}", p.Message)));
 		if (new PresetStore(folder).List().Problem is { } presets) problems.Add(new("presets", presets));
 
@@ -90,19 +95,19 @@ public static class Preflight
 			if (device.Remote == true) continue; // its worker runs elsewhere, with its own installation
 			await TryAsync($"device:{id}", async () =>
 			{
-				if (device.Driver is not null)
+				if (device.Driver is not null && !Workspace.IsShippedPython(device))
 				{
 					var type = drivers.Find(device.Driver) ?? throw new InvalidOperationException(drivers.Missing(device.Driver));
 					DriverSchema.Build(device.Driver, type); // a plugin built against another version of the SDK fails here
 					return;
 				}
-				var file = device.File is null ? null : Workspace.ResolveFile(folder, device.File);
+				var file = workspace.PythonFile(device);
 				var python = file is null
 					? await environments.GetPackagePythonAsync("_preflight", device.Package!, device.Python, CancellationToken.None)
 					: await environments.GetPythonAsync("_preflight", file, device.Python, CancellationToken.None);
 				// loads the class, as "Look inside" of the Devices page does; it does not start the device
 				var target = file ?? (device.Entry is null ? null : $"entry:{device.Entry}");
-				if (target is not null) await DeviceCatalog.RunModuleAsync(folder, python, "laborchestra.worker", [target, "--describe"], "LABORCHESTRA-SCHEMA ", device.File ?? device.Package!, CancellationToken.None);
+				if (target is not null) await DeviceCatalog.RunModuleAsync(folder, python, "laborchestra.worker", [target, "--describe"], "LABORCHESTRA-SCHEMA ", device.File ?? device.Driver ?? device.Package!, CancellationToken.None);
 			});
 		}
 		var procedures = Path.Combine(folder, "procedures");

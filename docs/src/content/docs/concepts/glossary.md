@@ -34,7 +34,7 @@ sources:
 : A Python package (from PyPI, a folder or a wheel) that offers drivers, and possibly widgets, through entry points. See [Device packages](/docs/guides/device-packages/).
 
 **Shipped driver**
-: A Python driver that comes with LabOrchestra (`"file": "shipped:thorlabs_elliptec"`). It is updated with LabOrchestra; you can make your own copy to change it.
+: A Python driver that comes with LabOrchestra (`"driver": "thorlabs_elliptec"` in devices.json). It is updated with LabOrchestra; you can make your own copy to change it.
 
 **Profile**
 : The common shape of devices of one kind (pressure gauge, positioner, generator, ...): the state fields, units and actions. A driver that follows a profile gets the matching widgets for free. See [Profiles](/docs/reference/profiles/).

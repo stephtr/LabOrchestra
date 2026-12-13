@@ -45,7 +45,7 @@ def test_telegrams_are_those_of_the_sdk_manual():
 
 def test_simulated_basik_switches_sets_tunes_and_refuses():
     m = load()
-    device, fake = laser(m, power_max=0.04, settle_timeout=5.0)
+    device, fake = laser(m, power_max=0.04, settle_timeout_s=5.0)
     try:
         ch = device.state["channels"][0]
         assert (device.state["module_type"], device.state["serial_number"], device.state["standard_wavelength"]) == ("Koheras BASIK (K1x2)", "10000001", 1550.12)

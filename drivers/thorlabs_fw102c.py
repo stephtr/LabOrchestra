@@ -19,7 +19,7 @@ positions counted from 1 as on the unit's display. The number of positions is re
   `set_velocity`), `set_trigger("input" | "output")` (the BNC: advance on a pulse, or a 10 ms pulse when a move has ended),
   `set_sensors("off_when_idle" | "always_on")` (the position sensors' light off at rest, so no stray light), `set_slot_count(6 | 12)`
   (after changing the wheel), `save_settings` (the wheel keeps these as its power-up defaults). The buttons on the unit move the
-  wheel too: the position is read every `poll_seconds`.
+  wheel too: the position is read every `poll_s`.
 * `avoid_crossing = True` never moves between the last and the first slot directly: a move that would take that way goes the other
   way round in steps of less than half a turn (pylablib does this by default; why it is wanted, the source does not say: a cable or
   an optic in the way are possible reasons). Off by default: the wheel takes the short way.
@@ -194,7 +194,7 @@ class ThorlabsFw102c(Device):
     firmware_v1 = False  # the oldest firmware (pylablib's FWv1): a dummy line before every command, `slots` when the wheel cannot say
     slots = 0  # number of positions when the wheel cannot be asked (firmware_v1); 0: ask the wheel
     avoid_crossing = False  # never move directly between the last and the first slot; go the other way round in hops
-    poll_seconds = 1.0  # how often the position is read (the buttons on the unit move the wheel too)
+    poll_s = 1.0  # how often the position is read (the buttons on the unit move the wheel too)
     timeout_s = 1.0  # for the answer to a question
     move_timeout_s = 20.0  # for a move to end (the wheel answers when it has arrived)
 
@@ -406,6 +406,6 @@ class ThorlabsFw102c(Device):
 
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self.update_position()

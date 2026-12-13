@@ -87,8 +87,8 @@ def test_a_lost_instrument_in_an_action_makes_the_device_offline_and_a_broken_re
                 lab.link.read()
             wait_for(lambda: lab.link.status == "offline", 10, "offline again")
             control.write_text("broken")
-            wait_for(lambda: lab.link.status in ("error", "starting") and lab.link.logs(level="ERROR"), 20, "an error, not offline for good")
-            assert any("cannot read its configuration" in (e.get("traceback") or "") + e["message"] for e in lab.link.logs(level="ERROR"))
+            wait_for(lambda: lab.link.status in ("error", "starting") and lab.link.get_logs(level="ERROR"), 20, "an error, not offline for good")
+            assert any("cannot read its configuration" in (e.get("traceback") or "") + e["message"] for e in lab.link.get_logs(level="ERROR"))
     finally:
         stop_server(server, log, workspace, url)
 
@@ -174,7 +174,7 @@ def test_errors_of_the_browser_reach_the_servers_log(tmp_path):
     try:
         with laborchestra.connect(url, PASSPHRASE, name="ui") as lab:
             lab._run(lab._async._hub.invoke("report_client_error", "TypeError: x is undefined", "at Foo (app.js:1:1)", "react"))
-            entries = [e for e in lab.logs("client")]
+            entries = [e for e in lab.get_logs("client")]
             assert len(entries) == 1
             assert entries[0]["message"] == "TypeError: x is undefined" and entries[0]["level"] == "ERROR"
             assert entries[0]["traceback"] == "at Foo (app.js:1:1)" and entries[0]["logger"] == "ui:react"
@@ -215,7 +215,7 @@ def test_a_changed_device_file_is_noticed_and_restarts_only_when_asked(tmp_path)
             lab.restart_device("manual")
             wait_for(lambda: lab.manual.status == "ready" and lab.manual.state["calls"] == 0 and not lab.manual.changed, 30, "the manual restart")
             assert lab.get_device_entry("automatic")["auto_restart"] is True
-            lab.update_device("automatic", "devices/automatic.py", description="renamed")  # not mentioned: stays as it was
+            lab.update_device("automatic", description="renamed")  # not mentioned: stays as it was
             assert lab.get_device_entry("automatic")["auto_restart"] is True
     finally:
         server.terminate()
@@ -340,7 +340,7 @@ def test_devices_json_is_versioned_and_a_newer_format_is_refused(tmp_path):
     server, log = launch(workspace, data, url)
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
-            lab.add_device("counter", "devices/counter.py")
+            lab.add_device("counter", file="devices/counter.py")
             written = json.loads((workspace / "devices.json").read_text())
             assert written["version"] == 1 and list(written["devices"]) == ["counter"]
             lab.counter.wait_ready(30)
@@ -349,7 +349,7 @@ def test_devices_json_is_versioned_and_a_newer_format_is_refused(tmp_path):
             time.sleep(1.5)
             assert lab.counter.status == "ready"  # nothing changed
             assert json.loads((workspace / "devices.json").read_text()) == newer
-            assert any("format version 2" in e["message"] for e in lab.logs("server", limit=100))
+            assert any("format version 2" in e["message"] for e in lab.get_logs("server", limit=100))
     finally:
         server.terminate()
         try:
@@ -415,6 +415,6 @@ def test_close_is_called_only_after_run_has_ended(tmp_path):
             wait_for(lambda: not any(alive(p) for p in pids), 10, "both workers to end")
             assert polite.read_text().splitlines() == ["run ended", "close (run ended: True)"]  # after run(), never while it runs
             assert not stubborn.exists()  # run() never ended: no close() pulling the instrument from under it
-            wait_for(lambda: any("run() did not end" in e["message"] for e in lab.stubborn.logs()), 10, "the warning")
+            wait_for(lambda: any("run() did not end" in e["message"] for e in lab.stubborn.get_logs()), 10, "the warning")
     finally:
         stop_server(process, log, workspace, url)

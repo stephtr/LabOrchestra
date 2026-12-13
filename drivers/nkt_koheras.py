@@ -34,7 +34,7 @@ One channel with the `laser` profile, so a script needs none (`lab.laser.set_on(
   `target_wavelength` = standard + setpoint (0x2A, 0.1 pm, signed 16 bit), `actual_wavelength` = standard + the module's
   measured/calculated offset (0x72), `wavelength_min/max` = standard + the options `offset_min`/`offset_max` (pm; no register gives
   the range: "approximately 1 nm", contact NKT). `set_wavelength` waits until the offset readout is within `wavelength_tolerance` (pm)
-  of the target and the module no longer reports its fiber laser temperature settling (status bit 13), at most `settle_timeout` s
+  of the target and the module no longer reports its fiber laser temperature settling (status bit 13), at most `settle_timeout_s` s
   (thermal tuning takes seconds).
 * `temperature` is the module temperature (0x1C, 0.1 degC); `status` is "ok" or the status register's reasons (interlock open, module
   disabled, supply voltage low, temperatures out of range, current limit, waiting for the temperature to drop, the error code of 0x67
@@ -42,7 +42,7 @@ One channel with the `laser` profile, so a script needs none (`lab.laser.set_on(
 * Extras: `serial_number`, `module_type`, `standard_wavelength` (nm), `pump_mode`, `supply_voltage` (V, 0x1E), `is_settling` (status
   bit 13), and `modulation_gain` / `set_modulation_gain` on an ADJUSTIK's mainboard (option `mainboard_address`, 128 for a K822; 0: none).
 
-Everything is read every `poll_seconds`, so changes made in NKT's CONTROL software show.
+Everything is read every `poll_s`, so changes made in NKT's CONTROL software show.
 
 `simulate = True` answers the Interbus telegrams from a BASIK K1x2 at 1550.12 nm that is not there (the same framing, CRC and escaping
 code as a real port); its offset readout follows the setpoint at 2 nm/s (status bit 13 set meanwhile), `simulate_interlock` opens and
@@ -299,8 +299,8 @@ class NktKoheras(Device):
     offset_min = -500.0  # pm below the standard wavelength that set_wavelength accepts (ask NKT for the laser's range)
     offset_max = 500.0  # pm above it
     wavelength_tolerance = 1.0  # pm: set_wavelength returns once the offset readout is this close
-    settle_timeout = 60.0  # s that set_wavelength waits for it
-    poll_seconds = 1.0
+    settle_timeout_s = 60.0  # s that set_wavelength waits for it
+    poll_s = 1.0
     timeout_s = 0.5  # for one answer (the manual's address scan uses 50 to 100 ms)
     attempts = 3  # tries of a request that timed out, got "busy" or a damaged answer
 
@@ -340,7 +340,7 @@ class NktKoheras(Device):
 
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             with self.lock:  # a lost port or a silent laser raises here: the device goes offline and connects again
                 self.state["channels"][0] = self._read_channel(self.state["channels"][0])
@@ -490,7 +490,7 @@ class NktKoheras(Device):
     def set_wavelength(self, channel: int, wavelength: float):
         """The wavelength in nm, within the channel's tuning.wavelength_min to wavelength_max (0.1 pm steps). Returns once the laser's offset
         readout is within wavelength_tolerance of it and the laser no longer reports settling (thermal tuning: seconds), or raises after
-        settle_timeout."""
+        settle_timeout_s."""
         self._check(channel)
         offset = (wavelength - self._standard) * 1000  # pm
         if not self.offset_min - 1e-9 <= offset <= self.offset_max + 1e-9:
@@ -503,7 +503,7 @@ class NktKoheras(Device):
         with self.lock:
             self._write(self.address, OFFSET_SETPOINT, "s16", counts, f"the wavelength {wavelength:.4f} nm")
             self._refresh()
-        end = time.monotonic() + self.settle_timeout
+        end = time.monotonic() + self.settle_timeout_s
         while True:  # not under the lock: the poll goes on meanwhile
             with self.lock:
                 readout = self._read(self.address, OFFSET_READOUT, "s32") * OFFSET_STEP
@@ -515,7 +515,7 @@ class NktKoheras(Device):
             if time.monotonic() >= end or self.sleep(0.2):
                 with self.lock:
                     self._refresh()
-                raise RuntimeError(f"The laser did not reach {wavelength:.4f} nm within {self.settle_timeout:g} s; it is at "
+                raise RuntimeError(f"The laser did not reach {wavelength:.4f} nm within {self.settle_timeout_s:g} s; it is at "
                                    f"{self._standard + readout / 1000:.4f} nm")
 
     @action

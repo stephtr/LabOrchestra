@@ -56,7 +56,7 @@ def test_an_abort_in_the_middle_restores_the_frequency_and_closes_the_recording(
     run = lab.start_procedure("detuning_scan", offsets_khz=[500, 600], duration_s=60, name="cut")
     wait_for(lambda: lab.get_recording().get("name") == "cut_000" and lab.rf.state["channels"][0]["frequency"] == base + 500e3, 60, "the first offset to be recorded")
     lab.abort_run(run["id"])
-    done = lab.wait_for_run(run["id"], 30)
+    done = lab.wait_for_run(run["id"], 30, check=False)
     assert done["status"] == "aborted"
     assert lab.rf.state["channels"][0]["frequency"] == base  # back where it was
     assert lab.get_recording()["active"] is False
@@ -67,6 +67,6 @@ def test_an_abort_in_the_middle_restores_the_frequency_and_closes_the_recording(
 
 def test_offsets_beyond_the_limit_are_refused_before_anything_changes(server, lab):
     base = lab.rf.state["channels"][0]["frequency"]
-    run = lab.wait_for_run(lab.start_procedure("detuning_scan", offsets_khz=[0, 20_000], duration_s=0.3)["id"], 60)
+    run = lab.wait_for_run(lab.start_procedure("detuning_scan", offsets_khz=[0, 20_000], duration_s=0.3)["id"], 60, check=False)
     assert run["status"] == "failed" and "beyond the limit" in run["error"]["message"]
     assert lab.rf.state["channels"][0]["frequency"] == base and not any(r["name"].startswith("scan_") for r in lab.list_recordings())

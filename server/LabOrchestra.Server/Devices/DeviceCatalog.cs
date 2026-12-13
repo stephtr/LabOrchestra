@@ -8,7 +8,7 @@ namespace LabOrchestra.Server.Devices;
 
 /// <summary>What the management UI works with: the device files of the workspace, what a file offers (its options and actions),
 /// and adding, changing and removing entries of devices.json.</summary>
-public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManager environments, WorkerSupervisor supervisor, Drivers.DriverCatalog drivers, ILogger<DeviceCatalog> log)
+public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManager environments, WorkerSupervisor supervisor, Drivers.DriverCatalog drivers, SettingsStore settings, ILogger<DeviceCatalog> log)
 {
 	private readonly ConcurrentDictionary<(string File, long Stamp), object?> _described = new();
 
@@ -36,7 +36,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 			: [];
 	}
 
-	private static string ShippedFolder => Path.Combine(AppContext.BaseDirectory, "python-drivers");
+	private static string ShippedFolder => Workspace.ShippedFolder;
 
 	/// <summary>The Python drivers that ship with LabOrchestra: name and the first line of the docstring.</summary>
 	public List<Dictionary<string, object?>> ListShipped() =>
@@ -70,15 +70,16 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 	public async Task<string> CustomizeAsync(string id)
 	{
 		var device = workspace.Devices.GetValueOrDefault(id) ?? throw new ArgumentException($"There is no device '{id}'");
-		if (device.File is not { } file || !file.StartsWith(Workspace.ShippedPrefix, StringComparison.Ordinal)) throw new ArgumentException($"'{id}' does not use a driver that ships with LabOrchestra");
-		var name = file[Workspace.ShippedPrefix.Length..];
+		if (!Workspace.IsShippedPython(device)) throw new ArgumentException($"'{id}' does not use a Python driver that ships with LabOrchestra");
+		var name = device.Driver!;
 		var relative = $"devices/{name}.py";
 		var target = Path.Combine(workspace.Path, relative);
 		if (File.Exists(target)) relative = $"devices/{name}_{id}.py"; // (another copy is there already: the device gets one of its own)
 		target = Path.Combine(workspace.Path, relative);
 		Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-		File.Copy(Workspace.ResolveFile(workspace.Path, file), target, overwrite: false);
-		workspace.Update(devices => devices[id] = devices[id] with { File = relative });
+		File.Copy(Workspace.ShippedPythonFile(name)!, target, overwrite: false);
+		workspace.Update(devices => devices[id] = devices[id] with { File = relative, Driver = null });
+		settings.Rebind(id, SettingsStore.SourceOf(device)); // its copy keeps what the device saved
 		log.LogInformation("Device {Device} now uses its own copy of the shipped driver {Name}: {Path}", id, name, relative);
 		await supervisor.ReconcileAsync();
 		return relative;
@@ -206,7 +207,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 			if (devices.ContainsKey(id)) throw new ArgumentException($"There is already a device '{id}'");
 			devices[id] = config;
 		});
-		log.LogInformation("Device {Device} added ({File})", id, config.File);
+		log.LogInformation("Device {Device} added ({File})", id, config.File ?? config.Driver ?? config.Package ?? "remote");
 		await supervisor.ReconcileAsync();
 	}
 
@@ -249,18 +250,17 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 	{
 		if (!SnakeCase().IsMatch(id)) throw new ArgumentException($"The id '{id}' must be snake_case (lowercase letters, digits, underscores)");
 		if (Supervision.Stubs.ReservedId(id) is { } reserved && !workspace.Devices.ContainsKey(id)) throw new ArgumentException(reserved); // one already there may be changed (and is warned about)
+		config = Workspace.WithCurrentNames(config); // "file": "shipped:x" is "driver": "x"
 		if (config.Driver is not null)
 		{
-			if (drivers.Find(config.Driver) is null) throw new ArgumentException(drivers.Missing(config.Driver));
+			var csharp = drivers.Find(config.Driver) is not null;
+			var python = Workspace.ShippedPythonFile(config.Driver) is not null;
+			if (csharp && python) throw new ArgumentException($"'{config.Driver}' is both a C# driver (of a plugin) and a Python driver that ships with LabOrchestra: give the plugin's driver another name");
+			if (!csharp && !python) throw new ArgumentException(drivers.Missing(config.Driver));
 			return;
 		}
 		if (config.Remote == true) return; // no file: the worker runs elsewhere
 		if (config.Package is not null) return; // the package is looked at when the device starts (or by "look inside" before)
-		if (config.File!.StartsWith(Workspace.ShippedPrefix, StringComparison.Ordinal))
-		{
-			if (!File.Exists(Workspace.ResolveFile(workspace.Path, config.File))) throw new ArgumentException($"There is no shipped driver '{config.File[Workspace.ShippedPrefix.Length..]}'");
-			return;
-		}
 		Resolve(Normalize(config.File!)); // must exist inside the workspace
 	}
 

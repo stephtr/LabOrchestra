@@ -12,7 +12,7 @@ public sealed record StoredToken(string Id, string Kind, string? Device, string 
 /// the file has its hash, so that a copy of the file does not give access.</summary>
 public sealed class TokenStore
 {
-	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true, Encoder = StrictJson.Encoder };
 	private readonly string _file;
 	private readonly object _lock = new();
 	private List<StoredToken> _tokens;

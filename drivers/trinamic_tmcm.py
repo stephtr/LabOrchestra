@@ -29,7 +29,7 @@ module counts speed in its own units (0 to 2047, scaled by the pulse divisor, ax
 * `home` runs the module's reference search (`RFS`) with the reference search mode stored in the module (axis parameter 193,
   set it once with the TMCL-IDE); `is_referenced` is true after it, false after every (re)start of the device, since the driver
   cannot know whether somebody referenced the motor before.
-* The positions are read every `poll_seconds`; a module that does not answer makes the device offline, and it reconnects by itself.
+* The positions are read every `poll_s`; a module that does not answer makes the device offline, and it reconnects by itself.
 * `simulate = True` puts a fake module behind the driver that answers TMCL byte for byte (moves take time), so the same encoding,
   decoding and checks run as with the hardware.
 
@@ -258,7 +258,7 @@ class TrinamicTmcm(Device):
     # per mm (linear) or per degree (rotation); without a scale the positions are microsteps}. Empty: every axis of the module, in steps
     axes: list = []
     simulate = False  # no hardware: a fake TMCM-6110 that answers TMCL
-    poll_seconds = 1.0  # how often the positions are read
+    poll_s = 1.0  # how often the positions are read
     timeout_s = 1.0  # for a reply
     move_timeout_s = 600.0  # a move or a reference search that takes longer is stopped and fails
     min_interval_s = 0.01  # pause between two commands (pylablib waits 10 ms after each write on a TMCM-1110)
@@ -550,5 +550,5 @@ class TrinamicTmcm(Device):
     def run(self):
         while self.running:
             self.update_positions()  # a lost port or a silent module raises here: the device goes offline and reconnects
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break

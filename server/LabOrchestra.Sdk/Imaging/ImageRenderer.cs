@@ -3,7 +3,7 @@ namespace LabOrchestra.Sdk.Imaging;
 /// <summary>What one client asked for (the parameters of its subscription to the <c>image</c> stream).</summary>
 internal sealed class ImageRequest
 {
-	/// <summary>Which part of the sensor, in sensor pixels (x, y, width, height); null: all of it.</summary>
+	/// <summary>Which part of the frame, in its pixels (the parameter <c>region</c>, <c>{x, y, width, height}</c> as the state's <c>roi</c>); null: all of it.</summary>
 	public (int X, int Y, int Width, int Height)? Region { get; init; }
 	/// <summary>The most pixels the client can show (canvas size times the device pixel ratio); the server bins to fit.</summary>
 	public int MaxWidth { get; init; } = 1280;
@@ -28,7 +28,9 @@ internal sealed class ImageRequest
 
 	public static ImageRequest From(StreamParameters p)
 	{
-		(int, int, int, int)? region = p.Numbers("region") is { Length: 4 } r ? ((int)Math.Round(r[0]), (int)Math.Round(r[1]), (int)Math.Round(r[2]), (int)Math.Round(r[3])) : null;
+		(int, int, int, int)? region = p.Values.GetValueOrDefault("region") is IReadOnlyDictionary<string, object?> given
+			&& new StreamParameters(given) is var r && r.Has("width") && r.Has("height")
+			? ((int)r.Integer("x", 0), (int)r.Integer("y", 0), (int)r.Integer("width", 0), (int)r.Integer("height", 0)) : null;
 		(double, double)? levels = p.Numbers("levels") is { Length: 2 } l ? (l[0], l[1]) : null;
 		return new ImageRequest
 		{
@@ -84,7 +86,8 @@ internal static unsafe class ImageRenderer
 			var exact = new byte[w * h * sizeof(ushort)];
 			for (var y = 0; y < h; y++)
 				new ReadOnlySpan<byte>(pixels + (long)(y0 + y) * width + x0, w * sizeof(ushort)).CopyTo(exact.AsSpan(y * w * sizeof(ushort)));
-			meta["width"] = w; meta["height"] = h; meta["region"] = new List<object?> { x0, y0, w, h }; meta["binning"] = 1; meta["depth"] = 16;
+			meta["width"] = w; meta["height"] = h; meta["region"] = Region(x0, y0, w, h); meta["binning"] = 1; meta["depth"] = 16;
+			meta["dtype"] = "<u2"; meta["shape"] = new List<object?> { h, w };
 			return new RenderedImage(exact, meta);
 		}
 		var bin = Math.Max(1, Math.Max((w + request.MaxWidth - 1) / request.MaxWidth, (h + request.MaxHeight - 1) / request.MaxHeight));
@@ -126,10 +129,13 @@ internal static unsafe class ImageRenderer
 				}
 			}
 		}
-		meta["width"] = ow; meta["height"] = oh; meta["region"] = new List<object?> { x0, y0, ow * bin, oh * bin }; meta["binning"] = bin;
+		meta["width"] = ow; meta["height"] = oh; meta["region"] = Region(x0, y0, ow * bin, oh * bin); meta["binning"] = bin;
+		meta["dtype"] = "|u1"; meta["shape"] = new List<object?> { oh, ow };
 		meta["low"] = low; meta["high"] = high; meta["depth"] = 8;
 		return new RenderedImage(data, meta);
 	}
+
+	private static Dictionary<string, object?> Region(int x, int y, int width, int height) => new() { ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height };
 
 	/// <summary>The smallest and largest value of a region in units (see <c>Render</c>), e.g. to smooth automatic levels over time.</summary>
 	public static (double Min, double Max) Range(ushort* pixels, int width, int height, ImageRequest request, double offset = 0, double scale = 1)

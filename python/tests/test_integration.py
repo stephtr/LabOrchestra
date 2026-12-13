@@ -75,8 +75,8 @@ def lab(server):
         try:
             wait_for(lambda: lab.devices and lab.pressure.status == "ready", 40, "device ready")
         except AssertionError as e:  # say what the device was doing: this has failed once in a while on a slow Linux runner
-            entries = "\n".join(f"  {x['level']} {x['logger']}: {x['message']}" for x in lab.pressure.logs()) if "pressure" in lab.devices else "(no device)"
-            server_log = "\n".join(f"  {x['level']} {x['message']}" for x in lab.logs("server", limit=60))
+            entries = "\n".join(f"  {x['level']} {x['logger']}: {x['message']}" for x in lab.pressure.get_logs()) if "pressure" in lab.devices else "(no device)"
+            server_log = "\n".join(f"  {x['level']} {x['message']}" for x in lab.get_logs("server", limit=60))
             raise AssertionError(f"{e}\ndevices: {dict((k, lab[k].status) for k in lab.devices)}\npressure error: {lab.pressure.error if 'pressure' in lab.devices else None}\npressure log:\n{entries}\nserver log:\n{server_log}") from None
         yield lab
 
@@ -116,24 +116,24 @@ def test_errors_reach_the_caller(lab):
 
 
 def test_logs_of_devices_and_server(lab):
-    entries = wait_for(lambda: [e for e in lab.pressure.logs() if "Demo gauge ready" in e["message"]], message="device log")
+    entries = wait_for(lambda: [e for e in lab.pressure.get_logs() if "Demo gauge ready" in e["message"]], message="device log")
     assert entries[0]["level"] == "INFO" and entries[0]["source"] == "device:pressure"
     assert entries[0]["logger"] == "lab.pressure" and entries[0]["time"].endswith("Z")
 
     with pytest.raises(RemoteError):
         lab.pressure.chamber.set_pressure(-1.0)
     refused = wait_for(  # a value the action refuses itself: one line, no traceback (a bug deeper down keeps its warning with traceback)
-        lambda: [e for e in lab.pressure.logs() if "Action set_pressure refused" in e["message"] and "not negative" in e["message"]],
+        lambda: [e for e in lab.pressure.get_logs() if "Action set_pressure refused" in e["message"] and "not negative" in e["message"]],
         message="the refusal in the log",
     )
     assert refused[-1]["level"] == "INFO" and not refused[-1]["traceback"]
 
-    last = lab.pressure.logs()[-1]["seq"]
-    assert lab.pressure.logs(since=last) == []  # following the log
-    server_log = lab.logs("server", limit=500)
+    last = lab.pressure.get_logs()[-1]["seq"]
+    assert lab.pressure.get_logs(since=last) == []  # following the log
+    server_log = lab.get_logs("server", limit=500)
     assert any("pressure" in e["message"] and e["source"] == "server" for e in server_log)
     assert all(e["level"] in ("INFO", "WARNING", "ERROR") for e in server_log)
-    assert {e["source"] for e in lab.logs()} >= {"server", "device:pressure"}
+    assert {e["source"] for e in lab.get_logs()} >= {"server", "device:pressure"}
 
 
 def test_python_errors_are_one_entry_each(lab):
@@ -141,7 +141,7 @@ def test_python_errors_are_one_entry_each(lab):
     lab.counter.report_problem()
 
     def found():
-        return [e for e in lab.counter.logs() if "the bus did not answer" in e["message"] + (e["traceback"] or "")]
+        return [e for e in lab.counter.get_logs() if "the bus did not answer" in e["message"] + (e["traceback"] or "")]
 
     wait_for(lambda: len(found()) >= 2, message="the logged and the printed error")
     time.sleep(0.5)
@@ -151,13 +151,13 @@ def test_python_errors_are_one_entry_each(lab):
     printed = next(e for e in entries if e["logger"] == "process")
     assert logged["level"] == "ERROR" and "ValueError: the bus did not answer" in logged["traceback"]
     assert printed["level"] == "ERROR" and printed["message"] == "ValueError: the bus did not answer" and "report_problem" in printed["traceback"]
-    assert not any(part in e["message"] for e in lab.logs("server", limit=500) for part in ("Traceback", "Reading failed", "the bus did not answer"))
+    assert not any(part in e["message"] for e in lab.get_logs("server", limit=500) for part in ("Traceback", "Reading failed", "the bus did not answer"))
 
 
 def test_device_that_cannot_start_reports_why(lab):
     wait_for(lambda: lab.broken.status == "error", message="error status")
     assert "Unknown option(s): speed" in lab.broken.error and "exit code 2" in lab.broken.error
-    entries = wait_for(lambda: lab.broken.logs(), message="log of the broken device")
+    entries = wait_for(lambda: lab.broken.get_logs(), message="log of the broken device")
     assert any(e["logger"] == "process" and "Unknown option" in e["message"] for e in entries)
     assert any(e["logger"] == "supervisor" and "restarting" in e["message"] for e in entries)
     with pytest.raises(RemoteError) as e:
@@ -173,8 +173,8 @@ def test_persisted_state_survives_a_restart_of_the_worker(server, lab):
     lab.counter.increment()
     wait_for(lambda: lab.counter.state["count"] == start + 2, message="count")
     saved = server.data_dir / "settings" / "counter.json"
-    wait_for(lambda: saved.exists() and json.loads(saved.read_text())["count"] == start + 2, message="saved file")
-    assert json.loads(saved.read_text()) == {"count": start + 2, "channels": [21, 2]}  # not `scratch`
+    wait_for(lambda: saved.exists() and json.loads(saved.read_text())["values"]["count"] == start + 2, message="saved file")
+    assert json.loads(saved.read_text()) == {"format": 1, "source": "file:devices/counter.py", "values": {"count": start + 2, "channels": [21, 2]}}  # not `scratch`
 
     mine = str(server.workspace / "devices" / "counter.py")  # only the worker of this test server
     worker = next(p.pid for p in psutil.process_iter(["cmdline"]) if mine in (p.info["cmdline"] or []))
@@ -217,7 +217,7 @@ def test_devices_can_be_added_changed_and_removed(server, lab, reset_devices):
     assert lab.pressure.state["process_id"] == pressure_pid  # the others keep running
 
     (server.workspace / "devices.json").write_text("{ not json")
-    wait_for(lambda: any("devices.json was not loaded" in e["message"] for e in lab.logs("server")), message="error report")
+    wait_for(lambda: any("devices.json was not loaded" in e["message"] for e in lab.get_logs("server")), message="error report")
     assert lab.late.status == "ready" and lab.pressure.status == "ready"  # a broken file changes nothing
 
     write_devices(server, BASE_DEVICES)
@@ -247,7 +247,7 @@ def test_devices_can_be_managed_through_the_api(server, lab, reset_devices):
     assert [a["name"] for a in described["actions"]] == ["set_pressure"]
 
     entry = "devices/demo_pressure.py"
-    lab.add_device("fresh", entry, config={"noise": 0.0}, description="added by the test")
+    lab.add_device("fresh", file=entry, config={"noise": 0.0}, description="added by the test")
     wait_for(lambda: "fresh" in lab.devices and lab.fresh.status == "ready", message="new device")
     saved = json.loads((server.workspace / "devices.json").read_text())["devices"]
     assert saved["fresh"] == {"file": entry, "config": {"noise": 0.0}, "description": "added by the test"}
@@ -255,10 +255,10 @@ def test_devices_can_be_managed_through_the_api(server, lab, reset_devices):
     assert lab.get_device_entry("fresh") == {"file": entry, "driver": None, "python": None, "config": {"noise": 0.0}, "description": "added by the test", "remote": False, "package": None, "entry": None}
 
     pid = lab.fresh.state["process_id"]
-    lab.update_device("fresh", entry, config={"noise": 0.0}, description="another text")  # only the description
+    lab.update_device("fresh", description="another text")  # only the description
     time.sleep(1.5)
     assert lab.fresh.state["process_id"] == pid and lab.get_device_entry("fresh")["description"] == "another text"
-    lab.update_device("fresh", entry, config={"noise": 0.2})
+    lab.update_device("fresh", config={"noise": 0.2})
     wait_for(lambda: lab.fresh.status == "ready" and lab.fresh.state["process_id"] != pid, message="restart after a change")
 
     for bad, kind, text in [
@@ -268,7 +268,7 @@ def test_devices_can_be_managed_through_the_api(server, lab, reset_devices):
         (("missing", "devices/nothing.py"), "ValueError", "not a Python file in the workspace"),
     ]:
         with pytest.raises(RemoteError, match=text) as e:
-            lab.add_device(*bad)
+            lab.add_device(bad[0], file=bad[1])
         assert e.value.type == kind
     with pytest.raises(RemoteError, match="no device 'nope'"):
         lab.remove_device("nope")
@@ -298,7 +298,7 @@ def test_secrets_reach_the_device_and_nothing_else(server, lab, reset_devices):
     lab.set_secret("demo_key", "abcdef-secret")
     wait_for(lambda: lab.vault.status == "ready" and lab.vault.state["key_length"] == 13, message="secret delivered")
     assert "demo_key" in lab.list_secrets()
-    everything = json.dumps([lab.logs(limit=2000), lab.vault.state, lab.vault.schema, lab.vault.error])
+    everything = json.dumps([lab.get_logs(limit=2000), lab.vault.state, lab.vault.schema, lab.vault.error])
     assert "abcdef-secret" not in everything
     assert "abcdef-secret" not in (server.workspace / "devices.json").read_text()
     lab.delete_secret("demo_key")
@@ -524,4 +524,4 @@ def test_a_channel_is_part_of_the_address_not_an_argument(server, lab, reset_dev
     with pytest.raises(laborchestra.LabOrchestraError, match=r"no channels of its own \(its lists: inputs, outputs\)"):
         lab.daq.channels[0]
     with pytest.raises(RemoteError, match="something a script's lab already has"):
-        lab.add_device("history", "devices/lamp.py")
+        lab.add_device("get_history", file="devices/lamp.py")

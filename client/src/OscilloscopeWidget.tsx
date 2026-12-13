@@ -11,7 +11,7 @@ import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
 
 const COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b'];
 const FFT_LENGTHS = Array.from({ length: 12 }, (_, i) => 2 ** (i + 9));
-const WINDOWS: [string, string][] = [['rectangular', 'Rectangular'], ['hann', 'Hann'], ['blackman', 'Blackman'], ['nuttall', 'Nuttall'], ['blackman-nuttall', 'Blackman-Nuttall']];
+const WINDOWS: [string, string][] = [['rectangular', 'Rectangular'], ['hann', 'Hann'], ['blackman', 'Blackman'], ['nuttall', 'Nuttall'], ['blackman_nuttall', 'Blackman-Nuttall']];
 const AVERAGING = [0, 50, 100, 200, 500, 1000, 2000, 5000, 10000, -1];
 /** 1 kHz, 2 kHz, 5 kHz, ... 10 MHz */
 const FREQUENCIES = [3, 4, 5, 6].flatMap((e) => [1, 2, 5].map((m) => m * 10 ** e)).concat(1e7);
@@ -20,8 +20,8 @@ const nearest = (values: number[], v: number) => values.reduce((best, x) => (Mat
 const averagingText = (ms: number) => (ms < 0 ? '∞' : ms === 0 ? 'off' : ms < 1000 ? `${ms} ms` : `${ms / 1000} s`);
 /** How long a channel's meter stays red after its signal reached the range. */
 const CLIP_MEMORY_S = 30;
-/** The vertical axis of the spectrum in dB (the old version showed -80 to +10). */
-const FFT_DB: [number, number] = [-90, 10];
+/** The vertical axis of the spectrum in dBV rms (a sine of 1 V rms is 0 dBV; a full ±1 V range is -3 dBV). */
+const FFT_DB: [number, number] = [-110, 10];
 /** The ranges of a driver that does not list its own (`ranges` in the state, from the model). */
 const RANGES = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 
@@ -81,8 +81,8 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 	const length: number = meta.length;
 	const isFft = meta.mode === 'fft';
 	const { left, right, top, bottom, plotW, plotH } = plotLayout(width, height, isFft, channels.length);
-	const xMin: number = view?.min ?? meta.x_min_decimated;
-	const xMax: number = view?.max ?? meta.x_max_decimated;
+	const xMin: number = view?.min ?? meta.x_min;
+	const xMax: number = view?.max ?? meta.x_max;
 	/** the visible part of the axis of the row-th channel (the spectrum has one for all) */
 	const yRange = (row: number): [number, number] => {
 		if (isFft) return yViews.fft ? [yViews.fft.min, yViews.fft.max] : FFT_DB;
@@ -113,7 +113,7 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 			const y = yOf(t, 0);
 			context.beginPath(); context.moveTo(left, y); context.lineTo(left + plotW, y); context.stroke();
 			context.textAlign = 'right';
-			context.fillText(`${Number(t.toPrecision(4))} dB`, left - 6, y + 4);
+			context.fillText(`${Number(t.toPrecision(4))} dBV`, left - 6, y + 4);
 		}
 	} else {
 		// the same horizontal lines for all channels (a quarter of the height apart), each axis says what they mean for its channel
@@ -132,13 +132,13 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 			for (const f of fractions) context.fillText(formatSI(lo + f * (hi - lo), 'V'), x, top + plotH - f * plotH + 4);
 		});
 	}
-	const dx = (meta.x_max_decimated - meta.x_min_decimated) / Math.max(1, length - 1);
+	const dx = (meta.x_max - meta.x_min) / Math.max(1, length - 1);
 	if (gl) {
 		// the graphics card draws the traces (on the canvas below this one); here its points are made: x and y from -1 to 1 within the plot
 		const lines = channels.map((channel, row) => {
 			const points = gl.points(row, length * 2);
 			for (let i = 0; i < length; i++) {
-				points[2 * i] = ((meta.x_min_decimated + i * dx - xMin) / (xMax - xMin)) * 2 - 1;
+				points[2 * i] = ((meta.x_min + i * dx - xMin) / (xMax - xMin)) * 2 - 1;
 				points[2 * i + 1] = 1 - ((yOf(data[row * length + i]!, row) - top) / plotH) * 2;
 			}
 			return { color: COLORS[channel % COLORS.length]!, points };
@@ -154,7 +154,7 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 			context.lineWidth = 1.2;
 			context.beginPath();
 			for (let i = 0; i < length; i++) {
-				const x = left + ((meta.x_min_decimated + i * dx - xMin) / (xMax - xMin)) * plotW;
+				const x = left + ((meta.x_min + i * dx - xMin) / (xMax - xMin)) * plotW;
 				const y = yOf(data[row * length + i]!, row);
 				if (i === 0) context.moveTo(x, y); else context.lineTo(x, y);
 			}
@@ -207,7 +207,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		const now = performance.now();
 		rangesRef.current.forEach((range, c) => {
 			const at = channels.indexOf(c);
-			const ratio = at >= 0 && peaks?.[at] != null && range > 0 ? peaks[at]! / range : 0;
+			const ratio = at >= 0 && peaks?.[at] != null && range > 0 ? peaks[at]! / (range * 1000) : 0; // the peaks are in mV, the ranges here in V
 			const level = Math.min(1, Math.max(0, ratio));
 			const hold = held.current[c] ?? { level: 0, at: 0 };
 			if (level >= hold.level || now - hold.at > 1500) held.current[c] = { level, at: now };
@@ -249,7 +249,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 			el.dataset.fftLength = String(frame.meta.fft_length);
 			el.dataset.length = String(frame.meta.length);
 			if (counter.current) setText(counter.current, String(frames.current));
-			if (range.current) setText(range.current, `${formatSI((viewRef.current?.min ?? frame.meta.x_min_decimated) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')} to ${formatSI((viewRef.current?.max ?? frame.meta.x_max_decimated) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')}`);
+			if (range.current) setText(range.current, `${formatSI((viewRef.current?.min ?? frame.meta.x_min) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')} to ${formatSI((viewRef.current?.max ?? frame.meta.x_max) + (frame.meta.mode === 'fft' ? -offsetRef.current : 0), frame.meta.mode === 'fft' ? 'Hz' : 's')}`);
 		});
 		stream.current = subscription;
 		return () => {
@@ -355,11 +355,11 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		const rect = event.currentTarget.getBoundingClientRect();
 		const layout = plotLayout(rect.width, rect.height, frame.meta.mode === 'fft', frame.meta.channels.length);
 		const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left - layout.left) / layout.plotW));
-		const [lo, hi] = view ? [view.min, view.max] : [frame.meta.x_min, frame.meta.x_max];
+		const [lo, hi] = view ? [view.min, view.max] : [frame.meta.x_extent[0], frame.meta.x_extent[1]];
 		const at = lo + fraction * (hi - lo);
 		const factor = event.deltaY < 0 ? 0.7 : 1 / 0.7;
-		const next = { min: Math.max(frame.meta.x_min, at - (at - lo) * factor), max: Math.min(frame.meta.x_max, at + (hi - at) * factor) };
-		setView(next.max - next.min >= frame.meta.x_max - frame.meta.x_min ? null : next);
+		const next = { min: Math.max(frame.meta.x_extent[0], at - (at - lo) * factor), max: Math.min(frame.meta.x_extent[1], at + (hi - at) * factor) };
+		setView(next.max - next.min >= frame.meta.x_extent[1] - frame.meta.x_extent[0] ? null : next);
 	}
 
 	/** A double click puts back what the axis under it shows: a vertical axis its own range, the frequency (time) axis along the bottom only the horizontal zoom, the plot itself everything. */
@@ -401,7 +401,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		if (start.sideways) {
 			const span = start.max - start.min;
 			let shift = -((event.clientX - start.x) / layout.plotW) * span;
-			shift = Math.min(frame.meta.x_max - start.max, Math.max(frame.meta.x_min - start.min, shift));
+			shift = Math.min(frame.meta.x_extent[1] - start.max, Math.max(frame.meta.x_extent[0] - start.min, shift));
 			setView({ min: start.min + shift, max: start.max + shift });
 		}
 		const dy = (event.clientY - start.y) / layout.plotH; // down: the window onto the values moves up
@@ -559,7 +559,7 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 		<div ref={panel} role="dialog" aria-label="FFT settings" data-testid="osc-fft-settings" className="absolute left-0 top-full z-30 mt-1 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
 			<div className="text-sm font-semibold">FFT settings</div>
 			<Slider showLabel label="Frequency" testId="osc-fft-frequency" disabled={!ready} values={FREQUENCIES} value={nearest(FREQUENCIES, (state.sample_rate ?? 2e6) / 2)} format={(f) => formatSI(f, 'Hz')} marks={[1e3, 1e6]} onCommit={(f) => call('set_sample_rate', 2 * f)} />
-			<Slider showLabel label="Averaging duration" testId="osc-fft-averaging" disabled={!ready} values={AVERAGING} value={state.fft_averaging_duration_ms ?? 200} format={averagingText} marks={[0, 100, 1000, 10000, -1]} onCommit={(ms) => call('set_fft_averaging_duration', ms)} />
+			<Slider showLabel label="Averaging duration" testId="osc-fft-averaging" disabled={!ready} values={AVERAGING} value={state.fft_averaging_duration ?? 200} format={averagingText} marks={[0, 100, 1000, 10000, -1]} onCommit={(ms) => call('set_fft_averaging_duration', ms)} />
 			<Slider showLabel label="Bin count" testId="osc-fft-length" disabled={!ready} values={FFT_LENGTHS} value={state.fft_length ?? 8192} format={(n) => String(n)} onCommit={(n) => call('set_fft_length', n)} />
 			<label className="flex flex-col gap-1 text-sm">
 				Window function
@@ -567,6 +567,11 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 					{WINDOWS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
 				</Select>
 			</label>
+			{state.fft_resolution_bandwidth != null && (
+				<div className="text-xs text-muted tabular-nums" data-testid="osc-fft-rbw" title="The noise bandwidth of one bin: a tone reads its rms amplitude in dBV whatever it is, noise reads its power in this bandwidth">
+					Resolution bandwidth {formatSI(state.fft_resolution_bandwidth, 'Hz', 3)}
+				</div>
+			)}
 		</div>
 	);
 }

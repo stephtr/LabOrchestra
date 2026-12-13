@@ -7,7 +7,7 @@
 """Thorlabs Elliptec stages (rotation, linear, slider) on one serial bus.
 
 The bus is slow, times out when it is asked too often, and times out now and then even when it is not. That is why the
-positions are read only every `poll_seconds` (20 s), and why every access is tried `attempts` times before it counts as
+positions are read only every `poll_s` (20 s), and why every access is tried `attempts` times before it counts as
 failed. Moves are absolute and reads change nothing, so trying again is safe. The reply to a move says where the stage
 is, so after a move the actual position is known without asking the bus again."""
 
@@ -78,7 +78,7 @@ class Elliptec(Device):
     option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
     channels = [{"type": "rotation", "address": "0"}]  # one entry per stage, in the order of the channels below
     simulate = False  # no hardware: the stages move instantly
-    poll_seconds = 20.0  # how often the actual positions are read; the bus times out when it is asked too often
+    poll_s = 20.0  # how often the actual positions are read; the bus times out when it is asked too often
     attempts = 3  # tries per access before it counts as failed
     retry_delay_s = 0.2
     simulate_timeouts = 0  # with `simulate`: every access times out this many times first (to see how the dashboard copes)
@@ -151,4 +151,4 @@ class Elliptec(Device):
     def run(self):
         while self.running:
             self.update_positions()
-            self.sleep(self.poll_seconds)
+            self.sleep(self.poll_s)

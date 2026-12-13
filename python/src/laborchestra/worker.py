@@ -22,7 +22,7 @@ import sys
 import threading
 import traceback
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from ._arrays import encode as encode_arrays
 from ._stdin import wait_for_end_of_stdin
@@ -32,6 +32,7 @@ from ._load import load_file
 from ._schema import (
     action_methods,
     action_schema,
+    _SNAKE,
     check_name,
     check_plain_functions,
     coerce,
@@ -49,7 +50,7 @@ from . import __version__
 from .device import Device
 from ._versions import warn_if_outdated
 from .errors import RemoteError, SchemaError, ServerConnectionLost
-from .lab import DEFAULT_URL
+from ._local import resolve
 
 EXIT_OK, EXIT_ERROR, EXIT_CONFIG, EXIT_FORCED, EXIT_AUTH = 0, 1, 2, 3, 4
 log = logging.getLogger("laborchestra.worker")
@@ -75,9 +76,9 @@ def _entry_points(group: str):
 
 def entry_point_info() -> dict:
     """What the installed packages offer LabOrchestra: devices (entry point group ``laborchestra.devices``, ``name = "module:Class"``) and
-    widgets (group ``laborchestra.widgets``, ``name = "package.module"``: the package folder of that module holds ``<name>.js``, a built
-    ES module with the widget's default export and ``meta``). Nothing is imported here: this only reads the packages' metadata and looks
-    for the files, so that it is quick and cannot fail on a broken driver."""
+    widgets (group ``laborchestra.widgets``, ``name = "package.folder"``: that package's folder holds ``<name>.js``, a built ES module with
+    the widget's default export and ``meta``; ``name`` is snake_case). Nothing is imported here, not even the package's ``__init__.py``:
+    this only reads the packages' metadata and looks for the files, so that it is quick and cannot fail on a broken driver."""
     devices = [
         {"name": ep.name, "value": ep.value, "package": ep.dist.name if ep.dist else None, "version": ep.dist.version if ep.dist else None}
         for ep in sorted(_entry_points(DEVICES_GROUP), key=lambda e: e.name)
@@ -86,19 +87,42 @@ def entry_point_info() -> dict:
     for ep in sorted(_entry_points(WIDGETS_GROUP), key=lambda e: e.name):
         found = {"name": ep.name, "value": ep.value, "package": ep.dist.name if ep.dist else None, "file": None, "error": None}
         try:
-            spec = importlib.util.find_spec(ep.value)
-            folders = list(spec.submodule_search_locations or []) if spec else []
-            if not folders and spec and spec.origin:
-                folders = [str(Path(spec.origin).parent)]
-            candidate = next((Path(f) / f"{ep.name}.js" for f in folders if (Path(f) / f"{ep.name}.js").is_file()), None)
-            if candidate is None:
-                found["error"] = f"{ep.value} has no {ep.name}.js (searched {', '.join(folders) or 'nothing: the module was not found'})"
+            if not _SNAKE.match(ep.name):
+                found["error"] = f"The widget name '{ep.name}' must be snake_case (lowercase letters, digits, underscores): rename the entry point and its .js file"
             else:
-                found["file"] = str(candidate)
+                folders, problem = _package_folders(ep.value)
+                candidate = next((Path(f) / f"{ep.name}.js" for f in folders if (Path(f) / f"{ep.name}.js").is_file()), None)
+                if problem:
+                    found["error"] = problem
+                elif candidate is None:
+                    found["error"] = f"The folder of {ep.value} has no {ep.name}.js (searched {', '.join(folders)}): build the widget into it and list it in package-data"
+                else:
+                    found["file"] = str(candidate)
         except Exception as e:  # a broken package must not hide the others
             found["error"] = f"{type(e).__name__}: {e}"
         widgets.append(found)
     return {"devices": devices, "widgets": widgets}
+
+
+def _package_folders(dotted: str) -> tuple[list[str], str | None]:
+    """The folders of the package ``dotted`` (several for a namespace package), found without importing it: only the top-level name is
+    looked up (which runs no code of the package), the rest is walked as folders. A module that is no package is refused."""
+    top, *rest = dotted.split(".")
+    spec = importlib.util.find_spec(top)
+    if spec is None:
+        return [], f"The package {top} is not installed in this environment"
+    folders = list(spec.submodule_search_locations or [])
+    if not folders:
+        return [], f"{dotted} must name a package (a folder) that holds the widget's .js file, not the module {top}"
+    for i, part in enumerate(rest):
+        inner = [str(Path(f) / part) for f in folders if (Path(f) / part).is_dir()]
+        if not inner:
+            here = ".".join([top, *rest[: i + 1]])
+            is_module = any((Path(f) / f"{part}.py").is_file() for f in folders)
+            return [], (f"{dotted} must name a package (a folder) that holds the widget's .js file, not the module {here}" if is_module
+                        else f"There is no package {here} (searched {', '.join(folders)})")
+        folders = inner
+    return folders, None
 
 
 def _load_entry_point(name: str) -> type[Device]:
@@ -108,7 +132,8 @@ def _load_entry_point(name: str) -> type[Device]:
         offered = ", ".join(sorted(e.name for e in entries)) or "none"
         raise SchemaError(f"No installed package offers a device '{name}' (entry point group {DEVICES_GROUP}; found: {offered})" if name else f"No installed package offers a device (entry point group {DEVICES_GROUP})")
     if len(chosen) > 1:
-        raise SchemaError(f"Several devices are offered ({', '.join(sorted(e.name for e in chosen))}): name the one to run")
+        offered = ", ".join(sorted(f"{e.name} (from {e.dist.name if e.dist else 'an unknown package'})" for e in chosen))
+        raise SchemaError(f"Several devices are offered ({offered}): name the one to run with \"entry\" in devices.json")
     cls = chosen[0].load()
     if not (isinstance(cls, type) and issubclass(cls, Device)):
         raise SchemaError(f"The entry point {chosen[0].name} = {chosen[0].value} is not a Device class")
@@ -118,10 +143,7 @@ def _load_entry_point(name: str) -> type[Device]:
 def load_class(target: str) -> type[Device]:
     if target.startswith("entry:"):  # a device that an installed package offers: entry:<name>
         return _load_entry_point(target[len("entry:"):])
-    path, name = target, None
-    head, sep, tail = target.rpartition(":")
-    if sep and tail.isidentifier() and len(head) > 1:
-        path, name = head, tail
+    path = target
     if path.endswith(".py") or os.path.isfile(path):
         module = load_file(path, f"lab_device_{Path(path).stem}")
     else:
@@ -131,14 +153,10 @@ def load_class(target: str) -> type[Device]:
         for n, c in vars(module).items()
         if isinstance(c, type) and issubclass(c, Device) and c is not Device and c.__module__ == module.__name__
     }
-    if name:
-        if name not in found:
-            raise SchemaError(f"{path} has no Device class '{name}' (found: {', '.join(found) or 'none'})")
-        return found[name]
-    if len(found) != 1:
-        raise SchemaError(
-            f"{path} must define exactly one Device subclass, or select it as file.py:Class (found: {', '.join(found) or 'none'})"
-        )
+    if not found:
+        raise SchemaError(f"{path} defines no Device class")
+    if len(found) > 1:
+        raise SchemaError(f"{path} defines {len(found)} Device classes ({', '.join(found)}): a file is one device class; put each device class in its own file; code they share can go into a module whose name starts with _ (devices/_common.py), which the devices import and which is not listed as a driver")
     return next(iter(found.values()))
 
 
@@ -440,10 +458,7 @@ class Worker:
         self.stop.set()
 
     async def _hook(self, fn) -> None:
-        if inspect.iscoroutinefunction(fn):
-            await fn()
-        else:
-            await self.loop.run_in_executor(None, fn)
+        await self.loop.run_in_executor(None, fn)  # hooks are plain functions (async def is refused in v1)
 
     def _install_signal_handlers(self) -> None:
         for sig in (signal.SIGINT, signal.SIGTERM):
@@ -470,28 +485,8 @@ class Worker:
         fn = type(self.device).run
         if fn is Device.run:
             return
-        if inspect.iscoroutinefunction(fn):
-            self._run_task = asyncio.create_task(self._run_async())
-        else:
-            self._run_thread = threading.Thread(target=self._run_sync, name="device-run", daemon=True)
-            self._run_thread.start()
-
-    async def _run_async(self) -> None:
-        while True:
-            try:
-                await self.device.run()
-                log.info("run() finished")
-                return
-            except asyncio.CancelledError:
-                raise
-            except LOST as e:
-                lost = e
-            except Exception:
-                log.exception("run() failed")
-                self._fail()
-                return
-            if not await self._reconnect_async(lost):  # outside the except: an error of the reconnect is not lost in the handler
-                return
+        self._run_thread = threading.Thread(target=self._run_sync, name="device-run", daemon=True)
+        self._run_thread.start()
 
     def _run_sync(self) -> None:
         try:
@@ -515,8 +510,6 @@ class Worker:
             self._start_run()
 
     async def _reconnect(self, e: BaseException | None) -> bool:
-        if inspect.iscoroutinefunction(self.device.connect):
-            return await self._reconnect_async(e)
         return await self.loop.run_in_executor(None, self._reconnect_sync, e)
 
     def _lost_in_action(self, e: BaseException) -> None:
@@ -568,32 +561,6 @@ class Worker:
             except Exception:  # not the instrument being away: a broken driver, which must not stay "offline" for good without a word
                 log.exception("connect() failed")
                 self.loop.call_soon_threadsafe(self._fail)
-                return False
-            log.info("Connection restored")
-            device.online()
-            return True
-        return False
-
-    async def _reconnect_async(self, e: BaseException) -> bool:
-        device = self.device
-        if e is not None:
-            log.warning("Connection lost: %s", self._reason(e))
-            device.offline(self._reason(e))
-        for delay in self._backoffs():
-            await asyncio.sleep(delay)
-            try:
-                try:
-                    await self._hook(device.close)
-                except Exception:
-                    log.debug("close() after connection loss failed", exc_info=True)
-                await self._hook(device.connect)
-            except LOST as err:
-                log.debug("Reconnect failed: %s", self._reason(err))
-                device.offline(self._reason(err))
-                continue
-            except Exception:
-                log.exception("connect() failed")
-                self._fail()
                 return False
             log.info("Connection restored")
             device.online()
@@ -763,16 +730,13 @@ class Worker:
         fn = self.actions.get(name)
         if fn is None:
             raise LookupError(f"Device '{self.device_id}' has no action '{name}' (actions: {', '.join(self.actions)})")
-        try:
+        try:  # arguments that do not fit the action (count, type, a value outside a Literal): the caller's mistake, nothing ran
             arguments = coerce_arguments(fn, list(args or []))
-            if inspect.iscoroutinefunction(fn):
-                token = _current_caller.set(caller)
-                try:
-                    result = await fn(self._owner(name), *arguments)
-                finally:
-                    _current_caller.reset(token)
-            else:
-                result = await self.loop.run_in_executor(None, self._in_context, caller, fn, self._owner(name), arguments)
+        except (TypeError, ValueError) as e:
+            self.device.log.info("Action %s refused: %s", name, e)
+            raise
+        try:  # actions are plain functions (async def is refused in v1), run in a thread of their own
+            result = await self.loop.run_in_executor(None, self._in_context, caller, fn, self._owner(name), arguments)
         except Exception as e:
             if isinstance(e, InterruptedError):  # a stop that was asked for: the caller hears about it, the log needs no traceback
                 self.device.log.info("Action %s was stopped: %s", name, e)
@@ -802,19 +766,26 @@ def _die_with_parent() -> None:
 
 
 def build_parser(prog: str = "laborchestra worker") -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog=prog, description="Run one LabOrchestra device in this process, connected to a server (for a device on another computer: see the guide Remote workers).")
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Run one LabOrchestra device in this process, connected to a server (for a device on another computer: see the guide Remote workers).",
+        epilog=f"Exit codes: {EXIT_OK} the device was stopped, {EXIT_ERROR} it failed, {EXIT_CONFIG} invalid arguments or a device that cannot be "
+        f"loaded, {EXIT_FORCED} it did not stop in time and was ended, {EXIT_AUTH} the server refused the connection (the token, or another "
+        "version of the protocol).",
+    )
     parser.add_argument("target", nargs="?", help="path/to/device.py[:Class], module:Class, or entry:<name> (a device an installed package offers)")
-    parser.add_argument("--id", default=os.environ.get("LABORCHESTRA_DEVICE_ID"), help="device id (snake_case; or LABORCHESTRA_DEVICE_ID)")
-    parser.add_argument("--url", default=os.environ.get("LABORCHESTRA_URL", DEFAULT_URL), help=f"the LabOrchestra server (or LABORCHESTRA_URL; default: {DEFAULT_URL})")
-    parser.add_argument("--token", default=os.environ.get("LABORCHESTRA_TOKEN"), help="the token made for this device under Remote workers (or LABORCHESTRA_TOKEN)")
-    parser.add_argument("--config", default=os.environ.get("LABORCHESTRA_CONFIG", "{}"), help="options as JSON (or LABORCHESTRA_CONFIG; default: {})")
-    parser.add_argument("--describe", action="store_true", help="print what the device offers (options, actions) and stop")
-    parser.add_argument("--list-choices", metavar="OPTION", help="print what the device's lookup offers for an option (option_choices), and stop")
-    parser.add_argument("--list-entry-points", action="store_true", help="print the devices and widgets that installed packages offer, and stop")
+    parser.add_argument("--id", help="device id (snake_case; or LABORCHESTRA_DEVICE_ID)")
+    parser.add_argument("--url", help="the LabOrchestra server (or LABORCHESTRA_URL; default: the one on this computer)")
+    parser.add_argument("--token", help="the token made for this device under Remote workers (or LABORCHESTRA_TOKEN)")
+    parser.add_argument("--config", help="options as JSON (or LABORCHESTRA_CONFIG; default: {})")
+    # what only the server asks (it reads the answers): not in the help
+    parser.add_argument("--describe", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--list-choices", metavar="OPTION", help=argparse.SUPPRESS)
+    parser.add_argument("--list-entry-points", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> NoReturn:
     parser = build_parser()
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -843,6 +814,10 @@ def main(argv: list[str] | None = None) -> None:
             result = {"error": f"{type(e).__name__}: {e}"}
         print("LABORCHESTRA-CHOICES " + json.dumps(result))
         sys.exit(EXIT_OK)
+    # an option, else its environment variable (the server starts its workers with these), else the server on this computer
+    args.id = args.id or os.environ.get("LABORCHESTRA_DEVICE_ID")
+    args.config = args.config or os.environ.get("LABORCHESTRA_CONFIG") or "{}"
+    args.url, args.token = resolve(args.url, args.token)
     if os.environ.get("LABORCHESTRA_DIE_WITH_PARENT") and sys.platform == "linux":
         _die_with_parent()
     forwarder = _LogForwarder()  # collects from the start; sent once the worker is registered

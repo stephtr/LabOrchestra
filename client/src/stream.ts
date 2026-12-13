@@ -2,7 +2,24 @@ import { HubConnection, HubConnectionBuilder, HubConnectionState } from '@micros
 import { MessagePackHubProtocol } from '@microsoft/signalr-protocol-msgpack';
 import { getToken, PROTOCOL } from './store';
 
-export type StreamFrame = { sequence: number; meta: Record<string, any>; data: Float32Array; /** the same bytes, for streams that are not float32 (the camera's 8-bit images) */ bytes: Uint8Array };
+/** The numbers of a frame, as a typed array of the frame's `dtype`. */
+export type StreamData = Float32Array | Float64Array | Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array;
+
+/** What every frame's meta says about its data (numpy's names, as an array in an action's result): `dtype` the element type (`<f4` float32, `|u1`
+ * bytes, `<u2` unsigned 16 bit; little endian) and `shape` the length of each axis, the last one fastest. The rest is the stream's own. */
+export type StreamMeta = { dtype: string; shape: number[] } & Record<string, any>;
+
+export type StreamFrame = { sequence: number; meta: StreamMeta; /** the numbers, of the type `meta.dtype` says */ data: StreamData; /** the same bytes as they came */ bytes: Uint8Array };
+
+const ARRAYS: Record<string, { new (buffer: ArrayBuffer, offset: number, length: number): StreamData; BYTES_PER_ELEMENT: number }> = {
+	f4: Float32Array, f8: Float64Array, i1: Int8Array, u1: Uint8Array, i2: Int16Array, u2: Uint16Array, i4: Int32Array, u4: Uint32Array,
+};
+
+/** The bytes as a typed array of the dtype (`<f4`, `|u1`, `<u2`, ...; little endian, as every platform with a browser is); unknown types stay bytes. */
+export function typedArray(bytes: Uint8Array, dtype: string | undefined): StreamData {
+	const Type = ARRAYS[(dtype ?? '<f4').replace(/^[<>|=]/, '')] ?? Uint8Array;
+	return new Type(bytes.buffer as ArrayBuffer, bytes.byteOffset, Math.floor(bytes.byteLength / Type.BYTES_PER_ELEMENT));
+}
 
 type Handle = {
 	id: string | null;
@@ -36,7 +53,7 @@ function connect(): Promise<HubConnection> {
 			if (!handle) return;
 			// the bytes of a message are not aligned for a Float32Array: copy them once
 			const copy = data.slice();
-			handle.latest = { sequence, meta, data: new Float32Array(copy.buffer, 0, Math.floor(copy.byteLength / 4)), bytes: copy };
+			handle.latest = { sequence, meta: meta as StreamMeta, data: typedArray(copy, meta.dtype), bytes: copy };
 			// at once: this is how the server learns the round trip time (drawing may take longer)
 			tell(hub, 'received', id, sequence);
 			schedule(handle, hub);

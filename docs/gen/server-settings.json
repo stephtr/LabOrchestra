@@ -50,7 +50,7 @@
 		"text": "The workspace folder: devices.json, views, devices, procedures, widgets, plugins and templates. Chosen at the first start."
 	},
 	"recordings_dir": {
-		"default": "`~/LabOrchestra-Recordings`",
+		"default": "`~/LabOrchestra-Recordings`; with `data_dir` set (or from a source checkout): `recordings` in the data folder",
 		"text": "Where recordings and snapshots go. May contain placeholders (`{year}`, `{month}`, `{day}`, `{date}`, `{time}`, `{device.field}`); changed in the dashboard (Settings, tab **Data**, **Recordings**), unless it is given on the command line or in the environment, which fixes it."
 	},
 	"recording_numbering": {
@@ -115,11 +115,11 @@
 	},
 	"history_interval_s": {
 		"default": "`10`",
-		"text": "The history of numeric state fields (traces, `lab.history`) keeps a field's value when it changes, at most one per field in this many seconds: a change that comes sooner after the last stored one is not stored."
+		"text": "The history of numeric state fields (traces, `lab.get_history`) keeps a field's value when it changes, at most one per field in this many seconds: a change that comes sooner after the last stored one is not stored."
 	},
 	"history_days": {
 		"default": "`30`",
-		"text": "How many days the history of numeric state fields (traces, `lab.history`) is kept, from 1 to 3650. Older values are deleted. It can be changed under Settings, tab **Data** (section **Event log and log files**); a value given on the command line or in the environment stays."
+		"text": "How many days the history of numeric state fields (traces, `lab.get_history`) is kept, from 1 to 3650. Older values are deleted. It can be changed under Settings, tab **Data** (section **Event log and log files**); a value given on the command line or in the environment stays."
 	},
 	"event_log_max_mb": {
 		"default": "`1024`",

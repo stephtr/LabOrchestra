@@ -295,7 +295,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await dialog.getByTestId('device-category-motion').waitFor(); // the drivers come from the server
 	const gridHeight = await pickerHeight();
 	await dialog.getByTestId('device-category-motion').click();
-	await dialog.getByTestId('device-option-file:shipped:thorlabs_elliptec').waitFor();
+	await dialog.getByTestId('device-option-driver:thorlabs_elliptec').waitFor();
 	assert.equal(await pickerHeight(), gridHeight, 'the list of a kind takes the height of the tiles, so the dialog does not jump');
 	await dialog.getByTestId('device-back').click();
 	await dialog.getByTestId('device-category-workspace').click();
@@ -509,7 +509,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	ok('device dialog: an option picked from the units the driver finds');
 	// the serial port of a serial driver: a list of the ports of this computer, or a text field to type one when there is none
 	await page.getByTestId('add-device').click();
-	await chooseDriver(dialog, 'file:shipped:thorlabs_elliptec', 'elliptec');
+	await chooseDriver(dialog, 'driver:thorlabs_elliptec', 'elliptec');
 	await dialog.getByTestId('choice-port').waitFor();
 	assert.ok(['select', 'input'].includes(await dialog.getByTestId('choice-port').evaluate((el) => el.tagName.toLowerCase())));
 	await dialog.getByTestId('choice-refresh-port').waitFor();

@@ -22,7 +22,7 @@ guide's minimum; faster ones may go unanswered).
   driver switches each output to remote at the start and gives it back to the front panel at close (`is_remote` says which); remote is
   taken again before a setting if someone took it back at the panel. Remote never changes the output.
 * **No restart switches an output on, and connect never switches one off either:** connecting reads and takes remote, nothing more.
-* Every `poll_seconds` the actual voltage and current, the set values, the over-voltage limit and the status (output, CV/CC, alarms)
+* Every `poll_s` the actual voltage and current, the set values, the over-voltage limit and the status (output, CV/CC, alarms)
   are read, so changes made before remote was taken, or after it was given back, show. `mode` is None while the output is off.
 * The protections OVP, OCP, OPP (power) and OT (temperature) switch the output off; `is_tripped` says so and `alarms` which one.
   `clear_trip` switches the output off and acknowledges the alarms (the output stays off). The over-voltage limit cannot be switched off.
@@ -234,7 +234,7 @@ class ElektroAutomatikPs2000b(Device):
     port: str = ""  # the virtual COM port of its USB connection
     option_choices = {"port": "serial_ports"}
     simulate = False
-    poll_seconds = 1.0
+    poll_s = 1.0
     timeout_s = 1.0
     min_interval_s = 0.05  # the guide's minimum time between two telegrams
     units = {"channels.*.power_max": "W"}
@@ -271,7 +271,7 @@ class ElektroAutomatikPs2000b(Device):
 
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self._read_all()  # a lost port raises here: the device goes offline and reconnects by itself
 

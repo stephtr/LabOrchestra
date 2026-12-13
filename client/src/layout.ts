@@ -244,6 +244,9 @@ export function equal(a: View, b: View): boolean {
 	return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** Widget types by their names before a rename: `preset` is `procedure` since 2026-12-13 (one widget per procedure since 2026-12-02). */
+export const RENAMED_WIDGETS: Record<string, string> = { preset: 'procedure' };
+
 /** Reads a stored view; anything unusable gives an error text (the view is then not shown, the file stays untouched). Version 1 (a strip) is converted. */
 export function parseView(raw: unknown): View | string {
 	if (!raw || typeof raw !== 'object') return 'not an object';
@@ -270,8 +273,14 @@ export function parseView(raw: unknown): View | string {
 	}
 	root = normalize(root);
 	// sizes that do not fit the children are reset to equal ones
+	// and widget types by their older names are read as the current ones, so the next save writes the new name
+	const current = (w: WidgetInstance): WidgetInstance => (Object.hasOwn(RENAMED_WIDGETS, w.type) ? { ...w, type: RENAMED_WIDGETS[w.type]! } : w);
 	const fix = (n: Node): Node =>
-		n.kind !== 'split' ? n : { ...n, children: n.children.map(fix), sizes: Array.isArray(n.sizes) && n.sizes.length === n.children.length ? n.sizes : equalSizes(n.children.length) };
+		n.kind === 'main'
+			? { ...n, widget: current(n.widget), ...(n.dock ? { dock: n.dock.map(current) } : {}) }
+			: n.kind === 'area'
+				? { ...n, widgets: n.widgets.map(current) }
+				: { ...n, children: n.children.map(fix), sizes: Array.isArray(n.sizes) && n.sizes.length === n.children.length ? n.sizes : equalSizes(n.children.length) };
 	return { version: VIEW_VERSION, title: typeof v.title === 'string' ? v.title : 'View', ...(typeof v.order === 'number' ? { order: v.order } : {}), root: root ? fix(root) : null };
 }
 

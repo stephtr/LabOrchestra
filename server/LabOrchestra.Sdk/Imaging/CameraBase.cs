@@ -86,6 +86,9 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	private long _tickAcquired;
 	private FrameProcessor? _processor;
 	private volatile float[]? _reference;
+	// the newest frame that went into the reference, and when the reference was made (seconds of the acquisition's clock): its frames' sequence and timestamp
+	private long _referenceSequence;
+	private double _referenceTime;
 	private ReferenceCollector? _collector;
 	private FrameRecorder? _recorder;
 	private readonly Stopwatch _recordClock = new();
@@ -470,6 +473,10 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 			var rate = Math.Max(1, _frameRate);
 			await collector.Done.WaitAsync(TimeSpan.FromSeconds(frames / rate * 2 + 10), cancel);
 			var reference = await Task.Run(collector.Compute, cancel);
+			// a frame of the reference view is numbered like the frames it was made of (a small number that a browser reads back exactly), so that it is
+			// sent once and again only when there is a new reference
+			_referenceTime = Elapsed();
+			Interlocked.Exchange(ref _referenceSequence, NextSequence);
 			_reference = reference;
 			Update(s => s.HasReference = true);
 		}
@@ -606,10 +613,20 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 
 	private static string LevelKey(ImageRequest r) => $"{r.View}|{r.Region}";
 
+	/// <summary>What every frame of the image stream says about its time (the meta is documented with the camera profile,
+	/// python/src/laborchestra/profiles/standard.py, IMAGE_STREAM: change both). <paramref name="sequence"/>: the newest camera frame in the image.</summary>
+	private void Stamp(Dictionary<string, object?> meta, long sequence, double timestamp, bool cameraClock)
+	{
+		meta["sequence"] = sequence;
+		meta["timestamp"] = timestamp;
+		meta["camera_clock"] = cameraClock;
+		meta["frame_rate"] = _frameRate;
+	}
+
 	private StreamFrame? RenderProcessed(FrameProcessor processor, ImageRequest request, long after)
 	{
 		var (offset, scale) = processor.Units;
-		return processor.WithOutput(after, (pointer, sequence) =>
+		return processor.WithOutput(after, (pointer, sequence, time) =>
 		{
 			var req = request;
 			unsafe
@@ -621,9 +638,7 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 					req = request.WithLevels(low, high);
 				}
 				var image = ImageRenderer.Render((ushort*)pointer, processor.Width, processor.Height, 16, req, offset, scale);
-				image.Meta["sequence"] = sequence;
-				image.Meta["fps"] = _frameRate;
-				image.Meta["running"] = IsRunning;
+				Stamp(image.Meta, sequence, time.Timestamp, time.CameraClock);
 				image.Meta["frames"] = Read(st => st.Processing.Frames);
 				return new StreamFrame(sequence, image.Meta, image.Data);
 			}
@@ -633,7 +648,8 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	private StreamFrame? RenderReference(ImageRequest request, long after)
 	{
 		var reference = _reference;
-		if (reference is null) return null;
+		var sequence = Interlocked.Read(ref _referenceSequence);
+		if (reference is null || sequence <= after) return null;
 		var roi = CurrentRoi;
 		if (reference.Length != roi.Width * roi.Height) return null;
 		var pixels = new ushort[reference.Length];
@@ -643,8 +659,8 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 			fixed (ushort* p = pixels)
 			{
 				var image = ImageRenderer.Render(p, roi.Width, roi.Height, _info.BitDepth, request);
-				image.Meta["sequence"] = long.MaxValue / 2;
-				return new StreamFrame(long.MaxValue / 2, image.Meta, image.Data);
+				Stamp(image.Meta, sequence, _referenceTime, false);
+				return new StreamFrame(sequence, image.Meta, image.Data);
 			}
 		}
 	}
@@ -676,10 +692,7 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 					}
 					image = ImageRenderer.Render(frame.Pointer, frame.Width, frame.Height, frame.BitDepth, request);
 				}
-				image.Meta["sequence"] = frame.Sequence;
-				image.Meta["timestamp"] = frame.Timestamp;
-				image.Meta["fps"] = camera.FrameRateNow;
-				image.Meta["running"] = camera.IsRunning;
+				camera.Stamp(image.Meta, frame.Sequence, frame.Timestamp, frame.CameraTime);
 				return new StreamFrame(frame.Sequence, image.Meta, image.Data);
 			}
 			finally { frame.Release(); }

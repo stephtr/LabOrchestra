@@ -26,6 +26,7 @@ from .errors import AuthError, RemoteError, ServerConnectionLost
 
 log = logging.getLogger("laborchestra.hub")
 _RS = b"\x1e"
+RECONNECT_WAIT_S = 30.0  # how long a call waits for a lost connection to come back before it fails
 
 
 def _default(obj: Any) -> Any:
@@ -132,8 +133,19 @@ class Hub:
     def is_connected(self) -> bool:
         return self._connected.is_set() and not self.fatal
 
+    async def _connection(self) -> None:
+        """Waits for the connection, but not for ever: a call made while the server is away (stopped, restarting) fails after
+        ``RECONNECT_WAIT_S`` with ServerConnectionLost instead of hanging without a word."""
+        try:
+            await self.wait_connected(RECONNECT_WAIT_S)
+        except asyncio.TimeoutError:
+            raise ServerConnectionLost(
+                f"Not connected to the LabOrchestra server ({self.url.split('/hub/')[0]}): it did not answer for {RECONNECT_WAIT_S:g} s "
+                "(stopped, or restarting). The connection is tried again in the background."
+            ) from None
+
     async def invoke(self, target: str, *args: Any, timeout: float | None = 30) -> Any:
-        await self.wait_connected()
+        await self._connection()
         iid = str(next(self._ids))
         future = self._pending[iid] = asyncio.get_running_loop().create_future()
         try:
@@ -143,7 +155,7 @@ class Hub:
             self._pending.pop(iid, None)
 
     async def send(self, target: str, *args: Any) -> None:
-        await self.wait_connected()
+        await self._connection()
         await self._ws.send(_pack([1, {}, None, target, list(args), []]))
 
     async def close(self) -> None:
@@ -171,6 +183,8 @@ class Hub:
                         return
                     self._ws = ws
                     self.connects += 1
+                    if self.connects > 1:
+                        log.info("Connected to the server again")
                     self._connected.set()
                     background = {asyncio.create_task(self._ping(ws))}
                     if self._on_connected:
@@ -210,7 +224,10 @@ class Hub:
                     return
                 log.warning("Connection failed: %s", e)
             except (OSError, WebSocketException, ConnectionError, asyncio.TimeoutError) as e:
-                log.debug("Connection lost: %s", e)
+                if self._connected.is_set():  # it was connected: say so once (the attempts after it are quiet)
+                    log.warning("Lost the connection to the server (%s); trying again", e or type(e).__name__)
+                else:
+                    log.debug("Could not connect: %s", e)
             self._connected.clear()
             for future in self._pending.values():
                 if not future.done():

@@ -62,7 +62,7 @@
 							},
 							{
 								"id": "wmx67xfsn6bjc3",
-								"type": "preset",
+								"type": "procedure",
 								"props": {
 									"procedure": "detuning_scan"
 								}

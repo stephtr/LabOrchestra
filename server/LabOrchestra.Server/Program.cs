@@ -22,11 +22,12 @@ var preflight = args.Contains(Preflight.Option);
 args = [.. args.Where(a => a != Preflight.Option)];
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = WithoutUrls(args), ContentRootPath = install.IsRelease ? install.Root : null });
 // settings, the later ones winning: config.json (see ServerConfigFile), LABORCHESTRA_WORKSPACE, _PYTHON, _PASSPHRASE, ..., the command line
-var named = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["config_file"];
+var named = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args, ServerConfigFile.SwitchMappings).Build()["config_file"];
 var configFile = named ?? (install.IsRelease ? ServerConfigFile.DefaultPath : null);
+var unknownSettings = new List<string>(); // names in config.json that are no setting: reported once the log is there
 if (configFile is not null)
 {
-	try { builder.Configuration.AddInMemoryCollection(ServerConfigFile.Read(Path.GetFullPath(configFile))); }
+	try { builder.Configuration.AddInMemoryCollection(ServerConfigFile.Read(Path.GetFullPath(configFile), unknownSettings)); }
 	catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
 	{
 		Console.Error.WriteLine(e.Message);
@@ -34,7 +35,7 @@ if (configFile is not null)
 	}
 }
 builder.Configuration.AddEnvironmentVariables("LABORCHESTRA_");
-builder.Configuration.AddCommandLine(args);
+builder.Configuration.AddCommandLine(args, ServerConfigFile.SwitchMappings);
 var config = builder.Configuration;
 
 var urls = config["urls"] ?? "http://127.0.0.1:5095";
@@ -59,10 +60,12 @@ builder.Services.AddSingleton(new NetworkReload(network, listeners, () =>
 {
 	var now = new ConfigurationBuilder();
 	if (configFile is not null) now.AddInMemoryCollection(ServerConfigFile.Read(Path.GetFullPath(configFile)));
-	return now.AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build();
+	return now.AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args, ServerConfigFile.SwitchMappings).Build();
 }));
 // ASP.NET Core logs every request with its full address, and a browser's WebSocket has the token in it (?access_token=)
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
+// every failed hub call was an ERROR with a stack, also a refused one (a user's mistake): HubErrors logs them instead
+builder.Logging.AddFilter("Microsoft.AspNetCore.SignalR.Internal.DefaultHubDispatcher", LogLevel.None);
 
 Workspace workspace;
 try
@@ -93,7 +96,8 @@ TaskScheduler.UnobservedTaskException += (_, e) =>
 	catch { }
 };
 builder.Services.AddSingleton(logStore);
-builder.Services.AddSingleton(new SettingsStore(Path.Combine(dataDir, "settings")));
+// saved settings say what they were made for (file, driver, package), so that an id used for another device does not get them
+builder.Services.AddSingleton(new SettingsStore(Path.Combine(dataDir, "settings"), id => SettingsStore.SourceOf(workspace.Devices.GetValueOrDefault(id)), logStore));
 builder.Services.AddSingleton(new SecretStore(Path.Combine(dataDir, "secrets.json")));
 var tokenStore = new TokenStore(dataDir);
 builder.Services.AddSingleton(tokenStore);
@@ -121,27 +125,40 @@ var defaultRecordings = install.IsRelease && config["data_dir"] is null
 	? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "LabOrchestra-Recordings")
 	: Path.Combine(dataDir, "recordings");
 // the browser can change the folder: saved in config.json, without one in the data folder. Set on the command line or in the environment, it stays so.
-var recordingsFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["recordings_dir"] is not null
+var recordingsFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args, ServerConfigFile.SwitchMappings).Build()["recordings_dir"] is not null
 	? "set with the option recordings_dir (command line or LABORCHESTRA_RECORDINGS_DIR) that the server was started with" : null;
 var recordingsFile = Path.Combine(dataDir, "recordings.json");
 var recordingsPattern = config["recordings_dir"] ?? (configFile is null ? ReadSetting(recordingsFile, "recordings_dir") : null) ?? defaultRecordings;
-var numberingFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["recording_numbering"] is not null
+var numberingFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args, ServerConfigFile.SwitchMappings).Build()["recording_numbering"] is not null
 	? "set with the option recording_numbering that the server was started with" : null;
 var numbering = !bool.TryParse(config["recording_numbering"] ?? (configFile is null ? ReadSetting(recordingsFile, "recording_numbering") : null), out var set) || set; // on, as before
 // the size limit of the event log: changed in the browser (saved like the recording folder), fixed when given on the command line or in the environment
-var eventLimitFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["event_log_max_mb"] is not null
+var eventLimitFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args, ServerConfigFile.SwitchMappings).Build()["event_log_max_mb"] is not null
 	? "set with the option event_log_max_mb (command line or LABORCHESTRA_EVENT_LOG_MAX_MB) that the server was started with" : null;
-var eventLimitMb = double.Parse(config["event_log_max_mb"] ?? (configFile is null ? ReadSetting(recordingsFile, "event_log_max_mb") : null) ?? "1024", System.Globalization.CultureInfo.InvariantCulture);
-var historyDaysFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args).Build()["history_days"] is not null
+double eventLimitMb, historyDays, historyInterval, floatInterval;
+try
+{
+	// a setting that is not a number says which one and what it takes, instead of a stack trace
+	eventLimitMb = Number("event_log_max_mb", config["event_log_max_mb"] ?? (configFile is null ? ReadSetting(recordingsFile, "event_log_max_mb") : null), 1024, "a size in megabytes (0 = no limit)");
+	historyDays = Number("history_days", config["history_days"] ?? (configFile is null ? ReadSetting(recordingsFile, "history_days") : null), 30, "a number of days");
+	historyInterval = Number("history_interval_s", config["history_interval_s"], 10, "a time in seconds");
+	floatInterval = Number("recording_float_interval_s", config["recording_float_interval_s"], 1, "a time in seconds");
+	Number("abort_grace_s", config["abort_grace_s"], 30, "a time in seconds");
+}
+catch (InvalidOperationException e)
+{
+	Console.Error.WriteLine(e.Message);
+	return 2;
+}
+var historyDaysFixed = new ConfigurationBuilder().AddEnvironmentVariables("LABORCHESTRA_").AddCommandLine(args, ServerConfigFile.SwitchMappings).Build()["history_days"] is not null
 	? "set with the option history_days (command line or LABORCHESTRA_HISTORY_DAYS) that the server was started with" : null;
-var historyDays = double.Parse(config["history_days"] ?? (configFile is null ? ReadSetting(recordingsFile, "history_days") : null) ?? "30", System.Globalization.CultureInfo.InvariantCulture);
-builder.Services.AddSingleton(sp => new EventLog(dataDir, sp.GetRequiredService<EventBus>(), double.Parse(config["history_interval_s"] ?? "10", System.Globalization.CultureInfo.InvariantCulture), sp.GetRequiredService<ILogger<EventLog>>(),
-	(long)(eventLimitMb * EventLog.BytesPerMb), eventLimitFixed, (name, value) => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, string> { [name] = value }),
+builder.Services.AddSingleton(sp => new EventLog(dataDir, sp.GetRequiredService<EventBus>(), historyInterval,sp.GetRequiredService<ILogger<EventLog>>(),
+	(long)(eventLimitMb * EventLog.BytesPerMb), eventLimitFixed, (name, value) => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, object?> { [name] = value }),
 	historyDays, historyDaysFixed));
 builder.Services.AddSingleton(sp => new RecordingDirectory(Path.GetFullPath(recordingsPattern), recordingsFixed, numbering, numberingFixed,
-	(name, value) => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, string> { [name] = value }),
+	(name, value) => ServerConfigFile.Update(configFile is null ? recordingsFile : Path.GetFullPath(configFile), new Dictionary<string, object?> { [name] = value }),
 	dataDir, sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Recordings")));
-builder.Services.AddSingleton(sp => new RecordingService(sp.GetRequiredService<RecordingDirectory>(), sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()) { ContinuousInterval = TimeSpan.FromSeconds(double.Parse(config["recording_float_interval_s"] ?? "1", System.Globalization.CultureInfo.InvariantCulture)) });
+builder.Services.AddSingleton(sp => new RecordingService(sp.GetRequiredService<RecordingDirectory>(), sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()) { ContinuousInterval = TimeSpan.FromSeconds(floatInterval) });
 builder.Services.AddSingleton(sp => new WorkerGuard(dataDir, sp.GetRequiredService<ILogger<WorkerGuard>>()));
 builder.Services.AddSingleton<WorkerSupervisor>();
 builder.Services.AddSingleton<EditorSessions>();
@@ -151,6 +168,7 @@ builder.Services.AddSingleton<DeviceCatalog>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.Scaffolder>();
 builder.Services.AddSingleton<LabOrchestra.Server.Mcp.AiDocs>();
 builder.Services.AddSingleton<Improvements>();
+builder.Services.AddSingleton<WorkspaceProblems>();
 builder.Services.AddSingleton<Stubs>();
 builder.Services.AddHostedService<WorkspaceFiles>();
 builder.Services.AddSingleton<LabOrchestra.Server.Devices.FileOpener>();
@@ -163,7 +181,7 @@ builder.Services.AddSingleton(new LabOrchestra.Server.Widgets.ClientDirectory(cl
 builder.Services.AddSingleton<LabOrchestra.Server.Widgets.WidgetService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<LabOrchestra.Server.Widgets.WidgetService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkerSupervisor>());
-builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 16 * 1024 * 1024).AddMessagePackProtocol();
+builder.Services.AddSignalR(o => { o.MaximumReceiveMessageSize = 16 * 1024 * 1024; o.AddFilter<LabOrchestra.Server.Hubs.HubErrors>(); }).AddMessagePackProtocol();
 // SignalR runs the invocations of one connection one after the other by default: then a stop could not reach a device while a
 // long move of the same client is running. Calls of the control hub are independent, so they run in parallel.
 builder.Services.AddSignalR().AddHubOptions<ControlHub>(o => o.MaximumParallelInvocationsPerClient = 64);
@@ -202,6 +220,8 @@ app.Use(async (context, next) =>
 	// the first entry of every run: the tray app's log window shows "since the last start" from here (keep the words: it looks for them)
 	startup.LogInformation("Server started: LabOrchestra {Version}, process {Pid}", Install.VersionText, Environment.ProcessId);
 	if (marker.PreviousRunProblem is { } problem) startup.LogWarning("{Problem}", problem);
+	if (unknownSettings.Count > 0)
+		startup.LogWarning("{File} has settings that this LabOrchestra does not know, which are ignored (a typing mistake? names are case-sensitive): {Names}", configFile, string.Join(", ", unknownSettings));
 	app.Lifetime.ApplicationStopped.Register(marker.End); // after the devices and everything else are stopped: a crash on the way leaves the marker
 }
 app.Services.GetRequiredService<RecordingService>().RepairInterrupted();
@@ -212,9 +232,10 @@ app.Services.GetRequiredService<RecordingService>().RepairInterrupted();
 }
 workspace.Watch(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Workspace"));
 var controlHub = app.Services.GetRequiredService<IHubContext<ControlHub>>();
+workspace.ProblemChanged += () => _ = controlHub.Clients.All.SendAsync("info", ControlHub.Info(workspace));
 var views = app.Services.GetRequiredService<ViewStore>();
 views.Watch();
-views.Changed += all => _ = controlHub.Clients.All.SendAsync("views", ViewStore.AsText(all));
+views.Changed += () => _ = controlHub.Clients.All.SendAsync("views", views.Texts());
 app.Services.GetRequiredService<UpdateNotices>().Changed += notice => _ = controlHub.Clients.All.SendAsync("update_available", notice);
 logStore.Added += entry => _ = controlHub.Clients.Group("logs:" + entry["source"]).SendAsync("log", entry);
 app.MapGet("/api/protocol", () => new { protocol = Protocol.Current, supported = new[] { Protocol.Current } });
@@ -298,6 +319,14 @@ static string[] WithoutUrls(string[] args)
 		if (args[i].Equals("--urls", StringComparison.OrdinalIgnoreCase)) i++;
 		else if (!args[i].StartsWith("--urls=", StringComparison.OrdinalIgnoreCase)) kept.Add(args[i]);
 	return [.. kept];
+}
+
+/// <summary>A setting that is a number (a point for decimals), or its default; anything else is an error that names the setting and what it takes.</summary>
+static double Number(string name, string? text, double fallback, string takes)
+{
+	if (string.IsNullOrWhiteSpace(text)) return fallback;
+	if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) && double.IsFinite(value) && value >= 0) return value;
+	throw new InvalidOperationException($"The setting {name} is \"{text}\", but it takes {takes}, such as {fallback.ToString(System.Globalization.CultureInfo.InvariantCulture)} (in config.json, LABORCHESTRA_{name.ToUpperInvariant()} or --{name.Replace('_', '-')})");
 }
 
 static string? ReadSetting(string file, string name)

@@ -32,7 +32,7 @@ finds it. KIM channels are in step mode (unit "steps", counted by the controller
 inertia motor has no sensor), and a KIM101 moves one channel at a time (it enables one channel for a move). The flipper is a channel
 of type "discrete" with slots 1 and 2.
 
-**Behaviour:** status and positions are read every `poll_seconds`; a DC servo, brushless or KIM controller also gets the "server
+**Behaviour:** status and positions are read every `poll_s`; a DC servo, brushless or KIM controller also gets the "server
 alive" message then, which it wants at least once a second over USB. A move returns when the controller reports the channel at rest;
 `stop` stops it with the profiled deceleration (a KIM: by a move to where it is, as pylablib does on hardware), the interrupted call
 fails with InterruptedError and the state says where it stopped. A flipper cannot be stopped. Messages the controller sends by itself
@@ -495,7 +495,7 @@ class ThorlabsKinesis(Device):
     stage_type: str = ""  # with counts_per_unit, and for a KIM's channels: "linear" or "rotation"
     simulate = False  # no hardware: a fake controller that answers the protocol
     simulate_model = "KDC101"  # with simulate: which controller (KDC101, TDC001, KBD101, TBD001, KST101, KST201, TST101, K10CR1, LTS150, LTS300, BSC201, BSC202, BSC203, KIM101, KIM001, MFF101, MFF102)
-    poll_seconds = 0.5  # how often status and positions are read (with the controller's "server alive": keep it at most 1 s)
+    poll_s = 0.5  # how often status and positions are read (with the controller's "server alive": keep it at most 1 s)
     timeout_s = 1.0  # for an answer
     move_timeout_s = 300.0  # for a move or homing to end; then it is stopped and fails
 
@@ -851,7 +851,7 @@ class ThorlabsKinesis(Device):
     def run(self):
         while self.running:
             self.update_positions()
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
 
 

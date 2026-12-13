@@ -39,24 +39,27 @@ def test_events_history_and_notes_are_kept_and_survive_a_restart(tmp_path):
                 lab.counter.increment()
                 time.sleep(0.4)  # longer than the sampling interval: every value is kept
 
-            events = lab.events("counter", "action", since=started)
+            events = lab.get_events("counter", "action", since=started)
             assert [(e["by"], e["data"]["action"]) for e in events] == [("notebook", "increment")] * 4
             assert all(a["time"] <= b["time"] for a, b in zip(events, events[1:])) and events[0]["id"] < events[-1]["id"]
-            statuses = [e["data"]["status"] for e in lab.events("counter", "status", since=started - 60)]
+            statuses = [e["data"]["status"] for e in lab.get_events("counter", "status", since=started - 60)]
             assert "ready" in statuses
 
-            history = lab.history("counter", "count", since=started)
+            history = lab.get_history("counter.count", since=started)
             assert [v for _, v in history][-4:] == [base + i for i in range(1, 5)]
             assert all(started - 1 < t < time.time() + 1 for t, _ in history)
-            assert len(lab.history("counter", "count", since=started, max_points=2)) == 2  # longer series are averaged down
-            assert len(lab.history("counter", "count", since=started)) == len(history)  # no max_points: every stored value
-            assert len(lab.history("counter", "count", since=started, max_points=50_000)) == len(history)  # a large number is not cut at 20,000 any more
-            assert lab.history("counter", "no.such.field") == []
+            assert len(lab.get_history("counter.count", since=started, max_points=2)) == 2  # longer series are averaged down
+            assert len(lab.get_history("counter.count", since=started)) == len(history)  # no max_points: every stored value
+            assert len(lab.get_history("counter.count", since=started, max_points=50_000)) == len(history)  # a large number is not cut at 20,000 any more
+            doubled = lab.get_history(lambda s: s.counter.count * 2, since=started)  # a function of the fields: evaluated at each stored change
+            assert doubled == [[t, 2 * v] for t, v in history]
+            with pytest.raises(KeyError, match="no"):
+                lab.get_history("counter.no.such.field")  # a typo says what there is
 
             first = lab.add_note("Tweezer realigned after the pump was serviced", ["counter"])
             lab.add_note("Unrelated", ["elsewhere"])
             assert len(first) == 32 and first != lab.add_note("same text", None)  # unique ids
-            mine = lab.notes("counter")
+            mine = lab.get_notes("counter")
             assert [(n["text"], n["refs"], n["author"]) for n in mine] == [("Tweezer realigned after the pump was serviced", ["counter"], "notebook")]
             with pytest.raises(laborchestra.RemoteError, match="needs text"):
                 lab.add_note("  ")
@@ -67,9 +70,9 @@ def test_events_history_and_notes_are_kept_and_survive_a_restart(tmp_path):
     try:
         url = f"http://127.0.0.1:{second.args[-1].rsplit(':', 1)[1]}"
         with laborchestra.connect(url, PASSPHRASE) as lab:
-            assert len(lab.events("counter", "action", since=started)) == 4
-            assert lab.notes("counter")[0]["text"].startswith("Tweezer")
-            assert len(lab.history("counter", "count", since=started)) >= 4
+            assert len(lab.get_events("counter", "action", since=started)) == 4
+            assert lab.get_notes("counter")[0]["text"].startswith("Tweezer")
+            assert len(lab.get_history("counter.count", since=started)) >= 4
     finally:
         stop(second, log2)
 
@@ -117,9 +120,9 @@ def test_more_than_a_million_values_without_max_points_is_an_error_that_names_th
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
             with pytest.raises(RemoteError, match="more than 1,000,000 points.*max_points"):
-                lab.history("big", "x")
-            assert len(lab.history("big", "x", max_points=100)) == 100  # asked for: averaged, not refused
-            assert len(lab.history("big", "x", since=now - 100)) == 51  # a shorter range is fine
-            assert len(lab.history("ok", "x")) == 50
+                lab.get_history("big.x")
+            assert len(lab.get_history("big.x", max_points=100)) == 100  # asked for: averaged, not refused
+            assert len(lab.get_history("big.x", since=now - 100)) == 51  # a shorter range is fine
+            assert len(lab.get_history("ok.x")) == 50
     finally:
         stop_server(process, log, workspace, url)

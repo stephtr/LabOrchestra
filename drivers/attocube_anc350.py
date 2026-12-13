@@ -341,7 +341,7 @@ class AttocubeAnc350(Device):
     usb_backend: str = "auto"  # "libusb0" (as pylablib; Attocube's older driver), "libusb1" (WinUSB from Zadig, Linux), or "auto": the first that finds it
     channels: list = [{"axis": 0, "type": "linear"}, {"axis": 1, "type": "linear"}, {"axis": 2, "type": "linear"}]  # axis 0 to 2; type "linear" (um) or "rotation" (deg)
     simulate = False  # no hardware: a fake controller with three positioners (5 mm of travel each way)
-    poll_seconds = 0.5  # how often positions and status are read
+    poll_s = 0.5  # how often positions and status are read
     timeout_s = 2.0
     move_timeout_s = 120.0  # an approach that has not reached its target by then is stopped and fails
 
@@ -631,7 +631,7 @@ class AttocubeAnc350(Device):
 
     def run(self):
         while self.running:
-            if self.sleep(self.poll_seconds):
+            if self.sleep(self.poll_s):
                 break
             self._poll()  # a lost USB connection raises here: the device goes offline and comes back by itself
 

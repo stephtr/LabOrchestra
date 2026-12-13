@@ -15,7 +15,7 @@ public sealed partial class RecordingDirectory
 	private const int MostRemembered = 500;
 
 	private readonly DeviceRegistry _registry;
-	private readonly Action<string, string> _save; // (setting, value)
+	private readonly Action<string, object> _save; // (setting, value: text, a number or true/false)
 	private readonly string _rememberedFile;
 	private readonly ILogger _log;
 	private readonly object _lock = new();
@@ -34,7 +34,7 @@ public sealed partial class RecordingDirectory
 	/// <summary>Why it cannot be changed here (it was set when the server was started), or null.</summary>
 	public string? Fixed { get; }
 
-	public RecordingDirectory(string pattern, string? fixedBecause, bool numbering, string? numberingFixed, Action<string, string> save, string dataDir, DeviceRegistry registry, ILogger log)
+	public RecordingDirectory(string pattern, string? fixedBecause, bool numbering, string? numberingFixed, Action<string, object> save, string dataDir, DeviceRegistry registry, ILogger log)
 	{
 		(_pattern, Fixed, _numbering, NumberingFixed, _save, _registry, _log) = (pattern, fixedBecause, numbering, numberingFixed, save, registry, log);
 		_rememberedFile = Path.Combine(dataDir, "recording_folders.json");
@@ -137,7 +137,7 @@ public sealed partial class RecordingDirectory
 		if (NumberingFixed is not null) throw new InvalidOperationException($"Numbering cannot be changed here: it is {NumberingFixed}");
 		lock (_lock)
 		{
-			_save("recording_numbering", numbering ? "true" : "false");
+			_save("recording_numbering", numbering);
 			_numbering = numbering;
 		}
 	}
@@ -191,7 +191,7 @@ public sealed partial class RecordingDirectory
 			try
 			{
 				Directory.CreateDirectory(Path.GetDirectoryName(_rememberedFile)!);
-				File.WriteAllText(_rememberedFile, JsonSerializer.Serialize(_remembered));
+				File.WriteAllText(_rememberedFile, JsonSerializer.Serialize(_remembered, StrictJson.Compact));
 			}
 			catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log.LogWarning("Could not write {File}: {Message}", _rememberedFile, e.Message); }
 		}

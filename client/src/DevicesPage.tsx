@@ -11,7 +11,8 @@ import { isService, useStoreFields } from './store';
 
 /** Add, change, restart and remove the devices, services and drivers of the workspace (devices.json). What is set up once (recordings, network, Python, secrets) is on the settings page. */
 export function DevicesPage() {
-	const { devices, epoch } = useStoreFields('devices', 'epoch');
+	const { devices, epoch, info } = useStoreFields('devices', 'epoch', 'info');
+	const problems = info?.workspace_problems ?? [];
 	const [entries, setEntries] = useState<Record<string, DeviceEntry>>({});
 	const [dialog, setDialog] = useState<{ id: string | null; copyOf?: string } | null>(null);
 	const [creating, setCreating] = useState<'device' | 'service' | null>(null);
@@ -57,7 +58,7 @@ export function DevicesPage() {
 												<StatusBadge status={info.status} testId={`row-status-${id}`} title={info.error ?? undefined} />
 												{info.changed && !info.file_missing && <div data-testid={`row-changed-${id}`} className="text-xs text-accent">file changed</div>}
 												{info.file_missing && <div data-testid={`row-missing-${id}`} className="text-xs text-warn" title="The file was removed or renamed. The device runs on what it had loaded and will not start again until the file is back or the device points to another file.">file missing</div>}
-												{(info.schema?.improvements?.length ?? 0) > 0 && !entries[id]?.file?.startsWith('shipped:') && (
+												{(info.schema?.improvements?.length ?? 0) > 0 && !entries[id]?.driver && !entries[id]?.file?.startsWith('shipped:') && (
 													<button
 														type="button"
 														data-testid={`row-improvements-${id}`}
@@ -131,6 +132,14 @@ export function DevicesPage() {
 			<Header />
 			<main className="min-h-0 flex-1 overflow-y-auto" style={{ viewTransitionName: 'page-content' }}>
 				<div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6">
+					{problems.length > 0 && (
+						<div role="alert" data-testid="workspace-problems" className="flex flex-col gap-1.5 rounded-md bg-bad/10 px-3 py-2 text-sm text-bad">
+							{problems.map((p) => (
+								<p key={p.file} className="whitespace-pre-wrap break-words"><span className="font-medium">{p.file}</span> is not valid: {p.message}</p>
+							))}
+							<p className="text-xs">The server leaves {problems.length === 1 ? 'the file' : 'these files'} as {problems.length === 1 ? 'it is' : 'they are'} and does not write {problems.length === 1 ? 'it' : 'them'} until {problems.length === 1 ? 'it is' : 'they are'} fixed by hand; what was loaded before keeps running.</p>
+						</div>
+					)}
 					{error && <ErrorText>{error}</ErrorText>}
 					<Section
 						title="Devices"

@@ -102,7 +102,7 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 			{
 				Add(frame);
 				var idle = _queue.IsEmpty;
-				if (idle || Stopwatch.GetElapsedTime(_lastOutput).TotalMilliseconds >= 20) MakeOutput(frame.Sequence);
+				if (idle || Stopwatch.GetElapsedTime(_lastOutput).TotalMilliseconds >= 20) MakeOutput(frame);
 			}
 			finally { frame.Release(); }
 		}
@@ -137,7 +137,7 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 	/// <summary>True when the window holds enough frames for a result.</summary>
 	private bool Full => _count >= _size;
 
-	private void MakeOutput(long sequence)
+	private void MakeOutput(Frame newest)
 	{
 		_lastOutput = Stopwatch.GetTimestamp();
 		if (!Full) return;
@@ -172,19 +172,23 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 			var shown = _back;
 			_back = _front;
 			_front = shown;
-			_outputSequence = sequence;
+			_outputSequence = newest.Sequence;
+			_outputTime = (newest.Timestamp, newest.CameraTime);
 		}
 	}
 
 	private static long FloorDiv(long a, long b) { var q = a / b; return a % b != 0 && (a < 0) != (b < 0) ? q - 1 : q; }
 
-	/// <summary>Calls <paramref name="use"/> with the newest result while it cannot be replaced; null if there is none newer than <paramref name="after"/>.</summary>
-	public T? WithOutput<T>(long after, Func<IntPtr, long, T> use) where T : class
+	private (double Timestamp, bool CameraClock) _outputTime;
+
+	/// <summary>Calls <paramref name="use"/> with the newest result, the sequence and time of the newest frame in it, while it cannot be replaced; null if
+	/// there is none newer than <paramref name="after"/>.</summary>
+	public T? WithOutput<T>(long after, Func<IntPtr, long, (double Timestamp, bool CameraClock), T> use) where T : class
 	{
 		lock (_outputLock)
 		{
 			if (_outputSequence == 0 || _outputSequence <= after) return null;
-			return use((IntPtr)_front, _outputSequence);
+			return use((IntPtr)_front, _outputSequence, _outputTime);
 		}
 	}
 

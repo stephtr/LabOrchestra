@@ -17,7 +17,7 @@ from typing import Any
 
 #: What a device has in a script besides its actions (``lab.<device>.<this>``): a channel cannot be called like that, nor like a list of
 #: channels of a mounted profile (``lab.osc.generator``).
-DEVICE_MEMBERS = frozenset({"id", "state", "status", "schema", "changed", "error", "call", "channels", "wait_for", "wait_ready", "restart", "logs"})
+DEVICE_MEMBERS = frozenset({"id", "state", "status", "schema", "changed", "error", "call", "channels", "wait_for", "wait_ready", "restart", "get_logs"})
 
 #: What a part has in a script (``lab.osc.generator.<this>``) and what a channel has (``lab.osc.photodiode.<this>``): an action of that name
 #: would be hidden by them (real members win), so none may be called like that (``_schema.action_schema``).
@@ -27,12 +27,13 @@ CHANNEL_MEMBERS = frozenset({"name", "label", "index", "state", "call", "wait_fo
 #: What a script's ``lab`` has (``Lab``, ``AsyncLab`` and a procedure's ``Run``): a device of that name could not be written as ``lab.<id>``,
 #: so no device may take it (the server refuses such an id, ``Stubs.ReservedId``; a test checks both lists against the classes).
 LAB_MEMBERS = frozenset({
-    "abort_run", "add_device", "add_note", "checkpoint", "clean_up_environments", "close", "connect", "create_worker_token", "delete_preset",
-    "delete_secret", "describe_device_file", "describe_driver", "devices", "discard_recording", "events", "get_device_entry", "get_recording",
-    "get_run", "history", "list_choices", "list_device_files", "list_drivers", "list_environments", "list_presets", "list_procedures",
-    "list_pythons", "list_recordings", "list_runs", "list_secrets", "list_tokens", "logs", "notes", "pause_run", "progress", "recording",
-    "remove_device", "report", "restart_device", "resume_run", "revoke_token", "save_preset", "set_secret", "sleep", "start_preset",
-    "start_procedure", "start_recording", "status", "stop_recording", "take_snapshot", "update_device", "wait_for_run",
+    "abort_run", "add_device", "add_note", "checkpoint", "clean_up_environments", "close", "connect", "create_worker_token",
+    "delete_preset", "delete_secret", "describe_device_file", "describe_driver", "devices", "discard_recording", "get_device_entry",
+    "get_events", "get_history", "get_logs", "get_notes", "get_recording", "get_run", "list_choices", "list_device_files", "list_drivers",
+    "list_environments", "list_presets", "list_procedures", "list_pythons", "list_recordings", "list_runs", "list_secrets", "list_tokens",
+    "pause_run", "progress", "recording", "remove_device", "report", "restart_device", "resume_run", "revoke_token", "save_preset",
+    "set_secret", "set_status", "sleep", "start_preset", "start_procedure", "start_recording", "stop_recording", "take_snapshot",
+    "update_device", "wait_for_run",
     "url", "token", "raw", "run_id", "name", "params",  # attributes of an instance
 })
 

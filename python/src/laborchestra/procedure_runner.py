@@ -16,7 +16,7 @@ import threading
 import traceback
 from typing import Any, Callable
 
-from .errors import SchemaError
+from .errors import RemoteError, SchemaError
 from .lab import AsyncLab
 from ._stdin import wait_for_end_of_stdin
 from .procedures import Run, coerce_params, describe, load
@@ -24,11 +24,23 @@ from .procedures import Run, coerce_params, describe, load
 log = logging.getLogger("laborchestra.procedure")
 
 MARKER = "LABORCHESTRA-PROCEDURES "
+ERROR_MARKER = "LABORCHESTRA-RUN-ERROR "  # the error that kept the procedure from starting, as JSON, for the server
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG = 0, 1, 2
 
 
 def _error_info(e: BaseException) -> dict:
-    return {"type": type(e).__name__, "message": str(e), "traceback": "".join(traceback.format_exception(type(e), e, e.__traceback__))}
+    """The run's error: the exception's type, message and traceback; for an error of a device (a RemoteError) the device's own type, the device
+    and action it came from, and the device's traceback besides the procedure's."""
+    info = {"type": type(e).__name__, "message": str(e), "traceback": "".join(traceback.format_exception(type(e), e, e.__traceback__))}
+    if isinstance(e, RemoteError):
+        info["type"] = e.type or info["type"]
+        info["message"] = e.message
+        for key in ("device", "action"):
+            if getattr(e, key, None) is not None:
+                info[key] = getattr(e, key)
+        if e.traceback:
+            info["remote_traceback"] = e.traceback
+    return info
 
 
 def _plain(value: Any) -> Any:
@@ -129,8 +141,9 @@ def main(argv: list[str] | None = None) -> None:
         params = coerce_params(fn, json.loads(args.params))
     except SystemExit:
         raise
-    except Exception as e:
-        print(f"{type(e).__name__}: {e}", file=sys.stderr)
+    except Exception as e:  # the file does not load (a SyntaxError, a missing library), it has no such procedure, or a parameter is wrong
+        traceback.print_exception(e, file=sys.stderr)
+        print(ERROR_MARKER + json.dumps(_error_info(e)), file=sys.stderr, flush=True)
         sys.exit(EXIT_CONFIG)
     sys.exit(asyncio.run(_run(fn, params, args.run_id)))
 

@@ -71,7 +71,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 
 	const params = () => ({
 		view,
-		...(region ? { region: [region.x, region.y, region.w, region.h] } : {}),
+		...(region ? { region: { x: region.x, y: region.y, width: region.w, height: region.h } } : {}),
 		max_width: size.w, max_height: size.h,
 		...(auto ? {} : { levels }),
 		mark_saturated: marked && view === 'raw',
@@ -136,7 +136,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 		if (!el || !frame) return null;
 		const rect = el.getBoundingClientRect();
 		const fx = (event.clientX - rect.left) / rect.width, fy = (event.clientY - rect.top) / rect.height;
-		const m = frame.meta, r = (m.region as number[]) ?? [0, 0, m.width, m.height];
+		const m = frame.meta, r = regionOf(m);
 		const ix = Math.floor(fx * m.width), iy = Math.floor(fy * m.height);
 		if (ix < 0 || iy < 0 || ix >= m.width || iy >= m.height) return null;
 		const grey = frame.bytes[iy * m.width + ix] ?? 0;
@@ -148,7 +148,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 	function imagePoint(event: { clientX: number; clientY: number }) {
 		const el = canvas.current, frame = last.current;
 		if (!el || !frame) return null;
-		const rect = el.getBoundingClientRect(), m = frame.meta, r = (m.region as number[]) ?? [0, 0, m.width, m.height];
+		const rect = el.getBoundingClientRect(), m = frame.meta, r = regionOf(m);
 		const fx = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)), fy = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
 		return { x: r[0]! + fx * r[2]!, y: r[1]! + fy * r[3]! };
 	}
@@ -156,7 +156,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 	function onScreen(rr: { x0: number; y0: number; x1: number; y1: number }) {
 		const el = canvas.current, room = box.current, frame = last.current;
 		if (!el || !room || !frame) return null;
-		const rect = el.getBoundingClientRect(), outer = room.getBoundingClientRect(), m = frame.meta, r = (m.region as number[]) ?? [0, 0, m.width, m.height];
+		const rect = el.getBoundingClientRect(), outer = room.getBoundingClientRect(), m = frame.meta, r = regionOf(m);
 		const sx = rect.width / r[2]!, sy = rect.height / r[3]!;
 		const x = Math.min(rr.x0, rr.x1), y = Math.min(rr.y0, rr.y1);
 		return { left: rect.left - outer.left + (x - r[0]!) * sx, top: rect.top - outer.top + (y - r[1]!) * sy, width: Math.abs(rr.x1 - rr.x0) * sx, height: Math.abs(rr.y1 - rr.y0) * sy };
@@ -671,6 +671,12 @@ const Reading = ({ label, value, unit, hint, small }: { label: string; value: st
 
 /** The distribution of the values (log height, so that a few bright pixels do not flatten it) over the fixed range of the camera, the grey ramp that the levels give,
  *  and the two marks (dark: black, light: white). Returns the values the axis spans. */
+/** The part of the frame an image shows (its `region`, as the state's `roi`), as [x, y, width, height]. */
+function regionOf(m: StreamFrame['meta']): [number, number, number, number] {
+	const r = m.region as { x: number; y: number; width: number; height: number } | undefined;
+	return r ? [r.x, r.y, r.width, r.height] : [0, 0, m.width, m.height];
+}
+
 function drawHistogram(el: HTMLCanvasElement | null, frame: StreamFrame): { from: number; to: number } | null {
 	const bins = frame.meta.histogram as number[] | undefined;
 	if (!el || !bins) return null;
@@ -725,7 +731,7 @@ function drawHistogram(el: HTMLCanvasElement | null, frame: StreamFrame): { from
 /** Draws an 8-bit grey image (255 of a raw image with marked saturation in red) as it came from the server. */
 function draw(el: HTMLCanvasElement | null, room: HTMLElement | null, frame: StreamFrame) {
 	if (!el) return;
-	const { width, height } = frame.meta as { width: number; height: number };
+	const { width, height } = frame.meta as StreamFrame['meta'] & { width: number; height: number };
 	if (!width || !height || frame.bytes.length < width * height) return;
 	if (el.width !== width || el.height !== height) { el.width = width; el.height = height; }
 	// as large as the room allows, with the shape of the image

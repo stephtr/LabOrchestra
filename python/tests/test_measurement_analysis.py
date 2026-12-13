@@ -14,16 +14,16 @@ ANALYSIS = '''from laborchestra import load_recording, procedure
 async def ground_state_analysis(lab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 0, window_khz: float = 2):
     import faulthandler, sys
     faulthandler.dump_traceback_later(20, file=sys.stderr)  # where it hangs, if it does (into the run's log)
-    lab.status("loading the recording")
+    lab.set_status("loading the recording")
     rec = load_recording((event or {}).get("path") or path)
     peak = rec.tags["expected_peak_khz"] * 1e3
     import time
-    lab.status("importing numpy")
+    lab.set_status("importing numpy")
     started = time.perf_counter()
     import numpy
-    lab.status(f"numpy {numpy.__version__} imported in {time.perf_counter() - started:.1f} s; averaging the spectrum")
-    frequencies, psd = rec.spectrum(device, channel, fmin=peak - window_khz * 1e3, fmax=peak + window_khz * 1e3)
-    lab.status("reporting")
+    lab.set_status(f"numpy {numpy.__version__} imported in {time.perf_counter() - started:.1f} s; averaging the spectrum")
+    frequencies, psd = rec.spectrum(device, channel, f_min=peak - window_khz * 1e3, f_max=peak + window_khz * 1e3)
+    lab.set_status("reporting")
     power = float(psd.sum() * (frequencies[1] - frequencies[0]))   # V^2 in the window around the peak
     lab.report(f"peak power {power:.4f} V^2 around {peak / 1e3:g} kHz")
     return {"power": power, "rate": rec.sample_rate(device)}
@@ -49,7 +49,7 @@ def test_a_tagged_measurement_is_analysed_from_its_spectrum(tmp_path):
             except AssertionError as e:  # say what the server did (a timeout alone does not tell a run that never started from one that never ended)
                 tail = (workspace / f"server-{url.rsplit(':', 1)[1]}.log").read_text(errors="replace")[-4000:]
                 runs = lab.list_runs()
-                run_logs = [f"{x['level']} {x['logger']}: {x['message']}" for r in runs for x in lab.logs(source=f"run:{r['id']}")]
+                run_logs = [f"{x['level']} {x['logger']}: {x['message']}" for r in runs for x in lab.get_logs(source=f"run:{r['id']}")]
                 raise AssertionError(f"{e}; runs: {runs}; the runs' own log: {run_logs}; server log: {tail}") from None
             time.sleep(1)
             runs = [r for r in lab.list_runs() if r["procedure"] == "ground_state_analysis"]

@@ -51,21 +51,22 @@ def frame_with(frames, condition, timeout=15):
 
 def spectra(frame):
     meta = frame.meta
-    values = frame.array.reshape(len(meta["channels"]), meta["length"])
-    return np.linspace(meta["x_min_decimated"], meta["x_max_decimated"], meta["length"]), values
+    values = frame.array
+    assert meta["dtype"] == "<f4" and values.shape == (len(meta["channels"]), meta["length"])
+    return np.linspace(meta["x_min"], meta["x_max"], meta["length"]), values
 
 
 def test_the_oscilloscope_fits_its_profiles(lab):
     """The server checks C# devices against the profiles they claim (the oscilloscope and its signal generator, mounted): no complaint."""
     assert lab.osc.schema["profiles"]
-    assert not [e for e in lab.osc.logs() if "profile" in e["message"] and e["level"] == "ERROR"]
+    assert not [e for e in lab.osc.get_logs() if "profile" in e["message"] and e["level"] == "ERROR"]
 
 
 def test_the_spectrum_shows_the_tones_where_they_are(lab):
     schema = lab.osc.schema
     assert schema["class"] == "SimulatedOscilloscope" and schema["streams"] == ["display"]
     assert {"start", "stop", "set_range", "set_active", "set_coupling", "set_sample_rate", "set_fft_length",
-            "set_averaging_mode", "set_fft_averaging_duration", "set_fft_window_function", "set_display_mode",
+            "set_fft_averaging_duration", "set_fft_window_function", "set_display_mode",
             "reset_fft_storage", "get_fft"} <= {a["name"] for a in schema["actions"]}
     wait_for(lambda: lab.osc.state["is_running"] and lab.osc.state["sample_rate"] == 2e6, 20, "running at 2 MS/s")
 
@@ -75,7 +76,7 @@ def test_the_spectrum_shows_the_tones_where_they_are(lab):
         frame = frame_with(frames, lambda f: True)
     meta = frame.meta
     assert meta["channels"] == [0, 1] and meta["length"] == 4097 and not meta["envelope"] and meta["sample_rate"] == 2e6
-    assert (meta["x_min"], meta["x_max"]) == (0, 1e6)
+    assert (meta["x_min"], meta["x_max"]) == (0, 1e6) == tuple(meta["x_extent"]) and (meta["unit"], meta["x_unit"]) == ("dBV", "Hz")
     f, values = spectra(frame)
     for row, tone in zip(values, (100e3, 200e3)):
         assert abs(f[np.argmax(row)] - tone) <= 500  # a bin is 244 Hz
@@ -84,8 +85,9 @@ def test_the_spectrum_shows_the_tones_where_they_are(lab):
 
 def test_zooming_and_decimation(lab):
     with lab._stream("osc", "display", {"x_min": 90e3, "x_max": 110e3, "max_points": 100000}) as frames:
-        frame = frame_with(frames, lambda f: f.meta["x_max_decimated"] < 120e3)
+        frame = frame_with(frames, lambda f: f.meta["x_max"] < 120e3)
         f, values = spectra(frame)
+        assert frame.meta["x_extent"] == [0, 1e6]  # the whole axis, for zooming out
         assert abs(f[0] - 90e3) < 500 and abs(f[-1] - 110e3) < 500 and len(f) < 100  # only the part asked for
         assert abs(f[np.argmax(values[0])] - 100e3) <= 500
 
@@ -101,10 +103,10 @@ def test_the_time_trace_has_the_amplitude_and_length_of_the_signal(lab):
     with lab._stream("osc", "display", NO_DECIMATION) as frames:
         frame = frame_with(frames, lambda f: f.meta["mode"] == "time")
     _, values = spectra(frame)
-    assert abs(frame.meta["x_max"] - 8191 / 2e6) < 1e-9  # the length of an FFT block
+    assert abs(frame.meta["x_max"] - 8191 / 2e6) < 1e-9 and (frame.meta["unit"], frame.meta["x_unit"]) == ("V", "s")  # the length of an FFT block
     assert 0.30 < values[0].max() < 0.34 and -0.34 < values[0].min() < -0.30  # 0 dBm into 50 ohm: 316 mV peak, whatever the range
-    # the level meter's peak (volts) is the largest |sample| of the last 0.1 to 0.2 s: the amplitude
-    assert 0.30 < frame.meta["peaks"][0] < 0.34
+    # the level meter's peak (mV, like the range) is the largest |sample| of the last 0.1 to 0.2 s: the amplitude
+    assert 300 < frame.meta["peaks"][0] < 340
     lab.osc.set_display_mode("fft")
 
 
@@ -115,14 +117,14 @@ def test_the_level_meter_remembers_a_clipped_signal(lab):
         try:
             lab.osc.channels[0].set_range(200)
             # (the peak covers the last 0.1 to 0.2 s: the frame after the old window has gone)
-            frame = frame_with(frames, lambda f: f.meta["clipped_ago"][0] is not None and f.meta["peaks"][0] < 0.21)
-            assert frame.meta["clipped_ago"][0] < 1 and abs(frame.meta["peaks"][0] - 0.2) < 0.01  # clipped at the range
+            frame = frame_with(frames, lambda f: f.meta["clipped_ago"][0] is not None and f.meta["peaks"][0] < 210)
+            assert frame.meta["clipped_ago"][0] < 1 and abs(frame.meta["peaks"][0] - 200) < 10  # clipped at the range
             lab.osc.channels[0].set_active(False)
             lab.osc.channels[0].set_active(True)
             frame = frame_with(frames, lambda f: True)
             assert frame.meta["clipped_ago"][0] is None or frame.meta["clipped_ago"][0] < 0.5, "switched off and on: the old clip is forgotten"
             lab.osc.channels[0].set_range(1000)
-            frame = frame_with(frames, lambda f: f.meta["peaks"][0] > 0.3)
+            frame = frame_with(frames, lambda f: f.meta["peaks"][0] > 300)
             assert frame.meta["clipped_ago"][0] is None, "a new range starts without the clip of the old one"
         finally:
             lab.osc.channels[0].set_range(1000)
@@ -160,9 +162,17 @@ def test_the_fft_agrees_with_a_plain_dft_and_get_fft_returns_the_spectrum(lab):
     lab.osc.set_fft_length(8192)
     wait_for(lambda: lab.osc.channels[0].get_fft(90e3, 110e3)[0].size, 10, "a spectrum")
     time.sleep(0.8)
-    f, psd = lab.osc.channels[0].get_fft(90e3, 110e3)
-    assert f.dtype == psd.dtype == np.float32
-    assert abs(f[int(np.argmax(psd))] - 100e3) <= 500 and 80e3 < f[0] and f[-1] < 120e3
+    f, dbv = lab.osc.channels[0].get_fft(90e3, 110e3)
+    assert f.dtype == dbv.dtype == np.float32
+    assert abs(f[int(np.argmax(dbv))] - 100e3) <= 500 and 80e3 < f[0] and f[-1] < 120e3
+    # dBV rms, as an oscilloscope shows it: the generator's 0 dBm (316 mV peak, -13.0 dBV) whatever the FFT length; the tone is 0.4 of a bin off
+    # its nearest bin at both lengths, which costs Blackman about 0.75 dB (the old scale moved by 12 dB from one length to the other)
+    assert -14.2 < dbv.max() < -12.8, dbv.max()
+    assert abs(lab.osc.state["fft_resolution_bandwidth"] - 1.7268 * 2e6 / 8192) < 1  # Blackman's noise bandwidth is 1.73 bins
+    lab.osc.set_fft_length(2048)
+    time.sleep(0.8)
+    assert abs(lab.osc.channels[0].get_fft(90e3, 110e3)[1].max() - dbv.max()) < 0.3
+    lab.osc.set_fft_length(8192)
 
 
 def test_stopping_stops_the_frames_and_starting_resumes_them(lab):
@@ -260,7 +270,7 @@ def test_the_oscilloscope_fits_its_profile_and_names_the_units_of_its_fields(lab
     schema = lab.osc.schema
     # an oscilloscope with a signal generator: two profiles, the second one with its state under "generator" (both have "channels")
     assert sorted(schema["profiles"], key=lambda p: p["name"]) == [{"name": "frequency_generator", "version": 1, "at": "generator"}, {"name": "oscilloscope", "version": 1}]
-    assert schema["units"] == {"sample_rate": "Hz", "channels.*.range": "mV", "ranges.*": "mV",
+    assert schema["units"] == {"sample_rate": "Hz", "fft_averaging_duration": "ms", "fft_resolution_bandwidth": "Hz", "channels.*.range": "mV", "ranges.*": "mV",
                                "generator.channels.*.frequency": "Hz", "generator.channels.*.power": "dBm",
                                **{f"generator.channels.*.{k}": u for k, u in (("frequency_min", "Hz"), ("frequency_max", "Hz"), ("power_min", "dBm"), ("power_max", "dBm"))}}
     problems = check_schema(Oscilloscope, schema, lab.osc.state)
@@ -345,7 +355,6 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         osc.channels[0].set_active(False)
         osc.set_fft_length(4096)
         osc.set_fft_window_function("hann")
-        osc.set_averaging_mode("prefer-display")
         osc.set_fft_averaging_duration(500)
         osc.set_sample_rate(5e6)
         osc.set_display_mode("time")
@@ -356,7 +365,7 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         osc.stop()
         return dict(osc.state)
 
-    kept = ["display_mode", "record_data", "sample_rate", "fft_length", "fft_window_function", "fft_averaging_duration_ms"]
+    kept = ["display_mode", "record_data", "sample_rate", "fft_length", "fft_window_function", "fft_averaging_duration"]
     before = server_run(change)
     file = data / "settings" / "osc.json"
     assert file.is_file()
@@ -365,7 +374,6 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
         wait_for(lambda: lab.osc.state["is_running"], 20, "started by itself again (auto_start), whatever it did before")
         state = lab.osc.state
         assert {k: state[k] for k in kept} == {k: before[k] for k in kept}
-        assert state["fft_averaging_mode"] == "prefer-data", "the averaging mode is not restored (the dashboard no longer offers it)"
         settings = lambda channels: [(c["is_active"], c["range"], c["coupling"]) for c in channels]
         assert settings(state["channels"]) == settings(before["channels"])
         assert state["sample_rate"] == 5e6, "and acquires with them"
@@ -377,15 +385,16 @@ def test_the_settings_survive_a_restart_but_no_output_is_switched_on_by_one(tmp_
 
     # a value in the file that cannot be applied is said so, and keeps nothing else from being restored
     saved = json.loads(file.read_text())
-    saved["channels"][1]["range"] = -5
-    saved["fft_window_function"] = "no such window"
+    assert saved["format"] == 1 and saved["source"] == "driver:simulated_oscilloscope"  # the file says what it was saved for
+    saved["values"]["channels"][1]["range"] = -5
+    saved["values"]["fft_window_function"] = "no such window"
     file.write_text(json.dumps(saved))
 
     def check_partial(lab):
         state = lab.osc.state
         assert state["fft_length"] == 4096 and state["channels"][1]["coupling"] == "DC"
         assert state["channels"][1]["range"] == 1000 and state["fft_window_function"] == "blackman"
-        wait_for(lambda: any("were not restored" in entry["message"] and "range (" in entry["message"] for entry in lab.logs("device:osc")), 10, "the warning")
+        wait_for(lambda: any("were not restored" in entry["message"] and "range (" in entry["message"] for entry in lab.get_logs("device:osc")), 10, "the warning")
 
     server_run(check_partial)
 

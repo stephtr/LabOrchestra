@@ -177,9 +177,10 @@ def test_a_server_that_dies_is_started_again_and_one_that_cannot_start_says_why(
         process.stdin.close()
         process.wait(60)
     tray.run("stop")
-    (tray.folder / "ws" / "devices.json").write_text("{broken")
+    # (a broken devices.json no longer stops the server: it starts without devices and says so)
+    tray.config.write_text(json.dumps({**json.loads(tray.config.read_text()), "history_days": "many"}))
     message = tray.run("start", ok=False)
-    assert "ended at once" in message and "is not valid" in message  # the server's own words
+    assert "ended at once" in message and "The setting history_days" in message  # the server's own words
     assert "#token=" not in message
 
 

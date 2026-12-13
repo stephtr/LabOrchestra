@@ -70,6 +70,7 @@ public sealed class ProcedureService(
 	LogStore logs, WorkerGuard guard, ServerInfo info, IConfiguration config, LabOrchestra.Server.Events.ServerEvents events, IHubContext<ControlHub> hub, string dataDir, ILogger<ProcedureService> log) : IHostedService, IDisposable
 {
 	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+	private const string StartErrorMarker = "LABORCHESTRA-RUN-ERROR "; // procedure_runner.ERROR_MARKER
 	private readonly object _gate = new();
 	private readonly Dictionary<string, Run> _runs = [];
 	private readonly Dictionary<string, (long Stamp, List<Dictionary<string, object?>> Procedures, string? Error, DateTime At)> _described = [];
@@ -318,6 +319,7 @@ public sealed class ProcedureService(
 			start.Environment["LABORCHESTRA_WATCH_STDIN"] = "1";
 			start.Environment["LABORCHESTRA_DIE_WITH_PARENT"] = "1";
 			start.Environment["PYTHONUNBUFFERED"] = "1";
+			start.Environment["PYTHONFAULTHANDLER"] = "1"; // a crash in native code prints the Python stack of every thread
 			var process = new Process { StartInfo = start, EnableRaisingEvents = true };
 			// the runner writes "LEVEL logger: message"; the entry has level and logger fields of its own, so they are not repeated in the text
 			using var output = new WorkerOutput(e =>
@@ -326,9 +328,15 @@ public sealed class ProcedureService(
 				if (m is { Success: true }) logs.Add(source, m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, e.Trace);
 				else logs.Add(source, e.Level, "procedure", e.Message, e.Trace);
 			});
+			Dictionary<string, object?>? startError = null; // why it could not start, as the runner says it (its ERROR_MARKER line)
 			void Line(string? line)
 			{
 				if (string.IsNullOrWhiteSpace(line)) return;
+				if (line.StartsWith(StartErrorMarker, StringComparison.Ordinal))
+				{
+					try { startError = Plain.FromJson(JsonDocument.Parse(line[StartErrorMarker.Length..]).RootElement) as Dictionary<string, object?>; } catch (JsonException) { }
+					return;
+				}
 				lock (run.Tail) { run.Tail.Enqueue(line); while (run.Tail.Count > 15) run.Tail.Dequeue(); }
 				output.Add(line);
 			}
@@ -346,8 +354,20 @@ public sealed class ProcedureService(
 			lock (run.Tail) tail = [.. run.Tail];
 			if (!run.FinalReceived)
 			{
-				var message = process.ExitCode == 2 ? "The procedure could not be started: " + string.Join(" | ", tail.TakeLast(3)) : $"The procedure's process ended with exit code {process.ExitCode} without reporting how it ended" + (tail.Length > 0 ? ":\n" + string.Join('\n', tail) : "");
-				Finish(run, process.ExitCode == 2 ? "failed" : run.AbortRequested ? "aborted" : "crashed", error: process.ExitCode == 2 || !run.AbortRequested ? new() { ["type"] = process.ExitCode == 2 ? "ParameterError" : "ProcessEnded", ["message"] = message } : null, reason: run.AbortRequested ? run.Reason ?? "killed" : null);
+				if (process.ExitCode == 2) // it could not start: the file does not load, there is no such procedure, or a parameter is wrong
+				{
+					var error = startError is null
+						? new() { ["type"] = "LoadError", ["message"] = "The procedure could not be started: " + string.Join(" | ", tail.TakeLast(3)) }
+						: startError;
+					Finish(run, "failed", error: error);
+				}
+				else
+				{
+					var crash = Supervision.WorkerOutput.NativeCrash(process.ExitCode);
+					var message = $"The procedure's process ended with exit code {process.ExitCode} without reporting how it ended"
+						+ (crash is null ? "" : $" ({crash}, a crash inside native code)") + (tail.Length > 0 ? ":\n" + string.Join('\n', tail) : "");
+					Finish(run, run.AbortRequested ? "aborted" : "crashed", error: !run.AbortRequested ? new() { ["type"] = "ProcessEnded", ["message"] = message } : null, reason: run.AbortRequested ? run.Reason ?? "killed" : null);
+				}
 			}
 			else Finish(run, run.Outcome ?? "failed");
 		}
@@ -379,7 +399,9 @@ public sealed class ProcedureService(
 			r.Reason ??= reason;
 		});
 		Save(run);
-		logs.Add(by, status is "finished" or "aborted" ? "INFO" : "ERROR", "supervisor", $"Run {status}" + (run.Reason is null ? "" : $": {run.Reason}") + (run.Error is null ? "" : $": {run.Error.GetValueOrDefault("type")}: {run.Error.GetValueOrDefault("message")}"));
+		// a failure the procedure reported (or could not start with) is in the run's log as an ERROR already, with its traceback: this summary is INFO
+		var reported = run.FinalReceived || error?.ContainsKey("traceback") == true;
+		logs.Add(by, status is "finished" or "aborted" || reported ? "INFO" : "ERROR", "supervisor", $"Run {status}" + (run.Reason is null ? "" : $": {run.Reason}") + (run.Error is null ? "" : $": {run.Error.GetValueOrDefault("type")}: {run.Error.GetValueOrDefault("message")}"));
 		log.LogInformation("Run {Run} of {Procedure}: {Status}", run.Id, run.Procedure, status);
 	}
 

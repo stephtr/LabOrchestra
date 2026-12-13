@@ -23,7 +23,8 @@ const categoryLabel = (key: string) => CATEGORIES.find(([k]) => k === key)?.[1] 
 const SNAKE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 
 const secretName = (v: unknown): string | null =>
-	v !== null && typeof v === 'object' && 'secret' in v ? String((v as { secret: unknown }).secret) : null;
+	// a reference is an object with exactly one key, "secret", whose value is text (as the server reads it)
+	v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && typeof (v as { secret?: unknown }).secret === 'string' ? (v as { secret: string }).secret : null;
 
 function initialValues(schema: Schema, config: Record<string, unknown> | null): Record<string, OptionValue> {
 	return Object.fromEntries(
@@ -69,7 +70,8 @@ function buildConfig(schema: Schema, values: Record<string, OptionValue>, kept: 
 /** An option the driver offers a list for (the connected units): a drop-down with a button that looks again. A value that is set but not in
  *  the list (the unit is in use by the running device, or unplugged) stays selectable. Typing is not needed, but an empty choice means the default. */
 /** Where the lists of an option come from: a C# driver, or a Python file or package whose device finds them in its own environment. */
-type ChoiceSource = { driver: string } | { file: string } | { package: string; entry: string | null; python: string | null };
+/** A driver is a C# driver, or (shipped) a Python driver that comes with LabOrchestra: the server finds out which. */
+type ChoiceSource = { driver: string; shipped?: boolean } | { file: string } | { package: string; entry: string | null; python: string | null };
 
 function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { source: ChoiceSource | null; param: Param; inputId: string; value: OptionValue; onChange: (v: OptionValue) => void; /** the options the list depends on, as typed so far */ depends?: Record<string, string> }) {
 	const [found, setFound] = useState<{ value: string; label: string }[] | null>(null);
@@ -125,7 +127,7 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 function OptionField({ param, source, value, secrets, onChange, depends }: { param: Param; source: ChoiceSource | null; value: OptionValue; secrets: string[]; onChange: (v: OptionValue) => void; depends?: Record<string, string> }) {
 	// A text option that looks like a serial port, in a file written before option_choices existed: the file is not changed, but the list can be used here
 	const [portList, setPortList] = useState(false);
-	const looksLikePort = !param.choices && param.type === 'str' && /^(port|serial_port|com_port)$/.test(param.name) && source !== null && !('driver' in source);
+	const looksLikePort = !param.choices && param.type === 'str' && /^(port|serial_port|com_port)$/.test(param.name) && source !== null && !('driver' in source && !source.shipped); // C# drivers list their units themselves
 	if (portList) param = { ...param, choices: 'serial_ports' };
 	const placeholder = param.required ? 'required' : param.default === null || param.default === undefined ? 'default' : `default: ${JSON.stringify(param.default)}`;
 	const inputId = `opt-${param.name}`;
@@ -368,8 +370,10 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 	// after "Add device": the device starts, and once it says how many channels it has, its channels are labelled
 	const [naming, setNaming] = useState<{ id: string; entry: Record<string, unknown> } | null>(null);
 	const [contents, setContents] = useState<PackageContents | null>(null);
+	// a driver that comes with LabOrchestra as a Python file (devices.json names it as "driver", like a C# driver)
+	const shippedPython = kind === 'driver' && shipped.some((s) => s.name === driver);
 	const choiceSource: ChoiceSource | null =
-		kind === 'driver' ? (driver ? { driver } : null) : kind === 'package' ? (contents && pkg.trim() ? { package: pkg.trim(), entry: pkgEntry || contents?.entry || null, python: python.trim() || null } : null) : kind === 'file' && file ? { file } : null;
+		kind === 'driver' ? (driver ? { driver, shipped: shippedPython } : null) : kind === 'package' ? (contents && pkg.trim() ? { package: pkg.trim(), entry: pkgEntry || contents?.entry || null, python: python.trim() || null } : null) : kind === 'file' && file ? { file } : null;
 
 	useEffect(() => {
 		void Promise.all([api.listDeviceFiles(), api.listSecrets(), api.listDrivers(), api.listShippedDrivers()]).then(([f, s, d, sh]) => {
@@ -383,11 +387,13 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 				saved.current = entry.config;
 				setPython(entry.python ?? '');
 				setDescription(entry.description ?? '');
-				setKind(entry.remote ? 'remote' : entry.package ? 'package' : entry.driver ? 'driver' : 'file');
+				// an older entry may name a shipped driver as "file": "shipped:<name>"; it is a driver
+				const oldShipped = entry.file?.startsWith('shipped:') ? entry.file.slice('shipped:'.length) : null;
+				setKind(entry.remote ? 'remote' : entry.package ? 'package' : entry.driver || oldShipped ? 'driver' : 'file');
 				setPkg(entry.package ?? '');
 				setPkgEntry(entry.entry ?? '');
-				setDriver(entry.driver ?? '');
-				setFile(entry.file ?? '');
+				setDriver(entry.driver ?? oldShipped ?? '');
+				setFile(oldShipped ? '' : (entry.file ?? ''));
 			}, (e: Error) => setError(e.message));
 		}
 	}, [from]);
@@ -471,7 +477,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 					: kind === 'package'
 						? { package: pkg.trim(), entry: pkgEntry, python: python.trim() || null, config: Object.keys(config).length ? config : null, description: description.trim() || null }
 						: {
-							...(kind === 'file' ? { file, python: python.trim() || null } : { driver }),
+							...(kind === 'file' ? { file, python: python.trim() || null } : shippedPython ? { driver, python: python.trim() || null } : { driver }),
 							config: Object.keys(config).length ? config : null,
 							description: description.trim() || null,
 						};
@@ -498,10 +504,10 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 			const key = (category ?? 'other').trim().toLowerCase().replace(/[\s-]+/g, '_');
 			groups.set(key, [...(groups.get(key) ?? []), { value, title: title ?? name, maker, doc }]);
 		};
-		for (const s of shipped) add(s.category, `file:shipped:${s.name}`, s.title, s.maker, s.name, s.doc);
+		for (const s of shipped) add(s.category, `driver:${s.name}`, s.title, s.maker, s.name, s.doc);
 		for (const d of drivers) add(d.category, `driver:${d.driver}`, d.title, d.maker, d.driver, d.doc);
 		const rank = (key: string) => { const i = CATEGORY_ORDER.indexOf(key); return key === 'example' ? 1001 : key === 'other' ? 1000 : i < 0 ? 500 : i; };
-		const own = (file === '' || file.startsWith('shipped:') || files.some((f) => f.file === file) ? files : [...files, { file, devices: [] }])
+		const own = (file === '' || files.some((f) => f.file === file) ? files : [...files, { file, devices: [] }])
 			.map((f) => ({ value: `file:${f.file}`, title: f.file, doc: f.devices.length > 0 ? `Used by ${f.devices.join(', ')}.` : null }));
 		const sorted: DriverGroup[] = [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
 			.map(([key, items]) => ({ key, label: categoryLabel(key), items: items.sort((x, y) => fullName(x).localeCompare(fullName(y))) }));
@@ -521,7 +527,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 		setSchema(null);
 	}
 	// a Python device: where its Python comes from is the file's business; the person may override it here
-	const isPython = kind === 'file' || kind === 'package';
+	const isPython = kind === 'file' || kind === 'package' || shippedPython;
 	return (
 		<Dialog title={editing ? `Change ${deviceId}` : copyOf ? `Duplicate ${copyOf}` : 'Add a device'} testId="device-dialog" onClose={onClose}>
 			{(close) => naming ? (
@@ -540,7 +546,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 							<FormRow label="Device" htmlFor="device-choice">
 								{choice && !picking ? (
 									<div id="device-choice" data-testid="field-device" data-value={choice} className="flex items-center gap-3 rounded-lg border border-line bg-field px-3 py-2">
-										<Icon name={CATEGORY_ICONS[picked?.key ?? (kind === 'file' && !file.startsWith('shipped:') ? 'workspace' : 'other')] ?? 'more'} size={20} className="text-muted" />
+										<Icon name={CATEGORY_ICONS[picked?.key ?? (kind === 'file' ? 'workspace' : 'other')] ?? 'more'} size={20} className="text-muted" />
 										<div className="flex min-w-0 flex-1 flex-col">
 											<span className="truncate text-sm text-ink">{picked ? <DriverName d={picked} /> : choice.replace(/^(file|driver):/, '')}</span>
 											{picked && subtitle(picked.title, picked.doc) && <span className="truncate text-xs text-muted">{subtitle(picked.title, picked.doc)}</span>}
@@ -550,7 +556,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 								) : (
 									<DriverPicker groups={instrumentGroups} onChoose={choose} />
 								)}
-								{editing && deviceId && file.startsWith('shipped:') && (
+								{editing && deviceId && shippedPython && (
 									<p className="mt-1 text-xs text-muted">This driver comes with LabOrchestra and is updated with it. <button type="button" data-testid="customize-driver" className="text-accent hover:underline" onClick={() => void api.customizeShippedDriver(deviceId).then(onClose, (e: Error) => setError(e.message))}>Make my own copy to change it…</button></p>
 								)}
 								{!editing && choice && picking && (

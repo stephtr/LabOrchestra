@@ -3,7 +3,7 @@
  * it follows the signal when the cables are swapped. Used by the device dialog to show the names and what is wrong before anything is saved. */
 
 /** What a device has in a script besides its actions (`lab.<device>.<this>`): a channel cannot be called like that. */
-export const DEVICE_MEMBERS = new Set(['id', 'state', 'status', 'schema', 'changed', 'error', 'call', 'channels', 'wait_for', 'wait_ready', 'restart', 'logs']);
+export const DEVICE_MEMBERS = new Set(['id', 'state', 'status', 'schema', 'changed', 'error', 'call', 'channels', 'wait_for', 'wait_ready', 'restart', 'get_logs']);
 
 const SNAKE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 

@@ -91,7 +91,9 @@ export type ReportEntry = { n: number; time: number; title: string | null; text:
 export type ReportEvent = { run: string; procedure: string; caller: string; entry: ReportEntry };
 /** A run that has not reached an outcome yet (its process may still be shutting down for a moment after that). */
 export const runIsActive = (run: RunInfo) => ['preparing', 'starting', 'running', 'paused', 'aborting'].includes(run.status);
-export type ServerInfo = { workspace: string; devices_file: boolean; version: string };
+/** `workspace_problems`: workspace files the server could not read (devices.json; broken views come with the views); each stays untouched until it is fixed. */
+export type ServerInfo = { workspace: string; devices_file: boolean; version: string; workspace_problems?: WorkspaceProblem[] };
+export type WorkspaceProblem = { file: string; message: string };
 /** A newer version of LabOrchestra than the running one. */
 export type UpdateNotice = { version: string; notes: string };
 type Store = {
@@ -295,6 +297,7 @@ async function connect(token: string) {
 	connection.on('report', (report: ReportEvent) => reportListeners.forEach((l) => l(report)));
 	connection.on('recording', (recording: RecordingStatus) => set({ recording }));
 	connection.on('views', (views: Record<string, string>) => set({ views }));
+	connection.on('info', (info: ServerInfo) => set({ info }));
 	connection.on('update_available', (update: UpdateNotice | null) => set({ update }));
 	connection.on('log', (entry: LogEntry) => {
 		if (!subscribedLogs.has(entry.source)) return;

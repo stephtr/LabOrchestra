@@ -53,9 +53,15 @@ public class OscilloscopeState
 	public int FftLength { get; set; } = 8192;
 	/// <summary>"pffft" (native) or "managed" (slower fallback).</summary>
 	public string FftEngine { get; set; } = "";
-	public string FftAveragingMode { get; set; } = "prefer-data";
-	public int FftAveragingDurationMs { get; set; } = 200;
+	/// <summary>How long the spectrum is averaged over (an exponential average with this time constant); 0: no averaging (every spectrum
+	/// replaces the last), -1: everything since the last reset, equally weighted.</summary>
+	[Unit("ms")]
+	public int FftAveragingDuration { get; set; } = 200;
 	public string FftWindowFunction { get; set; } = "blackman";
+	/// <summary>The resolution bandwidth of the spectrum: the equivalent noise bandwidth of one bin (window x sample rate / fft_length). A tone reads
+	/// its rms amplitude whatever it is; noise reads its power in this bandwidth.</summary>
+	[Unit("Hz")]
+	public double FftResolutionBandwidth { get; set; }
 	/// <summary>Samples per second and channel: what <c>set_sample_rate</c> asked for, and once the acquisition runs what the hardware took
 	/// (it has the last word). The spectrum goes up to half of it.</summary>
 	[Unit("Hz")]
@@ -128,7 +134,6 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	private float[] _window = [];
 	private int _n;
 	private double _dt;
-	private volatile bool _preferDisplay;
 	private volatile int _averagingMs;
 	private long _version, _ffts;
 	private TaskCompletionSource _began = new();
@@ -270,8 +275,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		ResizeChannels(InitialChannelCount);
 		await OpenHardwareAsync(cancel);
 		RebuildFft(Read(s => s.FftLength), Read(s => s.FftWindowFunction));
-		_preferDisplay = Read(s => s.FftAveragingMode) == "prefer-display";
-		_averagingMs = Read(s => s.FftAveragingDurationMs);
+		_averagingMs = Read(s => s.FftAveragingDuration);
 		for (var c = 0; c < ChannelCount; c++) (_active[c], _rangeVolts[c]) = Read(s => (s.Channels[c].IsActive, s.Channels[c].Range / 1000f));
 		Streams.Register("display", new DisplaySource(this));
 	}
@@ -314,11 +318,11 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	// --- settings that survive a restart --------------------------------------------------------------------------
 	// (not saved: whether it runs, which is the option auto_start; the generator saves its own, see SignalGenerator)
 	private sealed record SavedChannel(bool IsActive, int Range, string Coupling);
-	private sealed record SavedSettings(string DisplayMode, double SampleRate, int FftLength, string FftWindowFunction, string FftAveragingMode,
-		int FftAveragingDurationMs, SavedChannel[] Channels, bool RecordData = true);
+	private sealed record SavedSettings(string DisplayMode, double SampleRate, int FftLength, string FftWindowFunction,
+		int FftAveragingDuration, SavedChannel[] Channels, bool RecordData = true);
 
-	public override object? SaveSettings() => Read(s => new SavedSettings(s.DisplayMode, s.SampleRate, s.FftLength, s.FftWindowFunction, s.FftAveragingMode,
-		s.FftAveragingDurationMs, [.. s.Channels.Select(c => new SavedChannel(c.IsActive, c.Range, c.Coupling))],
+	public override object? SaveSettings() => Read(s => new SavedSettings(s.DisplayMode, s.SampleRate, s.FftLength, s.FftWindowFunction,
+		s.FftAveragingDuration, [.. s.Channels.Select(c => new SavedChannel(c.IsActive, c.Range, c.Coupling))],
 		s.RecordData));
 
 	/// <summary>Through the same setters as the actions, which check the values and program the hardware; one that is refused (say, a range that
@@ -337,13 +341,12 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			var rate = v.GetDouble();
 			if (rate <= 0) throw new ArgumentException("The sample rate must be positive");
 			Update(s => s.SampleRate = rate);
+			UpdateResolutionBandwidth();
 		});
 		Restore("record_data", saved, v => Update(s => s.RecordData = v.GetBoolean()));
 		Restore("fft_length", saved, v => SetFftLength(v.GetInt32()));
 		Restore("fft_window_function", saved, v => SetFftWindowFunction(v.GetString()!));
-		// fft_averaging_mode is not restored: the dashboard no longer offers it, so a saved "prefer-display" would stay without anyone seeing it
-		// ("prefer-data", the precise mode, is fast enough; the action stays for scripts)
-		Restore("fft_averaging_duration_ms", saved, v => SetFftAveragingDuration(v.GetInt32()));
+		Restore("fft_averaging_duration", saved, v => SetFftAveragingDuration(v.GetInt32()));
 		Restore("display_mode", saved, v => SetDisplayMode(v.GetString()!));
 		Restore("channels", saved, list =>
 		{
@@ -473,6 +476,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		var wasRunning = Read(s => s.IsRunning);
 		if (wasRunning) await StopInternal();
 		Update(s => s.SampleRate = sampleRate);
+		UpdateResolutionBandwidth();
 		if (wasRunning) await Start();
 	}
 
@@ -492,21 +496,13 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		Update(s => s.FftWindowFunction = windowFunction);
 	}
 
+	/// <summary>How long the spectrum is averaged over, in milliseconds: 0 no averaging, -1 everything since the last reset (<c>reset_fft_storage</c>).</summary>
 	[Action]
-	public void SetAveragingMode(string mode)
+	public void SetFftAveragingDuration(int duration)
 	{
-		if (mode is not ("prefer-data" or "prefer-display")) throw new ArgumentException($"Invalid mode '{mode}' (prefer-data or prefer-display)");
-		_parameters.EnterWriteLock();
-		try { _preferDisplay = mode == "prefer-display"; ResetStore(); }
-		finally { _parameters.ExitWriteLock(); }
-		Update(s => s.FftAveragingMode = mode);
-	}
-
-	[Action]
-	public void SetFftAveragingDuration(int durationInMilliseconds)
-	{
-		_averagingMs = durationInMilliseconds;
-		Update(s => s.FftAveragingDurationMs = durationInMilliseconds);
+		if (duration < -1) throw new ArgumentException("The averaging duration must be 0 or more milliseconds, or -1 for everything since the last reset");
+		_averagingMs = duration;
+		Update(s => s.FftAveragingDuration = duration);
 	}
 
 	[Action]
@@ -520,7 +516,8 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	[Action]
 	public void ResetFftStorage() => ResetStore();
 
-	/// <summary>The averaged spectrum of a channel in dB between two frequencies (Hz; 0 for both: all of it), as an array of two rows: frequencies and values
+	/// <summary>The averaged spectrum of a channel in dBV (rms, the scale of the display stream: a sine of 1 V rms reads 0 dBV, whatever the length, rate and window; noise reads its power in
+	/// <c>fft_resolution_bandwidth</c>) between two frequencies (Hz; 0 for both: all of it), as an array of two rows: frequencies and values
 	/// (float32; a Python script gets a numpy array, <c>frequencies, values = scope.get_fft(0, 0, 0)</c>).</summary>
 	[Action]
 	public NdArray GetFft(int channel, double fMin, double fMax)
@@ -575,6 +572,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		Array.Clear(_clippedAt);
 		// 12 significant digits: 1 / (1 / 2e5) is 199999.99999999997, and the rate asked for should read back as it was asked
 		Update(s => s.SampleRate = double.Parse((1 / sampleIntervalSeconds).ToString("G12", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture));
+		UpdateResolutionBandwidth();
 		_began.TrySetResult();
 	}
 
@@ -618,10 +616,24 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			(_fft as IDisposable)?.Dispose();
 			_fft = FftFactory.Create(length, Log);
 			_window = WindowFunction.Create(window, length);
+			double sum = 0, squares = 0;
+			foreach (var w in _window) { sum += w; squares += (double)w * w; }
+			_windowSum = sum;
+			_windowBandwidth = length * squares / (sum * sum);
 			ResetStore();
 		}
 		finally { _parameters.ExitWriteLock(); }
 		Update(s => s.FftEngine = _fft is PffftRealFft ? "pffft" : "managed");
+		UpdateResolutionBandwidth();
+	}
+
+	private double _windowSum = 1, _windowBandwidth = 1; // the window's sum (its gain for a tone) and its equivalent noise bandwidth in bins
+
+	private void UpdateResolutionBandwidth()
+	{
+		if (_n == 0) return;
+		var rate = Read(s => s.SampleRate); // what was asked for, and once the acquisition runs what the hardware took
+		Update(s => s.FftResolutionBandwidth = double.Parse((_windowBandwidth * rate / _n).ToString("G12", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture));
 	}
 
 	private void ResetStore(int? channel = null)
@@ -650,12 +662,15 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			{
 				var n = _n;
 				if (power.Length != n / 2 + 1) power = new float[n / 2 + 1];
-				var factor = (float)(2 * _dt / n);
+				// V rms²: a sine of amplitude A gives |X| = A/2 x sum(w) at its bin, so 2 |X|² / sum(w)² = A²/2 (DC and Nyquist have no mirror: halved)
+				var factor = (float)(2 / (_windowSum * _windowSum));
 				for (var c = 0; c < _active.Length; c++)
 				{
 					if (!_active[c] || _rings[c].Available < n) continue;
 					_rings[c].ReadWindowed(_fft.Input, _window);
 					_fft.Power(power, factor);
+					power[0] *= 0.5f;
+					power[n / 2] *= 0.5f;
 					var weight = 1.0 / (_acquired[c] + 1);
 					if (_averagingMs == 0) weight = 1;
 					else if (_averagingMs > 0) weight = Math.Max(weight, 1 - Math.Exp(-_dt * n / (_averagingMs / 1000.0)));
@@ -664,8 +679,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 						var store = _store[c];
 						for (var k = 0; k < power.Length; k++)
 						{
-							var v = _preferDisplay ? 10 * Math.Log10(Math.Max(power[k], 1e-30)) : power[k];
-							store[k] = store[k] * (1 - weight) + v * weight;
+							store[k] = store[k] * (1 - weight) + power[k] * weight;
 						}
 						_acquired[c]++;
 					}
@@ -678,7 +692,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		}
 	}
 
-	/// <summary>The stored spectrum of a channel in dB with its frequency axis.</summary>
+	/// <summary>The stored spectrum of a channel in dBV with its frequency axis.</summary>
 	private (float[] Frequencies, float[] Values) Spectrum(int channel)
 	{
 		double[] copy;
@@ -690,7 +704,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		for (var k = 0; k < copy.Length; k++)
 		{
 			f[k] = (float)(k * df);
-			v[k] = (float)(_preferDisplay ? copy[k] : 10 * Math.Log10(Math.Max(copy[k], 1e-30)));
+			v[k] = (float)(10 * Math.Log10(Math.Max(copy[k], 1e-30)));
 		}
 		return (f, v);
 	}
@@ -781,13 +795,17 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			Buffer.BlockCopy(column, 0, bytes, offset, column.Length * sizeof(float));
 			offset += column.Length * sizeof(float);
 		}
+		// the meta is documented with the oscilloscope profile (python/src/laborchestra/profiles/standard.py, DISPLAY_STREAM): change both
 		return new StreamFrame(version, new()
 		{
-			["mode"] = mode, ["x_min"] = xMin, ["x_max"] = xMax, ["x_min_decimated"] = decimatedMin, ["x_max_decimated"] = decimatedMax,
+			["mode"] = mode, ["dtype"] = "<f4", ["shape"] = new List<object?> { columns.Count, columns[0].Length },
+			// what the data covers (the points are evenly spaced from x_min to x_max), and the whole axis
+			["x_min"] = decimatedMin, ["x_max"] = decimatedMax, ["x_extent"] = new List<object?> { xMin, xMax },
+			["x_unit"] = mode == "fft" ? "Hz" : "s", ["unit"] = mode == "fft" ? "dBV" : "V",
 			["length"] = columns[0].Length, ["channels"] = channels.Cast<object?>().ToList(), ["envelope"] = envelope,
-			["sample_rate"] = 1 / _dt, ["fft_length"] = _n, ["running"] = Read(s => s.IsRunning),
-			// the largest |sample| of the last 0.1 to 0.2 s per channel (volts), for the level meter beside the channel buttons
-			["peaks"] = channels.Select(c => (object?)(double)Math.Max(_peakNow[c], _peakLast[c])).ToList(),
+			["sample_rate"] = 1 / _dt, ["fft_length"] = _n, ["resolution_bandwidth"] = _windowBandwidth / (_n * _dt),
+			// the largest |sample| of the last 0.1 to 0.2 s per channel (mV, like the channel's range), for the level meter beside the channel buttons
+			["peaks"] = channels.Select(c => (object?)(1000.0 * Math.Max(_peakNow[c], _peakLast[c]))).ToList(),
 			// seconds since the signal last reached the range (null: not since the start or the last change of the range)
 			["clipped_ago"] = channels.Select(c => _clippedAt[c] == 0 ? null : (object?)Stopwatch.GetElapsedTime(_clippedAt[c]).TotalSeconds).ToList(),
 		}, bytes);
@@ -861,7 +879,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			writer.Dispose();
 			_writers[c] = null;
 			if (_acquired[c] == 0) continue;
-			using var spectrum = new NpyWriter<float>(session.CreateFile($"{Id}_F{c}.npy")); // the averaged spectrum at the end, in dB
+			using var spectrum = new NpyWriter<float>(session.CreateFile($"{Id}_F{c}.npy")); // the averaged spectrum at the end, in dBV
 			spectrum.Write(Spectrum(c).Values);
 		}
 		if (lengths.Distinct().Count() > 1) Log.LogDebug("The channel writers ended at different samples ({Lengths}); all were cut to {Common}", string.Join(", ", lengths), common);

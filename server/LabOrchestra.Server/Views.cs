@@ -9,19 +9,23 @@ namespace LabOrchestra.Server;
 /// so a new kind of widget needs no server change. The folder is watched, so a manual edit or a <c>git pull</c> reaches every client.
 /// <para>What the user drags (the <c>sizes</c> of a split, whether an area is <c>fixed</c>) is not part of the file: it changes with every drag
 /// and would fill the version history with numbers. It is kept next to the other data of the server (<c>view-sizes/&lt;id&gt;.json</c>, by the id of the
-/// node), shared by all clients, and put back into the view when it is read, so clients see one view.</para></summary>
+/// node), shared by all clients, and put back into the view when it is read, so clients see one view.</para>
+/// <para>A view file that cannot be read (not plain JSON, a newer format) is left out and reported (<see cref="Broken"/>, sent to clients as
+/// <c>{"broken": "why"}</c>), and never overwritten: a save under its id is refused until the file is fixed or removed by hand.</para></summary>
 public sealed partial class ViewStore : IDisposable
 {
 	public const int CurrentVersion = 2;
 	private const int MaxBytes = 1024 * 1024;
 
-	private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true, IndentCharacter = '\t', IndentSize = 1 };
+	private static readonly JsonSerializerOptions WriteOptions = StrictJson.Indented;
+	private const string CommentHint = "write a note into a \"description\" of the view instead";
 
 	private readonly object _gate = new();
 	private readonly string _folder;
 	private readonly string _sizesFolder;
 	private readonly ILogger _log;
 	private Dictionary<string, JsonNode> _views = [];
+	private Dictionary<string, string> _broken = [];
 	private FileSystemWatcher? _watcher;
 	private Timer? _debounce;
 
@@ -30,17 +34,31 @@ public sealed partial class ViewStore : IDisposable
 		_folder = Path.Combine(workspacePath, "views");
 		_sizesFolder = Path.Combine(dataDirectory, "view-sizes");
 		_log = log;
-		_views = Read();
+		(_views, _broken) = Read();
 	}
 
-	/// <summary>Fires with the whole set after any change (views are small).</summary>
-	public event Action<IReadOnlyDictionary<string, JsonNode>>? Changed;
+	/// <summary>Fires after any change (views are small: clients get them all again, <see cref="Texts"/>).</summary>
+	public event Action? Changed;
 
 	[GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
 	private static partial Regex SnakeCase();
 
-	/// <summary>The views as JSON text, the form in which they go to clients.</summary>
-	public static Dictionary<string, string> AsText(IReadOnlyDictionary<string, JsonNode> views) => views.ToDictionary(v => v.Key, v => v.Value.ToJsonString());
+	/// <summary>The views as JSON text, the form in which they go to clients; a file that could not be read as <c>{"broken": "why"}</c>.</summary>
+	public Dictionary<string, string> Texts()
+	{
+		lock (_gate)
+		{
+			var texts = _views.ToDictionary(v => v.Key, v => v.Value.ToJsonString());
+			foreach (var (id, why) in _broken) texts[id] = new JsonObject { ["broken"] = why }.ToJsonString();
+			return texts;
+		}
+	}
+
+	/// <summary>The view files that could not be read, by id, and why.</summary>
+	public IReadOnlyDictionary<string, string> Broken
+	{
+		get { lock (_gate) return new Dictionary<string, string>(_broken); }
+	}
 
 	public IReadOnlyDictionary<string, JsonNode> All()
 	{
@@ -55,11 +73,16 @@ public sealed partial class ViewStore : IDisposable
 		return problems;
 	}
 
-	private Dictionary<string, JsonNode> Read()
+	private (Dictionary<string, JsonNode> Views, Dictionary<string, string> Broken) Read()
 	{
-		var views = Read(_folder, (id, message) => _log.LogError("views/{File} was not loaded: {Message}", id + ".json", message));
+		var broken = new Dictionary<string, string>();
+		var views = Read(_folder, (id, message) =>
+		{
+			if (_broken.GetValueOrDefault(id) != message) _log.LogError("views/{File} was not loaded, and it is not overwritten until it is fixed: {Message}", id + ".json", message);
+			broken[id] = message;
+		});
 		foreach (var (id, view) in views) PutSizesBack(id, view);
-		return views;
+		return (views, broken);
 	}
 
 	/// <summary>The geometry of a view as the user left it: <c>{node id: {sizes: [...], fixed: true}}</c>.</summary>
@@ -68,9 +91,9 @@ public sealed partial class ViewStore : IDisposable
 		try
 		{
 			var file = Path.Combine(_sizesFolder, id + ".json");
-			return File.Exists(file) ? JsonNode.Parse(ReadShared(file)) as JsonObject : null;
+			return File.Exists(file) ? StrictJson.Parse(ReadShared(file), $"view-sizes/{id}.json") as JsonObject : null;
 		}
-		catch (Exception e) when (e is JsonException or IOException)
+		catch (Exception e) when (e is InvalidOperationException or IOException)
 		{
 			_log.LogWarning("view-sizes/{Id}.json was not read, the default sizes are used: {Message}", id, e.Message);
 			return null;
@@ -129,8 +152,7 @@ public sealed partial class ViewStore : IDisposable
 			try
 			{
 				if (!SnakeCase().IsMatch(id)) throw new InvalidOperationException("the file name must be a snake_case id");
-				var node = JsonNode.Parse(ReadShared(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })
-					?? throw new InvalidOperationException("the file is empty");
+				var node = StrictJson.Parse(ReadShared(file), Path.GetFileName(file), CommentHint) ?? throw new InvalidOperationException("the file is empty");
 				Check(node);
 				views[id] = node;
 			}
@@ -160,11 +182,19 @@ public sealed partial class ViewStore : IDisposable
 		if (text.Length > MaxBytes) throw new ArgumentException("the view is too large");
 		lock (_gate)
 		{
+			var file = Path.Combine(_folder, id + ".json");
+			if (_broken.TryGetValue(id, out var why)) throw new ArgumentException($"views/{id}.json is not saved over: it cannot be read ({why}). Fix or remove the file by hand first");
+			if (File.Exists(file) && !_views.ContainsKey(id))
+			{
+				// a file that appeared since the last look (the watcher has not read it yet): saved over only if it is a view this server reads
+				var found = Read(_folder, (_, _) => { }).ContainsKey(id);
+				if (!found) throw new ArgumentException($"views/{id}.json is not saved over: it cannot be read. Fix or remove the file by hand first");
+			}
 			Directory.CreateDirectory(_folder);
-			WriteAtomically(Path.Combine(_folder, id + ".json"), text);
+			WriteAtomically(file, text);
 			WriteGeometry(id, geometry);
 			_views = new Dictionary<string, JsonNode>(_views) { [id] = view.DeepClone() };
-			Changed?.Invoke(All()); // under the lock: calls run in parallel, and the last announcement must be the newest state
+			Changed?.Invoke(); // under the lock: calls run in parallel, and the last announcement must be the newest state
 		}
 	}
 
@@ -197,7 +227,7 @@ public sealed partial class ViewStore : IDisposable
 				return;
 			}
 			Directory.CreateDirectory(_sizesFolder);
-			WriteAtomically(file, geometry.ToJsonString());
+			WriteAtomically(file, geometry.ToJsonString(StrictJson.Compact));
 		}
 		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
 		{
@@ -215,7 +245,7 @@ public sealed partial class ViewStore : IDisposable
 			var next = new Dictionary<string, JsonNode>(_views);
 			next.Remove(id);
 			_views = next;
-			Changed?.Invoke(All());
+			Changed?.Invoke();
 		}
 	}
 
@@ -236,14 +266,13 @@ public sealed partial class ViewStore : IDisposable
 
 	private void Reload()
 	{
-		Dictionary<string, JsonNode> next;
 		lock (_gate)
 		{
-			next = Read();
-			if (JsonSerializer.Serialize(next) == JsonSerializer.Serialize(_views)) return; // our own write
-			_views = next;
+			var (next, broken) = Read();
+			if (JsonSerializer.Serialize(next) == JsonSerializer.Serialize(_views) && JsonSerializer.Serialize(broken) == JsonSerializer.Serialize(_broken)) return; // our own write
+			(_views, _broken) = (next, broken);
 			_log.LogInformation("views changed: {Count} view(s)", next.Count);
-			Changed?.Invoke(All());
+			Changed?.Invoke();
 		}
 	}
 

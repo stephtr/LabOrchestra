@@ -40,7 +40,8 @@ def test_frames_arrive_in_order_with_their_data(lab):
         got = [frames.next(5) for _ in range(15)]
     sequences = [f.sequence for f in got]
     assert sequences == sorted(set(sequences)) and len(sequences) == 15  # strictly increasing
-    assert all(f.meta == {"size": 8, "scale": 1.0} and len(f.data) == 32 for f in got)
+    # a stream that does not say what its data is gets float32 in one row (dtype and shape, as an array in an action's result)
+    assert all(f.meta == {"size": 8, "scale": 1.0, "dtype": "<f4", "shape": [8]} and len(f.data) == 32 for f in got)
     assert all(f.values()[0] == f.sequence and f.values()[1:] == [1, 2, 3, 4, 5, 6, 7] for f in got)  # the data is the frame's own
     assert got[0].array.dtype.name == "float32"
 

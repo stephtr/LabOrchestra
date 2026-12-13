@@ -116,6 +116,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 	const running = Object.values(runs).filter((r) => runIsActive(r) && !(recordingControls && r.procedure === 'timed_recording'));
 	const time = useRecordingTime();
 	const network = networkWarning(useNetwork());
+	const problems = info?.workspace_problems ?? [];
 	const path = usePath();
 	const theme = useTheme();
 	return (
@@ -149,6 +150,21 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 				>
 					<Icon name="warning" size={13} />
 					{failing.length === 1 ? `${failing[0]![0]} is not working` : `${failing.length} services are not working`}
+				</a>
+			)}
+			{problems.length > 0 && (
+				<a
+					href="/devices"
+					data-testid="workspace-problem-chip"
+					className="inline-flex items-center gap-1.5 rounded-md bg-bad/10 px-2 py-1 text-sm text-bad hover:bg-bad/20"
+					title={problems.map((p) => `${p.file}: ${p.message}`).join('\n')}
+					onClick={(e) => {
+						e.preventDefault();
+						navigate('/devices');
+					}}
+				>
+					<Icon name="warning" size={13} />
+					{problems.length === 1 ? `${problems[0]!.file} is not valid` : `${problems.length} workspace files are not valid`}
 				</a>
 			)}
 			{network && (

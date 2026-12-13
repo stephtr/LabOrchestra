@@ -58,6 +58,20 @@ internal sealed class WorkerOutput : IDisposable
 
 	private static bool IsRecord(string line) => Levels.Any(l => line.Length > l.Length && line.StartsWith(l, StringComparison.Ordinal) && line[l.Length] == ' ');
 
+	/// <summary>A crash in native code (faulthandler, PYTHONFAULTHANDLER): everything after it is its report (threads, their stacks), one entry.</summary>
+	private static bool IsFatal(string line) => line.StartsWith("Fatal Python error", StringComparison.Ordinal);
+
+	/// <summary>Words for an exit code that means the process was ended by a crash in native code (an access violation in a vendor library), or null.</summary>
+	internal static string? NativeCrash(int exitCode) => exitCode switch
+	{
+		-1073741819 => "an access violation (0xC0000005)", // Windows
+		-1073740940 => "a heap corruption (0xC0000374)",
+		-11 or 139 => "a segmentation fault (SIGSEGV)", // POSIX: -signal or 128 + signal
+		-6 or 134 => "an abort (SIGABRT)",
+		-7 or 135 or -10 or 138 => "a bus error (SIGBUS)",
+		_ => null,
+	};
+
 	private static bool StartsTraceback(string line) => line.StartsWith("Traceback (most recent call last)", StringComparison.Ordinal);
 
 	private static bool ChainsTraceback(string line) =>
@@ -73,7 +87,7 @@ internal sealed class WorkerOutput : IDisposable
 		{
 			var indented = line.Length > 0 && char.IsWhiteSpace(line[0]);
 			var last = groups.Count > 0 ? groups[^1] : default;
-			var continues = groups.Count > 0 && (indented || ChainsTraceback(line) || last.InTraceback
+			var continues = groups.Count > 0 && (indented || ChainsTraceback(line) || last.InTraceback || IsFatal(last.Lines[0])
 				|| (StartsTraceback(line) && !last.HasTraceback && (IsRecord(last.Lines[0]) || last.Lines[0].EndsWith(':'))));
 			if (continues)
 			{

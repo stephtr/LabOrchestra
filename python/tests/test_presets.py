@@ -118,7 +118,7 @@ def test_presets_are_shipped_saved_in_the_workspace_and_started_with_one_call(se
     assert run["status"] == "finished" and run["result"] == {"text": "abab"} and run["preset"] == "twice"
     run = lab.wait_for_run(lab.start_preset("twice", text="x", times=3)["id"], 60)  # what is given replaces the preset's value
     assert run["result"] == {"text": "xxx"}
-    failed = lab.wait_for_run(lab.start_preset("twice")["id"], 60)
+    failed = lab.wait_for_run(lab.start_preset("twice")["id"], 60, check=False)
     assert failed["status"] == "failed" and "'text' is required" in failed["error"]["message"]
     # a shipped preset can be replaced and removed; a hand edit shows up; a broken file hides only the workspace's presets and is not overwritten
     lab.save_preset("record_30_s", "timed_recording", title="Half a minute", duration_s=31)

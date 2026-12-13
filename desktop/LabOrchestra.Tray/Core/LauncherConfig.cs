@@ -96,12 +96,13 @@ public sealed class LauncherConfig
 	/// The names stay in the file when network access is switched off.</summary>
 	public LauncherConfig Save(string workspace, string recordingsDir, bool network = false, string? networkNames = null, bool updateCheck = true, string? updateChannel = null, int? localPort = null, int? networkPort = null)
 	{
-		var settings = new Dictionary<string, string> { ["workspace"] = Path.GetFullPath(workspace), ["recordings_dir"] = Path.GetFullPath(recordingsDir) };
-		if (network || _values.ContainsKey("network")) settings["network"] = network ? "true" : "false";
+		// values with their JSON types: "network": true, "network_port": 5443
+		var settings = new Dictionary<string, object?> { ["workspace"] = Path.GetFullPath(workspace), ["recordings_dir"] = Path.GetFullPath(recordingsDir) };
+		if (network || _values.ContainsKey("network")) settings["network"] = network;
 		if (network) settings["network_names"] = string.Join(", ", NetworkNames.Parse(networkNames));
-		if (!updateCheck || _values.ContainsKey("update_check")) settings["update_check"] = updateCheck ? "true" : "false";
+		if (!updateCheck || _values.ContainsKey("update_check")) settings["update_check"] = updateCheck;
 		if (updateChannel is not null && (updateChannel != UpdateChannel || _values.ContainsKey("update_channel"))) settings["update_channel"] = updateChannel;
-		if (networkPort is { } net && (net != NetworkPort || _values.ContainsKey("network_port"))) settings["network_port"] = net.ToString();
+		if (networkPort is { } net && (net != NetworkPort || _values.ContainsKey("network_port"))) settings["network_port"] = net;
 		if (localPort is { } local && local != LocalPort) settings["urls"] = WithPort(_values.GetValueOrDefault("urls") ?? DefaultUrl, local);
 		ServerConfigFile.Update(File, settings);
 		return Load(File);

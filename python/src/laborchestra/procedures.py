@@ -239,7 +239,9 @@ class _Device:
 
     def __init__(self, run: "Run", device: AsyncDevice):
         self._run, self._device = run, device
+        self.id = device.id
 
+    # what a device has besides its actions, as in a script (DEVICE_MEMBERS); __getattr__ below is for actions, channels and parts only
     @property
     def state(self) -> dict:
         return self._device.state
@@ -247,6 +249,29 @@ class _Device:
     @property
     def status(self) -> str:
         return self._device.status
+
+    @property
+    def schema(self) -> dict:
+        return self._device.schema
+
+    @property
+    def changed(self) -> bool:
+        return self._device.changed
+
+    @property
+    def error(self) -> str | None:
+        return self._device.error
+
+    async def call(self, action: str, *args: Any) -> Any:
+        """Calls an action by its name; waits while the run is paused."""
+        await self._run.checkpoint()
+        return await self._device.call(action, *args)
+
+    async def restart(self) -> None:
+        await self._device.restart()
+
+    async def get_logs(self, level: str | None = None, since: int = 0, limit: int = 200) -> list[dict]:
+        return await self._device.get_logs(level, since, limit)
 
     async def wait_for(self, predicate, timeout: float = 30) -> dict:
         return await self._device.wait_for(predicate, timeout)
@@ -408,7 +433,7 @@ class Run:
             self._last_progress = (done, total, label)
             self._send({"progress": {"done": done, "total": total, "label": label}})
 
-    def status(self, text: str) -> None:
+    def set_status(self, text: str) -> None:
         """A line that says what the run is doing now, shown next to the progress (and in the run's log)."""
         if text != getattr(self, "_last_status", None):  # a loop that says the same thing every second must not fill the log
             logging.getLogger("procedure").info("%s", text)

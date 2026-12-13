@@ -96,7 +96,7 @@ internal sealed class ManagedRealFft : IRealFft
 
 internal static class WindowFunction
 {
-	public static readonly string[] Names = ["rectangular", "hann", "blackman", "nuttall", "blackman-nuttall"];
+	public static readonly string[] Names = ["rectangular", "hann", "blackman", "nuttall", "blackman_nuttall"];
 
 	/// <summary>The window, scaled so that its power equals that of a rectangular window (the same convention as before).</summary>
 	public static float[] Create(string name, int length)
@@ -112,7 +112,7 @@ internal static class WindowFunction
 				"hann" => Math.Pow(Math.Sin(Math.PI * i / n), 2),
 				"blackman" => 0.42 - 0.5 * Math.Cos(x) + 0.08 * Math.Cos(2 * x),
 				"nuttall" => 0.355768 - 0.487396 * Math.Cos(x) + 0.144232 * Math.Cos(2 * x) - 0.012604 * Math.Cos(3 * x),
-				"blackman-nuttall" => 0.3635819 - 0.4891775 * Math.Cos(x) + 0.1365995 * Math.Cos(2 * x) - 0.0106411 * Math.Cos(3 * x),
+				"blackman_nuttall" => 0.3635819 - 0.4891775 * Math.Cos(x) + 0.1365995 * Math.Cos(2 * x) - 0.0106411 * Math.Cos(3 * x),
 				_ => throw new ArgumentException($"Unknown window function '{name}' (known: {string.Join(", ", Names)})"),
 			});
 		}

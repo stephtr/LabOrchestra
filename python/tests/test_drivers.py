@@ -23,10 +23,10 @@ def drivers_server(tmp_path_factory):
     for name in ("physics_polarimeter.py", "polarization_lock.py", "switched_off.py"):  # test devices: a lab-internal control loop and some physics
         shutil.copy(DEVICES / name, workspace / "devices" / name)
     devices = {
-        "elliptec": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS, "poll_seconds": 1}},
-        "elliptec_quiet": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600}},
-        "elliptec_linear": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": [{"type": "linear", "address": "7"}, {"type": "rotation", "address": "A"}], "poll_seconds": 3600}},
-        "elliptec_flaky": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_seconds": 3600, "simulate_timeouts": 2, "attempts": 3, "retry_delay_s": 0.01, "timeout_s": 0.2}},
+        "elliptec": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS, "poll_s": 1}},
+        "elliptec_quiet": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_s": 3600}},
+        "elliptec_linear": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": [{"type": "linear", "address": "7"}, {"type": "rotation", "address": "A"}], "poll_s": 3600}},
+        "elliptec_flaky": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "poll_s": 3600, "simulate_timeouts": 2, "attempts": 3, "retry_delay_s": 0.01, "timeout_s": 0.2}},
         "elliptec_hopeless": {"file": "devices/thorlabs_elliptec.py", "config": {"simulate": True, "channels": CHANNELS[:1], "simulate_timeouts": 3, "attempts": 2, "retry_delay_s": 0.01, "timeout_s": 0.2}},
         "tweezer_polarization": {"file": "devices/physics_polarimeter.py"},
         "real_polarimeter": {"file": "devices/thorlabs_pax.py", "config": {"simulate": True}},
@@ -97,7 +97,7 @@ def test_timeouts_of_the_bus_are_ridden_out_and_counted(lab):
     assert lab.elliptec_flaky.state["timeouts"] == start + 2
     lab.elliptec_flaky.update_positions()
     assert lab.elliptec_flaky.state["channels"][0]["actual_position"] == pytest.approx(9.0, abs=0.01) and lab.elliptec_flaky.state["timeouts"] == start + 4
-    assert not lab.elliptec_flaky.logs(level="WARNING")  # nothing to complain about: the attempts did their job
+    assert not lab.elliptec_flaky.get_logs(level="WARNING")  # nothing to complain about: the attempts did their job
 
     # too many timeouts for the attempts: the bus does not answer, so the device is offline (it tries again by itself), and says why
     wait_for(lambda: lab.elliptec_hopeless.status == "offline", 20, "offline status")
@@ -107,7 +107,7 @@ def test_timeouts_of_the_bus_are_ridden_out_and_counted(lab):
 def test_a_driver_that_cannot_work_says_what_to_set(lab):
     wait_for(lambda: lab.no_hardware.status == "error", 20, "error status")
     assert "Set the option 'port'" in lab.no_hardware.error
-    assert any("Set the option 'port'" in e["message"] + (e.get("traceback") or "") for e in lab.no_hardware.logs())  # also in its log (the head line, or the traceback of its entry)
+    assert any("Set the option 'port'" in e["message"] + (e.get("traceback") or "") for e in lab.no_hardware.get_logs())  # also in its log (the head line, or the traceback of its entry)
 
 
 def test_simulated_polarimeter_says_it_is_simulated(lab):
@@ -148,12 +148,12 @@ def test_the_lock_brings_the_polarization_to_zero_and_its_actions_are_attributed
 def test_the_lock_does_nothing_outside_its_range_and_says_so_once(lab):
     lab.elliptec.channels[1].set_position(70.0)  # far away: theta is about -60 degrees
     lab.polarization_lock.wait_for(lambda s: s["out_of_lock_range"] is True, 10)
-    since = (lab.polarization_lock.logs() or [{"seq": 0}])[-1]["seq"]
+    since = (lab.polarization_lock.get_logs() or [{"seq": 0}])[-1]["seq"]
     lab.polarization_lock.start_lock()
     try:
         time.sleep(3.5)
         assert lab.elliptec.state["channels"][1]["target_position"] == 70.0  # untouched
-        warnings = [e for e in lab.polarization_lock.logs(level="WARNING", since=since) if "out of the lock range" in e["message"]]
+        warnings = [e for e in lab.polarization_lock.get_logs(level="WARNING", since=since) if "out of the lock range" in e["message"]]
         assert len(warnings) == 1
     finally:
         lab.polarization_lock.stop_lock()
@@ -596,7 +596,7 @@ def test_every_running_device_with_a_profile_fits_it_and_says_so_in_its_schema(l
         for named in schema["profiles"]:
             assert check_state(by_name[named["name"]], lab[device].state) == [], device  # what the server holds is what the profile says
             checked += 1
-        assert not [e for e in lab[device].logs() if "does not fit the profile" in e["message"]], device
+        assert not [e for e in lab[device].get_logs() if "does not fit the profile" in e["message"]], device
     assert checked == 8
     assert lab.pressure.schema["units"] == {"channels.*.pressure": "mbar"}
     assert lab.rf.schema["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm", **{f"channels.*.{k}": u for k, u in (("frequency_min", "Hz"), ("frequency_max", "Hz"), ("power_min", "dBm"), ("power_max", "dBm"))}}

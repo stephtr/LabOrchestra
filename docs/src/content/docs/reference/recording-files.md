@@ -87,7 +87,7 @@ The table starts at `t` = 0 with every field, since the file begins with the sta
 
 `.npy` files (NumPy's format), written while the recording runs:
 
-- an oscilloscope: `<device>_C<n>.npy` per channel that was on (samples, float32 volts; `n` is the channel's index, from 0, as in `channels` of the state; recordings of format 1 counted from 1), plus the spectra it showed at the end, `<device>_f.npy` (frequencies) and `<device>_F<n>.npy` (dB). The sample rate is the device's `sample_rate` in the header.
+- an oscilloscope: `<device>_C<n>.npy` per channel that was on (samples, float32 volts; `n` is the channel's index, from 0, as in `channels` of the state; recordings of format 1 counted from 1), plus the spectra it showed at the end, `<device>_f.npy` (frequencies) and `<device>_F<n>.npy` (dBV rms: a sine of 1 V rms is 0 dBV; format 1 stored 10 log10(fft_length × the power spectral density), which `saved_spectrum` converts). The sample rate is the device's `sample_rate` in the header.
 - a camera: `<device>.npy`, shape frames × height × width; frame *n* is at *n* / rate (`frame_rate_target`, or the `recording_frame_rate` of the final state for a free-running camera). A camera that times its frames with its own clock also writes `<device>_t.npy`.
 
 A device whose data is left out of recordings (`record_data: false` in its state) writes no data files. After a crash the server repairs the length in a `.npy` file's header from the file size, so a recording is readable up to the last complete sample.

@@ -17,6 +17,7 @@ def test_views_are_stored_in_files_shared_and_hot_reloaded(tmp_path):
     (workspace / "views" / "old_one.json").write_text(json.dumps({"version": 1, "title": "Old", "root": None, "strip": []}))
     (workspace / "views" / "from_the_future.json").write_text(json.dumps({"version": 99}))  # refused, left alone
     (workspace / "views" / "Not Snake.json").write_text("{}")
+    (workspace / "views" / "hand_made.json").write_text('{"version": 2, // a note\n "title": "Mine"}')  # not plain JSON: reported, never saved over
     url = f"http://127.0.0.1:{free_port()}"
     server, log = launch(workspace, data, url)
     try:
@@ -24,12 +25,19 @@ def test_views_are_stored_in_files_shared_and_hot_reloaded(tmp_path):
             def invoke(method, *args):
                 return lab._run(lab._async._hub.invoke(method, *args))
 
-            assert list(invoke("list_views")) == ["old_one"]
+            views = invoke("list_views")
+            assert sorted(views) == ["Not Snake", "from_the_future", "hand_made", "old_one"]
+            broken = {id: json.loads(text)["broken"] for id, text in views.items() if id != "old_one"}  # shown as "<id>.json is not valid"
+            assert "comment (line 1)" in broken["hand_made"] and "description" in broken["hand_made"] and "version 99" in broken["from_the_future"]
+            for id in ["hand_made", "from_the_future"]:
+                with pytest.raises(RemoteError, match="not saved over"):
+                    invoke("save_view", id, json.dumps({"version": 2, "title": "New", "root": None}))
+            assert "// a note" in (workspace / "views" / "hand_made.json").read_text()
 
             invoke("save_view", "second", json.dumps({"version": 1, "title": "Second", "root": None, "strip": []}))
             stored = json.loads((workspace / "views" / "second.json").read_text())
             assert stored["title"] == "Second"
-            assert sorted(invoke("list_views")) == ["old_one", "second"]
+            assert sorted(invoke("list_views")) == ["Not Snake", "from_the_future", "hand_made", "old_one", "second"]
 
             for bad_id, text, message in [("Bad Id", "{}", "snake_case"), ("fine", json.dumps({"version": 99}), "version 99"), ("fine", "[1]", "JSON object")]:
                 with pytest.raises(RemoteError, match=message):

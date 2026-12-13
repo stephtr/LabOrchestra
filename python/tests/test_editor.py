@@ -194,10 +194,13 @@ def test_what_cannot_run_in_an_editor_says_why(server, editor):
         server.lab.remove_device("probe_twin")
 
 
-def test_debug_configurations_for_vscode_are_written_and_a_file_with_comments_is_left_alone(server, editor):
+def test_debug_configurations_for_vscode_are_written_and_a_file_with_comments_is_left_alone(server):
+    # what the server does by itself after a start and a change of devices.json (WorkspaceFiles, switched off in the tests), at a known moment
+    def setup_vscode():
+        return server.lab._run(server.lab._async._hub.invoke("setup_vscode"))
+
     launch_json = server.workspace / ".vscode" / "launch.json"
-    done = editor("--setup-vscode")
-    assert done.process.wait(120) == 0, done.text
+    setup_vscode()
     written = json.loads(launch_json.read_text())
     entry = next(c for c in written["configurations"] if c["name"] == "LabOrchestra: debug probe")
     assert [c["name"] for c in written["configurations"]] == ["LabOrchestra: debug probe"]  # not for the C# device, nor the remote one
@@ -207,13 +210,14 @@ def test_debug_configurations_for_vscode_are_written_and_a_file_with_comments_is
     # the other configurations of a plain JSON file stay, and ours are replaced, not added again
     written["configurations"].insert(0, {"name": "My own", "type": "node", "request": "launch"})
     launch_json.write_text(json.dumps(written))
-    assert editor("--setup-vscode").process.wait(120) == 0
+    setup_vscode()
     names = [c["name"] for c in json.loads(launch_json.read_text())["configurations"]]
     assert names == ["My own", "LabOrchestra: debug probe"]
 
     # VS Code allows comments in the file; rewriting would lose them, so it is not rewritten
     commented = '// my notes\n{"version": "0.2.0", "configurations": []}\n'
     launch_json.write_text(commented)
-    refused = editor("--setup-vscode")
-    assert refused.process.wait(120) == 2 and "was not changed" in refused.text and "LabOrchestra: debug probe" in refused.text
+    with pytest.raises(RemoteError, match="was not changed") as refused:
+        setup_vscode()
+    assert "LabOrchestra: debug probe" in str(refused.value)
     assert launch_json.read_text() == commented
