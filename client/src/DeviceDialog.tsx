@@ -80,8 +80,8 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 		setFound(null);
 		setProblem(null);
 		(param.choices === 'serial_ports' ? api.listSerialPorts()
-			: source && 'driver' in source ? (param.choices_depend_on?.length ? api.listChoicesFor(source.driver, param.name, depends ?? {}) : api.listChoices(source.driver, param.name))
-			: api.listPythonChoices(source as Exclude<ChoiceSource, { driver: string }>, param.name)).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
+			: source && 'driver' in source ? api.listChoices({ driver: source.driver, option: param.name, ...(param.choices_depend_on?.length ? { options: depends ?? {} } : {}) })
+			: api.listChoices({ ...(source as Exclude<ChoiceSource, { driver: string }>), option: param.name })).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
 	};
 	const dependsKey = JSON.stringify(depends ?? {});
 	useEffect(() => {
@@ -371,7 +371,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 			setDrivers(d);
 		}, (e: Error) => setError(e.message));
 		if (from !== null) {
-			void api.getDeviceConfig(from).then((entry) => {
+			void api.getDeviceEntry(from).then((entry) => {
 				saved.current = entry.config;
 				setPython(entry.python ?? '');
 				setDescription(entry.description ?? '');

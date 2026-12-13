@@ -43,7 +43,7 @@ def invoke(lab, method, *args):
 
 def test_every_template_makes_a_device_that_starts_simulated_and_fits_its_profile(server):
     lab, workspace = server
-    templates = {t["id"]: t for t in invoke(lab, "list_templates")}
+    templates = {t["id"]: t for t in invoke(lab, "list_device_templates")}
     assert set(templates) == set(CALLS) and templates["blank"]["source"] == "built-in"
     assert templates["pressure_sensor"]["profile"] == "pressure_sensor" and templates["blank"]["profile"] is None
     for template in templates:
@@ -112,7 +112,7 @@ def test_templates_of_the_workspace_are_offered_and_win_over_built_in_ones(serve
     (folder / "blank.py.tmpl").write_text('# template {"title": "Our blank", "description": "With our header"}\n# lab standard header\n'
                                           'from laborchestra import Device\n\n\nclass {{class_name}}(Device):\n    state = {"x": 1}\n')
     (folder / "broken.py.tmpl").write_text("no header at all\n")
-    templates = {t["id"]: t for t in invoke(lab, "list_templates")}
+    templates = {t["id"]: t for t in invoke(lab, "list_device_templates")}
     assert templates["blank"]["title"] == "Our blank" and templates["blank"]["source"] == "workspace"
     assert templates["broken"]["title"] == "broken"  # works without a header, the id is the title
     invoke(lab, "scaffold_device", "blank", "ours", "none", None)

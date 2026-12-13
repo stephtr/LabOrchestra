@@ -27,7 +27,7 @@ def test_the_versions_of_a_new_run_are_above_those_of_the_run_before(tmp_path):
         try:
             with laborchestra.connect(url, PASSPHRASE) as lab:
                 lab.thing.wait_ready(60)
-                versions.append(lab._run(lab._async._hub.invoke("get_devices"))["thing"]["version"])
+                versions.append(lab._run(lab._async._hub.invoke("list_devices"))["thing"]["version"])
         finally:
             print(stop_server(process, log, workspace, url))
     assert versions[1] > versions[0], versions

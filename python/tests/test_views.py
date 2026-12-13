@@ -24,12 +24,12 @@ def test_views_are_stored_in_files_shared_and_hot_reloaded(tmp_path):
             def invoke(method, *args):
                 return lab._run(lab._async._hub.invoke(method, *args))
 
-            assert list(invoke("get_views")) == ["old_one"]
+            assert list(invoke("list_views")) == ["old_one"]
 
             invoke("save_view", "second", json.dumps({"version": 1, "title": "Second", "root": None, "strip": []}))
             stored = json.loads((workspace / "views" / "second.json").read_text())
             assert stored["title"] == "Second"
-            assert sorted(invoke("get_views")) == ["old_one", "second"]
+            assert sorted(invoke("list_views")) == ["old_one", "second"]
 
             for bad_id, text, message in [("Bad Id", "{}", "snake_case"), ("fine", json.dumps({"version": 99}), "version 99"), ("fine", "[1]", "JSON object")]:
                 with pytest.raises(RemoteError, match=message):
@@ -38,7 +38,7 @@ def test_views_are_stored_in_files_shared_and_hot_reloaded(tmp_path):
 
             # an edit in an editor (or a git pull) reaches the clients
             (workspace / "views" / "second.json").write_text(json.dumps({"version": 1, "title": "Edited by hand", "root": None, "strip": []}))
-            wait_for(lambda: json.loads(invoke("get_views")["second"])["title"] == "Edited by hand", 10, "the edited view")
+            wait_for(lambda: json.loads(invoke("list_views")["second"])["title"] == "Edited by hand", 10, "the edited view")
 
             invoke("delete_view", "second")
             assert not (workspace / "views" / "second.json").exists()
@@ -66,7 +66,7 @@ def test_the_sizes_a_user_drags_are_kept_outside_the_workspace(tmp_path):
             def invoke(method, *args):
                 return lab._run(lab._async._hub.invoke(method, *args))
 
-            assert json.loads(invoke("get_views")["old_one"])["root"]["sizes"] == [30, 70]
+            assert json.loads(invoke("list_views")["old_one"])["root"]["sizes"] == [30, 70]
             moved = json.loads(json.dumps(old))
             moved["root"]["sizes"] = [41.5, 58.5]
             moved["root"]["children"][1]["fixed"] = True
@@ -74,7 +74,7 @@ def test_the_sizes_a_user_drags_are_kept_outside_the_workspace(tmp_path):
             in_file = json.loads((workspace / "views" / "old_one.json").read_text())
             assert "sizes" not in in_file["root"] and "fixed" not in in_file["root"]["children"][1]  # nothing to commit
             assert json.loads((data / "view-sizes" / "old_one.json").read_text()) == {"s0": {"sizes": [41.5, 58.5]}, "a0": {"fixed": True}}
-            seen = json.loads(invoke("get_views")["old_one"])  # clients see one view
+            seen = json.loads(invoke("list_views")["old_one"])  # clients see one view
             assert seen["root"]["sizes"] == [41.5, 58.5] and seen["root"]["children"][1]["fixed"] is True
             # a new structure leaves nothing behind for nodes that are gone
             invoke("save_view", "old_one", json.dumps({**old, "root": {"id": "m0", "kind": "main", "widget": {"id": "w0", "type": "oscilloscope"}}}))

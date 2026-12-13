@@ -64,7 +64,7 @@ Arguments are named as shown; lists are lists (`args` is the **positional** argu
 | `get_problems` | none | what fails now: devices, channels whose `status` is not ok, `needs_restart`, procedures, current errors; `ok` is true when none |
 | `get_logs` | `source` (`device:<id>`, `server`, `run:<id>`), `level`, `since_cursor`, `limit` | log entries; an error comes with its traceback |
 | `list_widgets` | none | the widgets of the workspace and their build errors (`error: null` = built) |
-| `run_procedure`, `wait_for_run`, `get_run`, `abort_run` | `name`, `params`; `id` or `run_id`, `timeout_s`; `force` (abort_run) | procedures |
+| `start_procedure`, `wait_for_run`, `get_run`, `abort_run` | `name`, `params`; `id` or `run_id`, `timeout_s`; `force` (abort_run) | procedures |
 
 ## Topics
 

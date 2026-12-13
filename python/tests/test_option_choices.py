@@ -107,8 +107,8 @@ def test_the_server_asks_a_python_device_for_its_choices_in_its_own_environment(
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
             schema = call("describe_device_file", "devices/stage.py")
             assert {o["name"]: o for o in schema["config"]}["serial"]["choices"] == "lookup"
-            assert call("list_python_choices", "devices/stage.py", None, None, None, "serial") == [{"value": "83812345", "label": "KDC101 · 83812345"}]
+            assert call("list_choices", {"file": "devices/stage.py", "option": "serial"}) == [{"value": "83812345", "label": "KDC101 · 83812345"}]
             with pytest.raises(Exception, match="no list of its own"):
-                call("list_python_choices", "devices/stage.py", None, None, None, "nothing")
+                call("list_choices", {"file": "devices/stage.py", "option": "nothing"})
     finally:
         stop_server(process, log, workspace, url)

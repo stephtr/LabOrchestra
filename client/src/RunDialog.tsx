@@ -44,7 +44,7 @@ export function RunDialog({ procedure, preset, busy, onStarted, onClose }: { pro
 		setStarting(true);
 		setFailure(null);
 		try {
-			onStarted(preset ? await api.runPreset(preset.id, built.params) : await api.startProcedure(procedure.name, built.params));
+			onStarted(preset ? await api.startPreset(preset.id, built.params) : await api.startProcedure(procedure.name, built.params));
 			close();
 		} catch (e) {
 			setFailure((e as Error).message);

@@ -327,7 +327,6 @@ class Worker:
 
         self.hub = Hub(f"{self.url}/hub/devices", self.token, on_connected=self._register)
         self.hub.on("call")(self._on_call)
-        self.hub.on("get_state")(self._snapshot)
         object.__setattr__(self.device, "_state_hook", self._on_state_changed)
         object.__setattr__(self.device, "_connection_hook", self._on_connection_changed)
         await self.hub.start()
@@ -618,7 +617,7 @@ class Worker:
                         await self.hub.invoke("patch_state", patch, by)
                     except RemoteError as e:
                         log.warning("The server rejected a state patch (%s), sending the whole state", e)
-                        await self.hub.invoke("update_state", state)
+                        await self.hub.invoke("replace_state", state)
                     self._sent = state
                 await self._save_settings(state)
             except SchemaError as e:

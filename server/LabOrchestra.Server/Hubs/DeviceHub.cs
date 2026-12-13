@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace LabOrchestra.Server.Hubs;
 
-/// <summary>Connection of the device workers. The server calls "call" and "get_state" on them.</summary>
+/// <summary>Connection of the device workers. The server calls "call" on them.</summary>
 [Authorize(Roles = Roles.Device)]
 public sealed class DeviceHub(DeviceRegistry registry, LogStore logs, SettingsStore settings, ILogger<DeviceHub> log) : Hub
 {
@@ -32,8 +32,8 @@ public sealed class DeviceHub(DeviceRegistry registry, LogStore logs, SettingsSt
 	public void SetOnline() => registry.SetOnline(DeviceId, Context.ConnectionId);
 
 	/// <summary>Replaces the whole state. Normally the device sends patches; this is the way back to a known state.</summary>
-	[HubMethodName("update_state")]
-	public void UpdateState(object state)
+	[HubMethodName("replace_state")]
+	public void ReplaceState(object state)
 	{
 		if (Plain.From(state) is not Dictionary<string, object?> map || !registry.StateReplaced(DeviceId, Context.ConnectionId, map))
 			throw new HubException(Errors.Json("RuntimeError", "The device is not registered on this connection"));

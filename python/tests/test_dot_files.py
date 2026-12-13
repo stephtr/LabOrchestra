@@ -21,7 +21,7 @@ def test_dot_files_are_not_taken_for_plugins_views_procedures_or_widgets(tmp_pat
             plugins = call("list_plugins")
             assert not any("._" in str(p) for p in plugins["plugins"]), plugins  # no "not a readable library"
             assert "._" not in str(plugins)
-            assert call("get_views") == {}
+            assert call("list_views") == {}
             assert not any("._" in str(p) for p in lab.list_procedures())
             assert call("list_widgets")["widgets"] == []
     finally:

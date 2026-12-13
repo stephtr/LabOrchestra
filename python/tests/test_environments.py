@@ -177,9 +177,9 @@ def test_environments_are_listed_and_unused_old_ones_are_cleaned_up(uv_server, l
     (old / ".ready").write_text(json.dumps({"wanted": None, "dependencies": ["six==1.0"]}))
     (old / ".used").write_text(str(int(time.time()) - 40 * 86400))
     assert "0123456789abcdef" in [e["key"] for e in lab.list_environments()]
-    assert lab.cleanup_environments(60) == []  # not unused for that long: going back to the older file still works
-    assert [e["key"] for e in lab.cleanup_environments(30)] == ["0123456789abcdef"] and not old.exists()
-    assert lab.cleanup_environments(0) == []  # what a device runs in is never removed
+    assert lab.clean_up_environments(60) == []  # not unused for that long: going back to the older file still works
+    assert [e["key"] for e in lab.clean_up_environments(30)] == ["0123456789abcdef"] and not old.exists()
+    assert lab.clean_up_environments(0) == []  # what a device runs in is never removed
     assert in_use <= {e["key"] for e in lab.list_environments()}
 
 

@@ -106,7 +106,7 @@ def test_the_running_server_starts_all_the_same_and_the_device_says_why(built, p
     process, log = launch(tmp_path / "ws", tmp_path / "data", url)
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
-            camera = lambda: lab._run(lab._async._hub.invoke("get_devices")).get("camera", {})
+            camera = lambda: lab._run(lab._async._hub.invoke("list_devices")).get("camera", {})
             wait_for(lambda: camera().get("error"), 60, "the device to say that it cannot start")
             assert "SomeLab.Camera.dll needs SDK" in camera()["error"]
     finally:

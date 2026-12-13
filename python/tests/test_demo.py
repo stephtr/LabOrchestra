@@ -22,7 +22,7 @@ def test_the_demo_setup_fills_an_empty_workspace_once(tmp_path):
             assert (workspace / "devices" / "demo_pressure.py").exists() and not (workspace / "devices" / "thorlabs_elliptec.py").exists()
             assert (workspace / "views" / "dashboard.json").exists() and (workspace / "procedures" / "detuning_scan.py").exists()
             lab.pressure.wait_ready(60)
-            wait_for(lambda: all(d["status"] == "ready" for d in call("get_devices").values()), 90, "all demo devices to be ready")
+            wait_for(lambda: all(d["status"] == "ready" for d in call("list_devices").values()), 90, "all demo devices to be ready")
             try:
                 call("load_demo")
                 raise AssertionError("the demo is only for an empty workspace")

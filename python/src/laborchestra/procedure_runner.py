@@ -1,6 +1,6 @@
 """Runs one procedure in this process (the server starts it): ``python -m laborchestra.procedure_runner file.py[:name]``.
 
-Connects to the server like a script, reports progress and the outcome (``run_report``), and obeys the server's commands (pause, resume, abort).
+Connects to the server like a script, reports progress and the outcome (``report_run``), and obeys the server's commands (pause, resume, abort).
 ``--describe`` prints the procedures of the file (parameters, devices) and stops."""
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ async def _run(fn: Callable, params: dict, run_id: str) -> int:
             if report is None:
                 return
             try:
-                await lab._hub.invoke("run_report", run_id, report)
+                await lab._hub.invoke("report_run", run_id, report)
             except Exception as e:
                 log.debug("Could not report %s: %s", list(report), e)
 
@@ -83,7 +83,7 @@ async def _run(fn: Callable, params: dict, run_id: str) -> int:
     final: dict
     code = EXIT_OK
     try:
-        await lab._hub.invoke("run_attach", run_id)
+        await lab._hub.invoke("attach_run", run_id)
         send({"state": "running"})
         task = asyncio.create_task(fn(run, **params))
         if abort_reason:  # an abort came before the task existed

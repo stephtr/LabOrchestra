@@ -21,7 +21,7 @@ public sealed class FileOpener(Workspace workspace, IConfiguration config, ILogg
 	{
 		var full = Resolve(relative);
 		if (how is not ("editor" or "folder")) throw new ArgumentException("how must be 'editor' or 'folder'");
-		if (!isLocal) throw new InvalidOperationException($"Files can be opened only from the computer that runs LabOrchestra. The file is {full}");
+		if (!isLocal) throw new UnauthorizedAccessException($"Files can be opened only from the computer that runs LabOrchestra. The file is {full}");
 		var (program, arguments) = how == "folder" ? Reveal(full) : Edit(full);
 		try
 		{

@@ -61,7 +61,7 @@ export function ChannelLabels({ device, state, units, actions, labels, fallback,
 	const [uses, setUses] = useState<Record<string, string[]>>({});
 	useEffect(() => {
 		if (gone.length === 0 || !device) return setUses({});
-		const timer = setTimeout(() => void api.channelNameUses(device, gone).then(setUses, () => setUses({})), 400);
+		const timer = setTimeout(() => void api.findChannelNameUses(device, gone).then(setUses, () => setUses({})), 400);
 		return () => clearTimeout(timer);
 	}, [device, gone.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 	const renamed = (path: string, index: number, name: string) => {

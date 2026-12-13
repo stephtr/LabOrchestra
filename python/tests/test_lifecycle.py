@@ -95,6 +95,8 @@ def test_a_client_of_another_protocol_version_is_refused_with_a_clear_message(tm
     import urllib.error
     import urllib.request
 
+    import laborchestra._hub as hub
+
     build_server()
     workspace, data = tmp_path / "workspace", tmp_path / "data"
     workspace.mkdir()
@@ -102,14 +104,14 @@ def test_a_client_of_another_protocol_version_is_refused_with_a_clear_message(tm
     url = f"http://127.0.0.1:{free_port()}"
     server, log = launch(workspace, data, url)
     try:
-        assert json.load(urllib.request.urlopen(f"{url}/api/protocol")) == {"protocol": 1, "supported": [1]}
+        assert json.load(urllib.request.urlopen(f"{url}/api/protocol")) == {"protocol": hub.PROTOCOL, "supported": [hub.PROTOCOL]}
         with pytest.raises(urllib.error.HTTPError) as refused:
-            urllib.request.urlopen(f"{url}/hub/control?protocol=7")
-        assert refused.value.code == 426 and "protocol 1" in json.loads(refused.value.read())["error"]
-        import laborchestra._hub as hub
+            urllib.request.urlopen(f"{url}/hub/control?protocol=99")
+        assert refused.value.code == 426 and "newer than the server's" in json.loads(refused.value.read())["error"]
 
-        monkeypatch.setattr(hub, "PROTOCOL", 7)
-        with pytest.raises(ConnectionError, match="protocol 1"):
+        # an older package (a worker pinned to it, a notebook not updated) is told what to install
+        monkeypatch.setattr(hub, "PROTOCOL", hub.PROTOCOL - 1)
+        with pytest.raises(ConnectionError, match=r"older than the server's protocol .*pip install \"laborchestra=="):
             laborchestra.connect(url, PASSPHRASE)
         monkeypatch.undo()
         with laborchestra.connect(url, PASSPHRASE):
@@ -173,9 +175,9 @@ def test_a_changed_device_file_is_noticed_and_restarts_only_when_asked(tmp_path)
             assert not lab.automatic.changed
             lab.restart_device("manual")
             wait_for(lambda: lab.manual.status == "ready" and lab.manual.state["calls"] == 0 and not lab.manual.changed, 30, "the manual restart")
-            assert lab.get_device_config("automatic")["auto_restart"] is True
+            assert lab.get_device_entry("automatic")["auto_restart"] is True
             lab.update_device("automatic", "devices/automatic.py", description="renamed")  # not mentioned: stays as it was
-            assert lab.get_device_config("automatic")["auto_restart"] is True
+            assert lab.get_device_entry("automatic")["auto_restart"] is True
     finally:
         server.terminate()
         try:
@@ -206,9 +208,9 @@ def test_a_worker_on_another_machine_connects_with_a_token_that_can_be_revoked(t
             wait_for(lambda: lab.remote_counter.status == "waiting", 30, "the remote device to wait")
             assert "Waiting for a worker" in lab.remote_counter.error
             with pytest.raises(laborchestra.RemoteError, match="not a remote device"):
-                lab.create_token("no_such_device")
+                lab.create_worker_token("no_such_device")
 
-            created = lab.create_token("remote_counter", "lab PC 2")
+            created = lab.create_worker_token("remote_counter", "lab PC 2")
             token = created["token"]
             assert token.startswith("lo_") and created["device"] == "remote_counter"
             assert [{k: v for k, v in t.items() if k != "created"} for t in lab.list_tokens()] == [{"id": created["id"], "kind": "worker", "device": "remote_counter", "label": "lab PC 2"}]
@@ -218,6 +220,18 @@ def test_a_worker_on_another_machine_connects_with_a_token_that_can_be_revoked(t
             wait_for(lambda: lab.remote_counter.status == "ready", 30, "the remote worker to register")
             lab.remote_counter.increment()
             assert lab.remote_counter.state["count"] == 1
+
+            # the worker's token reaches other devices' actions, but not views, other devices' restarts or a recording it did not start
+            lab.start_recording("by_a_person")
+            with laborchestra.connect(url, token) as as_worker:
+                assert as_worker.remote_counter.state["count"] == 1
+                for call in (("save_view", "taken", "{}"), ("delete_view", "taken"), ("restart_device", "remote_counter")):
+                    with pytest.raises(laborchestra.RemoteError, match="unauthorized"):
+                        as_worker._run(as_worker._async._hub.invoke(*call))
+                for end in (as_worker.stop_recording, as_worker.discard_recording):
+                    with pytest.raises(laborchestra.RemoteError, match="may stop or discard only a recording it started"):
+                        end()
+            assert lab.stop_recording()["name"].endswith("by_a_person")
             first.terminate()
             first.wait(10)
             wait_for(lambda: lab.remote_counter.status == "reconnecting", 10, "the lost worker to be noticed")

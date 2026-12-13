@@ -55,7 +55,7 @@ def test_recordings_and_snapshots_are_numbered_on_in_their_folder(server, tmp_pa
     assert lab.get_recording()["numbering"] is True
     assert lab.start_recording("scan")["name"] == "1 scan"
     lab.stop_recording()
-    assert lab.snapshot("shot")["name"] == "2 shot"
+    assert lab.take_snapshot("shot")["name"] == "2 shot"
     assert lab.start_recording("")["name"] == "3"  # a number is name enough
     lab.stop_recording()
     (folder / "41 by hand.txt").write_text("")  # any entry that starts with a number counts, as before
@@ -63,11 +63,11 @@ def test_recordings_and_snapshots_are_numbered_on_in_their_folder(server, tmp_pa
     assert invoke(lab, "get_recording_directory")["next_number"] == 42
     year = time.strftime("%Y", time.localtime(time.time() - 4 * 3600))  # the lab's day ends at 4
     assert lab.start_recording("{label_that_is_gone.name} {year}")["name"] == f"42 label_that_is_gone.name {year}"
-    lab.abort_recording(discard=True)
+    lab.discard_recording()
     assert lab.start_recording("scan")["name"] == "42 scan"  # a discarded one gives its number back
     lab.stop_recording()
     invoke(lab, "set_recording_directory", str(tmp_path / "next-day"))
-    assert lab.snapshot("fresh")["name"] == "1 fresh"  # every folder counts for itself
+    assert lab.take_snapshot("fresh")["name"] == "1 fresh"  # every folder counts for itself
     invoke(lab, "set_recording_numbering", False)
     with pytest.raises(RemoteError, match="A name consists of"):
         lab.start_recording("")
@@ -114,11 +114,11 @@ def test_presets_are_shipped_saved_in_the_workspace_and_started_with_one_call(se
     assert twice["missing"] == ["text"] and twice["builtin"] is False and twice["params"] == {"times": 2}  # the required one is asked at the start
     saved = json.loads((workspace / "presets.json").read_text())
     assert saved == {"version": 1, "presets": {"twice": {"title": "Say it twice", "procedure": "label", "params": {"times": 2}}}}
-    run = lab.wait_for_run(lab.run_preset("twice", text="ab")["id"], 60)
+    run = lab.wait_for_run(lab.start_preset("twice", text="ab")["id"], 60)
     assert run["status"] == "finished" and run["result"] == {"text": "abab"} and run["preset"] == "twice"
-    run = lab.wait_for_run(lab.run_preset("twice", text="x", times=3)["id"], 60)  # what is given replaces the preset's value
+    run = lab.wait_for_run(lab.start_preset("twice", text="x", times=3)["id"], 60)  # what is given replaces the preset's value
     assert run["result"] == {"text": "xxx"}
-    failed = lab.wait_for_run(lab.run_preset("twice")["id"], 60)
+    failed = lab.wait_for_run(lab.start_preset("twice")["id"], 60)
     assert failed["status"] == "failed" and "'text' is required" in failed["error"]["message"]
     # a shipped preset can be replaced and removed; a hand edit shows up; a broken file hides only the workspace's presets and is not overwritten
     lab.save_preset("record_30_s", "timed_recording", title="Half a minute", duration_s=31)

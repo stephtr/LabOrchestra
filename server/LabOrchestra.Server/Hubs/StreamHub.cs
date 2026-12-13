@@ -17,8 +17,9 @@ public sealed class StreamHub(StreamManager streams) : Hub
 	public string Subscribe(string device, string stream, object? parameters, int window, double max_fps) =>
 		streams.Subscribe(Context.ConnectionId, device, stream, Parameters(parameters), window, max_fps);
 
-	[HubMethodName("update")]
-	public void Update(string subscription, object? parameters) => streams.Update(Context.ConnectionId, subscription, Parameters(parameters));
+	/// <summary>New parameters for a subscription (e.g. a zoom): the next frame is rendered with them.</summary>
+	[HubMethodName("update_subscription")]
+	public void UpdateSubscription(string subscription, object? parameters) => streams.Update(Context.ConnectionId, subscription, Parameters(parameters));
 
 	/// <summary>The frame (and all before it) has arrived. Send it at once: it is how the server learns the round trip time.</summary>
 	[HubMethodName("received")]

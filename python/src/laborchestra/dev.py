@@ -124,7 +124,7 @@ def _run(lab: Lab, args, argv: list[str], url: str) -> int:
         # "Stop editing" in the dashboard (or the device's removal) ends the session: this stops, as Ctrl+C would
         while not ended.wait(2.0):
             try:
-                if not _invoke(lab, "editor_session_active", device_id):
+                if not _invoke(lab, "is_editor_session_active", device_id):
                     log.warning("The editor session of %s was ended on the server: stopping.", device_id)
                     _stop_myself()
                     return

@@ -135,7 +135,8 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		catch (InvalidOperationException) { return false; } // stopped by someone else in the meantime
 	}
 
-	public Dictionary<string, object?> Stop() => Finish(discard: false);
+	/// <summary>Ends the recording and keeps it; with <paramref name="onlyBy"/> only if that caller started it.</summary>
+	public Dictionary<string, object?> Stop(string? onlyBy = null) => Finish(discard: false, onlyBy: onlyBy);
 
 	/// <summary>Closes the recording that is going on because the server stops; its header says so.</summary>
 	public void StopForShutdown()
@@ -144,14 +145,17 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 		catch (InvalidOperationException) { } // ended in the meantime
 	}
 
-	public Dictionary<string, object?> Abort(bool discard) => Finish(discard);
+	/// <summary>Ends the recording and deletes its files; with <paramref name="onlyBy"/> only if that caller started it.</summary>
+	public Dictionary<string, object?> Discard(string? onlyBy = null) => Finish(discard: true, onlyBy: onlyBy);
 
-	private Dictionary<string, object?> Finish(bool discard, string? endReason = null)
+	private Dictionary<string, object?> Finish(bool discard, string? endReason = null, string? onlyBy = null)
 	{
 		Active active;
 		lock (_gate)
 		{
 			active = _active ?? throw new InvalidOperationException("Nothing is being recorded");
+			if (onlyBy is not null && active.By != onlyBy)
+				throw new InvalidOperationException($"The recording '{active.Name}' was started by {active.By}: {onlyBy} may stop or discard only a recording it started");
 			_active = null;
 		}
 		foreach (var (device, flush) in active.Devices)

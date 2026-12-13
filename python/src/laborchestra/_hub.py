@@ -87,7 +87,7 @@ def error_text(exc: BaseException) -> str:
     )
 
 
-PROTOCOL = 1  # the wire protocol this package speaks; the server says when it does not understand it
+PROTOCOL = 2  # the wire protocol this package speaks; the server says when it does not understand it
 
 
 class Hub:

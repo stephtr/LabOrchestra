@@ -26,7 +26,7 @@ export function NewDeviceDialog({ kind = 'device', onClose }: { kind?: 'device' 
 	const [made, setMade] = useState<Scaffolded | null>(null);
 
 	useEffect(() => {
-		void (service ? api.listServiceTemplates() : api.listTemplates()).then(setTemplates, (e: Error) => setError(e.message));
+		void (service ? api.listServiceTemplates() : api.listDeviceTemplates()).then(setTemplates, (e: Error) => setError(e.message));
 		void api.listPythons().then(setPythons, () => setPythons([]));
 	}, []);
 

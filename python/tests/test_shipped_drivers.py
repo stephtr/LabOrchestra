@@ -40,7 +40,7 @@ def test_shipped_python_drivers_are_listed_used_in_place_and_copied_on_request(t
             call("remove_device", "old_stages")
             call("remove_device", "old_camera")
             lab.stages.wait_ready(60)
-            assert call("get_devices")["stages"]["file_missing"] is False
+            assert call("list_devices")["stages"]["file_missing"] is False
             try:
                 call("add_device", "bad", {"file": "shipped:nothing_here"})
                 raise AssertionError("an unknown shipped driver must be refused")

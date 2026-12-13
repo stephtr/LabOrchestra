@@ -91,7 +91,7 @@ def test_read_only_shows_and_allows_the_looking_tools_only(server):
     assert init["protocolVersion"] == "2025-06-18" and "tools" in init["capabilities"] and "read_only" in init["instructions"]
     names = {t["name"] for t in rpc(url, token, "tools/list")["result"]["tools"]}
     assert {"list_devices", "describe_device", "get_state", "wait_for", "get_problems", "get_logs"} <= names
-    assert not names & {"call_action", "run_procedure", "start_recording", "abort_run"}
+    assert not names & {"call_action", "start_procedure", "start_recording", "abort_run"}
     result, text = call(url, token, "call_action", device="knob", action="set_value", args=[5])
     assert result["isError"] and "read-only" in text
     result, text = call(url, token, "get_state", device="knob", path="value")
@@ -108,7 +108,7 @@ def test_control_acts_and_the_event_log_says_who(server):
     invoke(lab, "set_mcp_mode", "control")
     token = invoke(lab, "create_mcp_token", "operator", "control")["token"]
     names = {t["name"] for t in rpc(url, token, "tools/list")["result"]["tools"]}
-    assert {"call_action", "run_procedure", "start_recording", "take_snapshot", "add_note"} <= names
+    assert {"call_action", "start_procedure", "start_recording", "take_snapshot", "add_note"} <= names
     result, text = call(url, token, "call_action", device="knob", action="set_value", args=[7.5])
     assert not result["isError"], text
     assert lab.knob.state["value"] == 7.5  # its effect is in the state when the call returns
@@ -138,7 +138,7 @@ def test_wait_for_and_a_procedure_run(server):
     assert json.loads(text)["met"] is False
     result, text = call(url, token, "wait_for", device="knob", path="nothing.here", condition="not_null")
     assert result["isError"] and "nothing.here" in text  # a wrong path is an error at once, not a timeout
-    _, text = call(url, token, "run_procedure", name="turn", params={"value": 9})
+    _, text = call(url, token, "start_procedure", name="turn", params={"value": 9})
     run = json.loads(text)["run"]
     _, text = call(url, token, "wait_for_run", id=run["id"], timeout_s=60)
     done = json.loads(text)
@@ -310,7 +310,7 @@ def test_call_action_wants_a_list_and_a_run_can_be_followed_by_run_id(server):
     token = invoke(lab, "create_mcp_token", "strict", "control")["token"]
     result, text = call(url, token, "call_action", device="knob", action="set_value", args={"value": 3})
     assert result["isError"] and "must be a list" in text and "[0, 30]" in text  # an object used to be ignored: the action ran with its defaults
-    _, text = call(url, token, "run_procedure", name="turn", params={"value": 2.0})
+    _, text = call(url, token, "start_procedure", name="turn", params={"value": 2.0})
     run_id = json.loads(text)["run"]["id"]
     _, text = call(url, token, "wait_for_run", run_id=run_id, timeout_s=30)  # run_id and id are the same argument
     assert json.loads(text)["status"] == "finished"

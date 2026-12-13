@@ -28,7 +28,7 @@ def test_a_removed_or_renamed_device_file_is_noticed_and_comes_back_when_restore
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
-            info = lambda: call("get_devices")["thing"]
+            info = lambda: call("list_devices")["thing"]
             lab.thing.wait_ready(60)
             assert info()["file_missing"] is False
             (workspace / "devices" / "thing.py").rename(workspace / "devices" / "renamed.py")

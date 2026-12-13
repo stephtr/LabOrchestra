@@ -21,7 +21,7 @@ export function EventLogPanel() {
 	const [error, setError] = useState<string | null>(null);
 	const [confirming, setConfirming] = useState<string[] | null>(null); // what saving would delete, asked about first
 	useEffect(() => {
-		const load = () => api.getEventLog().then((i) => { setInfo(i); if (!editing) { setLimit(limitText(i.max_mb)); setDays(num(i.history_days)); } }, () => undefined);
+		const load = () => api.getEventLogSettings().then((i) => { setInfo(i); if (!editing) { setLimit(limitText(i.max_mb)); setDays(num(i.history_days)); } }, () => undefined);
 		void load();
 		const timer = setInterval(load, 30_000); // it grows while the page is open
 		return () => clearInterval(timer);
@@ -37,7 +37,7 @@ export function EventLogPanel() {
 		setConfirming(null);
 		try {
 			if (limitChanged) await api.setEventLogLimit(limitValue);
-			const latest = daysChanged ? await api.setHistoryDays(daysValue) : await api.getEventLog();
+			const latest = daysChanged ? await api.setHistoryDays(daysValue) : await api.getEventLogSettings();
 			setInfo(latest);
 			setEditing(false);
 			setError(null);

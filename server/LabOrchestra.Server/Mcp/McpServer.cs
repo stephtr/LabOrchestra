@@ -316,7 +316,7 @@ public sealed class McpServer(
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["events"] = eventLog.Events(a.Opt("device"), a.Opt("kind"), Now - 60 * a.Num("last_minutes", 60), 0, Math.Clamp(a.Int("limit", 100), 1, 500)) })),
 			new("get_history", "The recorded history of a numeric state field as [unix time, value] pairs (also outside recordings), averaged down to max_points.", Schema(Device + ",\"path\":{\"type\":\"string\"},\"last_minutes\":{\"type\":\"number\"},\"max_points\":{\"type\":\"integer\"}", "\"device\",\"path\""), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["points"] = eventLog.History(a.Str("device"), a.Str("path"), Now - 60 * a.Num("last_minutes", 360), 0, Math.Clamp(a.Int("max_points", 200), 2, 1000)) })),
-			new("list_procedures", "The measurement procedures (Python functions, of the workspace and shipped ones such as timed_recording) with their parameters, devices they use and the events that start them, and the presets: saved parameter sets (run one with run_procedure and its params).", None, false, async (_, _, cancel) =>
+			new("list_procedures", "The measurement procedures (Python functions, of the workspace and shipped ones such as timed_recording) with their parameters, devices they use and the events that start them, and the presets: saved parameter sets (start one with start_procedure and its params).", None, false, async (_, _, cancel) =>
 				new Dictionary<string, object?> { ["procedures"] = await procedures.ListAsync(cancel), ["presets"] = (await procedures.ListPresetsAsync(cancel))["presets"] }),
 			new("list_runs", "The latest procedure runs with status, progress and outcome.", Schema("\"limit\":{\"type\":\"integer\"}"), false, (a, _, _) =>
 				Task.FromResult<object?>(new Dictionary<string, object?> { ["runs"] = procedures.List(Math.Clamp(a.Int("limit", 20), 1, 200)) })),
@@ -354,7 +354,7 @@ public sealed class McpServer(
 				}
 				return new Dictionary<string, object?> { ["device"] = device, ["restarted"] = true, ["status"] = entry?.Status, ["error"] = entry?.Error };
 			}),
-			new("run_procedure", "Starts a measurement procedure (see list_procedures) with parameters, and returns the run at once; follow it with wait_for_run or get_run. Refused when a device it uses is reserved by another run.", Schema("\"name\":{\"type\":\"string\"},\"params\":{\"type\":\"object\"}", "\"name\""), true, async (a, caller, cancel) =>
+			new("start_procedure", "Starts a measurement procedure (see list_procedures) with parameters, and returns the run at once; follow it with wait_for_run or get_run. Refused when a device it uses is reserved by another run.", Schema("\"name\":{\"type\":\"string\"},\"params\":{\"type\":\"object\"}", "\"name\""), true, async (a, caller, cancel) =>
 				new Dictionary<string, object?> { ["run"] = await procedures.StartAsync(a.Str("name"), a.Plain("params") as Dictionary<string, object?> ?? new(), caller, cancel) }),
 			new("abort_run", "Aborts a procedure run: its cleanup code runs, so devices return to a safe state. force kills it at once without cleanup (last resort).", Schema("\"id\":{\"type\":\"string\"},\"run_id\":{\"type\":\"string\",\"description\":\"same as id\"},\"force\":{\"type\":\"boolean\"}"), true, async (a, _, _) =>
 			{

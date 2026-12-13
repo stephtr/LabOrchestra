@@ -14,7 +14,7 @@ export function usePresetStart(onStarted?: (run: RunInfo) => void) {
 		setError(null);
 		try {
 			if (preset.missing.length === 0) {
-				const run = await api.runPreset(preset.id, {});
+				const run = await api.startPreset(preset.id, {});
 				onStarted?.(run);
 				return;
 			}

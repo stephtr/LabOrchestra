@@ -100,7 +100,7 @@ A client tells the server `received` when a frame arrives (this sizes how many f
 ```python
 with lab.recording("scan 1", tags={"detuning": 1.5}):   # also: lab.start_recording / stop_recording
     lab.cavity_detuning.set_frequency(1500)
-lab.snapshot("before the scan")
+lab.take_snapshot("before the scan")
 
 rec = laborchestra.load_recording("<recordings folder>/scan 1")     # pip install laborchestra[analysis]
 t, p = rec.series("pressure.channels.1.pressure")
@@ -140,14 +140,17 @@ The tests build the server once per run (`build_server()` in `tests/helpers.py` 
 
 ## Protocol
 
-SignalR with MessagePack, snake_case names. Two hubs:
+SignalR with MessagePack, snake_case names, methods verb first (`list_` for all of a kind, `get_` for one). Three hubs:
 
-- `/hub/devices` (workers, role `device`, token per started process): worker -> server `register(schema, state)`, `patch_state(patch, by)`, `update_state(state)` (whole state, after a rejected patch), `save_settings(values)`, `log(records)`; server -> worker `call(action, args, caller)` (returns the result), `get_state()`.
-- `/hub/control` (browsers, scripts, devices talking to devices): `get_devices()`, `get_device(id)`, `action(device, action, args)`, `get_logs(source, level, since, limit)`, `subscribe_logs(source)`, `unsubscribe_logs(source)`, `restart_device(id)`, `get_recording()`, `list_recordings(limit)`, `start_recording(name, tags)`, `stop_recording()`, `abort_recording(discard)`, `snapshot(name, tags)`, and for role `client` only `list_secrets()`, `set_secret(name, value)`, `delete_secret(name)`; server -> client `device(id, info)` (status, schema, state, revision), `device_patch(id, revision, patch)`, `device_removed(id)`, `log(entry)`, `recording(status)`. Clients say who they are with `?client=ui` / `?client=script` in the hub address.
+- `/hub/devices` (workers, role `device`, token per started process): worker -> server `register(schema, state)`, `patch_state(patch, by)`, `replace_state(state)` (whole state, after a rejected patch), `save_settings(values)`, `set_offline(reason)`, `set_online()`, `log(records)`; server -> worker `call(action, args, caller)` (returns the result).
+- `/hub/control` (browsers, scripts, procedure runs, devices talking to devices): `list_devices()`, `get_device(id)`, `action(device, action, args)`, `channel_action(device, channel, action, args)`, `get_logs(source, level, since, limit)`, `subscribe_logs(source)`, `restart_device(id)`, `start_recording(name, tags)`, `stop_recording()`, `discard_recording()`, `take_snapshot(name, tags)`, procedures, presets, and (role `client`) the management of devices, views, secrets and tokens; server -> client `device(id, info)` (status, schema, state, revision), `device_patch(id, revision, patch, version)`, `device_removed(id)`, `log(entry)`, `recording(status)`, `run(run)`, `update_available(notice)`, ... Clients say who they are with `?client=ui` / `?client=script` in the hub address. A device worker or a run may stop or discard only a recording it started, and a run may restart only the devices it declared.
+- `/hub/streaming` (role `client`): `subscribe`, `update_subscription`, `received`, `ack`, `unsubscribe`; server -> client `frame(id, sequence, meta, data)`.
+
+**Protocol version.** Every client puts `?protocol=N` on the hub address (`PROTOCOL` in `_hub.py` and `client/src/store.ts`, `Protocol.Current` on the server). The server speaks one version and answers any other with 426 and a message that says which side is older and what to install, so an old package (a worker pinned to it, a notebook) fails at once and says why. Raise the number in all three places with every change an older client would not understand: a renamed or removed method or event, or a different number of arguments (SignalR refuses a call whose argument count differs). `python/tests/test_protocol.py` keeps the surface (hub methods with their argument counts, events) in `python/tests/protocol_surface.json` and fails when it changes while the number stays; after raising the number it rewrites the file (`LABORCHESTRA_UPDATE_PROTOCOL=1`).
 
 State patches: `{"set": {"channels.1.pressure": 3e-7}, "del": ["name"]}`; paths are dot separated, numeric parts index lists, a list that changes length is replaced as a whole. Every change of a device's state increases its `revision`; a client that sees a gap fetches the device again with `get_device`.
 
-Errors cross the wire as JSON text `{type, message, traceback}`. SignalR needs every answer to a server-initiated call to carry a result (null is fine); a void completion is rejected.
+Errors cross the wire as JSON text `{type, message, traceback}`; the types the server uses are listed in the docstring of `laborchestra.errors.RemoteError` (and so in the Python reference). SignalR needs every answer to a server-initiated call to carry a result (null is fine); a void completion is rejected.
 
 ## Picoscope
 
@@ -171,7 +174,7 @@ Off by default. Settings (the tray app's dialog writes them to config.json): `ne
 
 ## Workers on another machine
 
-A device that runs elsewhere is configured with `"remote": true` in `devices.json` (no file, no driver); the server shows it as `waiting`. `lab.create_token("remote_pressure", "lab PC 2")` returns a token (shown once, stored hashed, valid for that one device); on the other machine:
+A device that runs elsewhere is configured with `"remote": true` in `devices.json` (no file, no driver); the server shows it as `waiting`. `lab.create_worker_token("remote_pressure", "lab PC 2")` returns a token (shown once, stored hashed, valid for that one device); on the other machine:
 
 ```
 uvx --from laborchestra laborchestra worker pressure.py --id remote_pressure --url https://lab-server:5095 --token lo_...

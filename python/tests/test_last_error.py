@@ -30,7 +30,7 @@ def test_the_last_error_stays_while_the_device_starts_again_and_goes_when_it_is_
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
-            info = lambda: call("get_devices")["flaky"]
+            info = lambda: call("list_devices")["flaky"]
             seen = wait_for(lambda: (i := info())["status"] != "error" and i.get("last_error") and i, 60, "a new attempt that still knows the last error")
             assert "the instrument said no" in seen["last_error"] and seen["error"] is None and seen["last_error_at"]
             (workspace / "devices" / "flaky.py").write_text(WORKING)

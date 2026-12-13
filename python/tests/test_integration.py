@@ -252,12 +252,12 @@ def test_devices_can_be_managed_through_the_api(server, lab, reset_devices):
     saved = json.loads((server.workspace / "devices.json").read_text())["devices"]
     assert saved["fresh"] == {"file": entry, "config": {"noise": 0.0}, "description": "added by the test"}
     assert saved["pressure"] and saved["counter"]  # the others are kept
-    assert lab.get_device_config("fresh") == {"file": entry, "driver": None, "python": None, "config": {"noise": 0.0}, "description": "added by the test", "remote": False, "package": None, "entry": None}
+    assert lab.get_device_entry("fresh") == {"file": entry, "driver": None, "python": None, "config": {"noise": 0.0}, "description": "added by the test", "remote": False, "package": None, "entry": None}
 
     pid = lab.fresh.state["process_id"]
     lab.update_device("fresh", entry, config={"noise": 0.0}, description="another text")  # only the description
     time.sleep(1.5)
-    assert lab.fresh.state["process_id"] == pid and lab.get_device_config("fresh")["description"] == "another text"
+    assert lab.fresh.state["process_id"] == pid and lab.get_device_entry("fresh")["description"] == "another text"
     lab.update_device("fresh", entry, config={"noise": 0.2})
     wait_for(lambda: lab.fresh.status == "ready" and lab.fresh.state["process_id"] != pid, message="restart after a change")
 
@@ -358,13 +358,13 @@ def test_recording_captures_every_change_with_its_cause(server, lab):
     assert count[0] == start and count[-1] == start + 1 and t[0] == 0.0
 
     snapshot = f"snap {int(time.time() * 1000)}"
-    lab.snapshot(snapshot, tags={"purpose": "test"})
+    lab.take_snapshot(snapshot, tags={"purpose": "test"})
     snap = laborchestra.load_recording(server.recordings / snapshot)
     assert snap.kind == "snapshot" and snap.tags == {"purpose": "test"} and snap.state_at()["counter"]["count"] == start + 1
     with pytest.raises(RemoteError, match="already exists"):
-        lab.snapshot(snapshot)
+        lab.take_snapshot(snapshot)
     with pytest.raises(RemoteError) as e:
-        lab.snapshot("../escape")
+        lab.take_snapshot("../escape")
     assert e.value.type == "ValueError"
 
 
@@ -379,7 +379,7 @@ def test_recording_context_manager_and_discarding(server, lab):
 
     gone = f"gone {int(time.time() * 1000)}"
     lab.start_recording(gone)
-    lab.abort_recording(discard=True)
+    lab.discard_recording()
     assert not (server.recordings / f"{gone}.yaml").exists() and not (server.recordings / gone).exists()
 
 

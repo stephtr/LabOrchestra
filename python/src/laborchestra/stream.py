@@ -84,7 +84,7 @@ class AsyncStream:
     async def update(self, parameters: dict) -> None:
         """Ask for another view (e.g. another range); the next frame has it."""
         self._parameters = parameters
-        await (await self._lab._stream_hub()).invoke("update", self._id, parameters)
+        await (await self._lab._stream_hub()).invoke("update_subscription", self._id, parameters)
 
     async def stats(self) -> dict:
         """What the server knows about this subscription: sent, acked, skipped (frames replaced by newer ones), rtt_ms."""

@@ -12,7 +12,7 @@ import pytest
 
 import laborchestra
 from helpers import DEVICES, PASSPHRASE, build_server, free_port, launch, wait_for
-from laborchestra import _tls, cli, trust
+from laborchestra import PROTOCOL, _tls, cli, trust
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -221,7 +221,7 @@ def test_it_is_off_by_default_and_tokens_are_not_logged(tmp_path):
     with Server(tmp_path, network="") as server:
         network = server.network()
         assert not network["wanted"] and not network["active"] and network["urls"] == []
-        urllib.request.urlopen(urllib.request.Request(f"{server.local}/hub/control/negotiate?negotiateVersion=1&protocol=1&access_token={PASSPHRASE}", method="POST", data=b""), timeout=10)
+        urllib.request.urlopen(urllib.request.Request(f"{server.local}/hub/control/negotiate?negotiateVersion=1&protocol={PROTOCOL}&access_token={PASSPHRASE}", method="POST", data=b""), timeout=10)
         # (the line with the login link, which the server prints on purpose, aside)
         assert not [line for line in server.output().splitlines() if PASSPHRASE in line and not line.startswith("Login:")]
 

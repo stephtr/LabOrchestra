@@ -26,7 +26,7 @@ export function RemoteWorkersPanel({ entries }: { entries: Record<string, Device
 	async function create() {
 		try {
 			setError(null);
-			setCreated(await api.createToken(device, label));
+			setCreated(await api.createWorkerToken(device, label));
 			setLabel('');
 			await refresh();
 		} catch (e) {

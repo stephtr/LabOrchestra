@@ -842,18 +842,18 @@ lab.stop_recording() -> dict
 
 Stops the recording that is going on and returns its header (name, files, end time).
 
-#### `lab.abort_recording()`
+#### `lab.discard_recording()`
 
 ```python
-lab.abort_recording(discard: bool = False) -> dict
+lab.discard_recording() -> dict
 ```
 
-Stops the recording that is going on; with `discard=True` its files are deleted (and its number is given back).
+Stops the recording that is going on and deletes its files (its number is given back).
 
-#### `lab.snapshot()`
+#### `lab.take_snapshot()`
 
 ```python
-lab.snapshot(name: str, tags: dict | None = None) -> dict
+lab.take_snapshot(name: str, tags: dict | None = None) -> dict
 ```
 
 Save the state of all devices now, in one file.
@@ -951,10 +951,10 @@ lab.list_presets() -> list[dict]
 
 Saved parameter sets of procedures, the shipped ones included: id, title, procedure, params, the required parameters they leave open.
 
-#### `lab.run_preset()`
+#### `lab.start_preset()`
 
 ```python
-lab.run_preset(preset: str, /, **params) -> dict
+lab.start_preset(preset: str, /, **params) -> dict
 ```
 
 Starts a preset's procedure; `params` add to its parameters or replace them. Returns the run.
@@ -1027,7 +1027,7 @@ lab.add_device(device_id: str, file: str | None = None, config: dict | None = No
 ```
 
 Add a device to devices.json and start it: a Python `file`, a C# `driver`, or `remote=True` for a worker on another machine
-(then `create_token` gives that worker its token). `config` holds its options; a value `{"secret": "name"}` refers to a secret.
+(then `create_worker_token` gives that worker its token). `config` holds its options; a value `{"secret": "name"}` refers to a secret.
 
 #### `lab.update_device()`
 
@@ -1045,13 +1045,13 @@ lab.remove_device(device_id: str) -> None
 
 Stops a device and removes it from `devices.json` (its file stays in the workspace).
 
-#### `lab.get_device_config()`
+#### `lab.get_device_entry()`
 
 ```python
-lab.get_device_config(device_id: str) -> dict
+lab.get_device_entry(device_id: str) -> dict
 ```
 
-The entry of devices.json: file, python, config, description.
+The entry of devices.json: file, driver or package, python, config, description.
 
 #### `lab.restart_device()`
 
@@ -1073,10 +1073,10 @@ lab.list_environments() -> list[dict]
 
 The Python environments of the devices: key, python, dependencies, size_mb, last_used (unix time), used_by (device ids).
 
-#### `lab.cleanup_environments()`
+#### `lab.clean_up_environments()`
 
 ```python
-lab.cleanup_environments(older_than_days: int = 30) -> list[dict]
+lab.clean_up_environments(older_than_days: int = 30) -> list[dict]
 ```
 
 Delete environments that no device runs in and that were not used for `older_than_days` days; returns those removed.
@@ -1093,10 +1093,10 @@ Pythons on this computer that a device may use (`python=` of `add_device`): vers
 
 Tokens for remote workers, and secrets that options refer to.
 
-#### `lab.create_token()`
+#### `lab.create_worker_token()`
 
 ```python
-lab.create_token(device_id: str, label: str | None = None) -> dict
+lab.create_worker_token(device_id: str, label: str | None = None) -> dict
 ```
 
 A token for a worker on another machine that runs the remote device `device_id`. Returns `{"token", "id", ...}`; the token is
@@ -1390,7 +1390,7 @@ from laborchestra import RemoteError
 | Error | When |
 | --- | --- |
 | `LabOrchestraError` | Base class of the package's own errors (timeouts are `TimeoutError`, wrong arguments `ValueError` or `KeyError`). |
-| `RemoteError` | An error that happened on the other side of a call. `type` and `traceback` come from the remote exception, if the other side sent them. |
+| `RemoteError` | An error that happened on the other side of a call. `type` and `traceback` come from the remote exception, if the other side sent them. An action that the device itself refused or that failed in its driver has the driver's exception name (`ValueError`, `TimeoutError`, `InterruptedError` for a stopped move, ...). The server's own types: - `ValueError`: an argument or a value is not acceptable (also a device or procedure that refuses it). - `TypeError`: the arguments do not fit the action (their number, or a channel that is missing or not wanted). - `LookupError` / `KeyError`: there is no such device, action, channel, run or token. - `PermissionError`: the caller may not do this (a procedure using a device it did not declare, something that works only on the server's own computer). - `DeviceNotReady`: the device is starting, stopped, in error or offline (the message says which). - `DeviceNotResponding`: the device's worker did not answer the call. - `ReservationError`: a device the procedure declares is reserved by another run. - `RecordingError`: a recording cannot be started, stopped or saved now (one is going on, none is, the folder is fixed). - `OSError`: a file of the workspace or the data folder could not be written. - `InstallError`, `RuntimeError`, `PatchError`: setting up an AI client, an editor session, and a worker's state. |
 | `AuthError` | The server rejected the token. |
 | `ServerConnectionLost` | The connection to the LabOrchestra server was lost while a call was pending. (A lost instrument is `laborchestra.transport.ConnectionLost`.) |
 | `SchemaError` | A device does not follow the conventions (names, types). |

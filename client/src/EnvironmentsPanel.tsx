@@ -37,7 +37,7 @@ export function EnvironmentsPanel() {
 
 	async function cleanUp(days: number) {
 		try {
-			const removed = await api.cleanupEnvironments(days);
+			const removed = await api.cleanUpEnvironments(days);
 			setMessage(removed.length === 0 ? 'Nothing to remove.' : `Removed ${removed.length} environment(s), ${removed.reduce((s, e) => s + e.size_mb, 0).toFixed(0)} MB.`);
 			await refresh();
 		} catch (e) {

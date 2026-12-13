@@ -4,7 +4,7 @@ import { useRef, useSyncExternalStore } from 'react';
 import { applyPatch, Patch } from './patch';
 
 /** The wire protocol this client speaks; the server refuses a version it does not understand. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export type Param = { name: string; type: string; default: unknown; required: boolean; /** picked from a list the driver finds (connected units), `true`: the driver's own list (`list_choices`); `"lookup"`: the lookup of a Python device (`list_python_choices`); `"serial_ports"`: the serial ports of the server's computer */ choices?: boolean | string; /** options the list depends on (a C# driver's `DependsOn`): sent with the request (`list_choices_for`), looked up again when they change */ choices_depend_on?: string[] | null };
 /** `of_channel`: an action of one channel (its first parameter is `channel`, given apart from the arguments); missing from an older worker. */
@@ -295,7 +295,7 @@ async function connect(token: string) {
 	connection.on('report', (report: ReportEvent) => reportListeners.forEach((l) => l(report)));
 	connection.on('recording', (recording: RecordingStatus) => set({ recording }));
 	connection.on('views', (views: Record<string, string>) => set({ views }));
-	connection.on('update', (update: UpdateNotice | null) => set({ update }));
+	connection.on('update_available', (update: UpdateNotice | null) => set({ update }));
 	connection.on('log', (entry: LogEntry) => {
 		if (!subscribedLogs.has(entry.source)) return;
 		set({ logs: { ...store.logs, [entry.source]: mergeLogs(store.logs[entry.source] ?? [], [entry]) } });
@@ -330,9 +330,9 @@ async function syncUntilItWorks(connection: HubConnection) {
 
 async function sync(connection: HubConnection) {
 	const [fetched, info, views, recording] = await Promise.all([
-		connection.invoke<Record<string, DeviceInfo>>('get_devices'),
+		connection.invoke<Record<string, DeviceInfo>>('list_devices'),
 		connection.invoke<ServerInfo>('get_info'),
-		connection.invoke<Record<string, string>>('get_views'),
+		connection.invoke<Record<string, string>>('list_views'),
 		connection.invoke<RecordingStatus>('get_recording'),
 	]);
 	// merged after the last await: an event that came while any of these were asked is in store.devices and must not be overwritten

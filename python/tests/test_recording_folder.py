@@ -65,7 +65,7 @@ def test_the_folder_changes_while_the_server_runs_with_placeholders_and_everythi
             assert invoke(lab, "set_recording_directory", pattern)["pattern"] == pattern
             assert (tmp_path / "measured").is_dir() and not expected.exists()
             record(lab, "after")
-            lab.snapshot("shot")
+            lab.take_snapshot("shot")
             assert (expected / "after.yaml").exists() and (expected / "shot.yaml").exists() and not (data / "recordings" / "after.yaml").exists()
             listed = {r["name"]: r["folder"] for r in lab.list_recordings()}
             assert listed == {"before": str(data / "recordings"), "after": str(expected), "shot": str(expected)}

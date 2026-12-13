@@ -435,7 +435,7 @@ class AsyncLab:
 
     async def _sync(self) -> None:
         self._touched = set()  # devices that events told us about while we ask
-        fetched = dict(await self._hub.invoke("get_devices"))
+        fetched = dict(await self._hub.invoke("list_devices"))
         for device_id, info in fetched.items():  # events that arrived while we were asking are newer than the answer
             self._take(device_id, info)
         for device_id in set(self._devices) - set(fetched) - self._touched:
@@ -524,13 +524,13 @@ class AsyncLab:
         """Stops the recording that is going on and returns its header (name, files, end time)."""
         return await self._hub.invoke("stop_recording")
 
-    async def abort_recording(self, discard: bool = False) -> dict:
-        """Stops the recording that is going on; with ``discard=True`` its files are deleted (and its number is given back)."""
-        return await self._hub.invoke("abort_recording", discard)
+    async def discard_recording(self) -> dict:
+        """Stops the recording that is going on and deletes its files (its number is given back)."""
+        return await self._hub.invoke("discard_recording")
 
-    async def snapshot(self, name: str, tags: dict | None = None) -> dict:
+    async def take_snapshot(self, name: str, tags: dict | None = None) -> dict:
         """Save the state of all devices now, in one file."""
-        return await self._hub.invoke("snapshot", name, tags)
+        return await self._hub.invoke("take_snapshot", name, tags)
 
     async def list_recordings(self, limit: int = 100) -> list[dict]:
         """The latest recordings and snapshots (name, time, tags, path), newest first."""
@@ -568,11 +568,11 @@ class AsyncLab:
 
     async def pause_run(self, run_id: str) -> None:
         """Pauses at the procedure's next sleep, checkpoint or device call."""
-        await self._hub.invoke("pause_run", run_id, True)
+        await self._hub.invoke("pause_run", run_id)
 
     async def resume_run(self, run_id: str) -> None:
         """Resumes a paused procedure run."""
-        await self._hub.invoke("pause_run", run_id, False)
+        await self._hub.invoke("resume_run", run_id)
 
     async def wait_for_run(self, run_id: str, timeout: float = 3600) -> dict:
         """Waits until the run is over and returns it. Raises TimeoutError."""
@@ -589,9 +589,9 @@ class AsyncLab:
         """Saved parameter sets of procedures, the shipped ones included: id, title, procedure, params, the required parameters they leave open."""
         return (await self._hub.invoke("list_presets"))["presets"]
 
-    async def run_preset(self, preset: str, /, **params) -> dict:
+    async def start_preset(self, preset: str, /, **params) -> dict:
         """Starts a preset's procedure; ``params`` add to its parameters or replace them. Returns the run."""
-        return await self._hub.invoke("run_preset", preset, params)
+        return await self._hub.invoke("start_preset", preset, params)
 
     async def save_preset(self, preset: str, procedure: str, /, title: str | None = None, **params) -> None:
         """Saves parameters of a procedure as a preset of the workspace (``presets.json``); the dashboard shows it as a button."""
@@ -625,31 +625,32 @@ class AsyncLab:
     async def list_choices(self, driver: str, option: str, options: dict[str, str] | None = None) -> list[dict]:
         """The list an option of a C# driver is picked from, such as the connected units: ``[{"value": ..., "label": ...}]``.
         A list that depends on other options (the cameras of a producer) takes them as ``options``: ``{"producer": "/path/vendor.cti"}``."""
+        request: dict = {"driver": driver, "option": option}
         if options is not None:
-            return await self._hub.invoke("list_choices_for", driver, option, {k: str(v) for k, v in options.items()})
-        return await self._hub.invoke("list_choices", driver, option)
+            request["options"] = {k: str(v) for k, v in options.items()}
+        return await self._hub.invoke("list_choices", request)
 
     async def add_device(self, device_id: str, file: str | None = None, config: dict | None = None, python: str | None = None, description: str | None = None, driver: str | None = None, remote: bool = False) -> None:
         """Add a device to devices.json and start it: a Python ``file``, a C# ``driver``, or ``remote=True`` for a worker on another machine
-        (then ``create_token`` gives that worker its token). ``config`` holds its options; a value ``{"secret": "name"}`` refers to a secret."""
+        (then ``create_worker_token`` gives that worker its token). ``config`` holds its options; a value ``{"secret": "name"}`` refers to a secret."""
         await self._hub.invoke("add_device", device_id, self._device_entry(file, config, python, description, driver, remote))
 
     async def list_environments(self) -> list[dict]:
         """The Python environments of the devices: key, python, dependencies, size_mb, last_used (unix time), used_by (device ids)."""
         return await self._hub.invoke("list_environments")
 
-    async def cleanup_environments(self, older_than_days: int = 30) -> list[dict]:
+    async def clean_up_environments(self, older_than_days: int = 30) -> list[dict]:
         """Delete environments that no device runs in and that were not used for ``older_than_days`` days; returns those removed."""
-        return await self._hub.invoke("cleanup_environments", older_than_days)
+        return await self._hub.invoke("clean_up_environments", older_than_days)
 
     async def list_pythons(self) -> list[dict]:
         """Pythons on this computer that a device may use (``python=`` of ``add_device``): version, path, implementation."""
         return await self._hub.invoke("list_pythons")
 
-    async def create_token(self, device_id: str, label: str | None = None) -> dict:
+    async def create_worker_token(self, device_id: str, label: str | None = None) -> dict:
         """A token for a worker on another machine that runs the remote device ``device_id``. Returns ``{"token", "id", ...}``; the token is
         shown only now. Start the worker with ``laborchestra worker device.py --id <device_id> --url <server> --token <token>``."""
-        return await self._hub.invoke("create_token", device_id, label)
+        return await self._hub.invoke("create_worker_token", device_id, label)
 
     async def list_tokens(self) -> list[dict]:
         """The tokens of remote workers, without the tokens themselves."""
@@ -667,9 +668,9 @@ class AsyncLab:
         """Stops a device and removes it from ``devices.json`` (its file stays in the workspace)."""
         await self._hub.invoke("remove_device", device_id)
 
-    async def get_device_config(self, device_id: str) -> dict:
-        """The entry of devices.json: file, python, config, description."""
-        return await self._hub.invoke("get_device_config", device_id)
+    async def get_device_entry(self, device_id: str) -> dict:
+        """The entry of devices.json: file, driver or package, python, config, description."""
+        return await self._hub.invoke("get_device_entry", device_id)
 
     async def list_secrets(self) -> list[str]:
         """Names of the stored secrets (their values are never sent back)."""
@@ -966,11 +967,11 @@ class Lab:
     def stop_recording(self) -> dict:
         return self._run(self._async.stop_recording())
 
-    def abort_recording(self, discard: bool = False) -> dict:
-        return self._run(self._async.abort_recording(discard))
+    def discard_recording(self) -> dict:
+        return self._run(self._async.discard_recording())
 
-    def snapshot(self, name: str, tags: dict | None = None) -> dict:
-        return self._run(self._async.snapshot(name, tags))
+    def take_snapshot(self, name: str, tags: dict | None = None) -> dict:
+        return self._run(self._async.take_snapshot(name, tags))
 
     def list_recordings(self, limit: int = 100) -> list[dict]:
         return self._run(self._async.list_recordings(limit))
@@ -1009,8 +1010,8 @@ class Lab:
     def list_presets(self) -> list[dict]:
         return self._run(self._async.list_presets())
 
-    def run_preset(self, preset: str, /, **params) -> dict:
-        return self._run(self._async.run_preset(preset, **params))
+    def start_preset(self, preset: str, /, **params) -> dict:
+        return self._run(self._async.start_preset(preset, **params))
 
     def save_preset(self, preset: str, procedure: str, /, title: str | None = None, **params) -> None:
         self._run(self._async.save_preset(preset, procedure, title=title, **params))
@@ -1039,14 +1040,14 @@ class Lab:
     def list_environments(self) -> list[dict]:
         return self._run(self._async.list_environments())
 
-    def cleanup_environments(self, older_than_days: int = 30) -> list[dict]:
-        return self._run(self._async.cleanup_environments(older_than_days))
+    def clean_up_environments(self, older_than_days: int = 30) -> list[dict]:
+        return self._run(self._async.clean_up_environments(older_than_days))
 
     def list_pythons(self) -> list[dict]:
         return self._run(self._async.list_pythons())
 
-    def create_token(self, device_id: str, label: str | None = None) -> dict:
-        return self._run(self._async.create_token(device_id, label))
+    def create_worker_token(self, device_id: str, label: str | None = None) -> dict:
+        return self._run(self._async.create_worker_token(device_id, label))
 
     def list_tokens(self) -> list[dict]:
         return self._run(self._async.list_tokens())
@@ -1060,8 +1061,8 @@ class Lab:
     def remove_device(self, device_id: str) -> None:
         self._run(self._async.remove_device(device_id))
 
-    def get_device_config(self, device_id: str) -> dict:
-        return self._run(self._async.get_device_config(device_id))
+    def get_device_entry(self, device_id: str) -> dict:
+        return self._run(self._async.get_device_entry(device_id))
 
     def list_secrets(self) -> list[str]:
         return self._run(self._async.list_secrets())

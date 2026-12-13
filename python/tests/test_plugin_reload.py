@@ -81,7 +81,7 @@ def test_a_plugin_that_appears_is_loaded_replaced_and_unloaded_while_the_server_
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
-            device = lambda: call("get_devices")["probe"]
+            device = lambda: call("list_devices")["probe"]
             wait_for(lambda: device()["status"] == "error", 30, "the device to say that it has no driver")
             assert "There is no driver 'reload_probe'" in device()["error"]
 
@@ -127,7 +127,7 @@ def test_without_reloading_a_new_plugin_is_loaded_but_a_changed_one_waits_for_a_
         with laborchestra.connect(url, PASSPHRASE) as lab:
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
             plugin.build(1)
-            wait_for(lambda: call("get_devices")["probe"]["status"] == "ready", 60, "the new plugin to be loaded")
+            wait_for(lambda: call("list_devices")["probe"]["status"] == "ready", 60, "the new plugin to be loaded")
             assert next(p for p in call("list_plugins")["plugins"] if p["file"].endswith("ReloadProbe.dll"))["reloadable"] is False
             plugin.build(2)
             wait_for(lambda: "restart the server to use the new one" in (workspace / f"server-{url.rsplit(':', 1)[1]}.log").read_text(), 30, "the server to say that it needs a restart")
@@ -221,10 +221,10 @@ def test_a_csharp_device_is_checked_against_its_profile_and_the_report_ends_when
         with laborchestra.connect(url, PASSPHRASE) as lab:
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
             plugin.build(1, POSITIONER.replace("UNIT", ""))  # no `unit` in the channel: not a Positioner
-            wait_for(lambda: call("get_devices")["probe"]["status"] == "ready", 60, "the device to start")
+            wait_for(lambda: call("list_devices")["probe"]["status"] == "ready", 60, "the device to start")
             wait_for(lambda: any("does not fit the profile" in e["message"] and "channels[0].unit is missing" in e["message"] for e in lab.probe.logs()), 20, "the profile error in the log")
             plugin.build(2, POSITIONER.replace("UNIT", 'public string Unit { get; set; } = "um";'))  # fixed
-            wait_for(lambda: call("get_devices")["probe"]["state"].get("version") == 2, 60, "the new version")
+            wait_for(lambda: call("list_devices")["probe"]["state"].get("version") == 2, 60, "the new version")
             time.sleep(1)
             assert sum("does not fit the profile" in e["message"] for e in lab.probe.logs()) == 1  # the fixed device says nothing more
     finally:
@@ -276,7 +276,7 @@ def test_a_csharp_device_that_loses_its_instrument_is_offline_and_comes_back_by_
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
             call = lambda method, *args: lab._run(lab._async._hub.invoke(method, *args))
-            status = lambda: call("get_devices")["probe"]
+            status = lambda: call("list_devices")["probe"]
             wait_for(lambda: status()["status"] == "offline", 60, "offline: the instrument is off when the device starts (a ConnectionLostException, not an error)")
             assert "refused" in status()["error"]
             switch.write_text("on")  # switched on: connected by itself

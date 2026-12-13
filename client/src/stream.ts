@@ -96,7 +96,7 @@ export function subscribeStream(device: string, stream: string, params: Record<s
 	return {
 		update(next) {
 			handle.params = next;
-			if (handle.id) void connect().then((hub) => hub.invoke('update', handle.id, next)).catch(() => undefined); // after a reconnect it subscribes again with the new parameters
+			if (handle.id) void connect().then((hub) => hub.invoke('update_subscription', handle.id, next)).catch(() => undefined); // after a reconnect it subscribes again with the new parameters
 		},
 		close() {
 			handle.closed = true;

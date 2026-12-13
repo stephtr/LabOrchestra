@@ -181,7 +181,7 @@ app.Use(async (context, next) =>
 		&& !(int.TryParse(asked, out var version) && Protocol.IsSupported(version)))
 	{
 		context.Response.StatusCode = StatusCodes.Status426UpgradeRequired;
-		await context.Response.WriteAsJsonAsync(new { error = $"This server speaks protocol {string.Join(" and ", Protocol.Supported.Where(p => p >= 1))}, the client asked for '{asked}'. Update LabOrchestra or the laborchestra package so that they match.", protocol = Protocol.Current });
+		await context.Response.WriteAsJsonAsync(new { error = Protocol.Mismatch(asked.ToString()), protocol = Protocol.Current, version = Install.VersionText });
 		return;
 	}
 	if (context.Request.Path.StartsWithSegments("/hub") && context.Request.Headers.TryGetValue("Origin", out var origin))
@@ -215,9 +215,9 @@ var controlHub = app.Services.GetRequiredService<IHubContext<ControlHub>>();
 var views = app.Services.GetRequiredService<ViewStore>();
 views.Watch();
 views.Changed += all => _ = controlHub.Clients.All.SendAsync("views", ViewStore.AsText(all));
-app.Services.GetRequiredService<UpdateNotices>().Changed += notice => _ = controlHub.Clients.All.SendAsync("update", notice);
+app.Services.GetRequiredService<UpdateNotices>().Changed += notice => _ = controlHub.Clients.All.SendAsync("update_available", notice);
 logStore.Added += entry => _ = controlHub.Clients.Group("logs:" + entry["source"]).SendAsync("log", entry);
-app.MapGet("/api/protocol", () => new { protocol = Protocol.Current, supported = Protocol.Supported.Where(p => p >= 1) });
+app.MapGet("/api/protocol", () => new { protocol = Protocol.Current, supported = new[] { Protocol.Current } });
 app.UseAuthentication();
 app.UseAuthorization();
 LabOrchestra.Server.Mcp.McpServer.Map(app);

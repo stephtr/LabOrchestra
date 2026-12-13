@@ -172,7 +172,7 @@ export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) 
 	const recordFor = async (preset: string) => {
 		try {
 			const tagged = tagsToSend(tags);
-			await api.runPreset(preset, { ...(name.trim() ? { name: name.trim() } : {}), ...(tagged ? { tags: tagged } : {}) });
+			await api.startPreset(preset, { ...(name.trim() ? { name: name.trim() } : {}), ...(tagged ? { tags: tagged } : {}) });
 			setError(null);
 		} catch (e) {
 			setError((e as Error).message);
@@ -207,14 +207,14 @@ export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) 
 			</span>
 			<span className="inline-flex shrink-0 gap-px">
 				{/* while recording no snapshot: the recording has it all */}
-				{!recording.active && <Button className={`${h} !rounded-r-none !px-3`} icon="camera" data-testid={id('snapshot')} title="Snapshot" disabled={!canStart} onClick={() => call('snapshot', name.trim() || (numbered ? '' : recording.name), tagsToSend(tags))}>{label('Snapshot')}</Button>}
+				{!recording.active && <Button className={`${h} !rounded-r-none !px-3`} icon="camera" data-testid={id('snapshot')} title="Snapshot" disabled={!canStart} onClick={() => call('take_snapshot', name.trim() || (numbered ? '' : recording.name), tagsToSend(tags))}>{label('Snapshot')}</Button>}
 				{recording.active ? (
 					<>
 						<Button className={`${h} !min-w-[6.5rem] !rounded-r-none !px-3 tabular-nums`} icon="stop" data-testid={id('record-stop')} title={left === null ? 'Stop the recording' : `Stops by itself in ${left} s; stop it now`} onClick={() => call('stop_recording')}>
 							{time}
 							{left !== null && <span data-testid={id('record-left')} className="text-xs opacity-75">−{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>}
 						</Button>
-						<IconButton className={`${h} ${inHeader ? '!w-8' : '!w-9'} !rounded-l-none !bg-bad !text-white hover:!bg-bad/85`} icon="trash" variant="danger" label="Stop and delete the recording" data-testid={id('record-discard')} onClick={() => window.confirm('Stop and delete this recording?') && call('abort_recording', true)} />
+						<IconButton className={`${h} ${inHeader ? '!w-8' : '!w-9'} !rounded-l-none !bg-bad !text-white hover:!bg-bad/85`} icon="trash" variant="danger" label="Stop and delete the recording" data-testid={id('record-discard')} onClick={() => window.confirm('Stop and delete this recording?') && call('discard_recording')} />
 					</>
 				) : timed.length > 0 ? (
 					<SplitButton

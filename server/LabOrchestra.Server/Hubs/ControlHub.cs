@@ -80,7 +80,11 @@ public sealed class ControlHub(
 		: Context.User?.FindFirst("run_id")?.Value is { } run ? $"run:{run}"
 		: (string)Context.Items["client"]!;
 
-	private static HubException Fail(Exception e) => new(Errors.Json(e is ArgumentException ? "ValueError" : "RecordingError", e.Message));
+	/// <summary>An ArgumentException is a ValueError for the caller; any other exception gets <paramref name="type"/>.</summary>
+	private static HubException Fail(Exception e, string type) => new(Errors.Json(e is ArgumentException ? "ValueError" : type, e.Message));
+
+	/// <summary>A device or a procedure run may stop or discard only the recording it started itself (null: a person or script, who may stop any).</summary>
+	private string? OnlyOwn() => Caller() is var caller && (caller.StartsWith("device:") || caller.StartsWith("run:")) ? caller : null;
 
 	/// <summary>Where the server looks for its devices: shown by the client when there are none.</summary>
 	[HubMethodName("get_info")]
@@ -92,21 +96,23 @@ public sealed class ControlHub(
 	};
 
 	/// <summary>All views of the dashboard by id (shared by every client), each as JSON text.</summary>
-	[HubMethodName("get_views")]
-	public Dictionary<string, string> GetViews() => ViewStore.AsText(views.All());
+	[HubMethodName("list_views")]
+	public Dictionary<string, string> ListViews() => ViewStore.AsText(views.All());
 
+	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("save_view")]
 	public void SaveView(string id, string json)
 	{
 		try { views.Save(id, System.Text.Json.Nodes.JsonNode.Parse(json) ?? throw new ArgumentException("empty view")); }
-		catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.Text.Json.JsonException or IOException) { throw Fail(e); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.Text.Json.JsonException or IOException) { throw Fail(e, e is IOException ? "OSError" : "ValueError"); }
 	}
 
+	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("delete_view")]
 	public void DeleteView(string id)
 	{
 		try { views.Delete(id); }
-		catch (Exception e) when (e is ArgumentException or IOException) { throw Fail(e); }
+		catch (Exception e) when (e is ArgumentException or IOException) { throw Fail(e, "OSError"); }
 	}
 
 	[HubMethodName("get_recording_directory")]
@@ -122,7 +128,7 @@ public sealed class ControlHub(
 	public Dictionary<string, object?> SetRecordingDirectory(string pattern)
 	{
 		try { recordingDirectory.Set(pattern); }
-		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e, "RecordingError"); }
 		return recordingDirectory.Describe();
 	}
 
@@ -131,14 +137,14 @@ public sealed class ControlHub(
 	public Dictionary<string, object?> SetRecordingNumbering(bool numbering)
 	{
 		try { recordingDirectory.SetNumbering(numbering); }
-		catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e); }
+		catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e, "RecordingError"); }
 		recordings.SettingsChanged();
 		return recordingDirectory.Describe();
 	}
 
 	/// <summary>The size limit of the event log and how much it holds now.</summary>
-	[HubMethodName("get_event_log")]
-	public Dictionary<string, object?> GetEventLog() => Described();
+	[HubMethodName("get_event_log_settings")]
+	public Dictionary<string, object?> GetEventLogSettings() => Described();
 
 	private Dictionary<string, object?> Described()
 	{
@@ -155,7 +161,7 @@ public sealed class ControlHub(
 	public Dictionary<string, object?> SetEventLogLimit(double megabytes)
 	{
 		try { eventLog.SetLimit(megabytes); }
-		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e, "OSError"); }
 		return Described();
 	}
 
@@ -164,7 +170,7 @@ public sealed class ControlHub(
 	public Dictionary<string, object?> SetHistoryDays(double days)
 	{
 		try { eventLog.SetHistoryDays(days); }
-		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { throw Fail(e, "OSError"); }
 		return Described();
 	}
 
@@ -178,7 +184,7 @@ public sealed class ControlHub(
 	public Dictionary<string, object?> StartRecording(string name, object? tags)
 	{
 		try { return recordings.Start(name, Plain.From(tags) as Dictionary<string, object?>, Caller()); }
-		catch (Exception e) when (e is InvalidOperationException or ArgumentException or IOException) { throw Fail(e); }
+		catch (Exception e) when (e is InvalidOperationException or ArgumentException or IOException) { throw Fail(e, "RecordingError"); }
 	}
 
 	/// <summary>Tags that recordings had (keys by use, and the values of text tags), for the suggestions of the record bar.</summary>
@@ -186,34 +192,39 @@ public sealed class ControlHub(
 	[HubMethodName("get_tag_suggestions")]
 	public List<Dictionary<string, object?>> GetTagSuggestions() => recordings.TagUsage.Suggestions();
 
+	/// <summary>Ends the recording and keeps it. A device or procedure may stop only a recording it started.</summary>
 	[HubMethodName("stop_recording")]
 	public Dictionary<string, object?> StopRecording()
 	{
-		try { return recordings.Stop(); }
-		catch (InvalidOperationException e) { throw Fail(e); }
+		try { return recordings.Stop(OnlyOwn()); }
+		catch (InvalidOperationException e) { throw Fail(e, "RecordingError"); }
 	}
 
-	[HubMethodName("abort_recording")]
-	public Dictionary<string, object?> AbortRecording(bool discard)
+	/// <summary>Ends the recording and deletes its files. A device or procedure may discard only a recording it started.</summary>
+	[HubMethodName("discard_recording")]
+	public Dictionary<string, object?> DiscardRecording()
 	{
-		try { return recordings.Abort(discard); }
-		catch (InvalidOperationException e) { throw Fail(e); }
+		try { return recordings.Discard(OnlyOwn()); }
+		catch (InvalidOperationException e) { throw Fail(e, "RecordingError"); }
 	}
 
-	[HubMethodName("snapshot")]
-	public Dictionary<string, object?> Snapshot(string name, object? tags)
+	[HubMethodName("take_snapshot")]
+	public Dictionary<string, object?> TakeSnapshot(string name, object? tags)
 	{
 		try { return recordings.Snapshot(name, Plain.From(tags) as Dictionary<string, object?>, Caller()); }
-		catch (Exception e) when (e is InvalidOperationException or ArgumentException or IOException) { throw Fail(e); }
+		catch (Exception e) when (e is InvalidOperationException or ArgumentException or IOException) { throw Fail(e, "RecordingError"); }
 	}
 
-	[HubMethodName("get_devices")]
-	public Dictionary<string, Dictionary<string, object?>> GetDevices() => registry.All();
+	[HubMethodName("list_devices")]
+	public Dictionary<string, Dictionary<string, object?>> ListDevices() => registry.All();
 
-	/// <summary>Stops the worker of a device and starts it again (also resets the waiting time after failures).</summary>
+	/// <summary>Stops the worker of a device and starts it again (also resets the waiting time after failures). A procedure run may restart only
+	/// the devices it declared; a device may not restart others.</summary>
+	[Authorize(Roles = $"{Roles.Client},{Roles.Run}")]
 	[HubMethodName("restart_device")]
 	public async Task RestartDevice(string device)
 	{
+		if (Context.User?.FindFirst("run_id")?.Value is { } run) procedures.CheckAccess(run, device);
 		// it would cut the device out of the recording (and every restart is a status change in it)
 		if (recordings.Status().ContainsKey("name") && registry.Get(device) is not null)
 			throw new HubException(Errors.Json("ValueError", $"A recording is going on: restarting '{device}' would cut it. Stop the recording first."));
@@ -291,8 +302,8 @@ public sealed class ControlHub(
 	}
 
 	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("editor_session_active")]
-	public bool EditorSessionActive(string id) => editor.IsActive(id);
+	[HubMethodName("is_editor_session_active")]
+	public bool IsEditorSessionActive(string id) => editor.IsActive(id);
 
 	/// <summary>Writes the debug configurations of the Python devices into the workspace's .vscode/launch.json.</summary>
 	[Authorize(Roles = Roles.Client)]
@@ -350,33 +361,28 @@ public sealed class ControlHub(
 	public Dictionary<string, object?> DescribeDriver(string driver) =>
 		drivers.Find(driver) is { } type ? Drivers.DriverSchema.Build("describe", type) : throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
 
-	/// <summary>The list an option of a driver is picked from, such as the connected units (value and label of each).</summary>
+	/// <summary>The list an option is picked from, such as the connected units (value and label of each). <paramref name="request"/>: <c>option</c>,
+	/// and either <c>driver</c> (a C# driver) or <c>file</c> / <c>package</c> (+ <c>entry</c>, <c>python</c>) for a Python device, whose own lookup
+	/// runs in its environment; <c>options</c>: the options as typed so far, by name, for a list that depends on them
+	/// (<c>choices_depend_on</c> of the option).</summary>
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("list_choices")]
-	public async Task<List<Dictionary<string, string>>> ListChoices(string driver, string option)
+	public async Task<List<Dictionary<string, string>>> ListChoices(object request)
 	{
-		var type = drivers.Find(driver) ?? throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
-		try { return await Task.Run(() => Drivers.DriverSchema.Choices(type, option)); }
-		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
-	}
-
-	/// <summary>The same, for a list that depends on other options (<c>choices_depend_on</c> of the option): the options as typed so far, by name.</summary>
-	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("list_choices_for")]
-	public async Task<List<Dictionary<string, string>>> ListChoicesFor(string driver, string option, Dictionary<string, string>? options)
-	{
-		var type = drivers.Find(driver) ?? throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
-		try { return await Task.Run(() => Drivers.DriverSchema.Choices(type, option, options)); }
-		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
-	}
-
-	/// <summary>The list an option of a Python device is picked from, found by the device's own lookup in its environment (a file of the workspace, or a
-	/// package with its device).</summary>
-	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("list_python_choices")]
-	public async Task<List<Dictionary<string, string>>> ListPythonChoices(string? file, string? package, string? entry, string? python, string option)
-	{
-		try { return await catalog.ListChoicesAsync(file, package, entry, python, option, Context.ConnectionAborted); }
+		var r = Plain.From(request) as Dictionary<string, object?> ?? throw new HubException(Errors.Json("ValueError", "list_choices takes a map"));
+		string? Text(string key) => r.TryGetValue(key, out var v) ? v?.ToString() : null;
+		var option = Text("option") ?? throw new HubException(Errors.Json("ValueError", "option is missing"));
+		var options = r.TryGetValue("options", out var o) && o is Dictionary<string, object?> map
+			? map.ToDictionary(kv => kv.Key, kv => kv.Value?.ToString() ?? "") : null;
+		try
+		{
+			if (Text("driver") is { } driver)
+			{
+				var type = drivers.Find(driver) ?? throw new HubException(Errors.Json("LookupError", drivers.Missing(driver)));
+				return await Task.Run(() => Drivers.DriverSchema.Choices(type, option, options));
+			}
+			return await catalog.ListChoicesAsync(Text("file"), Text("package"), Text("entry"), Text("python"), option, Context.ConnectionAborted);
+		}
 		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
 	}
 
@@ -404,6 +410,7 @@ public sealed class ControlHub(
 	{
 		var remote = Context.GetHttpContext()?.Connection.RemoteIpAddress is { } ip && !System.Net.IPAddress.IsLoopback(ip);
 		try { return opener.Open(path, how, isLocal: !remote); }
+		catch (UnauthorizedAccessException e) { throw new HubException(Errors.Json("PermissionError", e.Message)); }
 		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
 	}
 
@@ -436,8 +443,8 @@ public sealed class ControlHub(
 	}
 
 	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("run_preset")]
-	public async Task<Dictionary<string, object?>> RunPreset(string id, object? parameters)
+	[HubMethodName("start_preset")]
+	public async Task<Dictionary<string, object?>> StartPreset(string id, object? parameters)
 	{
 		try { return await procedures.RunPresetAsync(id, Plain.From(parameters) as Dictionary<string, object?> ?? new(), Caller(), Context.ConnectionAborted); }
 		catch (LabOrchestra.Server.Procedures.ReservationException e) { throw new HubException(Errors.Json("ReservationError", e.Message)); }
@@ -487,9 +494,16 @@ public sealed class ControlHub(
 		catch (ArgumentException e) { throw new HubException(Errors.Json("LookupError", e.Message)); }
 	}
 
+	/// <summary>Pauses a run at its next sleep, step, device call or recording start.</summary>
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("pause_run")]
-	public async Task PauseRun(string id, bool pause)
+	public Task PauseRun(string id) => Pause(id, true);
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("resume_run")]
+	public Task ResumeRun(string id) => Pause(id, false);
+
+	private async Task Pause(string id, bool pause)
 	{
 		try { await procedures.PauseAsync(id, pause); }
 		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new HubException(Errors.Json("ValueError", e.Message)); }
@@ -497,16 +511,16 @@ public sealed class ControlHub(
 
 	/// <summary>The procedure's process says it is there (so that commands can reach it). Only a run may, and only for itself.</summary>
 	[Authorize(Roles = Roles.Run)]
-	[HubMethodName("run_attach")]
-	public void RunAttach(string runId)
+	[HubMethodName("attach_run")]
+	public void AttachRun(string runId)
 	{
 		if (Context.User?.FindFirst("run_id")?.Value != runId) throw new HubException(Errors.Json("PermissionError", "A run may only attach itself"));
 		procedures.Attach(runId, Context.ConnectionId);
 	}
 
 	[Authorize(Roles = Roles.Run)]
-	[HubMethodName("run_report")]
-	public void RunReport(string runId, object? report)
+	[HubMethodName("report_run")]
+	public void ReportRun(string runId, object? report)
 	{
 		if (Context.User?.FindFirst("run_id")?.Value != runId) throw new HubException(Errors.Json("PermissionError", "A run may only report for itself"));
 		procedures.Report(runId, Plain.From(report) as Dictionary<string, object?> ?? []);
@@ -533,8 +547,8 @@ public sealed class ControlHub(
 
 	/// <summary>The templates for "New device": id, title, description, the profile it implements.</summary>
 	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("list_templates")]
-	public List<Dictionary<string, object?>> ListTemplates() => scaffolder.List();
+	[HubMethodName("list_device_templates")]
+	public List<Dictionary<string, object?>> ListDeviceTemplates() => scaffolder.List();
 
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("list_service_templates")]
@@ -649,12 +663,13 @@ public sealed class ControlHub(
 
 	/// <summary>The files of the workspace that use these channels of a device by name (before a label is changed: the name in scripts changes with it).</summary>
 	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("channel_name_uses")]
-	public Dictionary<string, List<string>> ChannelNameUses(string device, string[] names) => ChannelUses.Find(workspace.Path, device, names);
+	[HubMethodName("find_channel_name_uses")]
+	public Dictionary<string, List<string>> FindChannelNameUses(string device, string[] names) => ChannelUses.Find(workspace.Path, device, names);
 
 	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("get_device_config")]
-	public Dictionary<string, object?> GetDeviceConfig(string id) =>
+	/// <summary>The entry of one device in devices.json (see <c>list_device_entries</c>).</summary>
+	[HubMethodName("get_device_entry")]
+	public Dictionary<string, object?> GetDeviceEntry(string id) =>
 		workspace.Devices.TryGetValue(id, out var d)
 			? new Dictionary<string, object?> { ["file"] = d.File, ["driver"] = d.Driver, ["python"] = d.Python, ["config"] = d.Config is null ? null : Plain.FromJson(System.Text.Json.JsonSerializer.SerializeToElement(d.Config)), ["description"] = d.Description, ["remote"] = d.Remote == true, ["package"] = d.Package, ["entry"] = d.Entry }.WithAutoRestart(d)
 			: throw new HubException(Errors.Json("LookupError", $"Device '{id}' is not in devices.json"));
@@ -691,7 +706,7 @@ public sealed class ControlHub(
 
 	/// <summary>Removes environments that no device uses and that were not used for the given number of days; returns what was removed.</summary>
 	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("cleanup_environments")]
+	[HubMethodName("clean_up_environments")]
 	public Task<List<Dictionary<string, object?>>> CleanUpEnvironments(int olderThanDays) => environments.CleanUpAsync(Math.Max(0, olderThanDays));
 
 	/// <summary>The Pythons that can be named in a device's "python" option.</summary>
@@ -711,11 +726,12 @@ public sealed class ControlHub(
 			await supervisor.RestartAsync(failed);
 	}
 
-	/// <summary>Creates a token for a worker on another machine. It may register the one device (which must be configured with "remote": true)
-	/// and nothing else. The token is returned here once; only its hash is kept.</summary>
+	/// <summary>Creates a token for a worker on another machine. It may register the one device (which must be configured with "remote": true),
+	/// and call actions of other devices like any device; it may not manage devices, views or recordings of others. The token is returned here once;
+	/// only its hash is kept.</summary>
 	[Authorize(Roles = Roles.Client)]
-	[HubMethodName("create_token")]
-	public Dictionary<string, object?> CreateToken(string device, string? label)
+	[HubMethodName("create_worker_token")]
+	public Dictionary<string, object?> CreateWorkerToken(string device, string? label)
 	{
 		if (!workspace.Devices.TryGetValue(device, out var config) || config.Remote != true)
 			throw new HubException(Errors.Json("ValueError", $"'{device}' is not a remote device: add it to devices.json with \"remote\": true first"));
@@ -737,12 +753,12 @@ public sealed class ControlHub(
 		if (!tokenStore.Revoke(id)) throw new HubException(Errors.Json("LookupError", $"There is no token '{id}'"));
 	}
 
-	/// <summary>How other computers reach this server, and whether the certificate needs attention.</summary>
-	[Authorize(Roles = Roles.Client)]
 	/// <summary>A newer version of LabOrchestra, if the tray app on the server's computer found one.</summary>
 	[HubMethodName("get_update")]
 	public Dictionary<string, object?>? GetUpdate() => updates.Describe();
 
+	/// <summary>How other computers reach this server, and whether the certificate needs attention.</summary>
+	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("get_network")]
 	public Dictionary<string, object?> GetNetwork() => network.Describe();
 
@@ -791,7 +807,7 @@ public sealed class ControlHub(
 	[HubMethodName("install_mcp")]
 	public async Task<Dictionary<string, object?>> InstallMcp(string client, string mode)
 	{
-		if (!IsLocalCaller()) throw new HubException(Errors.Json("ValueError", "This sets up an AI client on the computer that the server runs on: open LabOrchestra there, or use the command for another computer"));
+		if (!IsLocalCaller()) throw new HubException(Errors.Json("PermissionError", "This sets up an AI client on the computer that the server runs on: open LabOrchestra there, or use the command for another computer"));
 		if (client is not ("claude-code" or "claude-desktop")) throw new HubException(Errors.Json("ValueError", "client must be claude-code or claude-desktop"));
 		if (mode is not ("read_only" or "control")) throw new HubException(Errors.Json("ValueError", "mode must be read_only or control"));
 		var python = await environments.GetBridgePythonAsync(Context.ConnectionAborted);
@@ -826,7 +842,7 @@ public sealed class ControlHub(
 	public List<double[]> GetHistory(string device, string path, double since, double until, int maxPoints)
 	{
 		try { return eventLog.History(device, path, since, until, Math.Max(0, maxPoints)); } // 0: every value, up to a million
-		catch (ArgumentException e) { throw Fail(e); }
+		catch (ArgumentException e) { throw Fail(e, "ValueError"); }
 	}
 
 	[HubMethodName("add_note")]

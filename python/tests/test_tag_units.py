@@ -39,7 +39,7 @@ def test_a_number_with_a_unit_is_split(tmp_path):
                 with pytest.raises(ValueError):
                     rec.tag(key, unit)
 
-            lab.snapshot("snap", {"expected_peak": "1.5 MHz"})
+            lab.take_snapshot("snap", {"expected_peak": "1.5 MHz"})
             header = yaml.safe_load(open(f"{folder}/snap.yaml", encoding="utf-8"))
             assert header["tags"] == {"expected_peak": 1.5} and header["tag_units"] == {"expected_peak": "MHz"}
 

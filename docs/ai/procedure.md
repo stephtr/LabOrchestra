@@ -46,4 +46,4 @@ Rules:
 
 A new run starts as `preparing` (its Python environment is built the first time, which can take a minute or more: `wait_for_run` with `timeout_s` of 100 or more).
 
-Try it: `laborchestra check procedures/<name>.py` (also finds a device used but not declared), then `list_procedures` (it shows load errors), `run_procedure`, `wait_for_run`, `get_run`, `get_logs source=run:<id>`. Use simulated devices first and short durations. Starting a procedure moves hardware: only do it when the person asked.
+Try it: `laborchestra check procedures/<name>.py` (also finds a device used but not declared), then `list_procedures` (it shows load errors), `start_procedure`, `wait_for_run`, `get_run`, `get_logs source=run:<id>`. Use simulated devices first and short durations. Starting a procedure moves hardware: only do it when the person asked.

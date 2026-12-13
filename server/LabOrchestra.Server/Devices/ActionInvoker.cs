@@ -52,7 +52,7 @@ public sealed class ActionInvoker(DeviceRegistry registry, EventBus bus, Procedu
 		}
 		catch (Exception e) when (e is not OperationCanceledException)
 		{
-			throw new HubException(Errors.Json("ConnectionLost", $"Device '{device}' did not answer: {e.Message}"));
+			throw new HubException(Errors.Json("DeviceNotResponding", $"Device '{device}' did not answer: {e.Message}"));
 		}
 	}
 }

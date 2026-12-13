@@ -87,7 +87,7 @@ class Server:
         self.lab = None
 
     def devices(self):
-        return self.lab._run(self.lab._async._hub.invoke("get_devices"))
+        return self.lab._run(self.lab._async._hub.invoke("list_devices"))
 
     def device(self, id="probe"):
         return self.devices()[id]
