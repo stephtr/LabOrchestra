@@ -59,7 +59,7 @@ def test_a_slow_client_gets_fewer_frames_and_nothing_piles_up(lab):
     assert most_waiting <= 3  # two waiting at the client (and one that was on its way): no backlog
     skipped = taken[-1] - taken[0] + 1 - len(taken)
     assert skipped > 100  # the frames in between were replaced by newer ones, not queued
-    assert stats["skipped"] >= skipped and stats["sent"] >= len(taken) and 0 < stats["rtt_ms"] < 50  # the slowness is not mistaken for distance
+    assert stats["skipped"] >= skipped and stats["sent"] >= len(taken) and 0 < stats["rtt_ms"] < 150  # the slowness is not mistaken for distance (0.1 s per frame here; a far one is 300 ms below)
 
 
 def test_a_far_away_client_still_gets_the_full_frame_rate(stream_server):

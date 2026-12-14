@@ -62,15 +62,13 @@ def test_tmcm_moves_axes_at_the_same_time_stops_homes_and_goes_offline():
         except Exception as e:
             results[name] = e
 
-    start = time.monotonic()
     moves = [threading.Thread(target=run, args=(i, lambda i=i: device.set_position(i, 15000))) for i in (0, 1)]  # 0.5 s each
     for t in moves:
         t.start()
     time.sleep(0.2)
-    assert [c["is_moving"] for c in device.state["channels"][:2]] == [True, True]
+    assert [c["is_moving"] for c in device.state["channels"][:2]] == [True, True], "the second move waited for the first"  # both at once: a time limit would be a race on a busy machine
     for t in moves:
         t.join()
-    assert time.monotonic() - start < 0.9, "the second move waited for the first"
     assert results == {0: None, 1: None} and [c["actual_position"] for c in device.state["channels"][:2]] == [15000.0, 15000.0]
 
     mover = threading.Thread(target=run, args=("move", lambda: device.set_position(0, 0)))

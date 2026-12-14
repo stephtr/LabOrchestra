@@ -86,14 +86,13 @@ def test_a_dc_servo_moves_homes_stops_and_reads_past_what_the_controller_sends_b
     assert channel["actual_position"] == 0.0 and channel["is_referenced"] is True
 
     device.set_velocity(0, 1000.0)
-    start = time.monotonic()
     mover, result = in_thread(lambda: device.set_position(0, 2000.0))
     time.sleep(0.4)
     assert channel["is_moving"] is True
     device.stop(0)  # returns when the move has ended and the state says where
     mover.join()
     assert isinstance(result["value"], InterruptedError)
-    assert time.monotonic() - start < 1.5 and 200 < channel["actual_position"] < 800 and channel["target_position"] == channel["actual_position"]
+    assert 200 < channel["actual_position"] < 800 and channel["target_position"] == channel["actual_position"]  # stopped on the way (the whole move takes 2 s)
     assert not channel["is_moving"]
     device.set_position(0, 100.0)  # a stop before does not stop the next move
     assert channel["actual_position"] == pytest.approx(100.0, abs=0.05)
@@ -111,11 +110,11 @@ def test_rack_bays_move_at_the_same_time_and_a_stepper_needs_its_stage():
     assert [c["bay"] for c in device.state["channels"]] == [1, 2, 3] and device.state["channels"][2]["unit"] == "deg"
     for i in (0, 1):
         device.set_velocity(i, 1000.0)
-    start = time.monotonic()
-    moves = [in_thread(lambda i=i: device.set_position(i, 1000.0)) for i in (0, 1)]
+    moves = [in_thread(lambda i=i: device.set_position(i, 1000.0)) for i in (0, 1)]  # 1 s each
+    time.sleep(0.3)
+    assert [c["is_moving"] for c in device.state["channels"][:2]] == [True, True], "the second bay waited for the first"  # both at once: a time limit would be a race on a busy machine
     for thread, _ in moves:
         thread.join()
-    assert time.monotonic() - start < 1.8, "the second bay waited for the first"
     assert [r["value"] for _, r in moves] == [None, None]
     assert [c["actual_position"] for c in device.state["channels"][:2]] == [pytest.approx(1000.0, abs=0.01)] * 2
     device.set_velocity(2, 90.0)  # degrees per second

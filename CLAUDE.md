@@ -6,7 +6,7 @@ The project is being **rewritten and open-sourced**. This file records the curre
 
 ## Current architecture
 
-The old app is on the `legacy` branch (paths below such as `server/...` and `client/...` refer to it; the rewrite's branch `next` became `main` on 2026-12-04). `legacy/` is not tracked on `main` any more (2026-12-04; git-ignored, `legacy/legacy-devices` and `legacy/legacy-widgets` stay as local files: lab PC drivers and widgets in no other branch, not ported yet, see the REWRITE.md inventory; their last tracked version is in commit `635aa83`). History was not rewritten (the old app is in it under `server/` and `client/` anyway).
+The old app is on the `legacy` branch (paths below such as `server/...` and `client/...` refer to it; the rewrite's branch `next` became `main` on 2026-12-04). `legacy/` is not tracked on `main` any more (2026-12-04; git-ignored, `legacy/legacy-devices` and `legacy/legacy-widgets` stay as local files: lab PC drivers and widgets in no other branch, not ported yet (Verdi, Innolas; see To do); their last tracked version is in commit `635aa83`). History was not rewritten (the old app is in it under `server/` and `client/` anyway).
 
 - `server/` – ASP.NET Core (.NET 9), SignalR (JSON + MessagePack), pythonnet.
   - `Program.cs` – initializes embedded Python (hard-coded `python313` paths), maps hubs `/hub/control`, `/hub/streaming`, `/api/ping`, proxies the client via SpaYarp.
@@ -449,7 +449,7 @@ Layered, so a Python-only device author gets a UI without touching JavaScript:
 
 ## To do
 
-What is left, by when it is needed (updated 2026-12-02; the grouping is a proposal). **This is the one list of open work**: keep it current in the same commit as the work. [REWRITE.md](REWRITE.md) keeps the order and the history.
+What is left, by when it is needed (updated 2026-12-02; the grouping is a proposal). **This is the one list of open work**: keep it current in the same commit as the work (REWRITE.md, the plan of the rewrite, was removed 2026-12-14 when all of it was done or listed here; its history is in git).
 
 **Built** (parts still untested on hardware or by a person, listed below): device management and profiles, streaming and oscilloscope, dashboards and widgets, recordings, procedures with triggers and presets, background services, MCP (first version), authentication (tokens, roles, no localhost bypass), network access, release packages, tray app, updates (check, install, rollback), plugin SDK versions, new-device and new-widget scaffolding.
 
@@ -500,7 +500,3 @@ What is left, by when it is needed (updated 2026-12-02; the grouping is a propos
 - [ ] Recording onto a network drive: buffer locally first, move when the recording has ended (asked 2026-12-11; later). The legacy branch had no such option: `useSystemTempFolder`/`SaveToNpz` (commit `7adcdbf`, both hard-coded off) only packed the files into one `.npz`, with the temp folder next to the target or in the system temp folder, and never moved anything. To decide: failure during the move, free space on the local disk, whether `recording.finished` fires after the move, and what a crash leaves behind (repair of a recording that is half local, half moved).
 - [ ] Triggered oscilloscope acquisition (stated 2026-12-05: the oscilloscope widgets and `OscilloscopeBase` are for continuous acquisition only; said in the recording page of the docs and under "Planned" on the website; needs a block mode in the SDK, the Picoscope drivers and a widget that shows captured blocks)
 - [x] Camera support (**built; on the website and in the docs since 2026-12-11 ("GenICam cameras" under Pre-release, the `genicam_camera` row of the instruments page). The website's `_headers` lacked `media-src 'self'`, so the CSP's `default-src 'none'` blocked the gallery video; fixed 2026-12-11 (website repo, not yet deployed)**; was: planned 2026-12-10, see "Cameras"; decided 2026-12-02: **written in C#**, for high frame and data rates, and it should work with **any GenICam camera** (GigE Vision / USB3 Vision); the way in is GenTL, the vendors' producers (`.cti`), which are not shipped; which C# binding to use is open; it comes with the SDK 1.0 review: image streams, decimated or compressed for the browser as with the oscilloscope, raw frames to disk only); lab notebook; sensor website; more devices (Innolas, Verdi) and templates. C# plugins shipping their own widget: **deferred** (a plugin's widget goes into the workspace; the camera widget will be built into the client; a widget-only package would need the server to ask packages for widgets whose device is not configured: open anyway)
-
-## Order of work
-
-See [REWRITE.md](REWRITE.md) for phases, exit criteria and open decisions.

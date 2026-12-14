@@ -864,6 +864,9 @@ def test_scpi_generator_goes_offline_when_the_link_drops_and_comes_back(lab):
 def test_an_instrument_that_is_off_at_start_is_offline_not_an_error_and_starts_when_it_is_on(lab, tmp_path_factory):
     device = lab.switched_off
     wait_for(lambda: device.status == "offline", 20, "offline")
+    device.restart()  # the waits between attempts double up to 30 s and this device has been off since the first test: from a fresh start the next attempt is a second or two away
+    wait_for(lambda: device.status != "offline", 10, "the restart")
+    wait_for(lambda: device.status == "offline", 20, "offline again")
     assert "refused" in device.error
     with pytest.raises(RemoteError, match="offline"):
         device.get_value()

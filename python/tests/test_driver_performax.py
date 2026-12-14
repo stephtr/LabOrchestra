@@ -71,7 +71,7 @@ def test_performax_moves_axes_at_the_same_time_and_stop_interrupts_one():
     t0, r0 = in_thread(lambda: device.set_position(0, 20000))  # 20 s at 1000 pulses/s
     t1, r1 = in_thread(lambda: device.set_position(1, 300))
     t1.join(5)
-    assert r1 == {"value": None} and time.monotonic() - start < 1.5, "the second axis waited for the first"
+    assert r1 == {"value": None} and time.monotonic() - start < 10, "the second axis waited for the first"  # the first takes 20 s
     assert device.state["channels"][0]["is_moving"] is True
     device.stop(0)  # returns when the axis stands
     t0.join(5)
