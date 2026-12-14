@@ -24,7 +24,8 @@ public sealed unsafe class Frame
 		Height = height;
 	}
 
-	/// <summary>Number of the frame since the camera was opened (set by the pipeline; also counts frames that were dropped).</summary>
+	/// <summary>Number of the frame since the camera was opened, set by the pipeline. It also counts the frames that were lost (the buffer was full, or the
+	/// camera reported them lost), so a jump between two frames you got is the number of frames you did not get.</summary>
 	public long Sequence { get; internal set; }
 
 	public int Width { get; }
@@ -124,6 +125,7 @@ internal sealed unsafe class FramePool : IDisposable
 	private readonly ConcurrentStack<Frame> _free = new();
 	private readonly int _count;
 	private volatile bool _disposed;
+	private int _peak;
 
 	public FramePool(int count, int width, int height)
 	{
@@ -148,10 +150,23 @@ internal sealed unsafe class FramePool : IDisposable
 	/// <summary>The part of the frames that is in use, 0 to 1 (the camera's buffer level).</summary>
 	public double Usage => (double)(_count - _free.Count) / _count;
 
-	/// <summary>A frame with one reference (yours), or null when none is free.</summary>
+	/// <summary>The most frames that were in use at once since the last call, 0 to 1 (a burst between two looks at <see cref="Usage"/> shows here).</summary>
+	public double TakePeak()
+	{
+		var inUse = _count - _free.Count;
+		return (double)Math.Max(Interlocked.Exchange(ref _peak, inUse), inUse) / _count;
+	}
+
+	/// <summary>A frame with one reference (yours), or null when none is free (then the buffer was full: that counts as the peak).</summary>
 	public Frame? Rent()
 	{
-		if (!_free.TryPop(out var frame)) return null;
+		if (!_free.TryPop(out var frame))
+		{
+			Volatile.Write(ref _peak, _count);
+			return null;
+		}
+		var inUse = _count - _free.Count;
+		if (inUse > Volatile.Read(ref _peak)) Volatile.Write(ref _peak, inUse); // only the camera's thread rents: no race between the read and the write
 		frame.Reset();
 		return frame;
 	}

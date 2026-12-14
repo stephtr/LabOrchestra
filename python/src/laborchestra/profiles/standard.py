@@ -425,6 +425,14 @@ class CameraProcessing(TypedDict):
     skipped: Annotated[float, Unit("1")]  # the share of the frames the stage could not take because it was busy, 0 to 1
 
 
+class CameraPipelineStage(TypedDict):
+    name: str  # recording, processing
+    usage: Annotated[float, Unit("1")]  # the part of its queue that is filled now, 0 to 1
+    peak: Annotated[float, Unit("1")]  # the fullest its queue was since the last update, 0 to 1: at 1 it skips frames
+    limit: int  # the most frames of the buffer it may hold
+    skipped: int  # frames it skipped because its queue was full
+
+
 class CameraRoiLimits(TypedDict):
     x_step: int  # the steps in which the region is set (it snaps to them, outward), and its smallest size
     y_step: int
@@ -444,7 +452,8 @@ class Camera(Profile):
 
     name = "camera"
     version = 1
-    optional_fields = ("record_data", "roi_limits", "frame_rate_target", "can_set_frame_rate", "can_run_free", "recording_frame_rate")
+    optional_fields = ("record_data", "roi_limits", "frame_rate_target", "can_set_frame_rate", "can_run_free", "recording_frame_rate", "buffer_peak", "pipeline",
+                       "frames_lost_by_camera")
     is_running: bool
     is_recording: bool
     record_data: bool  # whether a recording takes this device's frames (false: it is only watched); set_record_data, not while a recording runs
@@ -462,7 +471,10 @@ class Camera(Profile):
     can_run_free: bool  # whether set_frame_rate(0) lets the camera run freely
     frames_acquired: int
     frames_dropped: int  # lost because the buffer was full, or reported lost by the camera
+    frames_lost_by_camera: int  # the part of frames_dropped the camera lost before the pipeline (its frame counter jumped)
     buffer_usage: Annotated[float, Unit("1")]  # 0 to 1
+    buffer_peak: Annotated[float, Unit("1")]  # the fullest the buffer was since the last update, 0 to 1: a burst between two updates shows here, 1 means frames were lost
+    pipeline: list[CameraPipelineStage]  # the stages that take frames from the buffer with a queue of their own, and how they keep up
     recording_frames: int
     recording_dropped: int
     recording_rate: Annotated[float, Unit("MB/s")]

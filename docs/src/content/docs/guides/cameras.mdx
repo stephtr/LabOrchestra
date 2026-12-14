@@ -45,7 +45,7 @@ Add the **Camera** widget to a view (see [Layouts](/docs/getting-started/layouts
 - **Sensor** shows its size and bit depth, and the region of interest when it is smaller.
 - **All features…** lists everything the camera offers (see [Features](#features)).
 
-The status at the right end of the bar says how many frames per second arrive and how many this widget draws. When something is behind it says so: *dropped* (the buffer was full), *buffer* (how full it is, from half full), *processing skips*, and while recording the frames and MB/s written.
+The status at the right end of the bar says how many frames per second arrive and how many this widget draws. When something is behind it says so: *dropped* (frames lost because the buffer was full; the tooltip and the device's log say what held it), *lost by camera* (frames that never reached the server: the camera's own frame counter jumped, or its clock shows a frame period missing, so the camera, its cable or network, or its driver's buffers could not keep up), *buffer* (the fullest it was since the last update, from half full; its tooltip lists what holds the frames, such as the recording, and how many each skipped), *processing skips*, and while recording the frames and MB/s written.
 
 ### Zoom and region of interest
 
@@ -96,7 +96,7 @@ print(rec.frame_rate("camera"), "frames per second")
 brightness = frames.sum(axis=(1, 2))   # the light on the sensor, frame by frame
 ```
 
-Frame *n* is at *n* / frame rate, like the samples of an oscilloscope; a camera with a clock of its own also writes the time of each frame (`<device>_t.npy`), and `frame_times` uses it.
+Frame *n* is at *n* / frame rate, like the samples of an oscilloscope; a camera with a clock of its own also writes the time of each frame (`<device>_t.npy`), and `frame_times` uses it. A GenICam camera has one when its producer gives time stamps (most do); the device's log says at the start of each run which clock times the frames.
 
 ## From a script
 

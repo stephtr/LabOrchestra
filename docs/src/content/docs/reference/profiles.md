@@ -438,13 +438,26 @@ are checked against. Every setting of the camera beyond these is reachable gener
 | `can_run_free` | `bool` |  | whether set_frame_rate(0) lets the camera run freely |
 | `frames_acquired` | `int` |  |  |
 | `frames_dropped` | `int` |  | lost because the buffer was full, or reported lost by the camera |
+| `frames_lost_by_camera` | `int` |  | the part of frames_dropped the camera lost before the pipeline (its frame counter jumped) |
 | `buffer_usage` | `float` | 1 | 0 to 1 |
+| `buffer_peak` | `float` | 1 | the fullest the buffer was since the last update, 0 to 1: a burst between two updates shows here, 1 means frames were lost |
+| `pipeline` | list of `CameraPipelineStage` | | the stages that take frames from the buffer with a queue of their own, and how they keep up |
 | `recording_frames` | `int` |  |  |
 | `recording_dropped` | `int` |  |  |
 | `recording_rate` | `float` | MB/s |  |
 | `recording_frame_rate` | `float` | Hz | the mean rate during the last recording, set when it ends (frame n is at n / this when the camera has no clock of its own) |
 | `processing` | `CameraProcessing` |  |  |
 | `has_reference` | `bool` |  |  |
+
+Each entry of `pipeline` (`CameraPipelineStage`):
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` |  | recording, processing |
+| `usage` | `float` | 1 | the part of its queue that is filled now, 0 to 1 |
+| `peak` | `float` | 1 | the fullest its queue was since the last update, 0 to 1: at 1 it skips frames |
+| `limit` | `int` |  | the most frames of the buffer it may hold |
+| `skipped` | `int` |  | frames it skipped because its queue was full |
 
 **Actions**
 

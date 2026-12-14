@@ -96,6 +96,9 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 	public string Xml => DescriptionXml;
 	public IPort Port => this;
 	public string Description => "fake";
+
+	/// <summary>Time stamps in ticks of 8 ns, as older GigE cameras give them (and no BUFFER_INFO_TIMESTAMP_NS), so that the conversion is what is tested.</summary>
+	public long TimestampFrequency => 125_000_000;
 	internal bool Acquiring => _acquiring;
 	internal int Width => (int)Get32(0x00);
 	internal int Height => (int)Get32(0x04);
@@ -122,6 +125,12 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 
 	public IGenTlStream OpenStream(long payloadSize, int bufferCount) => new FakeStream(this, payloadSize, bufferCount);
 
+	/// <summary>Every n-th frame is lost on the way, as a GigE camera's frame is when packets go missing: its number is skipped (0: none).</summary>
+	internal int LoseEvery { get; set; }
+
+	/// <summary>Every n-th frame that is due is skipped before it is numbered: the frame numbers run on, the clock shows the gap (0: none).</summary>
+	internal int SkipEvery { get; set; }
+
 	public void Dispose() { }
 
 	private sealed unsafe class FakeStream : IGenTlStream
@@ -132,6 +141,7 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 		private readonly long _payload;
 		private long _frame;
 		private long _next;
+		private long _due, _id, _underruns; // frames that were due (the clock), the camera's number of the frame (every frame due takes one, unless skipped before numbering), those lost for want of a free buffer
 
 		public FakeStream(FakeGenTlSource source, long payload, int count)
 		{
@@ -159,10 +169,19 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 				Thread.Sleep(1);
 			}
 			_next += period;
+			var due = ++_due;
+			if (_source.SkipEvery > 0 && due % _source.SkipEvery == 0) return null; // skipped before it got a number: only the clock shows it
+			var id = ++_id;
+			if (_source.LoseEvery > 0 && id % _source.LoseEvery == 0) return null; // lost on the way: the next frame's number shows the gap
 			(IntPtr Handle, IntPtr Memory) buffer;
-			lock (_free) { if (!_free.TryDequeue(out buffer)) return null; } // none free: this frame is lost, as a camera would
+			lock (_free)
+			{
+				if (!_free.TryDequeue(out buffer)) { Interlocked.Increment(ref _underruns); return null; } // none free: this frame is lost, as a camera would
+			}
 			Fill((byte*)buffer.Memory);
-			return new GenTlBuffer(buffer.Handle, buffer.Memory, _payload);
+			// the camera's clock: started long before this acquisition, exactly one period per frame that was due
+			var ticks = 1_000_000_000_000L + (long)Math.Round(due * 125_000_000.0 / Math.Max(0.1, _source.FrameRate));
+			return new GenTlBuffer(buffer.Handle, buffer.Memory, _payload, id, TimestampTicks: ticks);
 		}
 
 		private void Fill(byte* memory)
@@ -181,6 +200,8 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 		}
 
 		public void Requeue(GenTlBuffer buffer) { lock (_free) _free.Enqueue((buffer.Handle, buffer.Data)); }
+
+		public long Underruns() => Interlocked.Read(ref _underruns);
 
 		public void Dispose()
 		{

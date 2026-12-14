@@ -20,7 +20,8 @@ def cam_server(tmp_path_factory):
                "proc_diff": {"driver": "simulated_camera", "config": {"width": 64, "height": 48, "frame_rate": 100, "seed": 4}},
                "proc_norm": {"driver": "simulated_camera", "config": {"width": 64, "height": 48, "frame_rate": 100, "seed": 5}},
                "huge": {"driver": "simulated_camera", "config": {"width": 4096, "height": 4096, "buffer_frames": 4}},
-               "fast": {"driver": "simulated_camera", "config": {"width": 512, "height": 512, "bit_depth": 14, "frame_rate": 600, "max_frame_rate": 5000, "buffer_frames": 60}}}
+               "fast": {"driver": "simulated_camera", "config": {"width": 512, "height": 512, "bit_depth": 14, "frame_rate": 600, "max_frame_rate": 5000, "buffer_frames": 60}},
+               "lossy": {"driver": "simulated_camera", "config": {"width": 64, "height": 48, "frame_rate": 200, "lose_every": 10}}}
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
     # where vendors register their producers: one folder with a .cti file in it (not a real producer: only the list is tested with it)
     producers = tmp_path_factory.mktemp("producers")
@@ -204,6 +205,32 @@ def test_a_fast_recording_keeps_count_of_what_it_could_not_write(cam_server):
     assert frames.max() <= 16383
 
 
+def test_lost_frames_leave_a_gap_in_the_numbers_and_are_reported_and_the_stages_show_how_they_keep_up(cam_server):
+    """A camera that loses every tenth frame: no frame carries such a number (consumers see the gap), the loss is counted and logged once with its cause,
+    and a recording is a stage of the pipeline with its share of the buffer."""
+    with laborchestra.connect(cam_server[0], PASSPHRASE) as lab:
+        lab.lossy.wait_ready(30)
+        lab.lossy.start()
+        try:
+            with lab._stream("lossy", "image", {"max_width": 64, "max_height": 48}) as frames:
+                sequences = {frames.next(5).meta["sequence"] for _ in range(40)}
+            assert len(sequences) > 10 and all(s % 10 for s in sequences)
+            wait_for(lambda: lab.lossy.state["frames_dropped"] >= 10, 10, "the losses are counted")
+            state = lab.lossy.state
+            assert abs(state["frames_dropped"] * 9 - state["frames_acquired"]) < 30 and 0 <= state["buffer_peak"] <= 1 and state["pipeline"] == []
+            assert state["frames_lost_by_camera"] == state["frames_dropped"]  # none found the buffer full
+            warnings = [e["message"] for e in lab.lossy.get_logs(level="WARNING") if "frames lost" in e["message"]]
+            assert len(warnings) == 1 and "camera reports" in warnings[0]  # once, not for every frame
+            lab.start_recording("lossy")
+            wait_for(lambda: lab.lossy.state["pipeline"], 10, "the recording is a stage")
+            stage = lab.lossy.state["pipeline"][0]
+            assert stage["name"] == "recording" and stage["limit"] == 192 and stage["skipped"] == 0 and 0 <= stage["usage"] <= stage["peak"] + 0.01 <= 1.01
+            lab.stop_recording()
+            wait_for(lambda: lab.lossy.state["pipeline"] == [], 10, "the recording's stage is gone")
+        finally:
+            lab.lossy.stop()
+
+
 def test_after_a_crash_the_frame_files_are_repaired(tmp_path):
     workspace, data = tmp_path / "workspace", tmp_path / "data"
     workspace.mkdir()
@@ -348,6 +375,8 @@ def gen_server(tmp_path_factory):
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
     devices = {
         "gen": {"driver": "genicam_test_unit", "config": {"width": 320, "height": 240, "frame_rate": 100}},
+        "gen_lossy": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 200, "lose_every": 7}},
+        "gen_skipping": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 200, "skip_every": 9}},
         "nocti": {"driver": "genicam_camera", "config": {"producer": str(workspace / "missing.cti")}},
     }
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
@@ -430,6 +459,49 @@ def test_the_genicam_camera_streams_frames_and_takes_a_region(gen):
     gen.gen.set_roi(310, 0, 50, 50)  # at the edge and narrower than the smallest width: the smallest width, moved back onto the sensor
     roi = gen.gen.state["roi"]
     assert (roi["x"], roi["y"], roi["width"], roi["height"]) == (300, 0, 20, 50)
+
+
+def test_frames_a_genicam_camera_lost_on_the_way_are_counted_from_its_frame_numbers_and_timed_by_its_clock(gen_server):
+    """The camera skips every seventh frame number (as when a GigE frame's packets go missing): the driver counts the gaps and the pipeline's numbers keep them.
+    Its time stamps (ticks of 8 ns, no nanoseconds) time the frames: exactly one period per frame number, lost ones included, with no jitter of the arrival."""
+    with laborchestra.connect(gen_server, PASSPHRASE) as lab:
+        lab.gen_lossy.wait_ready(30)
+        lab.gen_lossy.start()
+        try:
+            with lab._stream("gen_lossy", "image", {"max_width": 32, "max_height": 16}) as frames:
+                metas = {m["sequence"]: m for m in (frames.next(5).meta for _ in range(40))}
+            sequences = sorted(metas)
+            assert len(sequences) > 10 and all(s % 7 for s in sequences)
+            assert all(m["camera_clock"] for m in metas.values())
+            first = metas[sequences[0]]
+            assert all(abs((metas[s]["timestamp"] - first["timestamp"]) * 200 - (s - first["sequence"])) < 1e-6 for s in sequences)
+            assert any("camera's clock" in e["message"] for e in lab.gen_lossy.get_logs(level="INFO"))
+            wait_for(lambda: lab.gen_lossy.state["frames_dropped"] >= 5, 10, "the gaps are counted")
+            state = lab.gen_lossy.state
+            assert abs(state["frames_dropped"] * 6 - state["frames_acquired"]) < 20 and state["frames_lost_by_camera"] == state["frames_dropped"]
+            warnings = [e["message"] for e in lab.gen_lossy.get_logs(level="WARNING")]
+            assert any("camera reports" in m for m in warnings) and not any("clock shows" in m for m in warnings)  # the numbers' gaps are not counted twice
+        finally:
+            lab.gen_lossy.stop()
+
+
+def test_frames_a_camera_skipped_before_numbering_them_are_found_in_its_clock(gen_server):
+    """Every ninth frame is skipped before the camera numbers it (a full transmit buffer, or a producer that numbers what it delivers): the frame numbers
+    run on without a gap, the camera's clock shows one period missing. They are counted as lost by the camera, and the numbers of the pipeline keep the gap."""
+    with laborchestra.connect(gen_server, PASSPHRASE) as lab:
+        lab.gen_skipping.wait_ready(30)
+        lab.gen_skipping.start()
+        try:
+            wait_for(lambda: lab.gen_skipping.state["frames_lost_by_camera"] >= 10, 10, "the gaps in the clock are counted")
+            state = lab.gen_skipping.state
+            assert abs(state["frames_lost_by_camera"] * 8 - state["frames_acquired"]) < 24  # one in nine, apart from the first 8 intervals that teach the period
+            with lab._stream("gen_skipping", "image", {"max_width": 32, "max_height": 16}) as frames:
+                metas = [frames.next(5).meta for _ in range(30)]
+            first = metas[0]
+            assert all(abs((m["timestamp"] - first["timestamp"]) * 200 - (m["sequence"] - first["sequence"])) < 1e-6 for m in metas)
+            assert any("clock shows frames missing" in e["message"] for e in lab.gen_skipping.get_logs(level="WARNING"))
+        finally:
+            lab.gen_skipping.stop()
 
 
 def test_a_producer_that_does_not_exist_is_an_error_that_says_what_to_set(gen_server):

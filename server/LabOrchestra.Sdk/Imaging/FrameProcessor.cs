@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -25,8 +24,7 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 	/// <summary>... of a contrast: 16384 steps per unit (+-2).</summary>
 	public const double ContrastScale = 16384;
 
-	private readonly ConcurrentQueue<Frame> _queue = new();
-	private readonly SemaphoreSlim _signal = new(0);
+	private readonly FrameQueue _queue;
 	private readonly Thread _thread;
 	private readonly int _pixels, _size, _n;
 	private readonly bool _differential, _normalize, _referenced;
@@ -36,16 +34,14 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 	private readonly ushort* _current;   // the normalised copy of the frame being added
 	private ushort* _front, _back;       // the image that is shown, and the one being made
 	private readonly object _outputLock = new();
-	private volatile bool _stopping;
-	private int _queued;
-	private long _offered, _skipped, _count, _outputSequence;
+	private long _count, _outputSequence;
 	private ulong _referenceSum;
 	private long _lastOutput;
-	private readonly int _capacity;
 
 	public FrameProcessor(string mode, int frames, bool normalize, int width, int height, Func<float[]?> reference, int queueCapacity = 16)
 	{
-		(_n, _normalize, Width, Height, _reference, _capacity) = (frames, normalize, width, height, reference, queueCapacity);
+		(_n, _normalize, Width, Height, _reference) = (frames, normalize, width, height, reference);
+		_queue = new FrameQueue("processing", queueCapacity, WhenFull.SkipNewest, width, height);
 		Mode = mode;
 		_differential = mode is "differential" or "referenced";
 		_referenced = mode == "referenced";
@@ -63,7 +59,9 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 	public string Mode { get; }
 	public int Width { get; }
 	public int Height { get; }
-	public double SkippedShare => Interlocked.Read(ref _offered) is var o and > 0 ? (double)Interlocked.Read(ref _skipped) / o : 0;
+	public double SkippedShare => _queue.SkippedShare;
+	/// <summary>Its queue in the pipeline (for the state: how much of the buffer it holds).</summary>
+	public FrameQueue Queue => _queue;
 
 	/// <summary>The memory a stage with these settings needs, in bytes (the window, the sums and the images).</summary>
 	public static long MemoryNeeded(string mode, int frames, int width, int height)
@@ -73,35 +71,21 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 		return size * pixels * 2 + pixels * (4 + 2 + 2 + 2);
 	}
 
-	public void Offer(Frame frame)
-	{
-		Interlocked.Increment(ref _offered);
-		if (_stopping || frame.Width != Width || frame.Height != Height || Volatile.Read(ref _queued) >= _capacity)
-		{
-			Interlocked.Increment(ref _skipped);
-			return;
-		}
-		frame.Retain();
-		_queue.Enqueue(frame);
-		Interlocked.Increment(ref _queued);
-		_signal.Release();
-	}
+	public void Offer(Frame frame) => _queue.Offer(frame);
 
 	private void Loop()
 	{
 		while (true)
 		{
-			if (!_queue.TryDequeue(out var frame))
+			if (!_queue.TryTake(50, out var frame, out _))
 			{
-				if (_stopping) break;
-				_signal.Wait(50);
+				if (_queue.IsDone) break;
 				continue;
 			}
-			Interlocked.Decrement(ref _queued);
 			try
 			{
 				Add(frame);
-				var idle = _queue.IsEmpty;
+				var idle = _queue.Queued == 0;
 				if (idle || Stopwatch.GetElapsedTime(_lastOutput).TotalMilliseconds >= 20) MakeOutput(frame);
 			}
 			finally { frame.Release(); }
@@ -219,10 +203,9 @@ internal sealed unsafe class FrameProcessor : IFrameConsumer, IDisposable
 
 	public void Dispose()
 	{
-		_stopping = true;
-		_signal.Release();
+		_queue.Complete(); // what is queued is still added, so that the last picture belongs to the last frame
 		_thread.Join();
-		while (_queue.TryDequeue(out var frame)) frame.Release();
+		_queue.Clear();
 		NativeMemory.Free(_ring);
 		NativeMemory.Free(_acc);
 		NativeMemory.Free(_current);

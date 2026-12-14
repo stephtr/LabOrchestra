@@ -6,8 +6,11 @@ using LabOrchestra.Sdk;
 
 namespace LabOrchestra.Plugins.GenTL;
 
-/// <summary>A buffer that the camera filled: where its data is and how much.</summary>
-internal readonly record struct GenTlBuffer(IntPtr Handle, IntPtr Data, long Size);
+/// <summary>A buffer that the camera filled: where its data is and how much (-1: not known), the camera's number of the frame (-1: the producer does not say), and whether
+/// the transfer went wrong (parts of the frame are missing).</summary>
+/// <summary>A filled buffer. <c>TimestampNs</c>/<c>TimestampTicks</c>: the camera's time of the frame (BUFFER_INFO_TIMESTAMP_NS, or BUFFER_INFO_TIMESTAMP in ticks of
+/// <see cref="IGenTlSource.TimestampFrequency"/>), -1 when the producer does not say; 0 counts as not said, since some producers fill it with 0.</summary>
+internal readonly record struct GenTlBuffer(IntPtr Handle, IntPtr Data, long Size, long FrameId = -1, bool Incomplete = false, long TimestampNs = -1, long TimestampTicks = -1);
 
 /// <summary>A camera as the driver needs it: its registers, the XML that describes them, and a stream of buffers. The real one is a GenTL producer (a <c>.cti</c> file);
 /// the test one is in memory.</summary>
@@ -16,6 +19,8 @@ internal interface IGenTlSource : IDisposable
 	string Xml { get; }
 	IPort Port { get; }
 	string Description { get; }
+	/// <summary>Ticks per second of the camera's time stamps (DEVICE_INFO_TIMESTAMP_FREQUENCY, GenTL 1.4), or 0 when the producer does not say.</summary>
+	long TimestampFrequency { get; }
 	IGenTlStream OpenStream(long payloadSize, int bufferCount);
 }
 
@@ -26,6 +31,8 @@ internal interface IGenTlStream : IDisposable
 	/// <summary>The next filled buffer, or null after <paramref name="milliseconds"/>.</summary>
 	GenTlBuffer? Wait(int milliseconds);
 	void Requeue(GenTlBuffer buffer);
+	/// <summary>Frames the producer lost because no buffer was free for them (since the acquisition started), or -1 when it does not say.</summary>
+	long Underruns();
 }
 
 /// <summary>An error that a GenTL producer reported.</summary>
@@ -98,6 +105,7 @@ internal sealed unsafe class GenTlProducer
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, int, int> _dsStopAcquisition, _dsFlushQueue;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr*, IntPtr*, int> _dsRevokeBuffer;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, int*, byte*, nuint*, int> _dsGetBufferInfo;
+	private readonly delegate* unmanaged[Cdecl]<IntPtr, int, int*, byte*, nuint*, int> _dsGetInfo, _devGetInfo;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, int, IntPtr*, int> _gcRegisterEvent;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, int, int> _gcUnregisterEvent;
 	private readonly delegate* unmanaged[Cdecl]<IntPtr, byte*, nuint*, ulong, int> _eventGetData;
@@ -138,6 +146,8 @@ internal sealed unsafe class GenTlProducer
 		_dsFlushQueue = (delegate* unmanaged[Cdecl]<IntPtr, int, int>)Export("DSFlushQueue");
 		_dsRevokeBuffer = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr*, IntPtr*, int>)Export("DSRevokeBuffer");
 		_dsGetBufferInfo = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, int*, byte*, nuint*, int>)Export("DSGetBufferInfo");
+		_dsGetInfo = (delegate* unmanaged[Cdecl]<IntPtr, int, int*, byte*, nuint*, int>)Export("DSGetInfo");
+		_devGetInfo = NativeLibrary.TryGetExport(_library, "DevGetInfo", out var devGetInfo) ? (delegate* unmanaged[Cdecl]<IntPtr, int, int*, byte*, nuint*, int>)devGetInfo : null;
 		_gcRegisterEvent = (delegate* unmanaged[Cdecl]<IntPtr, int, IntPtr*, int>)Export("GCRegisterEvent");
 		_gcUnregisterEvent = (delegate* unmanaged[Cdecl]<IntPtr, int, int>)Export("GCUnregisterEvent");
 		_eventGetData = (delegate* unmanaged[Cdecl]<IntPtr, byte*, nuint*, ulong, int>)Export("EventGetData");
@@ -281,6 +291,19 @@ internal sealed unsafe class GenTlProducer
 		public IPort Port => this;
 		public string Description => _id;
 
+		public long TimestampFrequency
+		{
+			get
+			{
+				// DEVICE_INFO_TIMESTAMP_FREQUENCY (9, UINT64)
+				if (_p._devGetInfo == null) return 0;
+				int type;
+				ulong frequency = 0;
+				var length = (nuint)8;
+				return _p._devGetInfo(_device, 9, &type, (byte*)&frequency, &length) == Success && length == 8 ? (long)(frequency & long.MaxValue) : 0;
+			}
+		}
+
 		public void Read(long address, Span<byte> buffer)
 		{
 			fixed (byte* b = buffer) { var size = (nuint)buffer.Length; _p.Check(_p._gcReadPort(_port, address, b, &size)); }
@@ -382,15 +405,35 @@ internal sealed unsafe class GenTlProducer
 			_p.Check(code);
 			var handle = *(IntPtr*)data;
 			var buffer = _buffers.First(b => b.Handle == handle);
-			// how much of the buffer the camera filled: BUFFER_INFO_SIZE_FILLED (9)
+			// (numbers of GenTL.h, v1.5): BUFFER_INFO_SIZE_FILLED (9, SIZET), BUFFER_INFO_FRAMEID (16, UINT64), BUFFER_INFO_IS_INCOMPLETE (7, BOOL8)
 			int type;
-			ulong filled = 0;
-			var length = (nuint)8;
+			ulong filled = 0, id = 0;
+			byte incomplete = 0;
+			var length = (nuint)sizeof(nuint);
 			var filledSize = _p._dsGetBufferInfo(_stream, handle, 9, &type, (byte*)&filled, &length) == Success ? (long)filled : -1;
-			return new GenTlBuffer(handle, buffer.Memory, filledSize);
+			length = 8;
+			var frameId = _p._dsGetBufferInfo(_stream, handle, 16, &type, (byte*)&id, &length) == Success && length == 8 ? (long)(id & long.MaxValue) : -1;
+			length = 1;
+			var broken = _p._dsGetBufferInfo(_stream, handle, 7, &type, &incomplete, &length) == Success && incomplete != 0;
+			// BUFFER_INFO_TIMESTAMP_NS (28, UINT64, GenTL 1.4), else BUFFER_INFO_TIMESTAMP (3, UINT64, ticks of the device's clock)
+			ulong ns = 0, ticks = 0;
+			length = 8;
+			var timestampNs = _p._dsGetBufferInfo(_stream, handle, 28, &type, (byte*)&ns, &length) == Success && length == 8 && ns != 0 ? (long)(ns & long.MaxValue) : -1;
+			length = 8;
+			var timestampTicks = timestampNs < 0 && _p._dsGetBufferInfo(_stream, handle, 3, &type, (byte*)&ticks, &length) == Success && length == 8 && ticks != 0 ? (long)(ticks & long.MaxValue) : -1;
+			return new GenTlBuffer(handle, buffer.Memory, filledSize, frameId, broken, timestampNs, timestampTicks);
 		}
 
 		public void Requeue(GenTlBuffer buffer) => _p._dsQueueBuffer(_stream, buffer.Handle);
+
+		public long Underruns()
+		{
+			// STREAM_INFO_NUM_UNDERRUN (2, UINT64): buffers (frames) lost because the input pool was empty
+			int type;
+			ulong count = 0;
+			var length = (nuint)8;
+			return _p._dsGetInfo(_stream, 2, &type, (byte*)&count, &length) == Success && length == 8 ? (long)(count & long.MaxValue) : -1;
+		}
 
 		private bool _disposed;
 

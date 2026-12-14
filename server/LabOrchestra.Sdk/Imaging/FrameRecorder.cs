@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -46,30 +45,31 @@ internal sealed unsafe class NpyFrameWriter : IDisposable
 /// and the mean rate over the recording is measured here for a camera that runs freely.</summary>
 internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 {
-	private readonly ConcurrentQueue<Frame> _queue = new();
-	private readonly SemaphoreSlim _signal = new(0);
+	private readonly FrameQueue _queue;
 	private readonly NpyFrameWriter _frames;
 	private readonly Func<Stream> _createTimes;
 	private NpyWriter<double>? _times;
 	private bool _timesDecided;
 	private readonly Func<Frame, double> _time;
-	private readonly int _capacity, _width, _height;
+	private readonly int _width, _height;
 	private readonly Thread _thread;
-	private volatile bool _stopping;
-	private int _queued;
-	private long _dropped, _bytes, _written;
+	private long _bytes, _written;
 	private Exception? _error;
 
 	public FrameRecorder(Stream frames, Func<Stream> createTimes, int width, int height, int capacity, Func<Frame, double> time)
 	{
-		(_width, _height, _capacity, _time, _createTimes) = (width, height, Math.Max(1, capacity), time, createTimes);
+		(_width, _height, _time, _createTimes) = (width, height, time, createTimes);
+		_queue = new FrameQueue("recording", capacity, WhenFull.SkipNewest, width, height);
 		_frames = new NpyFrameWriter(frames, width, height);
 		_frames.Flush(); // the header is on disk at once, so that the file is never empty after a crash
 		_thread = new Thread(Loop) { Name = "camera recording", IsBackground = true };
 		_thread.Start();
 	}
 
-	public long Dropped => Interlocked.Read(ref _dropped);
+	/// <summary>Frames the recording could not take: the disk did not keep up (its queue was full).</summary>
+	public long Dropped => _queue.Skipped;
+	/// <summary>Its queue in the pipeline (for the state: how much of the buffer it holds).</summary>
+	public FrameQueue Queue => _queue;
 	public long Written => Interlocked.Read(ref _written);
 	/// <summary>Bytes written since the last call (for the rate).</summary>
 	public long TakeBytes() => Interlocked.Exchange(ref _bytes, 0);
@@ -84,18 +84,10 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 
 	public void Offer(Frame frame)
 	{
-		if (_stopping || _error is not null) return;
+		if (_error is not null || _queue.IsDone) return;
 		if (_arrived++ == 0) _firstTime = frame.Timestamp;
 		_lastTime = frame.Timestamp;
-		if (frame.Width != _width || frame.Height != _height || Volatile.Read(ref _queued) >= _capacity)
-		{
-			Interlocked.Increment(ref _dropped);
-			return;
-		}
-		frame.Retain();
-		_queue.Enqueue(frame);
-		Interlocked.Increment(ref _queued);
-		_signal.Release();
+		_queue.Offer(frame);
 	}
 
 	private void Loop()
@@ -106,14 +98,12 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 		{
 			while (true)
 			{
-				if (!_queue.TryDequeue(out var frame))
+				if (!_queue.TryTake(20, out var frame, out _))
 				{
 					if (n > 0) Flush(times, ref n);
-					if (_stopping && _queue.IsEmpty) break;
-					_signal.Wait(20);
+					if (_queue.IsDone) break;
 					continue;
 				}
-				Interlocked.Decrement(ref _queued);
 				try
 				{
 					if (!_timesDecided)
@@ -134,7 +124,8 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 		catch (Exception e)
 		{
 			_error = e; // a full disk, a lost network drive: the recording stops, what was written stays
-			while (_queue.TryDequeue(out var frame)) frame.Release();
+			_queue.Complete();
+			_queue.Clear();
 		}
 		finally
 		{
@@ -155,10 +146,9 @@ internal sealed class FrameRecorder : IFrameConsumer, IDisposable
 	/// <summary>Stops taking frames, writes what is queued, finishes the files.</summary>
 	public void Dispose()
 	{
-		_stopping = true;
-		_signal.Release();
+		_queue.Complete();
 		_thread.Join();
-		while (_queue.TryDequeue(out var frame)) frame.Release();
+		_queue.Clear();
 		_frames.Dispose();
 		_times?.Dispose();
 	}

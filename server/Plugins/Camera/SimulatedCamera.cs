@@ -30,6 +30,8 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 		/// <summary>Gives every frame the time of a clock of the camera's own (as cameras with timestamps do; exactly on schedule): recordings then have
 		/// <c>&lt;device&gt;_t.npy</c>. Without it the times of the frames follow from the frame rate.</summary>
 		public bool CameraClock { get; set; }
+		/// <summary>Reports every n-th frame as lost by the camera (as a camera whose frame counter jumps), to see how the pipeline and the consumers cope; 0: none.</summary>
+		public int LoseEvery { get; set; }
 	}
 
 	private const double ReferenceExposure = 10; // ms, at gain 0 dB: the pattern uses about half of the range
@@ -139,6 +141,11 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 			if (clock.Elapsed.TotalSeconds - due > 20 * period) { seconds = clock.Elapsed.TotalSeconds; frames = 0; } // far behind: do not hurry to catch up
 			frames++;
 			var n = Interlocked.Increment(ref _frame);
+			if (Options.LoseEvery > 0 && n % Options.LoseEvery == 0)
+			{
+				sink.Lost(1);
+				continue;
+			}
 			var frame = sink.Rent();
 			if (frame is null) continue;
 			Fill(frame, roi, width, full, n);

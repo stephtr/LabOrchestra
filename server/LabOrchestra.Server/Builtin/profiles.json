@@ -256,6 +256,11 @@
     "bit_depth": {
      "type": "int"
     },
+    "buffer_peak": {
+     "optional": true,
+     "type": "float",
+     "unit": "1"
+    },
     "buffer_usage": {
      "type": "float",
      "unit": "1"
@@ -295,6 +300,10 @@
     "frames_dropped": {
      "type": "int"
     },
+    "frames_lost_by_camera": {
+     "optional": true,
+     "type": "int"
+    },
     "has_reference": {
      "type": "bool"
     },
@@ -303,6 +312,37 @@
     },
     "is_running": {
      "type": "bool"
+    },
+    "pipeline": {
+     "items": {
+      "fields": {
+       "limit": {
+        "required": true,
+        "type": "int"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "peak": {
+        "required": true,
+        "type": "float",
+        "unit": "1"
+       },
+       "skipped": {
+        "required": true,
+        "type": "int"
+       },
+       "usage": {
+        "required": true,
+        "type": "float",
+        "unit": "1"
+       }
+      },
+      "type": "object"
+     },
+     "optional": true,
+     "type": "list"
     },
     "processing": {
      "fields": {
@@ -410,12 +450,15 @@
     }
    },
    "units": {
+    "buffer_peak": "1",
     "buffer_usage": "1",
     "exposure": "ms",
     "exposure_max": "ms",
     "exposure_min": "ms",
     "frame_rate": "Hz",
     "frame_rate_target": "Hz",
+    "pipeline.*.peak": "1",
+    "pipeline.*.usage": "1",
     "processing.skipped": "1",
     "recording_frame_rate": "Hz",
     "recording_rate": "MB/s"

@@ -128,6 +128,21 @@ public sealed class ProcessingState
 	[Unit("1")] public double Skipped { get; set; }
 }
 
+/// <summary>One stage of the pipeline that takes frames from the camera's buffer through a queue of its own (the recording, the processing).</summary>
+public sealed class PipelineStage
+{
+	/// <summary><c>recording</c>, <c>processing</c>.</summary>
+	public string Name { get; set; } = "";
+	/// <summary>The part of its queue that is filled now, 0 to 1.</summary>
+	[Unit("1")] public double Usage { get; set; }
+	/// <summary>The fullest its queue was since the last update, 0 to 1: at 1 it skips frames.</summary>
+	[Unit("1")] public double Peak { get; set; }
+	/// <summary>The most frames of the buffer it may hold.</summary>
+	public int Limit { get; set; }
+	/// <summary>Frames it skipped because its queue was full (since it began: the recording's start, the processing's settings).</summary>
+	public long Skipped { get; set; }
+}
+
 /// <summary>The state of every camera (the profile <c>camera</c>).</summary>
 public class CameraState
 {
@@ -156,8 +171,17 @@ public class CameraState
 	public long FramesAcquired { get; set; }
 	/// <summary>Frames that were lost because the buffer was full (or that the camera reported as lost).</summary>
 	public long FramesDropped { get; set; }
+	/// <summary>The part of <see cref="FramesDropped"/> that the camera lost before the pipeline (its frame counter jumped: the camera, its link or its driver's buffers
+	/// could not keep up); the rest found the buffer full.</summary>
+	public long FramesLostByCamera { get; set; }
 	/// <summary>How full the buffer is, 0 to 1.</summary>
 	public double BufferUsage { get; set; }
+	/// <summary>The fullest the buffer was since the last update (a few times a second), 0 to 1: a burst between two updates shows here, and 1 means
+	/// frames were lost.</summary>
+	[Unit("1")] public double BufferPeak { get; set; }
+	/// <summary>The stages that take frames from the buffer with a queue of their own, and how they keep up: a stage whose queue is full holds frames
+	/// of the buffer, and a full buffer loses frames.</summary>
+	public List<PipelineStage> Pipeline { get; set; } = [];
 	public long RecordingFrames { get; set; }
 	public long RecordingDropped { get; set; }
 	[Unit("MB/s")] public double RecordingRate { get; set; }

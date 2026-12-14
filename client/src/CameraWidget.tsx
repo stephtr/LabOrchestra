@@ -33,6 +33,12 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 	const levelsShut = columnShut;
 	const state = (info.state ?? {}) as Record<string, any>;
 	const processing = (state.processing ?? {}) as { mode?: string; frames?: number; normalize_power?: boolean; skipped?: number };
+	// the buffer: the fullest it was since the last update (a burst between two updates is not missed), and who holds its frames
+	const bufferLevel = Math.max(Number(state.buffer_usage ?? 0), Number(state.buffer_peak ?? 0));
+	const lostByCamera = Number(state.frames_lost_by_camera ?? 0);
+	const droppedFull = Number(state.frames_dropped ?? 0) - lostByCamera;
+	const stages = (Array.isArray(state.pipeline) ? state.pipeline : []) as { name: string; peak: number; limit: number; skipped: number }[];
+	const bufferTitle = ["How full the camera's buffer was at most since the last update", ...stages.map((s) => `${s.name}: up to ${Math.round(s.peak * s.limit)} of its ${s.limit} frames${s.skipped ? `, ${s.skipped} skipped` : ''}`)].join('\n');
 	const ready = info.status === 'ready' || info.status === 'degraded';
 	const running = state.is_running === true;
 	const sensor = { w: Number(state.roi?.width ?? state.sensor_width ?? 0), h: Number(state.roi?.height ?? state.sensor_height ?? 0) };
@@ -316,8 +322,9 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 						{running && (
 							<>
 								<span title="Frames per second from the camera, and drawn here"><span className="text-ink">{short(Number(state.frame_rate ?? 0))}</span> fps · <span ref={shown}>0</span> shown</span>
-								{state.frames_dropped > 0 && <span className="text-warn" title="Frames lost because the buffer was full">{state.frames_dropped} dropped</span>}
-								{state.buffer_usage > 0.5 && <span className={state.buffer_usage > 0.8 ? 'text-warn' : ''} title="How full the camera's buffer is">buffer {Math.round(state.buffer_usage * 100)} %</span>}
+								{droppedFull > 0 && <span className="text-warn" title={`Frames lost because the camera's buffer was full: something held its frames too long${stages.length ? ` (${stages.map((s) => s.name).join(', ')})` : ''}`}>{droppedFull} dropped</span>}
+								{lostByCamera > 0 && <span className="text-warn" title="Frames the camera lost before they reached the server (its own frame counter jumped): the camera, its cable or network, or its driver's buffers could not keep up">{lostByCamera} lost by camera</span>}
+								{bufferLevel > 0.5 && <span className={bufferLevel > 0.8 ? 'text-warn' : ''} title={bufferTitle}>buffer {Math.round(bufferLevel * 100)} %</span>}
 							</>
 						)}
 						{(processing.skipped ?? 0) > 0 && processedSegment && <span className="text-warn" title="The processing could not keep up with the frames">processing skips {Math.round((processing.skipped ?? 0) * 1000) / 10} %</span>}

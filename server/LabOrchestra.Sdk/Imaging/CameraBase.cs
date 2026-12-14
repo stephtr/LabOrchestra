@@ -11,10 +11,10 @@ public sealed class FrameSink
 {
 	private readonly Func<Frame?> _rent;
 	private readonly Action<Frame, double?> _publish;
-	private readonly Action<long> _dropped;
+	private readonly Action<long, bool> _dropped;
 	private readonly Func<double> _clock;
 
-	internal FrameSink(int width, int height, int bitDepth, Func<Frame?> rent, Action<Frame, double?> publish, Action<long> dropped, Func<double> clock)
+	internal FrameSink(int width, int height, int bitDepth, Func<Frame?> rent, Action<Frame, double?> publish, Action<long, bool> dropped, Func<double> clock)
 		=> (Width, Height, BitDepth, _rent, _publish, _dropped, _clock) = (width, height, bitDepth, rent, publish, dropped, clock);
 
 	/// <summary>The size of the frames of this acquisition (the region of interest that was set when it started).</summary>
@@ -30,7 +30,7 @@ public sealed class FrameSink
 	public Frame? Rent()
 	{
 		var frame = _rent();
-		if (frame is null) _dropped(1);
+		if (frame is null) _dropped(1, false);
 		return frame;
 	}
 
@@ -43,8 +43,12 @@ public sealed class FrameSink
 	public void PublishExternal(IntPtr pixels, int width, int height, Action release, double? timestamp = null)
 		=> _publish(Frame.External(pixels, width, height, BitDepth, release), timestamp);
 
-	/// <summary>The camera says that frames were lost on its side (its own frame counter jumped).</summary>
-	public void Lost(long frames) => _dropped(frames);
+	/// <summary>The camera says that frames were lost on its side (its own frame counter jumped). Call it before publishing the next frame, so that its
+	/// <see cref="Frame.Sequence"/> shows the gap.</summary>
+	public void Lost(long frames)
+	{
+		if (frames > 0) _dropped(frames, true);
+	}
 }
 
 /// <summary>Something that works on the frames of a camera (recording, processing). It gets every frame at the moment of publishing, on the driver's thread:
@@ -77,7 +81,7 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	private readonly Stopwatch _clock = new();
 	private IFrameConsumer[] _consumers = [];
 	private Frame? _latest;
-	private long _sequence, _acquired, _dropped;
+	private long _sequence, _acquired, _dropped, _lostByCamera;
 	private CancellationTokenSource? _acquisition;
 	private Task? _acquiring;
 	private FramePool? _pool;
@@ -188,13 +192,49 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 			_frameRate = _frameRate == 0 || rate == 0 ? rate : 0.5 * _frameRate + 0.5 * rate;
 		}
 		(_tickAt, _tickAcquired) = (now, acquired);
-		var usage = _pool?.Usage ?? 0;
+		var usage = Math.Round(_pool?.Usage ?? 0, 2);
+		var peak = Math.Round(_pool?.TakePeak() ?? 0, 2);
 		var dropped = Interlocked.Read(ref _dropped);
 		var rateRounded = Math.Round(_frameRate, _frameRate < 100 ? 1 : 0);
-		var usageRounded = Math.Round(usage, 2);
 		TickConsumers();
 		if (_processor is { } processor) { var skipped = Math.Round(processor.SkippedShare, 3); Update(s => s.Processing.Skipped = skipped); }
-		Update(s => (s.FrameRate, s.FramesAcquired, s.FramesDropped, s.BufferUsage) = (rateRounded, acquired, dropped, usageRounded));
+		var stages = Stages().Select(q => new PipelineStage { Name = q.Name, Usage = Math.Round((double)q.Queued / q.Limit, 2), Peak = Math.Round((double)q.TakePeak() / q.Limit, 2), Limit = q.Limit, Skipped = q.Skipped }).ToList();
+		ReportLosses(dropped, stages);
+		var byCamera = Interlocked.Read(ref _lostByCamera);
+		Update(s => (s.FrameRate, s.FramesAcquired, s.FramesDropped, s.FramesLostByCamera, s.BufferUsage, s.BufferPeak, s.Pipeline) = (rateRounded, acquired, dropped, byCamera, usage, peak, stages));
+	}
+
+	/// <summary>The stages that hold frames of the buffer in a queue of their own.</summary>
+	private IEnumerable<FrameQueue> Stages()
+	{
+		if (_recorder is { } recorder) yield return recorder.Queue;
+		if (_processor is { } processor) yield return processor.Queue;
+	}
+
+	// what the log was told about lost frames: the totals at the last message, and when it was
+	private long _reportedDropped, _reportedByCamera;
+	private long _reportedAt;
+	private bool _lossReported; // in this run of the acquisition
+
+	/// <summary>Says in the log that frames were lost, and why: at the first loss, then at most every 30 s while it goes on (with the number since the last message).</summary>
+	private void ReportLosses(long dropped, List<PipelineStage> stages)
+	{
+		if (dropped == _reportedDropped) return;
+		var first = !_lossReported;
+		if (!first && Stopwatch.GetElapsedTime(_reportedAt).TotalSeconds < 30) return;
+		_lossReported = true;
+		var byCamera = Interlocked.Read(ref _lostByCamera);
+		var (newCamera, newFull) = (byCamera - _reportedByCamera, dropped - _reportedDropped - (byCamera - _reportedByCamera));
+		(_reportedDropped, _reportedByCamera, _reportedAt) = (dropped, byCamera, Stopwatch.GetTimestamp());
+		var since = first ? "" : " since the last message";
+		if (newFull > 0)
+		{
+			var holder = stages.Where(s => s.Peak >= 0.5).OrderByDescending(s => s.Peak * s.Limit).FirstOrDefault();
+			var why = holder is null ? "the frames were held by the display or by a slow consumer" : $"the {holder.Name} held up to {Math.Round(holder.Peak * holder.Limit)} of them";
+			Log.LogWarning("{Frames} frames were lost{Since}: the buffer of {Buffer} frames was full ({Why})", newFull, since, _pool?.Count ?? Options.BufferFrames, why);
+		}
+		if (newCamera > 0)
+			Log.LogWarning("The camera reports {Frames} frames lost{Since} (its own frame counter jumped): the camera or its link could not keep up", newCamera, since);
 	}
 
 	/// <summary>Where consumers (recording, processing) put their own counters into the state, once per tick.</summary>
@@ -218,6 +258,14 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	// --- the pipeline ------------------------------------------------------------------------------------------------
 
 	private double Elapsed() => _clock.Elapsed.TotalSeconds;
+
+	/// <summary>Frames that never reached the pipeline: the buffer was full, or the camera lost them. They take their numbers, so every consumer sees the gap.</summary>
+	private void Lose(long frames, bool byCamera)
+	{
+		Interlocked.Add(ref _sequence, frames);
+		Interlocked.Add(ref _dropped, frames);
+		if (byCamera) Interlocked.Add(ref _lostByCamera, frames);
+	}
 
 	private void Dispatch(Frame frame, double? timestamp)
 	{
@@ -287,13 +335,14 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	private void StartLocked()
 	{
 		if (_recorder is not null) _recordShift = _recordClock.Elapsed.TotalSeconds; // the clock of the frames starts again at 0
+		(_reportedDropped, _reportedByCamera, _lossReported) = (Interlocked.Read(ref _dropped), Interlocked.Read(ref _lostByCamera), false); // a new run: its first loss is reported at once
 		var roi = CurrentRoi;
 		var pool = new FramePool(Math.Max(2, Options.BufferFrames), roi.Width, roi.Height);
 		_pool = pool;
 		_acquisitionFault = null;
 		_clock.Restart();
 		RebuildProcessor(roi);
-		var sink = new FrameSink(roi.Width, roi.Height, _info.BitDepth, pool.Rent, Dispatch, n => Interlocked.Add(ref _dropped, n), Elapsed);
+		var sink = new FrameSink(roi.Width, roi.Height, _info.BitDepth, pool.Rent, Dispatch, Lose, Elapsed);
 		var cancel = _acquisition = new CancellationTokenSource();
 		_acquiring = Task.Run(async () =>
 		{
