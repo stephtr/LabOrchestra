@@ -59,7 +59,7 @@ public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, Envi
 		if (entries.Count == 0 && !File.Exists(file)) return new() { ["file"] = file, ["configurations"] = names, ["skipped"] = skipped, ["changed"] = false }; // no devices: no file
 		Directory.CreateDirectory(Path.GetDirectoryName(file)!);
 		File.WriteAllText(file + ".tmp", text);
-		File.Move(file + ".tmp", file, overwrite: true);
+		FileReplace.Move(file + ".tmp", file);
 		log.LogInformation("{Count} debug configuration(s) written to {File}", entries.Count, file);
 		return new() { ["file"] = file, ["configurations"] = names, ["skipped"] = skipped, ["changed"] = true };
 	}
@@ -91,7 +91,7 @@ public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, Envi
 		root["python.defaultInterpreterPath"] = python;
 		Directory.CreateDirectory(Path.GetDirectoryName(file)!);
 		File.WriteAllText(file + ".tmp", root.ToJsonString(Indented) + "\n");
-		File.Move(file + ".tmp", file, overwrite: true);
+		FileReplace.Move(file + ".tmp", file);
 		log.LogInformation("python.defaultInterpreterPath of the workspace set to {Python}", python);
 		return true;
 	}
@@ -156,7 +156,7 @@ public sealed class VsCodeSetup(Workspace workspace, EditorSessions editor, Envi
 		root["hooks"] = hooks;
 		Directory.CreateDirectory(Path.GetDirectoryName(file)!);
 		File.WriteAllText(file + ".tmp", root.ToJsonString(Indented) + "\n");
-		File.Move(file + ".tmp", file, overwrite: true);
+		FileReplace.Move(file + ".tmp", file);
 		log.LogInformation("Claude Code checks every file it writes in the workspace now (laborchestra check, a hook in {File})", file);
 		return true;
 	}

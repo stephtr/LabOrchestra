@@ -125,7 +125,7 @@ public sealed partial class Improvements(Workspace workspace, DeviceRegistry reg
 		var ignore = Path.Combine(folder, ".gitignore");
 		if (!File.Exists(ignore)) File.WriteAllText(ignore, "# made by LabOrchestra from what runs; not part of the lab's history\n*\n");
 		File.WriteAllText(path + ".tmp", text, new UTF8Encoding(false));
-		File.Move(path + ".tmp", path, overwrite: true);
+		FileReplace.Move(path + ".tmp", path);
 		return true;
 	}
 }

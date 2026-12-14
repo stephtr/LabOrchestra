@@ -153,7 +153,7 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 		}
 		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 		File.WriteAllText(path + ".tmp", text, new UTF8Encoding(false));
-		File.Move(path + ".tmp", path, overwrite: true);
+		FileReplace.Move(path + ".tmp", path);
 		return true;
 	}
 

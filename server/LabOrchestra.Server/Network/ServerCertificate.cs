@@ -77,7 +77,7 @@ public static class ServerCertificate
 		var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
 		if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | (secret ? 0 : UnixFileMode.GroupRead | UnixFileMode.OtherRead); // from the start, never readable by others
 		using (var stream = new FileStream(temporary, options)) stream.Write(content);
-		File.Move(temporary, file, overwrite: true);
+		FileReplace.Move(temporary, file);
 	}
 
 	public static string[] Names(X509Certificate2 certificate)

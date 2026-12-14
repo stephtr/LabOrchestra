@@ -264,7 +264,7 @@ public sealed partial class Workspace : IDisposable
 			Directory.CreateDirectory(Path);
 			var temporary = file + ".tmp";
 			File.WriteAllText(temporary, JsonSerializer.Serialize(new DevicesFile(DevicesFile.Current, next), WriteOptions) + "\n");
-			File.Move(temporary, file, overwrite: true); // like an editor: write elsewhere, then rename
+			FileReplace.Move(temporary, file); // like an editor: write elsewhere, then rename
 			Devices = next;
 			SetProblem(null);
 		}

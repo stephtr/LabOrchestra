@@ -82,7 +82,7 @@ public sealed class SettingsStore(string directory, Func<string, string?>? sourc
 		var file = FileOf(deviceId);
 		var temporary = file + ".tmp";
 		File.WriteAllText(temporary, JsonSerializer.Serialize(content, Options));
-		File.Move(temporary, file, overwrite: true); // a crash never leaves half a file
+		FileReplace.Move(temporary, file); // a crash never leaves half a file
 	}
 
 	/// <summary>The device is run by something else now that keeps its settings (its own copy of a shipped driver): the saved values, if they were

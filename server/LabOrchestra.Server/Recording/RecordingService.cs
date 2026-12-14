@@ -500,7 +500,7 @@ public sealed partial class RecordingService(RecordingDirectory folders, DeviceR
 	{
 		var temporary = file + ".tmp";
 		File.WriteAllText(temporary, Yaml.Serialize(header));
-		File.Move(temporary, file, overwrite: true); // a crash never leaves half a header
+		FileReplace.Move(temporary, file); // a crash never leaves half a header
 	}
 
 	private static string Iso(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);

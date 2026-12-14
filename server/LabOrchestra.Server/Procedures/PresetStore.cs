@@ -86,7 +86,7 @@ public sealed partial class PresetStore(string workspace)
 			var root = new JsonObject { ["version"] = CurrentVersion, ["presets"] = entries.DeepClone() };
 			var temporary = File + ".tmp";
 			System.IO.File.WriteAllText(temporary, root.ToJsonString(StrictJson.Indented) + "\n");
-			System.IO.File.Move(temporary, File, overwrite: true);
+			FileReplace.Move(temporary, File);
 		}
 	}
 

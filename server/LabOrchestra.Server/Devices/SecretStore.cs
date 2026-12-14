@@ -26,6 +26,6 @@ public sealed class SecretStore(string file)
 		var temporary = file + ".tmp";
 		File.WriteAllText(temporary, JsonSerializer.Serialize(Values));
 		if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-		File.Move(temporary, file, overwrite: true);
+		FileReplace.Move(temporary, file);
 	}
 }

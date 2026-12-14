@@ -61,6 +61,6 @@ public sealed class TokenStore
 		var temporary = _file + ".tmp";
 		File.WriteAllText(temporary, JsonSerializer.Serialize(_tokens, Json));
 		if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-		File.Move(temporary, _file, overwrite: true);
+		FileReplace.Move(temporary, _file);
 	}
 }

@@ -199,7 +199,8 @@ public sealed partial class ViewStore : IDisposable
 	}
 
 	/// <summary>Reads a file without keeping others from replacing it: <c>File.ReadAllText</c> does not allow a rename or delete of the file while it
-	/// reads, so on Windows a save that comes just as the file watcher reads the previous one failed with "access denied".</summary>
+	/// reads, so on Windows a save that comes just as the file watcher reads the previous one failed with "access denied". Even so, Windows keeps the
+	/// name of a replaced file that is still open until the reader closes it, so the save retries (<see cref="FileReplace"/>).</summary>
 	private static string ReadShared(string file)
 	{
 		using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -211,7 +212,7 @@ public sealed partial class ViewStore : IDisposable
 	{
 		var temporary = file + ".tmp";
 		File.WriteAllText(temporary, text);
-		File.Move(temporary, file, overwrite: true);
+		FileReplace.Move(temporary, file);
 	}
 
 	/// <summary>Writes the geometry of a view (nothing is kept for a view without any); the entries of nodes that are gone go with the rewrite.

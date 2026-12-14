@@ -190,14 +190,14 @@ def main() -> int:
             (workspace / "devices").mkdir(exist_ok=True)
             shutil.copy(ROOT / "templates" / "demo" / "devices" / "demo_pressure.py", workspace / "devices" / "pressure.py")
             lab.add_device("pressure", file="devices/pressure.py")
-            status = lambda: invoke("get_devices")["pressure"]
+            status = lambda: invoke("list_devices")["pressure"]
             wait_for(lambda: status()["status"] in ("ready", "error"), "the Python device to start or to say why not", 600)
             if status()["status"] == "error":
                 # this computer has no Python that fits: the server says so, and downloads one when asked (the "Download Python" button)
                 check("Download Python" in status()["error"], f"without a Python, the error says what to do: {status()['error']}")
                 invoke("install_python")
             lab.pressure.wait_ready(600)  # the first environment: downloads the dependencies
-            check([c["name"] for c in lab.pressure.state["channels"]] == ["Fore vacuum", "Chamber"], "a Python device runs, in an environment made by the bundled uv from the bundled wheel")
+            check([(c["label"], c["name"]) for c in lab.pressure.state["channels"]] == [("Fore vacuum", "fore_vacuum"), ("Chamber", "chamber")], "a Python device runs, in an environment made by the bundled uv from the bundled wheel")
 
             invoke("scaffold_device", "blank", "scaffolded", "none", None)
             lab.scaffolded.wait_ready(300)

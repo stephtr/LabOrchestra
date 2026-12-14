@@ -69,7 +69,7 @@ public static class ServerConfigFile
 		var temporary = file + ".tmp";
 		File.WriteAllText(temporary, System.Text.Encoding.UTF8.GetString(stream.ToArray()) + "\n");
 		if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite); // it may hold a passphrase
-		File.Move(temporary, file, overwrite: true);
+		FileReplace.Move(temporary, file);
 	}
 
 	/// <summary>The settings in a file (empty if there is none), as text for the configuration (a JSON true is "true"). Relative folders in it are

@@ -49,7 +49,7 @@ public sealed class TagUsage(string file, ILogger log)
 			try
 			{
 				File.WriteAllText(file + ".tmp", data.ToJsonString(), new UTF8Encoding(false));
-				File.Move(file + ".tmp", file, overwrite: true);
+				FileReplace.Move(file + ".tmp", file);
 			}
 			catch (IOException e) { log.LogWarning("{File} could not be written: {Message}", file, e.Message); }
 		}
