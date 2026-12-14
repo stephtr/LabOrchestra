@@ -69,4 +69,4 @@ Arguments are named as shown; lists are lists (`args` is the **positional** argu
 
 ## Topics
 
-The details are in the skills of the same name: `laborchestra-device`, `laborchestra-profiles`, `laborchestra-service`, `laborchestra-procedure`, `laborchestra-widget`, `laborchestra-script`, `laborchestra-plugin`, `laborchestra-improve` (bringing device files up to date after an update). (A client that cannot read files gets the same texts from the MCP tool `get_docs`.)
+The details are in the skills of the same name: `laborchestra-device`, `laborchestra-profiles`, `laborchestra-service`, `laborchestra-procedure`, `laborchestra-widget`, `laborchestra-script`, `laborchestra-plugin`, `laborchestra-improve` (bringing device files up to date after an update), `laborchestra-upgrade` (what an update renamed or changed in scripts, procedures, device files, widgets and plugins, per version). (A client that cannot read files gets the same texts from the MCP tool `get_docs`.)

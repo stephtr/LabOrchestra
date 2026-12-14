@@ -972,7 +972,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	// the stage reports where it got to, in its own steps (an ELL14 has 143360 per turn): 42.4989, not 42.5
 	const near = (target) => page.waitForFunction((t) => Math.abs(Number(document.querySelector('[data-testid="positioner-input-stages-1"]')?.value.replaceAll('\u2009', '')) - t) < 0.01, target);
 	await near(42.5).catch((e) => {
-		console.log('the stage, when its widget did not show the new position:', script('print(lab.stages.state)'), script("print(lab.events('stages', 'action')[-3:])"));
+		console.log('the stage, when its widget did not show the new position:', script('print(lab.stages.state)'), script("print(lab.get_events('stages', 'action')[-3:])"));
 		throw e;
 	});
 	assert.equal(script("print(lab.stages.state['channels'][1]['target_position'])"), '42.5');
@@ -1558,7 +1558,7 @@ async def measure(lab, steps: int = 3, pause_s: float = 0.4, levels: list[float]
         for i in lab.progress(steps, "steps"):
             await lab.pressure.fore_vacuum.set_pressure(0.01 * (i + 1))
             await lab.sleep(pause_s)
-        lab.status("all values set")
+        lab.set_status("all values set")
         return {"steps": steps, "levels": levels}
     finally:
         await lab.pressure.fore_vacuum.set_pressure(0.037)  # back to what it was

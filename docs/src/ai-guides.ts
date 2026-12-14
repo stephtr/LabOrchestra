@@ -3,7 +3,7 @@
 const files = import.meta.glob('../ai/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
 /** In the order a reader needs them; `improve` is left out: it works on a workspace's own list. */
-const ORDER = ['overview', 'device', 'profiles', 'procedure', 'widget', 'service', 'script', 'plugin'];
+const ORDER = ['overview', 'device', 'profiles', 'procedure', 'widget', 'service', 'script', 'plugin', 'upgrade'];
 
 export type Guide = { topic: string; description: string; body: string };
 
