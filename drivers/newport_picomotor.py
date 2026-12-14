@@ -311,8 +311,10 @@ class NewportPicomotor(Device):
                 self.sleep(0.02)
         finally:
             with self.lock:
+                if not arrived:  # stopped on the way: the controller decelerates, so the motor may still move for a moment
+                    self._halt_motor(channel)
                 self._read(channel)
-            if not arrived:  # stopped on the way: the next move_by counts from where it is
+            if not arrived:  # the next move_by counts from where it is
                 state["target_position"] = state["actual_position"]
 
     @action

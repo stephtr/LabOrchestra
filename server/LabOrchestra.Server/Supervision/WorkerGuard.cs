@@ -110,7 +110,10 @@ public sealed class WorkerGuard : IDisposable
 		try
 		{
 			Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-			File.WriteAllText(_file, JsonSerializer.Serialize(entries, Json));
+			// written beside it, then put in place: a server killed while writing (what this file is for) must not leave it empty, or the next
+			// start would not end the workers it lists
+			File.WriteAllText(_file + ".tmp", JsonSerializer.Serialize(entries, Json));
+			FileReplace.Move(_file + ".tmp", _file);
 		}
 		catch (IOException e) { _log.LogWarning("Could not record the workers: {Message}", e.Message); }
 	}

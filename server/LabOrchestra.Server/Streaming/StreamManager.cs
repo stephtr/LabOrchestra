@@ -182,7 +182,9 @@ public sealed partial class StreamManager(DeviceRegistry registry, IHubContext<S
 				s.LastSequence = frame.Sequence;
 				s.InFlight.Enqueue((frame.Sequence, Stopwatch.GetTimestamp()));
 				Interlocked.Increment(ref s.Sent);
-				await hub.Clients.Client(s.Connection).SendAsync("frame", s.Id, frame.Sequence, frame.Meta, frame.Data, cancel);
+				// not cancelled with the subscription: SignalR aborts the whole connection (every stream of the client) when a write is cancelled
+				// halfway, which an unsubscribe during a send under backpressure did; a send to a client that is gone ends with its connection
+				await hub.Clients.Client(s.Connection).SendAsync("frame", s.Id, frame.Sequence, frame.Meta, frame.Data, CancellationToken.None);
 				var rest = interval - Stopwatch.GetElapsedTime(begin);
 				if (rest > TimeSpan.Zero) await Task.Delay(rest, cancel);
 			}
