@@ -508,7 +508,7 @@ export function JogTile({ id, device, info, props }: WidgetProps) {
 	const key = (direction: 1 | -1) => (
 		<button type="button" aria-label={direction > 0 ? 'Step up' : 'Step down'} title={`${direction > 0 ? '+' : '−'} (click: one step of ${String(step)} ${UNIT[c?.unit ?? ''] ?? ''}; hold: moves until let go)`}
 			disabled={!c} aria-pressed={lit === direction} data-testid={`positioner-${direction > 0 ? 'up' : 'down'}-${device}-${channel}`}
-			className={`flex h-7 w-7 touch-none select-none items-center justify-center transition-colors duration-75 disabled:opacity-35 ${direction > 0 ? 'rounded-r-lg' : 'rounded-l-lg'} ${lit === direction ? 'bg-accent text-white dark:text-ground' : 'bg-raised text-ink hover:bg-hover'}`}
+			className={`flex h-full w-7 touch-none select-none items-center justify-center outline-none transition-colors duration-75 disabled:opacity-35 ${lit === direction ? 'bg-accent text-white dark:text-ground' : 'bg-raised text-ink hover:bg-hover focus-visible:bg-hover focus-visible:text-accent'}`}
 			onPointerDown={(e) => {
 				if (!c || e.button !== 0) return;
 				e.currentTarget.setPointerCapture(e.pointerId);
@@ -544,10 +544,11 @@ export function JogTile({ id, device, info, props }: WidgetProps) {
 					</button>
 				)}
 			</div>
-			<div className="flex min-h-7 items-center">
+			{/* one frame round the keys and the field: the outline of the focus goes round all three */}
+			<div className="flex h-7 items-stretch self-start overflow-hidden rounded-lg border border-line focus-within:border-accent">
 				{key(-1)}
 				<Field value={c?.actual_position ?? c?.target_position} format={(v) => show(v, c?.unit ?? '')} parse={Number} onCommit={(v) => void call(r, 'set_position', v).catch(fail)}
-					testId={`positioner-input-${device}-${channel}`} label="Position" suffix={UNIT[c?.unit ?? ''] ?? c?.unit} className="w-24 border-x-0" />
+					testId={`positioner-input-${device}-${channel}`} label="Position" suffix={UNIT[c?.unit ?? ''] ?? c?.unit} className="!h-full w-24 rounded-none border-0" />
 				{key(1)}
 			</div>
 			{panel.open && c && (
