@@ -511,16 +511,20 @@ public sealed class LogWindow : Window
 	}
 
 	/// <summary>For the window test: how long it takes to scroll through the list in steps of a page, laid out every time (milliseconds).</summary>
-	internal async Task<long> ScrollThroughAsync()
+	/// <summary>For the window test: scrolls through the whole list, half a window at a time, and waits for each step to be drawn. Says how long
+	/// that took and how many steps it was (a step can take no less than a frame of the screen, so the total depends on the number of steps).</summary>
+	internal async Task<(long Ms, int Steps)> ScrollThroughAsync()
 	{
 		var scroll = (ScrollViewer)_list.Scroll!;
 		var watch = System.Diagnostics.Stopwatch.StartNew();
+		var steps = 0;
 		for (var y = 0.0; y < scroll.Extent.Height; y += Math.Max(50, scroll.Viewport.Height / 2))
 		{
 			scroll.Offset = new Vector(0, y);
 			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
+			steps++;
 		}
-		return watch.ElapsedMilliseconds;
+		return (watch.ElapsedMilliseconds, steps);
 	}
 
 	/// <summary>For the window test: changes what the window shows, then says what it shows.</summary>

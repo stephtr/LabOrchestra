@@ -226,9 +226,11 @@ public sealed class App : Application
 					Entry(10 + i % 40, i % 7 == 0 ? "WARNING" : "INFO", "pressure", $"Reading {i}: both gauges answered within the usual time", i % 50 == 0 ? "Traceback (most recent call last):\n  File \"x.py\", line 1\nError: example" : null)));
 				Expect(window.Use(LogKind.Server, 0, ""), "Reading 2899");
 				await Task.Delay(300);
-				var took = await window.ScrollThroughAsync();
-				Console.WriteLine($"scrolling through 2900 entries: {took} ms");
-				if (took > 3000) throw new InvalidOperationException($"Scrolling through the log took {took} ms: it must not lag");
+				var (took, steps) = await window.ScrollThroughAsync();
+				var perStep = (double)took / Math.Max(steps, 1);
+				Console.WriteLine($"scrolling through 2900 entries: {took} ms in {steps} steps ({perStep:F1} ms each)");
+				// per step, not in all: a step waits for a frame of the screen (about 16 ms on a CI runner, which made 3 s in all at 60 fps)
+				if (perStep > 50) throw new InvalidOperationException($"Scrolling through the log took {perStep:F0} ms per step ({took} ms for {steps}): it must not lag");
 				// at the end it follows the log (the timer reads every second); scrolled up it stays where it is
 				var big = Path.Combine(logs, "2026-12-11.jsonl");
 				if (!window.IsAtEnd) throw new InvalidOperationException("The log window is not at its end after it was filled");
