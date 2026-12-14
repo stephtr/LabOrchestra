@@ -13,6 +13,28 @@ public static partial class ChannelNames
 {
 	public const string Option = "channel_names";
 
+	/// <summary>Positioners: true for a channel whose plus moves the wrong way on the screen (the same shape as <see cref="Option"/>, true or
+	/// false per channel); the host marks it <c>is_inverted</c> in the state, the driver never sees it (<c>_channels.mark_inverted</c>).</summary>
+	public const string InvertedOption = "inverted_channels";
+
+	/// <summary>Sets <c>is_inverted: true</c> on the channels <see cref="InvertedOption"/> lists.</summary>
+	public static void MarkInverted(Dictionary<string, object?> state, JsonElement? inverted)
+	{
+		var wanted = new Dictionary<string, JsonElement>();
+		if (inverted is { ValueKind: JsonValueKind.Array } list) wanted["channels"] = list;
+		else if (inverted is { ValueKind: JsonValueKind.Object } map)
+			foreach (var p in map.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array)) wanted[p.Name] = p.Value;
+		var lists = new List<(string Path, List<object?> Channels)>();
+		Walk(state, "", lists);
+		foreach (var (path, channels) in lists)
+		{
+			if (!wanted.TryGetValue(path, out var given)) continue;
+			var flags = given.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.True).ToList();
+			for (var i = 0; i < channels.Count && i < flags.Count; i++)
+				if (flags[i]) ((Dictionary<string, object?>)channels[i]!)["is_inverted"] = true;
+		}
+	}
+
 	/// <summary>What a device has in a script besides its actions (<c>lab.&lt;device&gt;.&lt;this&gt;</c>).</summary>
 	/// <summary>What a part (<c>lab.osc.generator.x</c>) and a channel (<c>lab.osc.photodiode.x</c>) have in a script: no action may be called
 	/// like that (<see cref="DriverSchema.Actions"/>). The same lists as the Python package's.</summary>

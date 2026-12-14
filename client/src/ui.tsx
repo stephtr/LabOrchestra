@@ -334,7 +334,17 @@ export function StatusBadge({ status, testId, title, hidden }: { status: string;
 }
 
 export function ErrorText({ children, testId }: { children: ReactNode; testId?: string }) {
-	return <p role="alert" data-testid={testId} className="whitespace-pre-wrap break-words rounded-md bg-bad/10 px-3 py-2 text-sm text-bad">{children}</p>;
+	// in a dialog it is often below what was just clicked (the end of a long form): brought into sight when it appears or changes; not in
+	// the page itself (a widget's error must not scroll the dashboard)
+	const ref = useRef<HTMLParagraphElement>(null);
+	const shown = useRef<string | null>(null);
+	useEffect(() => {
+		const text = ref.current?.textContent ?? '';
+		if (text === shown.current) return; // only a new message, not every render
+		shown.current = text;
+		if (ref.current?.closest('dialog')) ref.current.scrollIntoView({ block: 'nearest' });
+	});
+	return <p ref={ref} role="alert" data-testid={testId} className="whitespace-pre-wrap break-words rounded-md bg-bad/10 px-3 py-2 text-sm text-bad">{children}</p>;
 }
 
 /** A modal dialog with a title and a close button; `onClose` is called however it is closed. */
@@ -373,6 +383,11 @@ const ICONS = {
 	'chevron-down': 'M4 6l4 4 4-4',
 	'chevron-right': 'M6 4l4 4-4 4',
 	'chevron-left': 'M10 4l-4 4 4 4',
+	'chevron-up': 'M4 10l4-4 4 4',
+	lock: 'M4.5 7.5h7v6h-7zM6 7.5V5.5a2 2 0 0 1 4 0v2',
+	unlock: 'M4.5 7.5h7v6h-7zM6 7.5V5.5a2 2 0 0 1 3.9-.6',
+	stop: 'M5 5h6v6H5z',
+	gamepad: 'M5 5.5h6a3 3 0 0 1 3 3v.5a2.5 2.5 0 0 1-4.5 1.5L9 10H7l-.5.5A2.5 2.5 0 0 1 2 9v-.5a3 3 0 0 1 3-3zM5 7v2.5M3.75 8.25h2.5M10.5 8h.01M12 9h.01',
 	settings: 'M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6M10 2.8a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4zM6 9.8a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4z',
 	edit: 'M3 13l.6-3L10.5 3l2.5 2.5L6 12.4 3 13z',
 	copy: 'M6 6h7v7H6zM10 6V3H3v7h3',
@@ -527,3 +542,4 @@ export function useCloseOnOutside(panel: RefObject<HTMLElement | null>, opener: 
 		return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key); };
 	}, [panel, opener]);
 }
+

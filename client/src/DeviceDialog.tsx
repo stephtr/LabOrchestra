@@ -3,7 +3,7 @@ import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow,
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { Param, Schema, useDeviceInfo } from './store';
 import { ChannelLabels, labelsProblem } from './ChannelLabels';
-import { channelLists, type Labels, labelsFrom, labelsToOption, withFallback } from './channelNames';
+import { channelLists, type Inverted, invertedFrom, invertedToOption, type Labels, labelsFrom, labelsToOption, withFallback } from './channelNames';
 
 type OptionValue = { text: string; checked: boolean; touched: boolean; secret: string | null };
 /** The short words a driver names as its `category`, in the order of the list, with the name shown. Another word gets a group of its own (its words capitalized). */
@@ -180,7 +180,7 @@ function OptionField({ param, source, value, secrets, onChange, depends }: { par
 
 /** Add a device (deviceId null) or change one: choose the file, fill in the options the file offers. */
 /** A free id for a copy: gauge -> gauge_2 (gauge_2 -> gauge_3). */
-type DriverChoice = { value: string; title: string; maker?: string | null; doc: string | null };
+type DriverChoice = { value: string; title: string; maker?: string | null; doc: string | null; place?: number };
 /** The maker in bold: the start of the title when it names the maker ("Thorlabs Elliptec stages"), else put before it ("Pico Technology PicoScope …"). */
 function DriverName({ d }: { d: DriverChoice }) {
 	if (!d.maker) return <>{d.title}</>;
@@ -260,12 +260,14 @@ function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (
 					: <p className="px-1 py-2 text-sm text-muted" data-testid="device-search-empty">No driver matches “{query.trim()}”.</p>
 			) : open ? (
 				<>
-					<div className="flex shrink-0 items-center gap-2">
-						<IconButton icon="chevron-left" label="All kinds" small data-testid="device-back" onClick={back} />
+					{/* the whole row goes back, not only the arrow: a small arrow alone was hard to hit */}
+					<button type="button" data-testid="device-back" title="Back to all kinds" aria-label={`${open.label}: back to all kinds`} onClick={back}
+						className="group -mx-1 flex shrink-0 items-center gap-2 rounded-md px-1 py-1 text-left outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/30">
+						<Icon name="chevron-left" size={16} className="shrink-0 text-muted transition-transform group-hover:-translate-x-0.5 group-hover:text-ink" />
 						<Icon name={CATEGORY_ICONS[open.key] ?? 'more'} className="text-muted" />
 						<span className="flex-1 text-sm font-medium text-ink">{open.label}</span>
 						<span className="text-xs text-faint tabular-nums">{open.items.length === 1 ? '1 driver' : `${open.items.length} drivers`}</span>
-					</div>
+					</button>
 					{list(open.items.map((d) => row(d)))}
 				</>
 			) : (
@@ -360,12 +362,14 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 	const [schema, setSchema] = useState<Schema | null>(null);
 	const [describing, setDescribing] = useState(false);
 	const [values, setValues] = useState<Record<string, OptionValue>>({});
+	const [idProblem, setIdProblem] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [pkg, setPkg] = useState('');
 	const [pkgEntry, setPkgEntry] = useState('');
 	// the labels of the channels (the option channel_names), edited apart from the other options: one field per channel
 	const [labels, setLabels] = useState<Labels>({});
+	const [inverted, setInverted] = useState<Inverted>({}); // positioners: channels whose plus points the other way on the screen (the option inverted_channels)
 	const live = useDeviceInfo(from ?? undefined); // the device's state: how many channels it has, and what they read
 	// after "Add device": the device starts, and once it says how many channels it has, its channels are labelled
 	const [naming, setNaming] = useState<{ id: string; entry: Record<string, unknown> } | null>(null);
@@ -413,6 +417,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 				setSchema(found.schema);
 				setValues(initialValues(found.schema, saved.current));
 				setLabels(labelsFrom(saved.current?.channel_names));
+				setInverted(invertedFrom(saved.current?.inverted_channels));
 			}
 		} catch (e) {
 			setContents(null);
@@ -436,6 +441,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 				setSchema(described);
 				setValues(initialValues(described, saved.current));
 				setLabels(labelsFrom(saved.current?.channel_names));
+				setInverted(invertedFrom(saved.current?.inverted_channels));
 				setDescribing(false);
 			},
 			(e: Error) => {
@@ -454,7 +460,14 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 
 	async function save(close: () => void) {
 		setError(null);
-		if (!SNAKE.test(id)) return setError('The id must be snake_case: lowercase letters, digits and underscores');
+		if (!SNAKE.test(id)) {
+			// said under the field and the cursor put there: in a long dialog the error at its end would be out of sight
+			setIdProblem(id ? 'The id must be snake_case: lowercase letters, digits and underscores' : 'Give the device an id, such as vacuum_pressure');
+			const field = document.getElementById('device-id');
+			field?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+			field?.focus({ preventScroll: true });
+			return;
+		}
 		if (kind === 'package' && (!pkg.trim() || !pkgEntry || !schema)) return setError('Look inside the package and choose one of its devices');
 		if (kind !== 'remote' && kind !== 'package' && (!chosen || !schema)) return setError(kind === 'file' ? 'Choose a device file' : 'Choose a driver');
 		const labelParam = schema?.config.find((p) => p.name === 'channel_names');
@@ -471,6 +484,9 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 			delete config.channel_names;
 			const option = labelling ? labelsToOption(withFallback(labels, fallback)) : (saved.current?.channel_names ?? null);
 			if (option !== null && option !== undefined) config.channel_names = option;
+			delete config.inverted_channels;
+			const turned = labelling && schema?.config.some((p) => p.name === 'inverted_channels') ? invertedToOption(inverted) : (saved.current?.inverted_channels ?? null);
+			if (turned !== null && turned !== undefined) config.inverted_channels = turned;
 			const entry =
 				kind === 'remote'
 					? { remote: true, description: description.trim() || null }
@@ -502,7 +518,9 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 		const groups = new Map<string, DriverChoice[]>();
 		const add = (category: string | null | undefined, value: string, title: string | null | undefined, maker: string | null | undefined, name: string, doc: string | null) => {
 			const key = (category ?? 'other').trim().toLowerCase().replace(/[\s-]+/g, '_');
-			groups.set(key, [...(groups.get(key) ?? []), { value, title: title ?? name, maker, doc }]);
+			// within a kind: drivers for any make first (no maker: SCPI, GenICam), then by maker, the simulated ones (for trying out) last
+			const place = name.startsWith('simulated_') ? 2 : maker ? 1 : 0;
+			groups.set(key, [...(groups.get(key) ?? []), { value, title: title ?? name, maker, doc, place }]);
 		};
 		for (const s of shipped) add(s.category, `driver:${s.name}`, s.title, s.maker, s.name, s.doc);
 		for (const d of drivers) add(d.category, `driver:${d.driver}`, d.title, d.maker, d.driver, d.doc);
@@ -510,7 +528,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 		const own = (file === '' || files.some((f) => f.file === file) ? files : [...files, { file, devices: [] }])
 			.map((f) => ({ value: `file:${f.file}`, title: f.file, doc: f.devices.length > 0 ? `Used by ${f.devices.join(', ')}.` : null }));
 		const sorted: DriverGroup[] = [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-			.map(([key, items]) => ({ key, label: categoryLabel(key), items: items.sort((x, y) => fullName(x).localeCompare(fullName(y))) }));
+			.map(([key, items]) => ({ key, label: categoryLabel(key), items: items.sort((x, y) => (x.place ?? 1) - (y.place ?? 1) || fullName(x).localeCompare(fullName(y))) }));
 		return own.length > 0 ? [{ key: 'workspace', label: 'Your Python files', items: own }, ...sorted] : sorted;
 	})();
 	const shownKind = kind === 'file' || kind === 'driver' ? 'device' : kind;
@@ -537,8 +555,8 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 					<DialogBody>
 						{!editing && <Segmented label="Kind of device" value={shownKind} options={[...KINDS]} onChange={(k) => { setKind(k === 'device' ? (driver && !file ? 'driver' : 'file') : k); setSchema(null); }} />}
 						{!editing && (
-							<FormRow label="Id" htmlFor="device-id">
-								<Input id="device-id" data-testid="field-id" value={id} placeholder="e.g. vacuum_pressure" onChange={(e) => setId(e.target.value)} />
+							<FormRow label="Id" htmlFor="device-id" error={idProblem}>
+								<Input id="device-id" data-testid="field-id" value={id} placeholder="e.g. vacuum_pressure" onChange={(e) => { setId(e.target.value); setIdProblem(null); }} />
 							</FormRow>
 						)}
 						{kind === 'remote' && <p className="text-sm text-muted">The device runs in a worker on another machine. After adding it, create a token for it under “Remote workers”.</p>}
@@ -601,7 +619,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 								{schema.doc && <p className="text-sm text-muted">{schema.doc}</p>}
 								{schema.config.length === 0 && <p className="text-sm text-faint">This device has no options.</p>}
 								<div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-									{schema.config.filter((p) => p.name !== 'channel_names').map((p) => (
+									{schema.config.filter((p) => p.name !== 'channel_names' && p.name !== 'inverted_channels').map((p) => (
 										<OptionField key={p.name} param={p} source={choiceSource} secrets={secrets} depends={p.choices_depend_on?.length ? Object.fromEntries(p.choices_depend_on.map((n) => [n, values[n]?.text ?? ''])) : undefined} value={values[p.name] ?? { text: '', checked: false, touched: false, secret: null }} onChange={(v) => setValues({ ...values, [p.name]: v })} />
 									))}
 								</div>
@@ -614,7 +632,8 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 						{schema && !picking && from !== null && schema.config.some((p) => p.name === 'channel_names') && (
 							<ChannelLabels device={id} state={live?.state ?? null} units={live?.schema?.units ?? schema.units} actions={schema.actions?.map((a) => a.name) ?? []}
 								labels={labels} fallback={labelsFrom(schema.config.find((p) => p.name === 'channel_names')?.default)} onChange={setLabels}
-								before={editing && live?.state ? Object.fromEntries(channelLists(live.state).map((l) => [l.path, l.channels.map((c) => String(c.name ?? ''))])) : undefined} />
+								before={editing && live?.state ? Object.fromEntries(channelLists(live.state).map((l) => [l.path, l.channels.map((c) => String(c.name ?? ''))])) : undefined}
+								inverted={schema.config.some((p) => p.name === 'inverted_channels') ? inverted : undefined} onInvert={setInverted} />
 						)}
 						<FormRow label="Description (optional)" htmlFor="device-description" hint="A note for this lab: what the device is for or what is connected to it. AI assistants read it too.">
 							<Input id="device-description" value={description} onChange={(e) => setDescription(e.target.value)} />

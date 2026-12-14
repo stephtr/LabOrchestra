@@ -34,7 +34,7 @@ def drivers_server(tmp_path_factory):
         "pressure": {"file": "devices/pfeiffer_tpg.py", "config": {"simulate": True}},
         "pressure_faulty": {"file": "devices/pfeiffer_tpg.py", "config": {"simulate": True, "simulate_fault": True}},
         "stage": {"file": "devices/smaract_mcs2.py", "config": {"simulate": True}},
-        "picomotor": {"file": "devices/newport_picomotor.py", "config": {"simulate": True, "axes": ["linear", "rotation"], "poll_s": 0.2}},
+        "picomotor": {"file": "devices/newport_picomotor.py", "config": {"simulate": True, "axes": ["linear", "rotation"], "poll_s": 0.2, "inverted_channels": [False, True]}},
         "rf": {"file": "devices/rohde_schwarz_sma100b.py", "config": {"simulate": True, "poll_s": 0.2}},
         "scpi_rf": {"file": "devices/scpi_frequency_generator.py", "config": {"simulate": True, "poll_s": 0.2, "timeout_s": 0.5}},
         "turbo": {"file": "devices/pfeiffer_turbo_pump.py", "config": {"simulate": True, "poll_s": 0.1, "pumps": [{}, {}], "channel_names": ["Turbo 1", "Turbo 2"]}},
@@ -466,6 +466,8 @@ def test_picomotor_counts_steps_moves_by_and_to_a_count_and_stops(lab):
     channel = lambda: motor.state["channels"][0]
     assert (channel()["unit"], channel()["mode"], channel()["modes"], channel()["motor"]) == ("steps", "step", ["step"], "standard")
     assert motor.state["channels"][1]["type"] == "rotation"
+    # turned round on the screen by the option inverted_channels: the host marks it, the driver never sees it
+    assert motor.state["channels"][1]["is_inverted"] is True and "is_inverted" not in channel()
     motor.channels[0].set_velocity(2000)
     motor.channels[0].set_zero()
     motor.channels[0].set_position(400)  # 0.2 s at 2000 steps/s
@@ -485,6 +487,34 @@ def test_picomotor_counts_steps_moves_by_and_to_a_count_and_stops(lab):
     assert channel()["is_moving"] is False and channel()["target_position"] == channel()["actual_position"] < 10000  # the next move counts from here
     motor.channels[0].set_zero()
     assert channel()["actual_position"] == 0
+
+
+@pytest.mark.parametrize("device", ["stage", "picomotor"])
+def test_a_jog_moves_while_it_is_renewed_and_stops_by_itself_when_the_calls_stop(lab, device):
+    """The Positioner profile's jog: a caller that holds a button calls it every 0.1 s; when the calls stop (a closed page), so does the stage."""
+    stage = lab[device]
+    channel = lambda: stage.state["channels"][0]
+    if device == "stage":
+        stage.channels[0].set_mode("closed_loop")
+    stage.channels[0].set_velocity(1000)
+    stage.channels[0].set_position(0)
+    started = time.monotonic()
+    while time.monotonic() - started < 0.6:
+        stage.channels[0].jog(0.5)  # returns at once: 500 per second
+        time.sleep(0.1)
+    wait_for(lambda: not channel()["is_moving"], 2, "the jog to stop by itself")
+    stopped = channel()["actual_position"]
+    assert 250 < stopped < 600 and channel()["target_position"] == stopped and channel()["velocity"] == 1000
+    time.sleep(0.4)
+    stage.channels[0].wait_for(lambda s: s["actual_position"] is not None)
+    assert channel()["actual_position"] == pytest.approx(stopped, abs=0.01)  # it stays where it stopped
+    stage.channels[0].jog(-1)
+    time.sleep(0.15)
+    stage.channels[0].jog(0)  # a button let go: at once
+    assert channel()["is_moving"] is False and channel()["actual_position"] < stopped
+    with pytest.raises(RemoteError, match="-1 to 1"):
+        stage.channels[0].jog(2)
+    stage.channels[0].set_position(0)
 
 
 def test_picomotor_usb_puts_a_reply_together_from_its_packets():

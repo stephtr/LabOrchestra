@@ -67,6 +67,10 @@ export type WidgetMeta = {
     size: 'main' | 'S' | 'M';
     /** only offered for devices of this profile ("pressure_sensor"); with a `channel` prop in `props`, once per channel of the device */
     profile?: string;
+    /** only offered for devices of this driver (or these): its name as in devices.json ("thorlabs_elliptec") or its class ("ThorlabsElliptec");
+     * for a Python file of the workspace, its Device class. The picker lists the widget in that device's group; with a `channel` prop, once
+     * per channel */
+    driver?: string | string[];
     /** false for a widget that shows no device */
     needsDevice?: boolean;
     /** settings of an instance, chosen when it is placed (its ⚙ dialog); they arrive in `props` */
@@ -453,7 +457,7 @@ export function StartStop(props: { device: string }): ReactNode;
 
 **`useFlyout(name)`**: A window of this widget instance that floats over the page. Its size, folded and pinned are kept per browser, and its place while it stays open (closed and opened again, it appears next to what opened it); a pinned window that was open comes back after a reload. `name` only for a widget with more than one window.
 
-**`Flyout`**: The window: moved by its title, folded to it, resized at the corner, pinned (not pinned, a click outside or Escape closes it). Not in the widget's box: not clipped by the dashboard. `resizable={false}`: as high as its content, `width` px wide (416).
+**`Flyout`**: The window: moved by its title, folded to it, resized at the corner, pinned (not pinned, a click outside or Escape closes it). Not in the widget's box: not clipped by the dashboard. `resizable={false}`: as high as its content, `width` px wide (416). `foldable={false}`: no fold button (a small panel of settings).
 
 **`FlyoutHandle`**: What `useFlyout` gives; pass it to `Flyout`.
 
@@ -487,6 +491,7 @@ export const Flyout: (props: {
     /** after the title (a status) */
     extra?: ReactNode;
     resizable?: boolean;
+    foldable?: boolean;
     width?: number;
     defaultSize?: { width: number; height: number };
     children: ReactNode;

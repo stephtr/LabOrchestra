@@ -35,8 +35,8 @@ def test_the_standard_profiles_export_json_derived_from_the_code():
     assert description["units"] == {"channels.*.pressure": "mbar"}
     positioner = describe(Positioner)
     assert [(a["name"], a["optional"]) for a in positioner["actions"]] == [
-        ("home", True), ("move_by", True), ("set_mode", True), ("set_position", False), ("set_velocity", True), ("stop", True)]  # sorted by name
-    assert positioner["actions"][3]["params"] == [{"name": "channel", "type": "int", "required": True}, {"name": "position", "type": "float", "required": True}]
+        ("home", True), ("jog", True), ("move_by", True), ("set_mode", True), ("set_position", False), ("set_velocity", True), ("stop", True)]  # sorted by name
+    assert positioner["actions"][4]["params"] == [{"name": "channel", "type": "int", "required": True}, {"name": "position", "type": "float", "required": True}]
     assert describe(FrequencyGenerator)["units"] == {"channels.*.frequency": "Hz", "channels.*.power": "dBm", "channels.*.frequency_min": "Hz",
                                                      "channels.*.frequency_max": "Hz", "channels.*.power_min": "dBm", "channels.*.power_max": "dBm"}
     assert units(Polarimeter) == {"theta": "rad", "eta": "rad", "dop": "1", "power": "W", "wavelength": "nm"}

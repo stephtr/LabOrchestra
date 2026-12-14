@@ -13,7 +13,7 @@ Each channel has the modes its positioner allows (`modes`, the Positioner profil
 **closed_loop** micrometers (degrees for a rotary axis), with the sensor; **voltage** volts on the piezo (stick-slip 0 to 100 V,
 scanner -20 to 100 V), no sensor needed; **step** single steps (`target_position` counts the steps taken since the mode was set;
 stick-slip positioners only). Velocities are in the unit of the position per second (step mode: steps per second, the step frequency).
-`set_position` and `move_by` work in every mode. `home` finds the reference mark (`is_referenced`), `calibrate` is the one-time setup of
+`set_position` and `move_by` work in every mode, and so does `jog` (moving while a button is held, at a fraction of the velocity). `home` finds the reference mark (`is_referenced`), `calibrate` is the one-time setup of
 a new positioner.
 
 On hardware it calls SmarAct's library SmarActCTL (`SmarActCTL.dll` on Windows, `libsmaractctl.so` on Linux) directly, as its C header
@@ -32,6 +32,7 @@ import threading
 import time
 
 from laborchestra import Device, action
+from laborchestra.jog import Jogs
 from laborchestra.profiles import Positioner
 
 MODES = ["closed_loop", "voltage", "step"]
@@ -125,7 +126,7 @@ class _Simulated:
         self.count = count
         self._mode = ["closed_loop"] * count
         self._velocity = {m: [v] * count for m, v in {"closed_loop": 1000.0, "voltage": 100.0, "step": 1000.0}.items()}
-        self._move = [(0.0, 0.0, 0.0)] * count  # (start time, from, to) in the unit of the mode
+        self._move = [(0.0, 0.0, 0.0, 1.0)] * count  # (start time, from, to, velocity) in the unit of the mode; a velocity set later is for the next move
         self._at = {m: [0.0] * count for m in MODES}  # where each mode left the stage
         self._referenced = [False] * count
         self._homing = [False] * count
@@ -134,8 +135,8 @@ class _Simulated:
         return {"type": "rotation" if i % 2 else "linear", "modes": list(MODES), "mode": self._mode[i]}
 
     def _where(self, i):
-        t0, a, b = self._move[i]
-        duration = abs(b - a) / max(self._velocity[self._mode[i]][i], 1e-9)
+        t0, a, b, velocity = self._move[i]
+        duration = abs(b - a) / max(velocity, 1e-9)
         done = min(1.0, (time.monotonic() - t0) / duration) if duration > 0 else 1.0
         return a + (b - a) * done
 
@@ -152,14 +153,20 @@ class _Simulated:
         self._at[self._mode[i]][i] = self._where(i)
         self._mode[i] = mode
         here = 0.0 if mode == "step" else self._at[mode][i]  # steps count from where the mode was set
-        self._move[i] = (0.0, here, here)
+        self._move[i] = (0.0, here, here, 1.0)
 
     def move(self, i, position):
-        self._move[i] = (time.monotonic(), self._where(i), position)
+        self._move[i] = (time.monotonic(), self._where(i), position, self.velocity(i))
 
     def step(self, i, steps):
         here = self._where(i)
-        self._move[i] = (time.monotonic(), here, here + steps)
+        self._move[i] = (time.monotonic(), here, here + steps, self.velocity(i))
+
+    def jog(self, i, speed, low, high):
+        if self._mode[i] == "step":
+            here = self._where(i)
+            low, high = here - 100000, here + 100000
+        self._move[i] = (time.monotonic(), self._where(i), high if speed > 0 else low, abs(speed) * self.velocity(i))
 
     def set_velocity(self, i, velocity):
         self._velocity[self._mode[i]][i] = velocity
@@ -175,11 +182,11 @@ class _Simulated:
         self.move(i, 0.0)
 
     def calibrate(self, i):
-        self._move[i] = (time.monotonic(), self._where(i), self._where(i))
+        self._move[i] = (time.monotonic(), self._where(i), self._where(i), 1.0)
 
     def stop(self, i):
         here = self._where(i)
-        self._move[i] = (time.monotonic(), here, here)
+        self._move[i] = (time.monotonic(), here, here, 1.0)
         self._homing[i] = False
 
     def close(self):
@@ -250,6 +257,14 @@ class _Hardware:
     def step(self, i, steps):
         self.ctl.call("Move", self.handle, i, int(steps))
 
+    def jog(self, i, speed, low, high):
+        """A move towards the far end at a fraction of the velocity; the velocity property is set back by the caller after the stop."""
+        self.set_velocity(i, max(abs(speed) * self.velocity(i), 1.0 if self._mode[i] == "step" else 1e-9))
+        if self._mode[i] == "step":
+            self.step(i, 100000 if speed > 0 else -100000)  # the most steps one command takes; a jog is renewed long before they are done
+        else:
+            self.move(i, high if speed > 0 else low)
+
     def set_velocity(self, i, velocity):
         if self._mode[i] == "step":
             self._set(i, "STEP_FREQUENCY", round(velocity), False)
@@ -288,6 +303,8 @@ class SmaractMcs2(Device):
     def connect(self):
         self._hardware = _Simulated(self.channel_count) if self.simulate else self._open()
         self._stopped = [threading.Event() for _ in range(self._hardware.count)]
+        self._jogs = Jogs(self, start=self._start_jog, halt=self._halt_jog, restart_s=2.0)  # step mode: one command is 100000 steps at most
+        self._jog_steps = {}  # step mode: channel -> (since, steps per second), to count the steps a jog takes (there is no sensor)
         self.state["simulated"] = self.simulate
         channels = []
         for i in range(self._hardware.count):
@@ -416,10 +433,53 @@ class SmaractMcs2(Device):
         self._wait_until_done(channel)
 
     @action
+    def jog(self, channel: int, speed: float):
+        """Moves while a button is held: speed -1 to 1 of the velocity (the sign is the direction), 0 stops; it stops by itself 0.25 s after
+        the last call (call it every 0.1 s). In step mode the steps it took are estimated from the time and the step frequency."""
+        self._channel(channel)
+        self._jogs.jog(channel, speed)
+
+    def _start_jog(self, channel, speed):
+        state = self.state["channels"][channel]
+        low = -20.0 if self._driver_is_scanner(channel) else 0.0
+        low, high = (low, 100.0) if state["mode"] == "voltage" else (state["actual_position"] - 1e6, state["actual_position"] + 1e6)
+        self._stopped[channel].set()  # a move waiting for its end fails with "stopped"
+        with self.lock:
+            self._count_steps(channel)
+            self._hardware.jog(channel, speed, low, high)
+            if state["mode"] == "step":
+                self._jog_steps[channel] = (time.monotonic(), speed * state["velocity"])
+            state["is_moving"] = True
+
+    def _halt_jog(self, channel):
+        state = self.state["channels"][channel]
+        with self.lock:
+            self._hardware.stop(channel)
+            self._count_steps(channel)
+            self._jog_steps.pop(channel, None)
+            self._hardware.set_velocity(channel, state["velocity"])
+            self._read_state(channel, state)
+            if state["mode"] != "step":
+                state["target_position"] = state["actual_position"]
+
+    def _count_steps(self, channel):
+        """Step mode: adds the steps of the jog so far to the count."""
+        if channel in self._jog_steps:
+            since, rate = self._jog_steps[channel]
+            now = time.monotonic()
+            state = self.state["channels"][channel]
+            state["target_position"] = state["actual_position"] = state["target_position"] + round((now - since) * rate)
+            self._jog_steps[channel] = (now, rate)
+
+    @action
     def stop(self, channel: int | None = None):
         """Stops one channel, or all of them, at once; a move in progress there fails with 'stopped'."""
         for i in ([channel] if channel is not None else [i for i, c in enumerate(self.state["channels"]) if c.get("modes")]):
             self._channel(i)
+            if self._jogs.is_jogging(i):
+                self._jogs.forget(i)
+                self._halt_jog(i)
+                continue
             self._stopped[i].set()
             with self.lock:
                 self._hardware.stop(i)

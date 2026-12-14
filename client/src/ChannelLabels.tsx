@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './api';
-import { channelLists, checkLabels, humanize, type Labels } from './channelNames';
+import { channelLists, checkLabels, humanize, type Inverted, type Labels } from './channelNames';
 import { formatNumber, formatSI, unitFor } from './format';
-import { Button, Input } from './ui';
+import { Button, Checkbox, Input } from './ui';
 
 /** A short reading of a channel, so that a person can tell which socket is which ("pressure 3.2e-7 mbar"). */
 function reading(channel: Record<string, unknown>, path: string, units: Record<string, string> | undefined): string {
 	const parts: string[] = [];
 	for (const [key, value] of Object.entries(channel)) {
-		if (key === 'name' || key === 'label' || key === 'status' || parts.length >= 2) continue;
+		if (key === 'name' || key === 'label' || key === 'status' || key === 'is_inverted' || parts.length >= 2) continue;
 		const unit = unitFor(units, `${path}.*.${key}`);
 		if (typeof value === 'number') parts.push(`${key.replace(/_/g, ' ')} ${unit ? formatSI(value, unit) : formatNumber(value)}`);
 		else if (typeof value === 'boolean') parts.push(`${key.replace(/_/g, ' ')} ${value ? 'yes' : 'no'}`);
@@ -25,9 +25,9 @@ const listTitle = (path: string) => (path === 'channels' ? 'Channels' : humanize
  * the name scripts use, made from it (`lab.<device>.<name>`), or what is wrong with it. With the device's state the rows are its channels, with
  * their readings, so that a person can tell which socket is which; without it (a device that never ran) labels are typed in order.
  * `fallback`: the driver's own labels, used where nothing is typed. `before`: the names the channels have now, to say which files use a name
- * that a new label changes.
+ * that a new label changes. `inverted` (positioners): a box per stage channel that turns its plus round on the screen and the gamepad.
  */
-export function ChannelLabels({ device, state, units, actions, labels, fallback, onChange, before }: {
+export function ChannelLabels({ device, state, units, actions, labels, fallback, onChange, before, inverted, onInvert }: {
 	device: string;
 	state: Record<string, unknown> | null;
 	units?: Record<string, string>;
@@ -36,6 +36,8 @@ export function ChannelLabels({ device, state, units, actions, labels, fallback,
 	fallback: Labels;
 	onChange: (labels: Labels) => void;
 	before?: Record<string, string[]>;
+	inverted?: Inverted;
+	onInvert?: (inverted: Inverted) => void;
 }) {
 	const lists = channelLists(state);
 	const known = lists.length > 0;
@@ -50,6 +52,13 @@ export function ChannelLabels({ device, state, units, actions, labels, fallback,
 		while (list.length <= index) list.push('');
 		list[index] = text;
 		onChange({ ...labels, [path]: list });
+	};
+
+	const invert = (path: string, index: number, on: boolean) => {
+		const list = [...(inverted?.[path] ?? [])];
+		while (list.length <= index) list.push(false);
+		list[index] = on;
+		onInvert?.({ ...inverted, [path]: list });
 	};
 
 	// files that use a name a new label takes away (asked when the names settle)
@@ -97,7 +106,15 @@ export function ChannelLabels({ device, state, units, actions, labels, fallback,
 										</span>
 									)}
 								</div>
-								<span className="truncate pt-1.5 text-xs text-muted tabular-nums" title={channel ? reading(channel, path, units) : undefined}>{channel ? reading(channel, path, units) : ''}</span>
+								<div className="flex min-w-0 flex-col gap-1 pt-1.5">
+									<span className="truncate text-xs text-muted tabular-nums" title={channel ? reading(channel, path, units) : undefined}>{channel ? reading(channel, path, units) : ''}</span>
+									{inverted && channel && 'actual_position' in channel && (
+										<span title="The plus of this stage points the other way on the dashboard, the keyboard and the gamepad (positions and scripts are not changed)">
+											<Checkbox testId={`channel-inverted-${path}-${r.index}`} checked={inverted[path]?.[r.index] === true} onChange={(on) => invert(path, r.index, on)}
+												label={<span className="text-xs text-muted">Inverted on screen</span>} />
+										</span>
+									)}
+								</div>
 							</div>
 						);
 					})}

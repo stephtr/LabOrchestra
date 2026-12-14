@@ -172,7 +172,11 @@ public static partial class DriverSchema
 		static bool HasChannels(Type type) => type.GetProperty("Channels") is { } channels && typeof(System.Collections.IList).IsAssignableFrom(channels.PropertyType);
 		var stateType = TypesOf(driver).State;
 		if (HasChannels(stateType) || stateType.GetProperties().Any(p => p.PropertyType.IsClass && p.PropertyType != typeof(string) && HasChannels(p.PropertyType))) // also under a mounted profile
+		{
 			config.Add(new Dictionary<string, object?> { ["name"] = ChannelNames.Option, ["type"] = "json", ["default"] = new List<object?>(), ["required"] = false });
+			if (Profiles(driver).Any(p => p.Profile.Name == "positioner")) // a positioner's channel can be turned round on the screen
+				config.Add(new Dictionary<string, object?> { ["name"] = ChannelNames.InvertedOption, ["type"] = "json", ["default"] = new List<object?>(), ["required"] = false });
+		}
 		var actions = Actions(driver).Values.OrderBy(a => a.Name).Select(a => (object?)new Dictionary<string, object?>
 		{
 			["name"] = a.Name,

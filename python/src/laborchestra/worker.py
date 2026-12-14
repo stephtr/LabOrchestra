@@ -43,7 +43,7 @@ from ._schema import (
     state_size_problems,
     validate_state,
 )
-from ._channels import name_channels
+from ._channels import mark_inverted, name_channels
 from ._patch import diff
 from ._state import plain
 from . import __version__
@@ -609,6 +609,7 @@ class Worker:
                 continue
             # the names of the channels are the framework's, not the driver's
             problems = name_channels(snapshot, self.device.channel_names, set(self.actions))
+            mark_inverted(snapshot, self.device.inverted_channels)
             for problem in problems:
                 if problem not in self._name_problems:
                     log.error("Option channel_names: %s", problem)

@@ -113,6 +113,7 @@ class Device:
     profiles: list = []  # the profiles this device conforms to, e.g. [PressureSensor] (laborchestra.profiles)
     units: dict = {}  # units of fields that no profile names: {"channels.*.temperature": "K"}
     channel_names: list | dict = []  # the labels of the channels ("RF out"; an option of every device with `channels` in its state, set in devices.json); the framework puts them and the names made from them into the state, see _channels.name_channels
+    inverted_channels: list | dict = []  # positioners: true for a channel whose plus moves the wrong way on the screen (an option set in the device dialog, shown as is_inverted in the state; see _channels.mark_inverted)
     kind: str = "device"  # "service" for a Service: the same thing, shown as a background task (see below)
 
     # set by the worker -----------------------------------------------------------------------

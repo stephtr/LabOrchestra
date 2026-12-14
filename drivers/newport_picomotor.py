@@ -14,7 +14,7 @@ or told that this is zero (`set_zero`). A step is usually below 30 nm and not ex
 (the Positioner profile's step mode: unit "steps"). The count is lost when the controller is switched off; the actuators keep their place.
 
 * `set_position` moves to a count, `move_by` by a number of steps; both return when the motor has stopped. `stop` ends a move in progress
-  (the interrupted call fails with "stopped"). `set_velocity` in steps per second (at most 2000; 1750 for a "Tiny" Picomotor).
+  (the interrupted call fails with "stopped"). `jog` moves while a button is held (the controller's `MV`, at a fraction of the velocity). `set_velocity` in steps per second (at most 2000; 1750 for a "Tiny" Picomotor).
 * `check_motors` lets the controller find out which motors are connected: it moves every axis one step back and forth.
 * The controller is read every `poll_s`. If it cannot be reached, the device goes offline and reconnects by itself.
 * `simulate = True` runs a fake controller on a real socket inside the driver: the same code path as to the hardware.
@@ -31,6 +31,7 @@ import threading
 import time
 
 from laborchestra import Device, action
+from laborchestra.jog import Jogs
 from laborchestra.profiles import Positioner
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import ConnectionLost, Tcp, Transport, TransportTimeout
@@ -158,6 +159,12 @@ class _FakeController:
                 return self._error(100 * (i + 1) + 8)
             target = int(arg) + (self.home[i] if name == "PA" else here)
             self._move[i] = (time.monotonic(), here, target, self.velocity[i])
+        elif name == "MV":  # move until stopped
+            if self._moving(i):
+                return self._error(100 * (i + 1) + 14)
+            if not self.motor[i] or arg not in ("+", "-"):
+                return self._error(100 * (i + 1) + 8 if not self.motor[i] else 6)
+            self._move[i] = (time.monotonic(), here, here + (10**9 if arg == "+" else -10**9), self.velocity[i])
         elif name == "VA":
             if not 1 <= int(arg or 0) <= 2000:
                 return self._error(100 * (i + 1) + 1)
@@ -215,6 +222,7 @@ class NewportPicomotor(Device):
             self._link = _Usb(self.usb_index, timeout=self.timeout_s)
         self._link.open()
         self._stopped = [threading.Event() for _ in self.axes]
+        self._jogs = Jogs(self, start=self._start_jog, halt=self._halt_jog)
         with self.lock:
             self.state["identity"] = self._query("*IDN?")
             self._errors()  # whatever an earlier connection left in the controller's error list
@@ -308,10 +316,47 @@ class NewportPicomotor(Device):
                 state["target_position"] = state["actual_position"]
 
     @action
+    def jog(self, channel: int, speed: float):
+        """Moves while a button is held: speed -1 to 1 of the velocity (the sign is the direction), 0 stops; it stops by itself 0.25 s after
+        the last call (call it every 0.1 s). The count is read when it stops."""
+        self._channel(channel)
+        self._jogs.jog(channel, speed)
+
+    def _start_jog(self, channel, speed):
+        state = self.state["channels"][channel]
+        self._stopped[channel].set()  # a move waiting for its end fails with "stopped"
+        with self.lock:
+            self._halt_motor(channel)  # the controller takes no new move while one is in progress, nor a new velocity
+            self._command(f"{channel + 1}VA{max(1, round(abs(speed) * state['velocity']))}", f"Jogging channel {channel}")
+            self._command(f"{channel + 1}MV{'+' if speed > 0 else '-'}", f"Jogging channel {channel}")
+            state["is_moving"] = True
+
+    def _halt_jog(self, channel):
+        state = self.state["channels"][channel]
+        with self.lock:
+            self._halt_motor(channel)
+            self._command(f"{channel + 1}VA{int(state['velocity'])}", f"Setting the velocity of channel {channel} back")
+            self._read(channel)
+            state["target_position"] = state["actual_position"]
+
+    def _halt_motor(self, channel):
+        """Stops the motor and waits until it stands (the controller decelerates)."""
+        if self._query(f"{channel + 1}MD?") == "1":
+            return
+        self._link.write(f"{channel + 1}ST")
+        end = time.monotonic() + 2
+        while self._query(f"{channel + 1}MD?") == "0" and time.monotonic() < end:
+            time.sleep(0.01)
+
+    @action
     def stop(self, channel: int | None = None):
         """Stops one channel, or all of them (with the deceleration the controller has); a move in progress there fails with 'stopped'."""
         for i in [channel] if channel is not None else range(len(self.state["channels"])):
             self._channel(i)
+            if self._jogs.is_jogging(i):
+                self._jogs.forget(i)
+                self._halt_jog(i)
+                continue
             self._stopped[i].set()
             with self.lock:
                 self._link.write(f"{i + 1}ST")

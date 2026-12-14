@@ -91,8 +91,8 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		var (optionsType, _) = DriverSchema.TypesOf(driver);
 		try
 		{
-			// channel_names is the host's (it names the channels in the state for every device), not an option of the driver
-			var json = config.Config is null ? "{}" : JsonSerializer.Serialize(config.Config.Where(kv => kv.Key != ChannelNames.Option).ToDictionary(kv => kv.Key, kv => kv.Value));
+			// channel_names and inverted_channels are the host's (it puts them into the state for every device), not options of the driver
+			var json = config.Config is null ? "{}" : JsonSerializer.Serialize(config.Config.Where(kv => kv.Key != ChannelNames.Option && kv.Key != ChannelNames.InvertedOption).ToDictionary(kv => kv.Key, kv => kv.Value));
 			return JsonSerializer.Deserialize(json, optionsType, _json)!;
 		}
 		catch (JsonException e)
@@ -119,6 +119,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		var state = (Dictionary<string, object?>)Plain.FromJson(element)!;
 		foreach (var (mount, partState) in parts) state[mount] = Plain.FromJson(partState); // the part's own state, at its mount
 		var problems = ChannelNames.Apply(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.Option, out var names) ? names : null, _actions.Keys);
+		ChannelNames.MarkInverted(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.InvertedOption, out var inverted) ? inverted : null);
 		lock (_nameProblems)
 		{
 			foreach (var problem in problems.Where(p => !_nameProblems.Contains(p))) logs.Add($"device:{id}", "ERROR", "supervisor", $"Option channel_names: {problem}");

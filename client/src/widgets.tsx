@@ -3,8 +3,11 @@ import { DeviceCard } from './DeviceCard';
 import { StatusBadge } from './ui';
 import { channelLabel, formatNumber, unitFor } from './format';
 import { ButtonWidget, NumberWidget, ValueWidget } from './generic';
-import { FrequencyWidget, PolarimeterWidget, PositionerWidget, PressureWidget, RecordingWidget, TurboPumpWidget } from './compact';
+import { FrequencyWidget, PolarimeterWidget, PressureWidget, RecordingWidget, TurboPumpWidget } from './compact';
 import { CameraFlyoutWidget } from './CameraFlyout';
+import { JogPadWidget, JogTile } from './JogPad';
+import { JogPadSettings } from './JogPadSettings';
+import type { WidgetInstance } from './layout';
 import { WidgetInstanceContext } from './sdkControls';
 import { CameraWidget } from './CameraWidget';
 import { OscilloscopeWidget } from './OscilloscopeWidget';
@@ -29,6 +32,8 @@ export type WidgetDef = {
 	accepts: (info: DeviceInfo) => boolean;
 	/** The settings of an instance: what the settings dialog offers (a widget without any has no settings button). */
 	props?: PropSpec[];
+	/** A dialog of its own for the settings of an instance, instead of the form made from `props`. */
+	settings?: ComponentType<{ instance: WidgetInstance; onSave: (props: Record<string, unknown>) => void; onClose: () => void }>;
 	/** Width in pixels in the strip (default: as wide as it is). */
 	width?: number;
 	/** One line for the picker: what the widget is for. */
@@ -39,6 +44,8 @@ export type WidgetDef = {
 	configure?: boolean;
 	/** False for widgets of the whole server (recording): no device is chosen. */
 	needsDevice?: boolean;
+	/** The widget shows by itself which of its devices are offline (it uses several), so the dashboard does not cover it when its own is. */
+	showsOffline?: boolean;
 	/** What the picker offers for a device: one instance per channel (props {channel}); default one instance without props. */
 	variants?: (info: DeviceInfo) => { label: string; props?: Record<string, unknown> }[];
 	component: ComponentType<WidgetProps>;
@@ -68,6 +75,8 @@ function Summary({ device, info, props }: WidgetProps) {
 	);
 }
 
+import { runsDriver } from './driverKey';
+
 const hasProfile = (info: DeviceInfo, name: string) => info.schema?.profiles?.some((p) => p.name === name) ?? false;
 
 /** The part of the device that has a profile (its mount: `generator` of an oscilloscope), or undefined where the device itself has it. */
@@ -80,8 +89,8 @@ export function profileState(info: DeviceInfo, name: string): Record<string, unk
 	return at ? ((state[at] as Record<string, unknown> | null) ?? {}) : state;
 }
 
-const perChannel = (profile: string) => (info: DeviceInfo) => {
-	const channels = profileState(info, profile).channels;
+const perChannel = (profile?: string) => (info: DeviceInfo) => {
+	const channels = (profile ? profileState(info, profile) : info.state ?? {}).channels;
 	return Array.isArray(channels) && channels.length > 0 ? channels.map((c, i) => ({ label: channelLabel(c) ?? `Channel ${i}`, props: { channel: i } })) : [{ label: 'channel 0', props: { channel: 0 } }];
 };
 
@@ -92,7 +101,8 @@ const definitions: WidgetDef[] = [
 	{ type: 'pressure', description: 'Pressure of one gauge', title: 'Pressure', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'pressure_sensor'), variants: perChannel('pressure_sensor'), component: PressureWidget },
 	{ type: 'camera_window', description: 'A camera as a small tile; a click shows its picture in a window that can be moved, folded, resized and pinned', title: 'Camera window', size: 'S', accepts: (i) => hasProfile(i, 'camera'), component: CameraFlyoutWidget },
 	{ type: 'turbo_pump', description: 'State and speed of a pump; click for the controls', title: 'Turbo pump', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'turbo_pump'), variants: perChannel('turbo_pump'), component: TurboPumpWidget },
-	{ type: 'positioner', description: 'Position of a stage, to type or to step', title: 'Stage', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }, { name: 'step', label: 'Step of the + and - buttons', type: 'number', min: 0.000001, help: 'In degrees or micrometers (default: 1 degree, 10 micrometers); a stage in voltage or step mode moves 1 V or 100 steps' }], accepts: (i) => hasProfile(i, 'positioner'), variants: perChannel('positioner'), component: PositionerWidget },
+	{ type: 'positioner', description: 'One channel of a stage: its position to type, a step with a click, held it moves', title: 'Stage', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'positioner'), variants: perChannel('positioner'), component: JogTile },
+	{ type: 'jog_pad', description: 'Arrow buttons that move stages: pads and single axes in groups, held to move; keyboard and gamepad', title: 'Stage control', size: 'main', settings: JogPadSettings, showsOffline: true, accepts: (i) => hasProfile(i, 'positioner'), component: JogPadWidget },
 	{ type: 'frequency', description: 'Frequency of an output, and on/off', title: 'Frequency', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'frequency_generator'), variants: perChannel('frequency_generator'), component: FrequencyWidget },
 	{ type: 'polarimeter', description: 'Polarization and power', title: 'Polarization', size: 'S', accepts: (i) => hasProfile(i, 'polarimeter'), component: PolarimeterWidget },
 	{ type: 'recording', description: 'Start and stop recordings, take snapshots', title: 'Recording', size: 'S', needsDevice: false, accepts: () => false, component: RecordingWidget },
@@ -123,11 +133,11 @@ function makeRuntimeDef(w: RuntimeWidget): WidgetDef {
 		size: meta?.size ?? 'S',
 		needsDevice: meta?.needsDevice,
 		props: meta?.props,
-		generic: !meta?.profile && meta?.needsDevice !== false,
+		generic: !meta?.profile && !meta?.driver && meta?.needsDevice !== false,
 		description: w.error ? 'Has an error' : meta?.description,
-		accepts: (info) => !meta?.profile || hasProfile(info, meta.profile),
-		// a widget of a profile with channels and a `channel` prop: one entry per channel in the picker, as the built-in ones
-		variants: meta?.profile && meta.props?.some((p) => p.name === 'channel') ? perChannel(meta.profile) : undefined,
+		accepts: (info) => (!meta?.profile || hasProfile(info, meta.profile)) && (!meta?.driver || runsDriver(info, meta.driver)),
+		// a widget of a profile or driver with channels and a `channel` prop: one entry per channel in the picker, as the built-in ones
+		variants: (meta?.profile || meta?.driver) && meta.props?.some((p) => p.name === 'channel') ? perChannel(meta.profile) : undefined,
 		component: (props) =>
 			Module ? (
 				<WidgetBoundary key={w.version} name={w.name.replace(/^\w+:/, '')} fullName={w.name}>

@@ -96,6 +96,10 @@ only in steps (a Picomotor) has this and no absolute position of its own.
 - `set_mode(channel: int, mode: str)` *(optional)*: One of the channel's `modes`; the unit, target and velocity follow it.
 - `home(channel: int)` *(optional)*: Moves to the stage's reference mark and returns when it is there (`is_referenced` is then true).
 - `set_velocity(channel: int, velocity: float)` *(optional)*: In the unit of the positions per second (steps per second in step mode).
+- `jog(channel: int, speed: float)` *(optional)*: Moves a channel continuously while a button is held: `speed` is -1 to 1, a fraction of its `velocity` (the sign is the
+direction), 0 stops. Returns at once. The move lasts only 0.25 s after the call, so a caller that holds a button calls it again
+every 0.1 s, and a caller that is gone (a closed page, a lost network) never leaves the stage running; the target is then where
+the stage stopped. Drivers use `laborchestra.jog.Jogs`.
 
 ## FrequencyGenerator
 

@@ -591,6 +591,67 @@ fake.stop() -> None
 
 Ends the fake instrument.
 
+## Jogging a stage
+
+```python
+from laborchestra.jog import Jogs
+```
+
+Jogging: moving a stage for as long as somebody holds a button, and never longer.
+
+The Positioner profile's `jog(channel, speed)` moves a channel continuously, but only for a moment: a caller that holds a button calls it
+again every 0.1 s (`RENEW_S`), and the channel stops 0.25 s (`JOG_S`) after the last call. So a closed browser, a lost network or a crashed script
+never leaves a stage running into its end stop. `Jogs` does the bookkeeping for a driver:
+
+```python
+from laborchestra.jog import Jogs
+
+class MyStage(Device):
+    def connect(self):
+        ...
+        self._jogs = Jogs(self, start=self._start_jog, halt=self._halt_jog)
+
+    def _start_jog(self, channel, speed):     # speed -1 to 1 (a fraction of the channel's velocity); called again when it changes
+        ...                                      # start a continuous move (or change its speed)
+
+    def _halt_jog(self, channel):              # the caller let go, was silent for JOG_S, or the device stops
+        ...                                      # stop the move; the target is where the stage stopped
+
+    @action
+    def jog(self, channel: int, speed: float):
+        self._jogs.jog(channel, speed)
+
+    @action
+    def stop(self, channel: int | None = None):
+        self._jogs.forget(channel)               # a stop ends a jog too; the next jog call starts again
+        ...
+```
+
+### `class Jogs`
+
+```python
+Jogs(device, start: Callable[[int, float], NoneType], halt: Callable[[int], NoneType], timeout_s: float = 0.25, restart_s: float | None = None)
+```
+
+The jogging channels of one device: starts a move at the first call, changes it when the speed changes, and halts it when the
+calls stop. `start(channel, speed)` and `halt(channel)` are the driver's; they are called one at a time (never two at once), and
+halt is also called for every jogging channel when the device stops. An error in `halt` is logged (the next call tries again).
+`restart_s`: call `start` again after this long even when the speed is the same, for hardware whose continuous move is a long move
+that ends by itself (a number of steps).
+
+#### `jogs.jog()`
+
+What the driver's `jog` action calls: -1 to 1, 0 halts.
+
+#### `jogs.forget()`
+
+The channel (or every channel) was stopped by other means (the driver's `stop`): no halt is sent, and the next jog call
+starts a new move.
+
+#### `jogs.is_jogging()`
+
+Whether the channel moves because of a jog (until its halt).
+
 ## Scripts
 
 ### Connecting

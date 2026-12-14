@@ -32,6 +32,9 @@ export type WidgetMeta = {
 	size: 'main' | 'S' | 'M';
 	/** The device profile the widget is for (e.g. "pressure_sensor"); without one it can be placed for any device. */
 	profile?: string;
+	/** The driver (or drivers) the widget is for: its name as in devices.json ("thorlabs_elliptec") or its class ("ThorlabsElliptec"); for a Python
+	 * file of the workspace, its Device class. The picker lists it with those devices only. */
+	driver?: string | string[];
 	/** False for a widget that shows no device. */
 	needsDevice?: boolean;
 	/** The settings of an instance, edited in the widget's settings dialog . They arrive in the widget's `props`. */

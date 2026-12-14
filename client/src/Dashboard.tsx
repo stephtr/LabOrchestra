@@ -109,7 +109,7 @@ function WidgetView({ instance }: { instance: WidgetInstance }) {
 		);
 	const Component = def.component;
 	// the instrument cannot be reached: its last values are shown dimmed, with the reason (the wrapper is always there, so that the widget is not rebuilt when this changes)
-	const offline = info.status === 'offline';
+	const offline = info.status === 'offline' && !def.showsOffline;
 	return (
 		<div className="relative h-full w-full" data-testid={offline ? `offline-${instance.id}` : undefined}>
 			<div className={`h-full w-full ${offline ? 'pointer-events-none opacity-40' : ''}`} aria-hidden={offline || undefined}>
@@ -131,7 +131,7 @@ function halfIndex(e: React.DragEvent, i: number, vertical: boolean): number {
 }
 
 /** Whether a widget has anything to set (a widget without settings has no settings button). */
-const hasSettings = (w: WidgetInstance) => (widgetDef(w.type)?.props?.length ?? 0) > 0;
+const hasSettings = (w: WidgetInstance) => (widgetDef(w.type)?.props?.length ?? 0) > 0 || !!widgetDef(w.type)?.settings;
 
 /** A compact widget (S or M) rather than one that fills a pane: beside a pane or at an edge it gets an area of its own. */
 const isCompact = (w: WidgetInstance) => (widgetDef(w.type)?.size ?? 'main') !== 'main';
@@ -744,6 +744,8 @@ const PICTURE: Record<string, ReactNode> = {
 	number: <path d="M4 8h12M4 15h40v11H4zM32 20.5h7" />,
 	button: <path d="M8 10h32v13H8zM17 16.5h14" />,
 	trace: <path d="M4 24l8-6 6 3 8-10 6 4 12-9M4 28h40" />,
+	// a pad of arrows around a stop square, and a vertical pair beside it
+	jog_pad: <path d="M14 4l-3 4h6zM14 28l-3-4h6zM4 16l4-3v6zM24 16l-4 3v-6zM12 14h4v4h-4zM36 4l-3 4h6zM36 28l-3-4h6zM34 14h4v4h-4z" />,
 };
 
 /** A little picture of a widget that cannot be shown as it is (too large, or not set up yet). */
@@ -1382,7 +1384,11 @@ export function Dashboard() {
 						onClose={() => setNaming(null)}
 					/>
 				)}
-				{configuring && (
+				{configuring && widgetDef(configuring.type)?.settings && (() => {
+					const Settings = widgetDef(configuring.type)!.settings!;
+					return <Settings key={configuring.id} instance={configuring} onSave={(props) => apply((v) => setProps(v, configuring.id, props))} onClose={() => setConfiguring(null)} />;
+				})()}
+				{configuring && !widgetDef(configuring.type)?.settings && (
 					<WidgetSettingsDialog
 						key={configuring.id}
 						instance={configuring}

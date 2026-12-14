@@ -332,7 +332,9 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	assert.match(await dialog.getByTestId('dialog-error').textContent(), /already a device/);
 	await dialog.getByTestId('field-id').fill('Bad-Id');
 	await dialog.getByTestId('save-device').click();
-	assert.match(await dialog.getByTestId('dialog-error').textContent(), /snake_case/);
+	// said under the id, with the cursor put there (in a long dialog an error at its end was out of sight)
+	await dialog.getByText(/must be snake_case/).waitFor();
+	assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'field-id');
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	await dialog.waitFor({ state: 'detached' });
 	ok('mistakes are explained in the dialog');

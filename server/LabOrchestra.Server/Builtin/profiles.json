@@ -1342,6 +1342,23 @@
      ]
     },
     {
+     "doc": "Moves a channel continuously while a button is held: ``speed`` is -1 to 1, a fraction of its ``velocity`` (the sign is the\ndirection), 0 stops. Returns at once. The move lasts only 0.25 s after the call, so a caller that holds a button calls it again\nevery 0.1 s, and a caller that is gone (a closed page, a lost network) never leaves the stage running; the target is then where\nthe stage stopped. Drivers use ``laborchestra.jog.Jogs``.",
+     "name": "jog",
+     "optional": true,
+     "params": [
+      {
+       "name": "channel",
+       "required": true,
+       "type": "int"
+      },
+      {
+       "name": "speed",
+       "required": true,
+       "type": "float"
+      }
+     ]
+    },
+    {
      "doc": "Moves a channel by a distance from its target (negative: backwards) and returns when it is there; a stage that moves\nonly in steps (a Picomotor) has this and no absolute position of its own.",
      "name": "move_by",
      "optional": true,

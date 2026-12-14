@@ -189,6 +189,13 @@ class Positioner(Profile):
     def set_velocity(self, channel: int, velocity: float):
         """In the unit of the positions per second (steps per second in step mode)."""
 
+    @optional
+    def jog(self, channel: int, speed: float):
+        """Moves a channel continuously while a button is held: ``speed`` is -1 to 1, a fraction of its ``velocity`` (the sign is the
+        direction), 0 stops. Returns at once. The move lasts only 0.25 s after the call, so a caller that holds a button calls it again
+        every 0.1 s, and a caller that is gone (a closed page, a lost network) never leaves the stage running; the target is then where
+        the stage stopped. Drivers use ``laborchestra.jog.Jogs``."""
+
 
 class FrequencyChannel(TypedDict):
     name: str  # the channel in scripts (lab.<device>.cavity_detuning): made from the label by the host, never set by a driver

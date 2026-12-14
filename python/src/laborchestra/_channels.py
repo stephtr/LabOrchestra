@@ -114,6 +114,18 @@ def name_channels(state: dict, names: list | dict | None = None, reserved: set[s
     return problems
 
 
+def mark_inverted(state: dict, inverted: list | dict | None) -> None:
+    """Sets ``is_inverted: true`` on the channels the option ``inverted_channels`` lists (the same shape as ``channel_names``, with true or
+    false per channel): a positioner whose plus moves the wrong way on the screen or the gamepad. Only for showing and steering; the driver
+    and scripts never see it, positions keep their sign."""
+    wanted = {"channels": inverted} if isinstance(inverted, list) else dict(inverted or {})
+    for path, channels in channel_lists(state).items():
+        given = wanted.get(path) or []
+        for i, channel in enumerate(channels):
+            if i < len(given) and given[i] is True:
+                channel["is_inverted"] = True
+
+
 def is_channel_name(text: str) -> bool:
     return bool(_SNAKE.match(text))
 

@@ -14,7 +14,7 @@ from typing import Any, Callable
 from .errors import SchemaError
 
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
-RESERVED = frozenset({"state", "persist", "id", "lab", "log", "running", "lock", "widget", "profiles", "units", "kind", "channel_names", "option_choices"})
+RESERVED = frozenset({"state", "persist", "id", "lab", "log", "running", "lock", "widget", "profiles", "units", "kind", "channel_names", "inverted_channels", "option_choices"})
 CHOICE_KINDS = frozenset({"serial_ports"})
 #: Names LabOrchestra may give a device class later (as it has ``kind`` or ``persist``): no option or action may take them now, so that adding
 #: one never changes what an existing driver means.
@@ -169,6 +169,11 @@ def config_options(cls: type, base: type, infos: dict | None = None) -> list[dic
     has_channels = any(isinstance(state, dict) and ("channels" in state or any(isinstance(v, dict) and "channels" in v for v in state.values())) for state in states)
     if has_channels and getattr(cls, "kind", "device") != "service" and not any(o["name"] == "channel_names" for o in options):
         options.append({"name": "channel_names", "type": "json", "default": _json_default(list(getattr(cls, "channel_names", []) or [])), "required": False})
+    # a positioner's channel can be turned round on the screen (the framework marks it in the state, see Device.inverted_channels)
+    from .profiles import device_profiles
+
+    if has_channels and any(p.name == "positioner" for p in device_profiles(cls)) and not any(o["name"] == "inverted_channels" for o in options):
+        options.append({"name": "inverted_channels", "type": "json", "default": [], "required": False})
     return options
 
 

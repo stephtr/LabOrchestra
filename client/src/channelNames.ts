@@ -76,6 +76,30 @@ export function labelsToOption(labels: Labels): string[] | Record<string, string
 	return Object.fromEntries(trimmed);
 }
 
+/** The channels turned round on the screen (the option inverted_channels, the same shape with true or false per channel). */
+export type Inverted = Record<string, boolean[]>;
+
+export function invertedFrom(value: unknown): Inverted {
+	const flags = (v: unknown) => (Array.isArray(v) ? v.map((t) => t === true) : []);
+	if (Array.isArray(value)) return { channels: flags(value) };
+	if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, flags(v)]));
+	return {};
+}
+
+/** The option to save: a list when only top-level channels are inverted, an object by path otherwise, null when none is. */
+export function invertedToOption(inverted: Inverted): boolean[] | Record<string, boolean[]> | null {
+	const kept = Object.entries(inverted)
+		.map(([path, list]) => {
+			const flags = [...list];
+			while (flags.length > 0 && !flags[flags.length - 1]) flags.pop();
+			return [path, flags] as const;
+		})
+		.filter(([, flags]) => flags.length > 0);
+	if (kept.length === 0) return null;
+	if (kept.length === 1 && kept[0]![0] === 'channels') return kept[0]![1];
+	return Object.fromEntries(kept);
+}
+
 export type Row = { path: string; index: number; name: string; label: string; problem: string | null };
 
 /** What every channel will be called, as the host decides it (`name_channels`): the defaults are taken first, then each label in order; a

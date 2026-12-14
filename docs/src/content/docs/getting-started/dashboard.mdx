@@ -8,6 +8,8 @@ sources:
   - client/src/Dashboard.tsx
   - client/src/DevicesPage.tsx
   - client/src/ProceduresPage.tsx
+  - client/src/JogPad.tsx
+  - client/src/JogPadSettings.tsx
 ---
 
 import Shot from '../../../components/Shot.astro';
@@ -22,6 +24,7 @@ What you watch and control while you measure.
 
 - **Views** are the tabs on the left of the header. Each view is a layout of its own, for example one for alignment and one for the measurement. Everyone who opens the dashboard sees the same views.
 - **Widgets** show a device or a part of it: an oscilloscope fills a pane, a pressure reading or a stage is a small tile. You can type a value into a widget, and you see an error where it happened. A widget that fills a pane and has settings (the oscilloscope has some) shows a small settings button (⚙) in its corner when the pointer is over it, also when you are not editing.
+- **Stage control** moves stages with arrow buttons, as the stage software of the makers does: groups (one stage each, with its own step and a lock), each with pads (two axes), horizontal or vertical controls, for any positioner, also of several devices. A click moves one step; held, the stage moves until you let go, and it stops by itself if the page is closed or the network is lost. The selected group also follows the keyboard (arrows, Page up and Page down, Shift for ten steps, Escape stops) and a gamepad (the sticks move, the D-pad steps, the shoulder buttons choose the group, B stops). The groups and their channels are its settings (⚙): drag a channel onto an axis of a control (or click the channel, then the axis), and drag controls and stages into their order; speed and mode belong to the channel, so every widget shows the same, and a channel whose plus points the wrong way is turned round under **Change…** of the device (**Inverted on screen**). A single channel also fits a small tile (**Stage**): its − and + keys on either side of the position work the same way, and the small square beside its name stops it.
 - **Recording** is in the middle of the header: a name, **Snapshot** and **Record** (not while you edit the layout, and not in a view that has a **Recording** widget of its own; other pages show a red indicator while a recording runs). See [Record data](/docs/getting-started/recording/).
 - **Edit** rearranges the view. See [Arrange a dashboard](/docs/getting-started/layouts/).
 

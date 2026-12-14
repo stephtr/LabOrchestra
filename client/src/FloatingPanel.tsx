@@ -151,7 +151,7 @@ export function useFlyout(key: string): FlyoutHandle {
  * pop-up: a click outside it or Escape closes it. Pinned, it stays until it is closed with its own button. Render it only while `flyout.open`, so that what is in it
  * (a stream) costs nothing while it is closed. It is a child of the page's body, not of the widget: not clipped by the dashboard and not in the way of its dragging.
  */
-export function Flyout({ flyout, title, icon, extra, testId, resizable = true, width = 416, defaultSize = { width: 480, height: 380 }, children }: {
+export function Flyout({ flyout, title, icon, extra, testId, resizable = true, foldable = true, width = 416, defaultSize = { width: 480, height: 380 }, children }: {
 	flyout: FlyoutHandle;
 	title: string;
 	/** shown before the title */
@@ -160,6 +160,8 @@ export function Flyout({ flyout, title, icon, extra, testId, resizable = true, w
 	extra?: ReactNode;
 	/** false: the window has the height of its content and the width `width`, and no resize grip */
 	resizable?: boolean;
+	/** false: no fold button (a small panel of settings, where folding gains nothing) */
+	foldable?: boolean;
 	/** px, for a window that is not resizable */
 	width?: number;
 	/** px, the first size of a resizable window */
@@ -172,7 +174,7 @@ export function Flyout({ flyout, title, icon, extra, testId, resizable = true, w
 	const onClose = () => flyout.show(false);
 	const panel = useRef<HTMLDivElement | null>(null);
 	const pinned = saved.pinned === true;
-	const collapsed = saved.collapsed === true;
+	const collapsed = foldable && saved.collapsed === true;
 	const close = useRef(onClose);
 	close.current = onClose;
 	useEffect(() => {
@@ -211,14 +213,14 @@ export function Flyout({ flyout, title, icon, extra, testId, resizable = true, w
 				<div ref={panel} className="flex min-h-0 flex-1 flex-col">
 					<div
 						onPointerDown={startMove}
-						onDoubleClick={(e) => !(e.target as HTMLElement).closest('button') && patch({ collapsed: !collapsed })}
-						title="Drag to move, double click to fold"
+						onDoubleClick={(e) => foldable && !(e.target as HTMLElement).closest('button') && patch({ collapsed: !collapsed })}
+						title={foldable ? 'Drag to move, double click to fold' : 'Drag to move'}
 						className="flex flex-none cursor-move touch-none select-none items-center gap-2 border-b border-line py-2 pl-4 pr-2"
 					>
 						{icon && <span className="flex flex-none text-muted">{icon}</span>}
 						<h2 className="truncate font-semibold">{title}</h2>
 						<span className="min-w-0 flex-1 truncate text-sm">{extra}</span>
-						<IconButton small icon={collapsed ? 'chevron-right' : 'chevron-down'} label={collapsed ? 'Unfold' : 'Fold to the title'} data-testid={`${id}-fold`} onClick={() => patch({ collapsed: !collapsed })} />
+						{foldable && <IconButton small icon={collapsed ? 'chevron-right' : 'chevron-down'} label={collapsed ? 'Unfold' : 'Fold to the title'} data-testid={`${id}-fold`} onClick={() => patch({ collapsed: !collapsed })} />}
 						<IconButton small icon="pin" label={pinned ? 'Unpin (closes when you click elsewhere)' : 'Pin (stays open)'} aria-pressed={pinned} variant={pinned ? 'default' : 'ghost'} data-testid={`${id}-pin`} onClick={() => patch({ pinned: !pinned })} />
 						<IconButton small icon="close" label="Close" data-testid={`${id}-close`} onClick={onClose} />
 					</div>
