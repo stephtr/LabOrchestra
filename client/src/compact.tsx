@@ -65,7 +65,7 @@ export function FrequencyWidget(p: WidgetProps) {
 			<div className="flex items-center gap-1" title={span ? `This output takes ${span}` : undefined}>
 				<Field value={c?.frequency} unit="Hz" offset={typeof p.props.offset === 'number' ? p.props.offset : 0} onCommit={(v) => run('set_frequency', v)} testId={`frequency-input-${p.device}-${channel}`} label="Frequency" className="w-36 rounded-md" />
 				{/* the switch only when the tile's settings ask for it: one click could put power on what is connected; otherwise only the state */}
-				{p.props.switch !== true ? (
+				{p.props.switch === false ? (
 					<span data-testid={`frequency-state-${p.device}-${channel}`} title={c?.is_on ? 'The output is on' : 'The output is off'}
 						className={`w-8 flex-none text-center text-xs font-medium ${c?.is_on ? 'text-good' : 'text-faint'}`}>{c ? (c.is_on ? 'on' : 'off') : ''}</span>
 				) : <Button

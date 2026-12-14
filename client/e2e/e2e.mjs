@@ -993,11 +993,9 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-input-rf-0"]')?.value === '1.501');
 	await frequencyInput.press('Escape');
 	assert.equal(script("print(lab.rf.state['channels'][0]['frequency'])"), '1501000.0');
-	// no on/off switch unless the tile's settings ask for it (one click could put power on what is connected): only the state
-	assert.equal(await page.getByTestId('frequency-on-rf-0').count(), 0);
-	script('lab.rf.channels[0].set_on(True)');
-	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-state-rf-0"]')?.textContent === 'on');
-	ok('RF widget: frequency with SI prefix, a digit stepped with the arrow key, the output state without a switch');
+	await page.getByTestId('frequency-on-rf-0').click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-on-rf-0"]')?.getAttribute('aria-pressed') === 'true');
+	ok('RF widget: frequency with SI prefix, a digit stepped with the arrow key, the on/off switch');
 
 	await page.getByTestId('turbo-mode-turbo-1').waitFor();
 	assert.match(await text('turbo-mode-turbo-1'), /Stopped/);
@@ -1047,8 +1045,8 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await generator.press('Enter');
 	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-input-scope-0"]')?.value === '250.000');
 	assert.equal(Number(script("print(lab.scope.state['generator']['channels'][0]['frequency'])")), 250000);
-	script('lab.scope.generator[0].set_on(False)');
-	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-state-scope-0"]')?.textContent === 'off');
+	await page.getByTestId('frequency-on-scope-0').click();
+	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-on-scope-0"]')?.getAttribute('aria-pressed') === 'false');
 	ok('oscilloscope with generator: the frequency widget controls its generator channel');
 
 	// generic widgets, configured in the picker: a state field, a number with its action, a button

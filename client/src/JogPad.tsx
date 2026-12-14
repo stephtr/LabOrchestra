@@ -5,7 +5,7 @@ import { callAction, getStore, useStoreSelect, type DeviceInfo } from './store';
 import { Flyout, useFlyout } from './FloatingPanel';
 import { Field, Icon, IconButton, Segmented, Select, type IconName } from './ui';
 import { type Axis, type Channel, channelsOf, type Control, type Group, groupsOf, UNIT } from './jogGroups';
-import { profileAt, type WidgetProps } from './widgets';
+import { isUp, profileAt, type WidgetProps } from './widgets';
 
 /**
  * Buttons that move stages, after SmarAct's: **groups** (one stage each, a name, a lock, a step size), each holding **controls** (a 2D pad, a
@@ -30,7 +30,7 @@ function refOf(axis: Axis, devices: Record<string, DeviceInfo | undefined>, own:
 	const names = new Set(info?.schema?.actions.map((a) => a.name) ?? []);
 	const c = channelsOf(info)[axis.channel];
 	const label = channelLabel(c) ?? `Channel ${axis.channel}`;
-	return { key: `${axis.device}:${axis.channel}`, axis, info, c, part, has: (a) => names.has(part ? `${part}.${a}` : a), label: axis.device === own ? label : `${axis.device} · ${label}`, offline: info?.status === 'offline' };
+	return { key: `${axis.device}:${axis.channel}`, axis, info, c, part, has: (a) => names.has(part ? `${part}.${a}` : a), label: axis.device === own ? label : `${axis.device} · ${label}`, offline: !isUp(info?.status) };
 }
 
 const call = (r: Ref, action: string, ...args: unknown[]) => callAction(r.axis.device, r.part ? `${r.part}.${action}` : action, args, r.axis.channel);
@@ -297,7 +297,7 @@ function GroupCard({ g, refs, room, device, devices, selected, gamepad, locked, 
 		.map(([a, dir]) => [`${a.device}:${a.channel}`, { r: refOf(a, devices, device), dir }])).values()];
 	// the devices of this stage that cannot be reached: their channels are dimmed and their keys off (the dashboard does not cover the
 	// widget for its own device, since a stage may move channels of several devices; the stop button stays)
-	const offline = [...new Map(rows.filter(({ r }) => r.offline).map(({ r }) => [r.axis.device, { id: r.axis.device, error: r.info?.error }])).values()];
+	const offline = [...new Map(rows.filter(({ r }) => r.offline).map(({ r }) => [r.axis.device, { id: r.axis.device, status: r.info?.status ?? 'missing', error: r.info?.error }])).values()];
 	// the room inside the card (the strip's padding, the card's own padding and border); a table with mode and speed needs more
 	const inner = room.w - 2 * GAP - 34;
 	const layout: Layout = inner >= (details ? 600 : 330) ? 'table' : inner >= 240 ? 'stacked' : 'tiny';
@@ -327,7 +327,7 @@ function GroupCard({ g, refs, room, device, devices, selected, gamepad, locked, 
 				{locked && <span className="rounded-full bg-warn/15 px-2 py-0.5 text-xs text-warn">Locked</span>}
 				{offline.length > 0 && (
 					<span className="rounded-full bg-warn/15 px-2 py-0.5 text-xs text-warn" data-testid={`jog-offline-${g.id}`}
-						title={offline.map((i) => `${i.id}: offline${i.error ? ` (${i.error})` : ''}`).join('\n')}>{offline.length === 1 && rows.every(({ r }) => r.offline) ? 'Offline' : `${offline.map((i) => i.id).join(', ')} offline`}</span>
+						title={offline.map((i) => `${i.id}: ${i.status}${i.error ? ` (${i.error})` : ''}`).join('\n')}>{offline.length === 1 && rows.every(({ r }) => r.offline) ? offline[0]!.status.replace(/^./, (x) => x.toUpperCase()) : `${offline.map((i) => i.id).join(', ')} ${offline.length === 1 ? offline[0]!.status : 'not ready'}`}</span>
 				)}
 				<span className="flex-1" />
 				{canDetail && <IconButton icon="more" label={details ? `Hide ${detailLabel}` : `Show ${detailLabel}`} aria-pressed={details} className={details ? 'bg-raised text-ink' : ''} data-testid={`jog-details-${g.id}`} onClick={() => setDetails(!details)} />}
@@ -595,11 +595,11 @@ export function JogWindowStatus({ device, info, props }: WidgetProps) {
 	};
 	const first = groups[0] ? axes(groups[0]) : [];
 	const moving = groups.some((g) => axes(g).some((a) => channelsOf(devices[a.device])[a.channel]?.is_moving === true));
-	const offline = ids.filter((d) => devices[d]?.status === 'offline');
+	const offline = ids.filter((d) => !isUp(devices[d]?.status));
 	const tip = groups.map((g) => `${g.name}: ${axes(g).map(text).join(', ')}`).join('\n');
 	return (
 		<span className="flex min-w-0 flex-1 items-center gap-1.5" title={tip} data-testid={`jog-window-status-${device}`}>
-			{offline.length > 0 ? <Icon name="warning" size={14} className="flex-none text-warn" aria-label={`${offline.join(', ')} offline`} /> : null}
+			{offline.length > 0 ? <Icon name="warning" size={14} className="flex-none text-warn" aria-label={`${offline.join(', ')} not ready`} /> : null}
 			<span className="min-w-0 truncate">{first.length ? first.map(text).join(' · ') : <span className="text-muted">no channels</span>}</span>
 			<span className={`size-1.5 flex-none rounded-full bg-busy ${moving ? 'animate-pulse' : 'invisible'}`} title="moving" />
 		</span>

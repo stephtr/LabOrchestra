@@ -41,7 +41,7 @@ import { DeviceInfo, deleteView, getStore, isService, saveView, useDeviceInfo, u
 import { DeviceCard } from './DeviceCard';
 import { RecordingControls } from './compact';
 import { OscilloscopeWidget } from './OscilloscopeWidget';
-import { COMPACT_HEIGHT, runtimeWidgetsReady, useWidgetDefs, widgetDef, WidgetDef } from './widgets';
+import { COMPACT_HEIGHT, isUp, runtimeWidgetsReady, useWidgetDefs, widgetDef, WidgetDef } from './widgets';
 
 const AUTO_ID = 'dashboard';
 
@@ -108,16 +108,17 @@ function WidgetView({ instance }: { instance: WidgetInstance }) {
 			</div>
 		);
 	const Component = def.component;
-	// the instrument cannot be reached: its last values are shown dimmed, with the reason (the wrapper is always there, so that the widget is not rebuilt when this changes)
-	const offline = info.status === 'offline' && !def.showsOffline;
+	// the device takes no actions (offline, starting, reconnecting, in error, stopped): its last values are shown dimmed and cannot be used, with
+	// the status and the reason (the wrapper is always there, so that the widget is not rebuilt when this changes)
+	const offline = !isUp(info.status) && !def.showsOffline;
 	return (
 		<div className="relative h-full w-full" data-testid={offline ? `offline-${instance.id}` : undefined}>
 			<div className={`h-full w-full ${offline ? 'pointer-events-none opacity-40' : ''}`} aria-hidden={offline || undefined}>
 				<Component id={instance.id} device={instance.device} info={info} props={instance.props ?? {}} />
 			</div>
 			{offline && (
-				<div className="absolute inset-0 flex items-center justify-center p-1 text-center" title={info.error ? `offline: ${info.error}` : 'offline'}>
-					<span className="rounded bg-panel/90 px-2 py-0.5 text-xs font-medium text-warn shadow-sm">offline</span>
+				<div className="absolute inset-0 flex items-center justify-center p-1 text-center" title={info.error ? `${info.status}: ${info.error}` : info.status}>
+					<span className={`rounded bg-panel/90 px-2 py-0.5 text-xs font-medium shadow-sm ${info.status === 'error' ? 'text-bad' : 'text-warn'}`}>{info.status}</span>
 				</div>
 			)}
 		</div>
