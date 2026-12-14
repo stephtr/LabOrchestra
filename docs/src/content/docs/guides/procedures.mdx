@@ -33,10 +33,10 @@ The quickest start is **New procedure…** on the **Procedures** page (or `labor
 The file goes into the `procedures/` folder of the workspace; open it in your editor and change it. Or write one from scratch:
 
 ```python title="procedures/detuning_scan.py"
-from laborchestra import procedure
+from laborchestra import ProcedureLab, procedure
 
 @procedure(devices=["rf"])
-async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60):
+async def detuning_scan(lab: ProcedureLab, offsets_khz: list[float], duration_s: float = 60):
     """Records at several detunings from the current frequency.
 
     Args:
@@ -73,16 +73,13 @@ A procedure whose goal is to leave a device in a new state should restore the ol
 
 `laborchestra check procedures/detuning_scan.py` needs neither the server nor the instruments. It reports a device that is used but not in `devices=[...]`, a parameter type the form cannot show, and `asyncio.sleep` (use `lab.sleep`, which a pause stops).
 
-Your editor can know the devices of your lab too. LabOrchestra writes them into `typings/laborchestra_lab.pyi` of the workspace. Import it for the type checker only, and annotate the `lab`:
+Your editor can know the devices of your lab too. LabOrchestra writes them into `typings/laborchestra_lab.pyi` of the workspace, and the editor takes them for `ProcedureLab` (the templates annotate the `lab` with it):
 
 ```python
-from laborchestra import procedure
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from laborchestra_lab import ProcedureLab
+from laborchestra import ProcedureLab, procedure
 
 @procedure(devices=["rf"])
-async def detuning_scan(lab: "ProcedureLab", offsets_khz: list[float], duration_s: float = 60):
+async def detuning_scan(lab: ProcedureLab, offsets_khz: list[float], duration_s: float = 60):
     ...
 ```
 
@@ -141,7 +138,7 @@ Presets of your lab are saved in `presets.json` in the workspace, a plain file y
 }
 ```
 
-The key is the preset's id (snake_case, starting with a letter). An entry has `title`, `procedure` and `params`, and no other keys; a preset with the id of a shipped one replaces it, and `{"hidden": true}` removes a shipped one from the lists. The file is plain JSON without comments (a `title` says what a preset is for). If it cannot be read, the problem is shown and the file is never written over.
+The key is the preset's id (snake_case; it may start with a digit). An entry has `title`, `procedure` and `params`, and no other keys; a preset with the id of a shipped one replaces it, and `{"hidden": true}` removes a shipped one from the lists. The file is plain JSON without comments (a `title` says what a preset is for). If it cannot be read, the problem is shown and the file is never written over.
 
 ## Start a procedure when something happens
 
@@ -191,10 +188,10 @@ An analysis of ground-state measurements, which are made as timed recordings tag
 import matplotlib
 matplotlib.use("Agg")                      # no window: the plot goes into the report
 import matplotlib.pyplot as plt
-from laborchestra import load_recording, procedure
+from laborchestra import ProcedureLab, load_recording, procedure
 
 @procedure(on="recording.finished", when={"tags": {"measurement": "ground_state"}}, title="Ground-state analysis")
-async def ground_state_analysis(lab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 0, window_khz: float = 20):
+async def ground_state_analysis(lab: ProcedureLab, event: dict | None = None, path: str = "", device: str = "scope", channel: int = 0, window_khz: float = 20):
     """Sideband analysis of a ground-state measurement (started by hand, it takes the recording in `path`)."""
     rec = load_recording((event or {}).get("path") or path)
     peak = rec.tag("expected_peak", "Hz")     # typed as "42.5 kHz": 42500.0

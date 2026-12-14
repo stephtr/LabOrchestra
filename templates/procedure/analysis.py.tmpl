@@ -1,17 +1,14 @@
 # template {"title": "Analysis after each recording", "description": "Runs by itself when a recording has finished and opens it: the place for your own evaluation."}
-# Libraries such as numpy or matplotlib: put a header like this at the very top of the file (without the indent), and LabOrchestra
-# installs them for this procedure:
-#
-#     # /// script
-#     # dependencies = ["numpy", "matplotlib"]
-#     # ///
-from laborchestra import load_recording, procedure
+# /// script
+# dependencies = []  # libraries this procedure imports, e.g. ["numpy", "matplotlib"]: LabOrchestra installs them for it
+# ///
+from laborchestra import ProcedureLab, load_recording, procedure
 
 
 # Only for some recordings: when= is checked by the server, and any other recording starts nothing. For example the tags that the # of the
 # record bar sets, or the name:   when={"tags": {"measurement": "ground_state"}}   when={"name": "gs*"}
 @procedure(on="recording.finished", title="{{title}}")  # declares no devices: the recording has every state, and the run is never refused
-async def {{name}}(lab, event: dict | None = None, path: str = ""):
+async def {{name}}(lab: ProcedureLab, event: dict | None = None, path: str = ""):
     """Evaluates a recording.
 
     It starts by itself when a recording has finished; started by hand it takes the recording in `path`.

@@ -14,16 +14,11 @@ from helpers import DEVICES, PASSPHRASE, ROOT, build_server, free_port, launch, 
 
 TSC = ROOT / "client" / "node_modules" / ".bin" / ("tsc.cmd" if sys.platform == "win32" else "tsc")
 
-PROCEDURE = '''from typing import TYPE_CHECKING
-
-from laborchestra import procedure
-
-if TYPE_CHECKING:
-    from laborchestra_lab import ProcedureLab
+PROCEDURE = '''from laborchestra import ProcedureLab, procedure
 
 
 @procedure(devices=["gauge"])
-async def typed(lab: "ProcedureLab", pressure: float = 1e-3, channel: int = 0):
+async def typed(lab: ProcedureLab, pressure: float = 1e-3, channel: int = 0):
     await lab.gauge.channels[channel].set_pressure(pressure)
     return lab.gauge.state["channels"][channel]["pressure"]
 '''

@@ -10,6 +10,7 @@ the generated ones and are not touched; a generated page starts with a comment t
 from __future__ import annotations
 
 import argparse
+import importlib
 import inspect
 import os
 import io
@@ -56,7 +57,7 @@ def clean(doc: str | None) -> str:
 
 def signature(name: str, obj) -> str:
     try:
-        sig = str(inspect.signature(obj, eval_str=True))
+        sig = str(inspect.signature(obj, eval_str=True, locals={"laborchestra_lab": importlib.import_module("laborchestra_lab")}))  # connect() -> the lab's types (plain here)
     except (TypeError, ValueError, NameError):
         try:
             sig = str(inspect.signature(obj))

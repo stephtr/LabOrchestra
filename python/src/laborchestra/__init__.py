@@ -1,5 +1,7 @@
 """LabOrchestra: one control layer for all instruments of an experiment."""
 
+from typing import TYPE_CHECKING
+
 from .device import Device, Part, Service, action
 from .errors import (
     AuthError, DeviceNotReady, DeviceNotResponding, LabOrchestraError, RecordingError, RemoteError, ReservationError, RunFailed, SchemaError,
@@ -7,6 +9,11 @@ from .errors import (
 )
 from .lab import AsyncLab, Lab, connect, connect_async
 from .procedures import procedure
+
+if TYPE_CHECKING:  # the lab's devices from the workspace's typings/laborchestra_lab.pyi, which an editor prefers to the plain class
+    from laborchestra_lab import ProcedureLab
+else:
+    from .procedures import Run as ProcedureLab
 from .recording import Recording, load_recording
 from .stream import Frame
 
@@ -18,6 +25,7 @@ __all__ = [
     "Service",
     "action",
     "procedure",
+    "ProcedureLab",
     "connect",
     "connect_async",
     "Lab",

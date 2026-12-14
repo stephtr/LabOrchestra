@@ -1,9 +1,12 @@
 # template {"title": "Blank", "description": "An empty procedure with one parameter: write your steps into it."}
-from laborchestra import procedure
+# /// script
+# dependencies = []  # libraries this procedure imports, e.g. ["numpy", "matplotlib"]: LabOrchestra installs them for it
+# ///
+from laborchestra import ProcedureLab, procedure
 
 
 @procedure(devices=[], title="{{title}}")  # list every device the procedure uses: devices=["rf", "pressure"]
-async def {{name}}(lab, duration_s: float = 10):
+async def {{name}}(lab: ProcedureLab, duration_s: float = 10):
     """What this procedure does, in one sentence (shown on the Procedures page).
 
     Args:

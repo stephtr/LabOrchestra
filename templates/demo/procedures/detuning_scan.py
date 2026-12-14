@@ -1,8 +1,8 @@
-from laborchestra import procedure
+from laborchestra import ProcedureLab, procedure
 
 
 @procedure(devices=["rf"], title="Detuning scan")
-async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60, name: str = "scan", channel: int = 0, max_offset_khz: float = 10_000):
+async def detuning_scan(lab: ProcedureLab, offsets_khz: list[float], duration_s: float = 60, name: str = "scan", channel: int = 0, max_offset_khz: float = 10_000):
     """Records at several detunings of the cavity.
 
     For every offset the generator is set to its starting frequency plus the offset, and the signal is recorded for `duration_s`.

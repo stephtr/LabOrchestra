@@ -139,7 +139,12 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 	/// by the code; without one the template's own line stays. A template of the lab's own that has no placeholder is left as it is.</summary>
 	private static string ApplyConnection(string text, ConnectionCode code)
 	{
-		var header = code.Dependencies.Length == 0 ? "" : $"# /// script\n# requires-python = \">=3.11\"\n# dependencies = [{string.Join(", ", code.Dependencies.Select(d => $"\"{d}\""))}]\n# ///\n";
+		// always there, also without a library, so that adding one is a word in a list (the server installs what it lists)
+		var header = "# /// script\n# requires-python = \">=3.11\"\n"
+			+ (code.Dependencies.Length == 0
+				? "# dependencies = []  # libraries this file imports, e.g. [\"numpy\", \"requests\"]: LabOrchestra installs them for it\n"
+				: $"# dependencies = [{string.Join(", ", code.Dependencies.Select(d => $"\"{d}\""))}]  # libraries this file imports: LabOrchestra installs them for it\n")
+			+ "# ///\n";
 		text = text.Replace("{{header}}\n", header).Replace("{{imports}}\n", code.Import).Replace("{{close}}\n", code.Close.Length == 0 ? "" : "\n" + code.Close);
 		return code.Connect.Length == 0
 			? text.Replace("{{connection_hint}}\n", "")

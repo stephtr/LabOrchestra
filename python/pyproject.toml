@@ -36,7 +36,7 @@ dev = ["pytest>=8", "pytest-xdist", "psutil", "numpy", "pyyaml", "uv"]
 laborchestra = "laborchestra.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/laborchestra"]
+packages = ["src/laborchestra", "src/laborchestra_lab.py"]
 
 # the source package holds the code, not the tests of the whole project that lie beside it in the repository
 [tool.hatch.build.targets.sdist]

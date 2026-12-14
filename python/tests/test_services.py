@@ -77,7 +77,7 @@ def test_every_service_template_makes_a_service_that_runs_and_the_uploader_repor
         made = invoke(lab, "scaffold_service", template, f"my_{template}", None)
         assert made["file"] == f"services/my_{template}.py" and made["kind"] == "service"
         text = (workspace / made["file"]).read_text()
-        assert "{{" not in text and "(Service)" in text
+        assert "{{" not in text and "(Service)" in text and text.startswith("# /// script\n")  # the header is there to add a library
         device = lab[f"my_{template}"]
         device.wait_ready(60)
         assert device.schema["kind"] == "service"

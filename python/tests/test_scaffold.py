@@ -77,11 +77,12 @@ def test_the_connection_decides_the_options_and_none_gives_a_clean_file(server):
         text = (workspace / "devices" / f"via_{connection}.py").read_text()
         assert "{{" not in text
         if connection == "none":  # nothing of a transport, the template's own TODO stays
-            assert "laborchestra.transport" not in text and "# /// script" not in text and "TODO: open the connection" in text and "def close" not in text
+            assert "laborchestra.transport" not in text and "TODO: open the connection" in text and "def close" not in text
+            assert "# dependencies = []  # libraries this file imports" in text  # the header is there to add one
             continue
         assert hints[connection] in text and "from laborchestra.transport import" in text  # real code, not a comment
         assert "TODO: open the connection" not in text and "def close(self)" in text
-        assert ("# dependencies = [" + dependencies[connection] + "]" in text) if connection in dependencies else "# dependencies" not in text
+        assert "# dependencies = [" + dependencies.get(connection, "") + "]" in text
         compile(text, f"via_{connection}.py", "exec")
     assert "\n\n\n    " not in (workspace / "devices" / "via_none.py").read_text()  # no gap inside the class where the options would be
 

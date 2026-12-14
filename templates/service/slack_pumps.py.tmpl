@@ -1,4 +1,5 @@
 # template {"title": "Slack pump control", "description": "Start, stop and ask for the status of turbo pumps by writing to a Slack channel (\"bot start big\", \"bot stop small\", \"bot status\"), and reports when the pump has stopped or reached its speed."}
+{{header}}
 """{{title}}: reads the messages of a Slack channel and controls the pumps of a device with the `turbo_pump` profile.
 Commands: `bot start <pump>`, `bot stop <pump>`, `bot status [<pump>]`. `pumps` maps the names you type to channel numbers of the device,
 for example {"small": 0, "big": 1}. Needs a Slack bot token (xoxb-...; put it in a secret) with the rights to read the channel and to post."""

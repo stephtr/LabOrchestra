@@ -131,11 +131,11 @@ The recording stops when the block ends, also when the script fails. Every chang
 A script runs as long as your notebook or terminal does. When a measurement should be started from the dashboard, show its progress, and be paused or aborted safely, turn it into a **procedure**: an `async` function in the `procedures/` folder of the workspace. The dashboard makes a form from its parameters.
 
 ```python title="procedures/angle_scan.py"
-from laborchestra import procedure
+from laborchestra import ProcedureLab, procedure
 
 
 @procedure(devices=["stage"])
-async def angle_scan(lab, angles: list[float], duration_s: float = 10):
+async def angle_scan(lab: ProcedureLab, angles: list[float], duration_s: float = 10):
     """Records at several angles of the stage."""
     for angle in lab.progress(angles):
         await lab.stage.qwp.set_position(angle)

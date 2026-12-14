@@ -8,7 +8,8 @@ namespace LabOrchestra.Server.Supervision;
 /// <summary>Types of this lab's devices for editors and type checkers, made from what the devices report (schema and current state), so that a
 /// wrong device or action name, a wrong number of arguments or a state key that does not exist is underlined before anything runs:
 /// <c>typings/laborchestra_lab.pyi</c> (Python: Pylance and pyright read stubs from <c>typings/</c> by default; classes <c>Lab</c>, <c>AsyncLab</c> and
-/// <c>ProcedureLab</c>, imported under <c>if TYPE_CHECKING:</c>) and <c>widgets/laborchestra-devices.d.ts</c> (TypeScript: adds the devices to the
+/// <c>ProcedureLab</c>, which an editor takes instead of the package's module <c>laborchestra_lab</c>: <c>connect()</c> returns that <c>Lab</c>,
+/// <c>laborchestra.ProcedureLab</c> is that <c>ProcedureLab</c>) and <c>widgets/laborchestra-devices.d.ts</c> (TypeScript: adds the devices to the
 /// widget SDK's <c>Devices</c>, so <c>useDevice("x")</c> knows the state and actions of <c>x</c>). Rewritten by <see cref="WorkspaceFiles"/> when a
 /// device starts or devices.json changes; a file without our first line is the lab's own and is left alone. The state's types are guessed from its
 /// values: every value seen since the device started (sampled when a device starts and every minute), the profiles' own types for their
@@ -310,12 +311,11 @@ public sealed class Stubs(Workspace workspace, DeviceRegistry registry)
 	{
 		var text = new StringBuilder();
 		text.Append(PythonHeader).Append(", rewritten when they change: changes here are lost.\n")
-			.Append("# It tells your editor and type checker which devices, actions and state this lab has. Use it like this (nothing is imported at run time):\n#\n")
-			.Append("#     from typing import TYPE_CHECKING, cast\n")
-			.Append("#     if TYPE_CHECKING:\n")
-			.Append("#         from laborchestra_lab import Lab, ProcedureLab\n#\n")
-			.Append("#     lab = cast(\"Lab\", laborchestra.connect())                  # a script\n")
-			.Append("#     async def scan(lab: \"ProcedureLab\", values: list[float]):  # a procedure\n")
+			.Append("# It tells your editor and type checker which devices, actions and state this lab has; the editor takes it instead of the plain classes\n")
+			.Append("# of the laborchestra package (its module laborchestra_lab), so nothing needs to import it:\n#\n")
+			.Append("#     lab = laborchestra.connect()                                                 # a script: lab.<device> is known\n")
+			.Append("#     from laborchestra import ProcedureLab\n")
+			.Append("#     async def scan(lab: ProcedureLab, values: list[float]):                      # a procedure\n")
 			.Append("#\n# The types of the state are guessed from its values when the file was written.\n")
 			.Append("from typing import Any, Callable, Generic, Iterator, TypedDict, TypeVar\n\nimport laborchestra\nimport laborchestra.lab\nimport laborchestra.procedures\n")
 			.Append("\n_C = TypeVar(\"_C\")\n\n\nclass _Channels(Generic[_C]):\n")

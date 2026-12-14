@@ -2,11 +2,11 @@
 
 import time
 
-from laborchestra import procedure
+from laborchestra import ProcedureLab, procedure
 
 
 @procedure(title="Timed recording", devices=[])
-async def timed_recording(lab, duration_s: float, name: str = "", tags: dict | None = None):
+async def timed_recording(lab: ProcedureLab, duration_s: float, name: str = "", tags: dict | None = None):
     """Records for a set time, then stops.
 
     Stopping the recording by hand ends it early. Pausing the run stops the clock, while the recording goes on.

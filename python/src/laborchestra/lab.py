@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Self
 
 from ._arrays import decode as decode_arrays
 from ._channels import action_lists, channel_lists, is_channel_action
@@ -15,6 +15,9 @@ from ._patch import PatchError, apply_patch
 from ._versions import warn_if_outdated
 from .stream import AsyncStream, SyncStream
 from .errors import LabOrchestraError, RemoteError, RunFailed, UnknownDevice
+
+if TYPE_CHECKING:  # for editors: the lab with its devices, from the workspace's typings/laborchestra_lab.pyi (else the plain classes)
+    import laborchestra_lab
 
 # errors that say the call was refused (a wrong value, a stopped move): the device's traceback adds nothing to the message
 _REFUSALS = frozenset({"ValueError", "TypeError", "KeyError", "LookupError", "IndexError", "InterruptedError", "DeviceNotReady", "PermissionError"})
@@ -385,7 +388,7 @@ class AsyncLab:
         self._name = name
         self._hub.on("device_removed")(lambda device_id: self._devices.pop(device_id, None) and None)
 
-    async def connect(self, timeout: float = 10) -> "AsyncLab":
+    async def connect(self, timeout: float = 10) -> Self:
         await self._hub.start()
         try:
             await self._hub.wait_connected(timeout)
@@ -431,7 +434,7 @@ class AsyncLab:
             await self._streams_hub.close()
         await self._hub.close()
 
-    async def __aenter__(self) -> "AsyncLab":
+    async def __aenter__(self) -> Self:
         return await self.connect()
 
     async def __aexit__(self, *exc) -> None:
@@ -1013,7 +1016,7 @@ class Lab:
                 self._loop.call_soon_threadsafe(self._loop.stop)
                 self._thread.join(5)
 
-    def __enter__(self) -> "Lab":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc) -> None:
@@ -1172,7 +1175,7 @@ class Lab:
         return SyncDevice(self, name)
 
 
-def connect(url: str | None = None, token: str | None = None, timeout: float = 10, name: str = "script") -> Lab:
+def connect(url: str | None = None, token: str | None = None, timeout: float = 10, name: str = "script") -> laborchestra_lab.Lab:
     """Connect to the server (``LABORCHESTRA_URL`` / ``LABORCHESTRA_TOKEN`` if not given).
 
     On the lab PC, ``connect()`` needs nothing: it finds the address and passphrase of the server installed there. For another
@@ -1183,5 +1186,5 @@ def connect(url: str | None = None, token: str | None = None, timeout: float = 1
     return Lab(url, token, timeout, name)
 
 
-async def connect_async(url: str | None = None, token: str | None = None, timeout: float = 10, name: str = "script") -> AsyncLab:
+async def connect_async(url: str | None = None, token: str | None = None, timeout: float = 10, name: str = "script") -> laborchestra_lab.AsyncLab:
     return await AsyncLab(url, token, name).connect(timeout)

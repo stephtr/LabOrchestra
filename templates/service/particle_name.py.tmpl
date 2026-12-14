@@ -1,4 +1,5 @@
 # template {"title": "Particle name", "description": "Gives the trapped particle a funny name (from OpenAI) when the pressure drops below a limit, and greets it on Slack. A playful example of a service that reacts to a device."}
+{{header}}
 """{{title}}: when the pressure of `device` (field `path`) falls below `limit`, a new name for the particle is made by OpenAI, shown in the state
 (`name`, saved with the settings) and, if a Slack token and channel are set, announced there. Needs an OpenAI key (put it in a secret)."""
 

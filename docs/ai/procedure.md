@@ -6,11 +6,11 @@ description: Write a measurement procedure: an async Python function with a gene
 A procedure is an `async` function in `procedures/<name>.py`. LabOrchestra makes a form from its parameters, runs it in its own process, and shows progress; the person can pause or abort it.
 
 ```python
-from laborchestra import procedure
+from laborchestra import ProcedureLab, procedure
 
 
 @procedure(devices=["rf"])
-async def detuning_scan(lab, offsets_khz: list[float], duration_s: float = 60):
+async def detuning_scan(lab: ProcedureLab, offsets_khz: list[float], duration_s: float = 60):
     """Records at several detunings from the current frequency.
 
     Args:
@@ -31,7 +31,7 @@ Start from a template: `laborchestra new procedure <name>` (blank), `--template 
 
 Rules:
 
-- **First parameter: `lab`.** For types in the editor, annotate it: `if TYPE_CHECKING: from laborchestra_lab import ProcedureLab` and `async def scan(lab: "ProcedureLab", ...)` (in quotes: the module exists only for the type checker). `lab.<device>` calls actions (awaited; each waits until done) and reads `.state`. Also `lab.progress(items)`, `lab.sleep(s)` (never `asyncio.sleep` or `time.sleep`: pause must stop the clock), `lab.set_status(text)`, `lab.recording(name, tags)` (an `async with` block), `lab.checkpoint()`.
+- **First parameter: `lab`.** For types in the editor, annotate it: `from laborchestra import ProcedureLab, procedure` and `async def scan(lab: ProcedureLab, ...)`. Libraries a procedure imports go into the `# /// script` header at the top (`dependencies = ["numpy"]`), which the templates have. `lab.<device>` calls actions (awaited; each waits until done) and reads `.state`. Also `lab.progress(items)`, `lab.sleep(s)` (never `asyncio.sleep` or `time.sleep`: pause must stop the clock), `lab.set_status(text)`, `lab.recording(name, tags)` (an `async with` block), `lab.checkpoint()`.
 - **Other parameters make the form:** `bool`, `int`, `float`, `str`, `list[...]`, JSON. A default makes it optional. The `Args:` docstring section gives the hints. The first docstring paragraph is the description.
 - **`devices=[...]` must list every device used.** Calling another one is refused. Listed devices are reserved against other procedures; people and scripts can still use them.
 - **Waiting for a device:** `await lab.cryostat.wait_for(lambda s: abs(s["temperature"] - 20) < 2, timeout=120)` (and `.wait_ready()`) work in a procedure, and a pause stops their clock; a loop with `await lab.sleep(1)` does too. `lab.set_status(text)` shows the text next to the progress; the log keeps a line only when the text changes, so say what the run does (`"heating to 20 K"`, `"waiting until stable"`), not a live reading: the reading is in the device's state and history already, and a number that changes every second writes a log line every second.

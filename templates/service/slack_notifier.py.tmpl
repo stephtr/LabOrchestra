@@ -1,4 +1,5 @@
 # template {"title": "Slack notifier", "description": "Posts a message to Slack when a value of a device falls below or rises above a limit (for example when the pressure drops after pumping down)."}
+{{header}}
 """{{title}}: posts `message` to a Slack channel when the state field `path` of `device` crosses `limit` in the direction `when` ("below" or "above").
 Needs a Slack bot token (xoxb-...) and the id of the channel; put the token in a secret and refer to it in the options."""
 

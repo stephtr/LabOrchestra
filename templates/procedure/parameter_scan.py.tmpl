@@ -1,9 +1,12 @@
 # template {"title": "Parameter scan", "description": "Steps a value of a device through a list and records at each step; puts the value back at the end.", "needs": "action"}
-from laborchestra import procedure
+# /// script
+# dependencies = []  # libraries this procedure imports, e.g. ["numpy", "matplotlib"]: LabOrchestra installs them for it
+# ///
+from laborchestra import ProcedureLab, procedure
 
 
 @procedure(devices=["{{device}}"], title="{{title}}")
-async def {{name}}(lab, values: list[{{value_type}}], dwell_s: float = 10, record: bool = True{{extra_params}}):
+async def {{name}}(lab: ProcedureLab, values: list[{{value_type}}], dwell_s: float = 10, record: bool = True{{extra_params}}):
     """Steps {{device}}.{{action}} through a list of values and records at each one.
 
     The value from before the scan is set again at the end, also when the scan is aborted or fails.
