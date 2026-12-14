@@ -74,10 +74,10 @@ class {{class_name}}(Service):
         name = self.channel_state(channel)["name"]
         try:
             if command == "start":
-                self.lab[self.device].start(channel)
+                self.lab[self.device].channels[channel].start()
                 return f"{name}: start sent, running up …", ("start", channel)
             if command == "stop":
-                self.lab[self.device].stop(channel)
+                self.lab[self.device].channels[channel].stop()
                 return f"{name}: stop sent, running down …", ("stop", channel)
             return self.describe(channel), None
         except Exception as e:  # the device says why (not connected, refused, ...)

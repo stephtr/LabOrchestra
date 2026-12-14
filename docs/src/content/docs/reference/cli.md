@@ -254,8 +254,8 @@ Run one LabOrchestra device in this process, connected to a server (for a device
 computer: see the guide Remote workers).
 
 positional arguments:
-  target           path/to/device.py[:Class], module:Class, or entry:<name> (a device an installed
-                   package offers)
+  target           path/to/device.py, a module (package.module), or entry:<name> (a device an
+                   installed package offers); the file or module has one Device class
 
 options:
   -h, --help       show this help message and exit

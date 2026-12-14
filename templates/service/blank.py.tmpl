@@ -16,7 +16,7 @@ class {{class_name}}(Service):
         while self.running:
             # TODO: look at other devices and do something. For example:
             #   pressure = self.lab["pressure"].state["channels"][1]["pressure"]     # read the state of a device
-            #   self.lab["turbo"].start(0)                                           # call an action of a device
+            #   self.lab["turbo"][0].start()                                         # call an action of a device (here: of its channel 0)
             #   self.log.info("something happened")                                  # shows up in the log of this service
             self.state["checks"] += 1
             self.sleep(self.interval_s)  # waits, but wakes up at once when the service is stopped

@@ -17,7 +17,9 @@ Not part of this guide: `.laborchestra/improvements.md`, the list the server wri
 
 Files that LabOrchestra writes itself (`devices.json`, `views/*.json`, `presets.json`, the generated `typings/` and `widgets/laborchestra-*.d.ts`, `.claude/skills/laborchestra*`) are converted or rewritten by the server: do not edit them for an upgrade.
 
-## From 0.1.3 to the next release
+## From 0.1.3 to 0.2.0
+
+This release is the big one on purpose: we tried to put into it every breaking change we can foresee, so that the versions after it, for the foreseeable future, only add things. Tell the user so when the list below looks long.
 
 ### Nothing to do (converted by the server)
 
@@ -33,7 +35,7 @@ Files that LabOrchestra writes itself (`devices.json`, `views/*.json`, `presets.
 
 Search: `rg -n "ConnectionLost" --glob '*.py' --glob '*.ipynb'` (change only the import from `laborchestra`, not from `laborchestra.transport`).
 
-### Must change: scripts, notebooks and procedures
+### Must change: scripts, notebooks, procedures and services
 
 **The channel is part of the address, not the first argument.** A call that passes the channel first is refused ("one argument too many").
 
@@ -50,7 +52,9 @@ lab.laser.channels[1].set_power(0.05)    # by its index in the state's channels
 
 A channel's name is `lab.<device>.channels[i].name` (or `describe_device` over MCP). A profile mounted as a part has its own list: `lab.scope.generator[0].set_frequency(...)`, `lab.daq.inputs[3]`. A channel object has `.name`, `.label`, `.index`, `.state`, `.call`, `.wait_for`.
 
-Search: calls whose first argument is a number literal or a loop variable over channels: `rg -n "lab\.\w+\.\w+\((\d+|ch\w*|i|channel)\s*," --glob '*.py' --glob '*.ipynb'`. Check every action of a device with `channels`: an action has a channel when its first parameter in the driver is `channel` (`describe_device` says `of_channel`).
+The same holds in devices and services that call other devices (`self.lab["turbo"].start(0)` becomes `self.lab["turbo"][0].start()`). A service made from the template **Slack pump control** before 0.2.0 has `self.lab[self.device].start(channel)` and `.stop(channel)`: they become `self.lab[self.device].channels[channel].start()` and `.stop()`, or its start and stop commands fail.
+
+Search: calls whose first argument is a number literal or a loop variable over channels, in scripts, procedures, devices and services: `rg -n "lab(\.\w+|\[[^]]+\])\.\w+\((\d+|ch\w*|i|channel)\s*[,)]" --glob '*.py' --glob '*.ipynb'`. Check every action of a device with `channels`: an action has a channel when its first parameter in the driver is `channel` (`describe_device` says `of_channel`).
 
 **Renamed methods of `lab` and of devices:**
 

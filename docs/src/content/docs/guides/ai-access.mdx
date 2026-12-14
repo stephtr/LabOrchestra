@@ -51,7 +51,7 @@ Most labs use the AI to write what is specific to them: the driver for an instru
 
 **In the workspace, by itself.** A few seconds after the server starts, it writes into your workspace:
 
-- a *skill* for each kind of file in `.claude/skills/`: `laborchestra-device`, `-service`, `-procedure`, `-widget`, `-script`, `-plugin`, `-profiles` (the state and actions of every profile), `-improve` (for [bringing your device files up to date after an update](/docs/guides/updates/#your-device-files-after-an-update)), and `laborchestra` with the rules for names, values and files. Claude Code reads them when you ask it to write such a file;
+- a *skill* for each kind of file in `.claude/skills/`: `laborchestra-device`, `-service`, `-procedure`, `-widget`, `-script`, `-plugin`, `-profiles` (the state and actions of every profile), `-improve` (for [bringing your device files up to date after an update](/docs/guides/updates/#your-device-files-after-an-update)), `-upgrade` (for [a version that changes what you use](/docs/guides/updates/#a-version-that-changes-what-you-use)), and `laborchestra` with the rules for names, values and files. Claude Code reads them when you ask it to write such a file;
 - a hook in `.claude/settings.local.json` that runs `laborchestra check` after every file Claude Code edits, so a mistake comes back to it at once;
 - the types of your devices for editors (`typings/laborchestra_lab.pyi`, `widgets/laborchestra-devices.d.ts`);
 - if they do not exist, an `AGENTS.md` and a `CLAUDE.md` that imports it. `AGENTS.md` is yours: write down what is specific to your lab, such as which instruments must never be moved without asking.

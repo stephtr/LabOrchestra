@@ -69,7 +69,7 @@ class PressureWatch(Service):
             self.sleep(10)
 ```
 
-A service reads other devices through `self.lab["name"].state` and acts through their actions (`self.lab["turbo"].stop(0)`). Put what the person looking at the Devices page should see into `state`, for example a `status` that says "not configured: set the URL" instead of failing quietly.
+A service reads other devices through `self.lab["name"].state` and acts through their actions (`self.lab["turbo"][0].stop()`: the channel is named before the action). Put what the person looking at the Devices page should see into `state`, for example a `status` that says "not configured: set the URL" instead of failing quietly.
 
 ## Passwords and keys
 

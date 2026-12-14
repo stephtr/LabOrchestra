@@ -146,7 +146,7 @@ A device can read and call the others:
 
 ```python
 pressure = self.lab["pressure"].state["channels"][1]["pressure"]   # no round trip: pushed to you
-self.lab["turbo"].start(0)                                          # returns when the pump has started
+self.lab["turbo"][0].start()                                        # returns when the pump has started (the channel: [0] or its name)
 self.lab["stage"].wait_for(lambda s: s["channels"][0]["actual_position"] > 40)
 ```
 

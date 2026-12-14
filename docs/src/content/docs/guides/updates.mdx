@@ -7,6 +7,8 @@ sources:
   - python/src/laborchestra/_improvements.py
   - docs/ai/improvements/
   - docs/ai/improve.md
+  - docs/ai/upgrade.md
+  - python/src/laborchestra/_versions.py
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
@@ -47,6 +49,12 @@ The list is written for a coding agent. In the workspace folder, ask Claude Code
 
 To keep a file as it is, add a comment line `# laborchestra: skip <id> (why)` anywhere in it (the id is in the list, for example `serial-port-choices`); the list then shows the file under *Kept as they are*. Only your own files are listed: the drivers that come with LabOrchestra are updated with it. The folder `.laborchestra` has a `.gitignore` of its own, so the list stays out of your workspace's history.
 
+## A version that changes what you use
+
+Most versions only add things. One that changes or removes something you may use (0.2.0 is one: renamed script methods, the channel as part of the address, a new recording format, a new plugin SDK) says so in its notes. 0.2.0 is meant to be the last such version for the foreseeable future: we tried to put every breaking change we could foresee into it, so that the versions after it only add things. The test before installing covers devices, plugins and Python environments: a C# plugin built for an older SDK, for example, is listed under what would stop working and has to be rebuilt. It does not cover your scripts, procedures and widgets, since what they call only shows when they run.
+
+For those, ask Claude Code in the workspace folder: *"Bring this workspace up to LabOrchestra 0.2.0."* The skill `laborchestra-upgrade` tells it, version by version, what the server converts by itself, what must be changed, what is recommended, and what to search for. It changes your files one at a time and tells you what it changed, so you can review it before you commit. The same guide is online for an assistant without the workspace: [upgrade.md](/docs/ai/upgrade.md).
+
 ## Test versions
 
 By default you get stable versions only. To try new ones, switch on **Also offer test versions** in the settings. If you are on a test version and switch back to stable, LabOrchestra offers the older stable version (**Switch to LabOrchestra X?**) when you switch and under **Check for Updates…**. It is never installed by itself, and you can stay on your version until stable catches up.
@@ -54,6 +62,6 @@ By default you get stable versions only. To try new ones, switch on **Also offer
 ## Good to know
 
 - Recordings, your workspace and settings are never removed by an update.
-- Python devices and procedures get the new `laborchestra` package by themselves. Where you installed it yourself (a notebook, a remote worker, the AI bridge on a laptop), it stays as it was: a script or worker with an older package warns once with the command that updates it (when PyPI has the new version).
+- Python devices and procedures get the new `laborchestra` package by themselves. Where you installed it yourself (a notebook, a remote worker, the AI bridge on a laptop), it stays as it was: a script or worker with an older package warns once with the command that updates it (when PyPI has the new version). After a version that changed how clients talk to the server (0.2.0 did), a script or worker with an older package is refused when it connects, with the command to install the matching one (`pip install "laborchestra==0.2.0"`; the AI bridge is not affected).
 - A copy built from source cannot update itself; neither can a folder you may not write to.
 - On Windows, the firewall may ask again after an update, and the tray icon may need to be pinned again.

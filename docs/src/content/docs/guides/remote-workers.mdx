@@ -5,6 +5,7 @@ sources:
   - client/src/RemoteWorkersPanel.tsx
   - client/src/DeviceDialog.tsx
   - python/src/laborchestra/worker.py
+  - python/src/laborchestra/_versions.py
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
@@ -30,7 +31,9 @@ Sometimes an instrument sits at another computer: a camera with a driver that on
 
    The device's file must be on that computer, and its libraries installed there: the worker does not read the file's dependency header. **Options of the device go on this command line**, as JSON (`--config '{"port": "COM3"}'`): a `config` in `devices.json` is not used for a remote device.
 
-   If Python and `laborchestra` are not installed there, `uvx --from laborchestra laborchestra worker …` takes the same arguments and installs `laborchestra`; add the device's libraries with `--with` (`uvx --from laborchestra --with pyserial laborchestra worker …`). (`pip install laborchestra` provides the `laborchestra` command; `python -m laborchestra.worker` is the same worker.)
+   If Python and `laborchestra` are not installed there, `uvx --from "laborchestra==<version>" laborchestra worker …` takes the same arguments and installs `laborchestra`; add the device's libraries with `--with` (`uvx --from "laborchestra==<version>" --with pyserial laborchestra worker …`). (`pip install "laborchestra==<version>"` provides the `laborchestra` command; `python -m laborchestra.worker` is the same worker.) **`<version>` is the version of your server** (shown under **Settings**, tab **About**): a worker with another version is refused when it connects, with the command that installs the right one. After you update the server, update the worker too.
+
+   The token may also come from the environment instead of the command line, where other users of that computer could see it in the list of processes: `LABORCHESTRA_TOKEN` (and `LABORCHESTRA_URL` for the address).
 
 5. On the other computer, first make it trust the server's certificate once (`laborchestra trust --url … --fingerprint …`, see [Network access](/docs/guides/network-access/)). Then run the worker command from step 4. When it connects, the device is ready.
 
@@ -39,5 +42,5 @@ Sometimes an instrument sits at another computer: a camera with a driver that on
 To cut a worker off, click the red bin icon (**Revoke**) in the list of tokens: the worker cannot connect again.
 
 <Aside type="caution">
-The server does not restart a remote worker, because it did not start it. Run it as a service of that computer (systemd, Task Scheduler) if it must survive a reboot.
+The server does not restart a remote worker, because it did not start it. Run it as a service of that computer (systemd, Task Scheduler) if it must survive a reboot. Its exit code says why it ended: 0 stopped, 1 failed, 2 invalid arguments or a device file that cannot be loaded, 3 did not stop in time, 4 refused by the server (a revoked token, or another version): restarting helps after 1, not after 2 or 4.
 </Aside>

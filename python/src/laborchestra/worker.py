@@ -1,6 +1,6 @@
 """Runs one device in its own process and connects it to the server.
 
-    python -m laborchestra.worker path/to/device.py[:Class] --id my_device
+    python -m laborchestra.worker path/to/device.py --id my_device
 
 Exit codes: 0 stopped, 1 runtime error, 2 configuration error, 3 had to be forced, 4 rejected by server.
 """
@@ -774,7 +774,7 @@ def build_parser(prog: str = "laborchestra worker") -> argparse.ArgumentParser:
         f"loaded, {EXIT_FORCED} it did not stop in time and was ended, {EXIT_AUTH} the server refused the connection (the token, or another "
         "version of the protocol).",
     )
-    parser.add_argument("target", nargs="?", help="path/to/device.py[:Class], module:Class, or entry:<name> (a device an installed package offers)")
+    parser.add_argument("target", nargs="?", help="path/to/device.py, a module (package.module), or entry:<name> (a device an installed package offers); the file or module has one Device class")
     parser.add_argument("--id", help="device id (snake_case; or LABORCHESTRA_DEVICE_ID)")
     parser.add_argument("--url", help="the LabOrchestra server (or LABORCHESTRA_URL; default: the one on this computer)")
     parser.add_argument("--token", help="the token made for this device under Remote workers (or LABORCHESTRA_TOKEN)")
@@ -798,7 +798,7 @@ def main(argv: list[str] | None = None) -> NoReturn:
         print("LABORCHESTRA-ENTRY-POINTS " + json.dumps(entry_point_info()))
         sys.exit(EXIT_OK)
     if not args.target:
-        parser.error("a target is required (path/to/device.py, module:Class or entry:<name>)")
+        parser.error("a target is required (path/to/device.py, a module or entry:<name>)")
     if args.describe:
         try:
             cls = load_class(args.target)

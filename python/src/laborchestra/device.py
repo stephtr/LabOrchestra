@@ -235,7 +235,7 @@ class Service(Device):
 
             def run(self):
                 while self.running:
-                    ...                          # self.lab["pressure"].state, self.lab["turbo"].start(0)
+                    ...                          # self.lab["pressure"].state, self.lab["turbo"][0].start()
                     self.sleep(60)
     """
 

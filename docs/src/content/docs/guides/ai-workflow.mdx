@@ -42,6 +42,10 @@ You decide when something runs on hardware: use the mode **Read-only** while an 
 
 Every error in the dashboard has a small **Copy for AI** button: a device or service in error on the Devices page or in its card, a procedure run that failed, a widget that could not be built or failed while it ran. It copies one text with what failed (the device, its file or driver, the procedure and its parameters), the error and traceback, the last 40 lines of its log, the version of LabOrchestra and the workspace folder, and the command that checks the file. Paste it into Claude Code in the workspace folder, or into any other assistant. Nothing is sent anywhere by the button itself. A device that fails while it starts is started again after a short pause that grows with each failure; until it is ready, the Devices page keeps its last error under **Last attempt**, with the button, so it can be copied between two attempts.
 
+## After an update
+
+A new version of LabOrchestra may offer something your files do not use yet, or change something they use. Claude Code in the workspace folder brings them up to date: *"Work through the LabOrchestra improvements"* for what is offered, and *"Bring this workspace up to LabOrchestra 0.2.0"* after a version that changed what you use. It changes one file at a time and says what it changed; see [Updates](/docs/guides/updates/#a-version-that-changes-what-you-use).
+
 ## When to use Claude Desktop
 
 Claude Desktop (or any client with MCP only) is a good place to **talk about the lab**: ask what a device is doing, why a run failed, what was measured last week, to explain a spectrum or to compare two recordings. With the mode **Control** it can also start a procedure that already exists, wait for it and read the result.

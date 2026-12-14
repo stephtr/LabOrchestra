@@ -76,23 +76,22 @@ The server keeps a "LabOrchestra: debug <id>" configuration per Python device in
 
 **The SDK package.** `dotnet pack server/LabOrchestra.Sdk -c Release -o out` makes `LabOrchestra.Sdk.<version>.nupkg` (the SDK's own version, see its project file; Apache-2.0). The author publishes it from their own terminal (an API key from nuget.org, never in a chat or a repository): `dotnet nuget push out/LabOrchestra.Sdk.1.0.0.nupkg --api-key <key> --source https://api.nuget.org/v3/index.json`; a version cannot be uploaded twice. Until then, the template copies the SDK DLL next to the project.
 
-**The SDK's version** (`server/LabOrchestra.Sdk/LabOrchestra.Sdk.csproj`) is its own and is what a built plugin depends on. Changing the SDK means choosing: an addition that leaves built plugins working (new members that have a default; **not** a changed signature, an added optional parameter or a new abstract member) raises the **minor**; anything else raises the **major**, and every plugin has to be rebuilt, which users are told before they update (say it in the release notes too). Leave the version alone if the SDK did not change. Nothing checks this choice yet. Until the first public release the SDK stays 1.0.0 while it changes.
+**The SDK's version** (`server/LabOrchestra.Sdk/LabOrchestra.Sdk.csproj`) is its own and is what a built plugin depends on. Changing the SDK means choosing: an addition that leaves built plugins working (new members that have a default; **not** a changed signature, an added optional parameter or a new abstract member) raises the **minor**; anything else raises the **major**, and every plugin has to be rebuilt, which users are told before they update (say it in the release notes too). Leave the version alone if the SDK did not change. Nothing checks this choice yet. Before 1.0 the minor is that line: a 0.1.x plugin does not load on a 0.2 server (`PluginFile.WhyNot`).
 
 A device that cannot afford a process boundary is written in C# against `server/LabOrchestra.Sdk` (see `server/Plugins/Demo/DemoCounter.cs`): options and state are classes with public properties, actions are methods marked `[Action]`, and the class is marked `[Driver("name")]`. Build it into the `plugins/` folder (the two plugins of this repository are built there by the server build) and use it with `{"driver": "name", "config": {...}}` in `devices.json`, or on the Devices page's API (`lab.add_device("osc", driver="simulated_oscilloscope")`). `lab.list_drivers()` and `lab.describe_driver(name)` say what is installed.
 
-Streams (traces, spectra) come over their own connection and are never faster than the receiver:
+Streams (traces, spectra, images) come over their own connection and are never faster than the receiver. They are for display: the dashboard subscribes with `useStream`. A script takes data from the device's actions instead:
 
 ```python
-with lab.stream("osc", "display", {"x_min": 90e3, "x_max": 110e3}) as frames:
-    for frame in frames:
-        frame.meta["channels"], frame.array       # float32, one row per channel
+f, v = lab.osc.get_fft(0, 90e3, 110e3)   # the averaged spectrum of channel 0 (numpy: frequencies, dBV)
+image = lab.camera.get_image(0, 0, 640, 480)   # the newest frame (numpy, uint16)
 ```
 
-A client tells the server `received` when a frame arrives (this sizes how many frames may be on their way: a client far away keeps its frame rate) and `ack` when it is done with it (at most two frames wait at a busy client). `lab.stream` does both.
+A client tells the server `received` when a frame arrives (this sizes how many frames may be on their way: a client far away keeps its frame rate) and `ack` when it is done with it (at most two frames wait at a busy client). The dashboard's `useStream` does both, and so does the private `lab._stream` that the flow-control tests use.
 
 **Settings across restarts:** a C# device overrides `SaveSettings()` (an object to keep; the server saves it to `<data>/settings/<id>.json` whenever it changes) and `LoadSettings(json)` (after `ConnectAsync`, before `RunAsync`; apply through the same checks as the actions; a Python device lists state keys in `persist`). The oscilloscope keeps its channels (on/off, range, coupling), FFT frequency, length, window and averaging, the display mode, and the generator's frequency and power. **Not** whether it runs (the option `auto_start`) and not whether the generator's output is on: no restart switches an output on. A value that cannot be applied is logged and the others are restored.
 
-`simulated_oscilloscope` needs no hardware: channel n shows a tone at (n+1) x the frequency of its signal generator (`generator.channels.0.frequency`, on by default, `set_frequency`, `set_power`, `set_on`), in real time. Recording it (`with lab.recording(...)`) writes `osc_C1.npy`, ... into the recording.
+`simulated_oscilloscope` needs no hardware: channel n shows a tone at (n+1) x the frequency of its signal generator (`generator.channels.0.frequency`, on by default, `set_frequency`, `set_power`, `set_on`), in real time. Recording it (`with lab.recording(...)`) writes `osc_C0.npy`, ... (counted from 0, like `channels`) into the recording.
 
 ## Recordings
 
@@ -161,7 +160,7 @@ The oscilloscope plugin uses pffft (`native/pffft`, built by `native/build.sh` a
 
 ## Events, history and notes
 
-`events.db` (SQLite, in the data folder) keeps what happened, also when no recording ran: `lab.events("pressure", "action", since=...)` (actions with the caller, status changes), `lab.history("pressure", "channels.1.pressure", since=...)` (every numeric state field, one value per 10 s, 30 days; `history_interval_s` changes the interval, `history_days` the time, also in the dashboard under Settings, Data); the file is limited by `event_log_max_mb` (default 1024: over it the oldest rows are deleted, checked every 10 minutes), and notes (`lab.add_note("text", ["pressure"])`, `lab.notes("pressure")`). Recordings have an `id` in their header. Events are written by one background thread, so a slow disk never delays a device.
+`events.db` (SQLite, in the data folder) keeps what happened, also when no recording ran: `lab.get_events("pressure", "action", since=...)` (actions with the caller, status changes), `lab.get_history("pressure.channels.1.pressure", since=...)` (a field as a script writes it, or a lambda) (every numeric state field, one value per 10 s, 30 days; `history_interval_s` changes the interval, `history_days` the time, also in the dashboard under Settings, Data); the file is limited by `event_log_max_mb` (default 1024: over it the oldest rows are deleted, checked every 10 minutes), and notes (`lab.add_note("text", ["pressure"])`, `lab.get_notes("pressure")`). Recordings have an `id` in their header. Events are written by one background thread, so a slow disk never delays a device.
 
 ## Network access (other computers)
 

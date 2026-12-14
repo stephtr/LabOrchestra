@@ -132,7 +132,8 @@ def test_the_slack_pump_commands_control_the_channel_that_the_name_stands_for(se
     calls = []
     channels = [{"name": "Small", "status": "ok", "actual_speed": 0, "target_speed": 1000, "power": 0, "current": 0.1, "error_code": None},
                 {"name": "Big", "status": "ok", "actual_speed": 800, "target_speed": 800, "power": 20, "current": 0.5, "error_code": None}]
-    turbo = SimpleNamespace(state={"channels": channels}, start=lambda c: calls.append(("start", c)), stop=lambda c: calls.append(("stop", c)))
+    pump = lambda c: SimpleNamespace(start=lambda: calls.append(("start", c)), stop=lambda: calls.append(("stop", c)))  # a channel is called on itself
+    turbo = SimpleNamespace(state={"channels": channels}, channels=[pump(0), pump(1)])
     bot = object.__new__(cls)
     bot._lab = {"turbo": turbo}
     bot.device, bot.pumps, bot.watch_timeout_s = "turbo", {"small": 0, "big": 1}, 60.0
