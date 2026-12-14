@@ -171,7 +171,7 @@ Device files:
 Widgets:
 - Use the SDK's controls (`Button`, `Segmented`, `Slider` with `values`, `NumberField` with `unit` and `offset`, `StatusDot`, `ErrorText`, `Flyout`/`useFlyout`) instead of copies of the dashboard's classes; plain `<input>`, `<select>` and checkboxes look like the dashboard's inside a widget.
 - `useWidgetSetting(name, default)` for a value changed while working with the widget (saved in the view), never `localStorage`.
-- `meta.driver` binds a widget to the devices of a driver (it is then offered in their group of the picker).
+- **Say which devices a widget is for.** A widget written for one driver (it reads that driver's own state fields or calls its actions) names it: `meta.driver = 'thorlabs_elliptec'` (the name in devices.json or the class; a list for several); one that works with every device of a profile names that: `meta.profile = 'positioner'`. The picker then offers it in the group of those devices; without either it is listed under "For any device" and accepts devices it cannot show. Go through every widget of `widgets/`.
 - The `info` prop and `callAction` are deprecated: `useDevice(id)` and its `action(...)` / `channelAction(...)`.
 - A small widget's root is a `Tile` with no height, background or padding of its own.
 
