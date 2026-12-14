@@ -12,7 +12,7 @@
 			}
 		},
 		"waveplates": {
-			"file": "devices/elliptec.py",
+			"driver": "thorlabs_elliptec",
 			"config": {
 				"simulate": true,
 				"channels": [
@@ -28,16 +28,20 @@
 			}
 		},
 		"rf": {
-			"file": "devices/rs_sma100b.py",
+			"driver": "rohde_schwarz_sma100b",
 			"config": {
 				"simulate": true
 			}
 		},
 		"pressure": {
-			"file": "devices/demo_pressure.py"
+			"driver": "pfeiffer_tpg",
+			"config": {
+				"simulate": true,
+				"simulate_fault": false
+			}
 		},
 		"turbo": {
-			"file": "devices/pfeiffer_turbo_pump.py",
+			"driver": "pfeiffer_turbo_pump",
 			"config": {
 				"simulate": true,
 				"pumps": [
@@ -52,6 +56,18 @@
 		},
 		"camera": {
 			"driver": "simulated_camera"
+		},
+		"positioner": {
+			"driver": "smaract_mcs2",
+			"config": {
+				"simulate": true,
+				"channel_count": 4,
+				"channel_names": [
+					"X",
+					"Y",
+					"Z"
+				]
+			}
 		}
 	}
 }
