@@ -77,7 +77,7 @@ import struct
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Laser
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -289,8 +289,7 @@ class NktKoheras(Device):
 
     profiles = [Laser]
 
-    port: str = ""  # the virtual COM port (NKT's USB-to-RS-485 adapter, or the USB port of an ADJUSTIK/BOOSTIK)
-    option_choices = {"port": "serial_ports"}
+    port: SerialPort = ""  # the virtual COM port (NKT's USB-to-RS-485 adapter, or the USB port of an ADJUSTIK/BOOSTIK)
     address = 1  # the BASIK module's Interbus address (1 from the factory, also inside an ADJUSTIK or BOOSTIK)
     rtscts = False  # hardware handshake: off for a module on the RS-485 adapter, NKT recommends it on for a whole system
     mainboard_address = 0  # an ADJUSTIK's mainboard (128 for a K822), for the modulation gain; 0: none

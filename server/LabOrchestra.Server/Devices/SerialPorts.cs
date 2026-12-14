@@ -5,7 +5,7 @@ using Microsoft.Win32;
 namespace LabOrchestra.Server.Devices;
 
 /// <summary>The serial ports of this computer, for the drop-down of an option such as <c>port</c> (Python drivers say
-/// <c>option_choices = {"port": "serial_ports"}</c>). The value is what a driver opens: <c>COM3</c>, or the path of the device file.</summary>
+/// <c>port: SerialPort</c>, <c>[SerialPort]</c>). The value is what a driver opens: <c>COM3</c>, or the path of the device file.</summary>
 public static class SerialPorts
 {
 	public static List<Choice> Find()

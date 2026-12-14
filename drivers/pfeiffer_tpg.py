@@ -44,8 +44,9 @@ import random
 import threading
 import time
 from contextlib import contextmanager
+from typing import Literal
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import PressureSensor
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportError, TransportTimeout
 
@@ -152,10 +153,9 @@ class PfeifferTpg(Device):
 
     profiles = [PressureSensor]
 
-    port: str = ""  # e.g. "COM4"; not needed when simulating
-    option_choices = {"port": "serial_ports", "controller": "controllers"}
+    port: SerialPort = ""  # e.g. "COM4"; not needed when simulating
     baudrate = 9600
-    controller = ""  # "" asks the controller; or "TPG 26x", "TPG 36x", "TPG 256 A"
+    controller: Literal["auto", "TPG 26x", "TPG 36x", "TPG 256 A"] = "auto"  # auto: asks the controller
     simulate = False  # no hardware: a fake controller that answers the protocol, with pressures that drift and wiggle
     simulate_controller = "TPG 362"  # with `simulate`: TPG 261, 262, 361, 362, 366 or 256 A
     channel_count = 2  # with `simulate`: how many gauges; with hardware the controller says
@@ -166,10 +166,6 @@ class PfeifferTpg(Device):
 
     state = {"simulated": False, "status": "starting", "controller": None, "serial_number": None, "firmware": None,
              "display_unit": None, "errors": [], "relays": [], "channels": []}
-
-    @staticmethod
-    def controllers():
-        return [("", "Find out (ask the controller)"), (TPG26X, "TPG 261 / 262"), (TPG36X, "TPG 361 / 362 / 366"), (MAXIGAUGE, "MaxiGauge TPG 256 A")]
 
     # --- the serial line -------------------------------------------------------------------------
     def _open_port(self):
@@ -229,7 +225,7 @@ class PfeifferTpg(Device):
 
     # --- what the controller is and says ---------------------------------------------------------
     def _identify(self) -> str:
-        wanted = self.controller.replace(" ", "").upper()
+        wanted = "" if self.controller == "auto" else self.controller.replace(" ", "").upper()
         if wanted and ("256" in wanted or "MAXI" in wanted):
             return MAXIGAUGE
         if wanted.startswith("TPG2"):

@@ -44,7 +44,7 @@ import re
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -186,8 +186,7 @@ class ThorlabsFw102c(Device):
 
     profiles = [Positioner]
 
-    port: str = ""  # e.g. "COM5" or "/dev/ttyUSB0"; not needed when simulating
-    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
+    port: SerialPort = ""  # e.g. "COM5" or "/dev/ttyUSB0"; not needed when simulating
     baudrate = 115200  # the wheel's default; 9600 if it was set to that (baud=0)
     simulate = False  # no hardware: a fake wheel that answers the same protocol
     simulate_slots = 6  # with `simulate`: the fake wheel's number of positions (6 or 12)

@@ -1,24 +1,47 @@
+from typing import Annotated
+
 import pytest
 
-from laborchestra import Device
+from laborchestra import Choices, Device, DeviceRef, SerialPort
 from laborchestra._schema import SchemaError, config_options
+from laborchestra.profiles import Camera
 
 
-def test_an_option_can_be_picked_from_a_list_the_server_makes():
+def test_an_option_says_which_list_it_is_picked_from():
+    class Tracker(Device):
+        port: SerialPort = ""
+        camera: DeviceRef[Camera]
+        other: DeviceRef | None = None
+        speed = 3
+
+    options = {o["name"]: o for o in config_options(Tracker, Device)}
+    assert options["port"]["choices"] == "serial_ports" and options["port"]["type"] == "str"
+    assert options["camera"]["choices"] == "devices:camera" and options["camera"]["type"] == "str" and options["camera"]["required"]
+    assert options["other"]["choices"] == "devices" and options["other"]["type"] == "str" and options["other"]["nullable"]
+    assert "choices" not in options["speed"]
+    with pytest.raises(TypeError, match="profile class"):
+        DeviceRef[int]
+
+
+def test_the_older_table_is_still_read_and_may_not_contradict_the_option():
     class Stage(Device):
         port: str = ""
-        speed = 3
         option_choices = {"port": "serial_ports"}
 
     options = {o["name"]: o for o in config_options(Stage, Device)}
-    assert options["port"]["choices"] == "serial_ports"
-    assert "choices" not in options["speed"] and "option_choices" not in options  # the table itself is not an option
+    assert options["port"]["choices"] == "serial_ports" and "option_choices" not in options  # the table itself is not an option
+
+    class Both(Device):
+        port: SerialPort = ""
+        option_choices = {"port": "devices"}
+
+    with pytest.raises(SchemaError, match="twice"):
+        config_options(Both, Device)
 
 
 def test_a_list_that_does_not_exist_is_an_error_that_names_the_ones_that_do():
     class Stage(Device):
-        port: str = ""
-        option_choices = {"port": "usb_ports"}
+        port: Annotated[str, Choices("usb_ports")] = ""
 
     with pytest.raises(SchemaError, match="serial_ports"):
         config_options(Stage, Device)
@@ -28,8 +51,7 @@ def test_a_driver_can_find_its_own_choices_with_a_static_method():
     from laborchestra._schema import list_choices
 
     class Stage(Device):
-        serial: str = ""
-        option_choices = {"serial": "find_units"}
+        serial: Annotated[str, Choices("find_units")] = ""
 
         @staticmethod
         def find_units():
@@ -44,10 +66,25 @@ def test_a_driver_can_find_its_own_choices_with_a_static_method():
     ]
 
 
+def test_a_fixed_list_is_offered_with_its_labels_and_nothing_else_is_taken():
+    from laborchestra.worker import coerce_config
+
+    FAMILIES = {"rigol_dp800": None, "aim_tti": None}  # a driver's table: the list is not written twice
+
+    class Supply(Device):
+        family: Annotated[str, Choices([("auto", "From *IDN?"), *FAMILIES])] = "auto"
+
+    option = {o["name"]: o for o in config_options(Supply, Device)}["family"]
+    assert option["values"] == ["auto", "rigol_dp800", "aim_tti"] and option["labels"] == ["From *IDN?", "rigol_dp800", "aim_tti"]
+    assert option["type"] == "str" and not option.get("choices")  # nothing of the driver runs for it
+    assert coerce_config(Supply, {"family": "aim_tti"})["family"] == "aim_tti"
+    with pytest.raises(ValueError, match="one of"):
+        coerce_config(Supply, {"family": "keithley"})
+
+
 def test_a_lookup_that_is_not_a_static_method_is_an_error_that_says_so():
     class Stage(Device):
-        serial: str = ""
-        option_choices = {"serial": "find_units"}
+        serial: Annotated[str, Choices("find_units")] = ""
 
         def find_units(self):  # needs an instance: the device does not exist yet when the list is asked for
             return []
@@ -63,10 +100,11 @@ def test_the_worker_asks_a_device_file_for_its_choices(tmp_path):
 
     device = tmp_path / "stage.py"
     device.write_text(
-        "from laborchestra import Device\n"
+        "from __future__ import annotations\n"  # the annotation is text, read in the file's module
+        "from typing import Annotated\n"
+        "from laborchestra import Choices, Device\n"
         "class Stage(Device):\n"
-        "    serial: str = ''\n"
-        "    option_choices = {'serial': 'find_units'}\n"
+        "    serial: Annotated[str, Choices('find_units')] = ''\n"
         "    @classmethod\n"
         "    def find_units(cls):\n"
         "        return [('1', 'Unit one')]\n"
@@ -91,10 +129,10 @@ def test_the_server_asks_a_python_device_for_its_choices_in_its_own_environment(
     workspace, data = tmp_path / "workspace", tmp_path / "data"
     (workspace / "devices").mkdir(parents=True)
     (workspace / "devices" / "stage.py").write_text(
-        "from laborchestra import Device\n"
+        "from typing import Annotated\n"
+        "from laborchestra import Choices, Device\n"
         "class Stage(Device):\n"
-        "    serial: str = ''\n"
-        "    option_choices = {'serial': 'find_units'}\n"
+        "    serial: Annotated[str, Choices('find_units')] = ''\n"
         "    @staticmethod\n"
         "    def find_units():\n"
         "        return [('83812345', 'KDC101 · 83812345')]\n",

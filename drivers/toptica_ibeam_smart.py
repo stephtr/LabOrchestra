@@ -57,7 +57,7 @@ import re
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Laser
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -269,8 +269,7 @@ class TopticaIbeamSmart(Device):
 
     profiles = [Laser]
 
-    port: str = ""  # the RS-232 port or the USB virtual COM port, e.g. "COM5" or "/dev/ttyUSB0"; not needed when simulating
-    option_choices = {"port": "serial_ports"}
+    port: SerialPort = ""  # the RS-232 port or the USB virtual COM port, e.g. "COM5" or "/dev/ttyUSB0"; not needed when simulating
     baudrate = 115200  # the laser's default
     wavelength = 0.0  # nm; 0: from the serial number (iBEAM-SMART-640-...), left out if it says none
     simulate = False  # no hardware: a fake iBeam smart that answers the same commands

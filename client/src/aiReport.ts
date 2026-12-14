@@ -25,7 +25,12 @@ const fence = (text: string) => {
 	const ticks = '`'.repeat(longest + 1);
 	return `${ticks}text\n${text.trimEnd()}\n${ticks}`;
 };
-const clip = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}… (${text.length - most} more characters)` : text);
+// the start and the end of a long text: the end of a traceback is the error itself, which a cut at the end lost
+const clip = (text: string, most: number) => {
+	if (text.length <= most) return text;
+	const head = Math.floor(most / 3);
+	return `${text.slice(0, head)}… (${text.length - most} characters left out) …${text.slice(text.length - (most - head))}`;
+};
 
 export function aiReportText(report: AiReport, server: { version?: string | null; workspace?: string | null }, logs: LogLine[] = []): string {
 	const parts: string[] = [];

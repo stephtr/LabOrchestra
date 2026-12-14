@@ -223,15 +223,13 @@ public sealed class GenTlProducerOptions : GenTlOptions
 {
 	/// <summary>The producer: the <c>.cti</c> file that comes with the camera's vendor software (its full path). The vendor's installer registers its folder in
 	/// <c>GENICAM_GENTL64_PATH</c>; the producers found there are offered in a list.</summary>
-	public string Producer { get; set; } = "";
+	[Choices(nameof(GenicamCamera.FindProducers))] public string Producer { get; set; } = "";
 	/// <summary>Which camera, if the producer sees several: its id, or part of it (such as the serial number). Without it the first one is used.</summary>
-	public string? Device { get; set; }
+	[Choices(nameof(GenicamCamera.FindDevices), DependsOn = [nameof(Producer)])] public string? Device { get; set; }
 }
 
 /// <summary>Any camera that has a GenTL producer (GigE Vision, USB3 Vision, CoaXPress, Camera Link): the <c>.cti</c> file is the vendor's and is not shipped with LabOrchestra.
 /// The settings are the camera's GenICam features. <b>Not yet tried with a real camera</b>: the GenICam and GenTL code is tested with an in-memory camera only.</summary>
-[OptionChoices(nameof(GenTlProducerOptions.Producer), nameof(FindProducers))]
-[OptionChoices(nameof(GenTlProducerOptions.Device), nameof(FindDevices), DependsOn = [nameof(GenTlProducerOptions.Producer)])]
 [Driver("genicam_camera", Title = "GenICam camera (GigE Vision, USB3 Vision)", Category = "imaging", Description = "Any GigE Vision or USB3 Vision camera through the .cti file of its vendor.", Widget = "camera")]
 public sealed class GenicamCamera : GenTlCameraBase<GenTlProducerOptions>
 {

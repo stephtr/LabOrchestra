@@ -52,7 +52,7 @@ import threading
 import time
 from collections import defaultdict, namedtuple
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -488,8 +488,7 @@ class ThorlabsKinesis(Device):
 
     profiles = [Positioner]
 
-    port: str = ""  # COM5, /dev/ttyUSB0, or the controller's 8-digit serial number; not needed when simulating
-    option_choices = {"port": "serial_ports"}
+    port: SerialPort = ""  # COM5, /dev/ttyUSB0, or the controller's 8-digit serial number; not needed when simulating
     stage: str = ""  # what a motor controller drives (MTS50-Z8, Z825, PRM1-Z8, DDS300, DDR100, ZST25, NR360, ...): one for all channels, or one per channel separated by commas; K10CR1 and LTS know their own
     counts_per_unit: float = 0.0  # instead of `stage`: encoder counts or microsteps per mm (linear) or per degree (rotation)
     stage_type: str = ""  # with counts_per_unit, and for a KIM's channels: "linear" or "rotation"

@@ -34,7 +34,7 @@ import random
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import PressureSensor
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -155,8 +155,7 @@ class PfeifferDpg(Device):
 
     profiles = [PressureSensor]
 
-    port: str = ""  # e.g. "COM5" (the DPG 202's USB port, or a USB-RS-485 adapter); not needed when simulating
-    option_choices = {"port": "serial_ports"}
+    port: SerialPort = ""  # e.g. "COM5" (the DPG 202's USB port, or a USB-RS-485 adapter); not needed when simulating
     gauges = [1]  # the gauges' addresses on `port` (1 to 16; a DPG 202's inputs are 1 and 2), or {"port": "COM6", "address": 3} for a gauge on another port
     baudrate = 9600
     simulate = False  # no hardware: a fake bus with gauges whose pressures drift

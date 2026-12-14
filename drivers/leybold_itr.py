@@ -34,7 +34,7 @@ import random
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import PressureSensor
 from laborchestra.transport import Serial, Transport, TransportTimeout
 
@@ -177,8 +177,7 @@ class _FakeItr(Transport):
 class LeyboldItr(Device):
     profiles = [PressureSensor]
 
-    port: str = ""  # e.g. "COM5"; not needed when simulating
-    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
+    port: SerialPort = ""  # e.g. "COM5"; not needed when simulating
     simulate = False  # no hardware: a fake gauge that sends real frames
     interval_s = 0.5  # how often the state takes the newest reading (the gauge sends 50 a second)
     silence_s = 3.0  # no valid frame for this long: the device goes offline and reconnects

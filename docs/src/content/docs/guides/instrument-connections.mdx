@@ -30,13 +30,13 @@ Use a plain `Tcp` socket where the instrument has one (most SCPI instruments lis
 To let the person who adds the device choose, give the driver the usual options and `open_transport`, which picks the link by what is set:
 
 ```python
+from laborchestra import Device, SerialPort
 from laborchestra.transport import Scpi, open_transport
 
 class Meter(Device):
     host: str = ""        # TCP
     resource: str = ""    # VISA
-    port: str = ""        # serial
-    option_choices = {"port": "serial_ports"}   # the device dialog offers the serial ports
+    port: SerialPort = ""  # serial: the device dialog offers the serial ports
 
     def connect(self):
         self.scpi = Scpi(open_transport(host=self.host, resource=self.resource, port=self.port, termination="\r\n")).open()

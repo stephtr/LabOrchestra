@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 namespace LabOrchestra.Plugins.Demo;
 
 /// <summary>A small C# device that shows the whole contract: options, state, actions (also slow and failing ones), a run loop.</summary>
-[OptionChoices(nameof(Settings.Unit), nameof(FindUnits))]
 [Driver("demo_counter", Title = "Demo counter", Category = "example", Description = "A counter that also ticks by itself (a demonstration of C# devices).")]
 public sealed class DemoCounter : Device<DemoCounter.Settings, DemoCounter.Data>
 {
@@ -18,7 +17,7 @@ public sealed class DemoCounter : Device<DemoCounter.Settings, DemoCounter.Data>
 		/// <summary>A list of this many numbers in the state, to see what the server says to a state that is too large (a test).</summary>
 		public int Points { get; set; }
 		/// <summary>Which of the connected units to use: picked from a list when the device is added (a demonstration of lists found at that moment; the demo has two).</summary>
-		public string? Unit { get; set; }
+		[Choices(nameof(DemoCounter.FindUnits))] public string? Unit { get; set; }
 	}
 
 	public sealed class Data

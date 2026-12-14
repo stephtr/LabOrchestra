@@ -36,7 +36,7 @@ import math
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import ConnectionLost, Serial, Tcp, TransportTimeout
@@ -123,8 +123,7 @@ class PhysikInstrumenteE515(Device):
     profiles = [Positioner]
     units = {"channels.*.voltage_min": "V", "channels.*.voltage_max": "V"}
 
-    port: str = ""  # RS-232, e.g. "COM3"; not needed when simulating
-    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
+    port: SerialPort = ""  # RS-232, e.g. "COM3"; not needed when simulating
     baudrate: int = 9600
     xonxoff: bool = True  # software flow control, as pylablib uses it with the E-515
     channels = [1, 2, 3]  # the module's channels to use (1 to 3; a one-channel module has only 1)

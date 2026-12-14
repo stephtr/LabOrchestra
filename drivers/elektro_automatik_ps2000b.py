@@ -44,7 +44,7 @@ output (it should not: it is a different bit). The 2020 TFT models of the series
 import struct
 import threading
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import PowerSupply
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -231,8 +231,7 @@ class _FakePs2000b(Transport):
 class ElektroAutomatikPs2000b(Device):
     profiles = [PowerSupply]
 
-    port: str = ""  # the virtual COM port of its USB connection
-    option_choices = {"port": "serial_ports"}
+    port: SerialPort = ""  # the virtual COM port of its USB connection
     simulate = False
     poll_s = 1.0
     timeout_s = 1.0

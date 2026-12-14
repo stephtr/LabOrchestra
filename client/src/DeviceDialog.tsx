@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, IconButton, Input, Segmented, Select } from './ui';
 import { CATEGORY_ICONS, type DriverGroup, DriverName, DriverPicker, fullName, groupDrivers, subtitle } from './DriverPicker';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
-import { Param, Schema, useDeviceInfo } from './store';
+import { type DeviceInfo, getStore, isService, Param, Schema, useDeviceInfo } from './store';
 import { ChannelLabels, labelsProblem } from './ChannelLabels';
 import { channelLists, type Inverted, invertedFrom, invertedToOption, type Labels, labelsFrom, labelsToOption, withFallback } from './channelNames';
 
@@ -61,6 +61,17 @@ function buildConfig(schema: Schema, values: Record<string, OptionValue>, kept: 
 /** A driver is a C# driver, or (shipped) a Python driver that comes with LabOrchestra: the server finds out which. */
 type ChoiceSource = { driver: string; shipped?: boolean } | { file: string } | { package: string; entry: string | null; python: string | null };
 
+/** The devices an option of kind "devices" or "devices:<profile>" may name (`DeviceRef`): those of this server with that profile, by id. */
+export function deviceChoices(kind: string, devices: Record<string, DeviceInfo>): { value: string; label: string }[] {
+	const profile = kind.startsWith('devices:') ? kind.slice('devices:'.length) : null;
+	return Object.entries(devices)
+		.filter(([, info]) => !isService(info) && (profile === null || (info.schema?.profiles?.some((p) => p.name === profile) ?? false)))
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([id, info]) => ({ value: id, label: info.schema?.class ? `${id} (${info.schema.class})` : id }));
+}
+
+const isDeviceKind = (choices: Param['choices']): choices is string => typeof choices === 'string' && (choices === 'devices' || choices.startsWith('devices:'));
+
 function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { source: ChoiceSource | null; param: Param; inputId: string; value: OptionValue; onChange: (v: OptionValue) => void; /** the options the list depends on, as typed so far */ depends?: Record<string, string> }) {
 	const [found, setFound] = useState<{ value: string; label: string }[] | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
@@ -70,6 +81,7 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 		setFound(null);
 		setProblem(null);
 		(param.choices === 'serial_ports' ? api.listSerialPorts()
+			: isDeviceKind(param.choices) ? Promise.resolve(deviceChoices(param.choices, getStore().devices))
 			: source && 'driver' in source ? api.listChoices({ driver: source.driver, option: param.name, ...(param.choices_depend_on?.length ? { options: depends ?? {} } : {}) })
 			: api.listChoices({ ...(source as Exclude<ChoiceSource, { driver: string }>), option: param.name })).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
 	};
@@ -81,6 +93,7 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 	}, [JSON.stringify(source), param.name, dependsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 	const listed = found ?? [];
 	const ports = param.choices === 'serial_ports';
+	const devices = isDeviceKind(param.choices);
 	const typed = (placeholder: string, back: boolean) => (
 		<div className="flex gap-1.5">
 			<Input id={inputId} data-testid={`choice-${param.name}`} className="min-w-0 flex-1" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
@@ -93,14 +106,16 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 		return ( // nothing to choose from (none plugged in, none registered, or a simulated device): it can be typed
 			<div className="flex flex-col gap-1">
 				{typed(ports ? 'no serial port found; type one, e.g. "COM3"' : param.required ? 'type it' : 'type it, or leave it empty', false)}
-				{problem ? <p className="text-xs text-warn">{problem}</p> : !ports && <p className="text-xs text-faint">Nothing found. A unit that another program or a running device has open is not listed.</p>}
+				{problem ? <p className="text-xs text-warn">{problem}</p>
+					: devices ? <p className="text-xs text-faint">{param.choices === 'devices' ? 'There is no other device yet.' : `No device with the profile ${(param.choices as string).slice('devices:'.length)} yet: add it first, or type its id.`}</p>
+					: !ports && <p className="text-xs text-faint">Nothing found. A unit that another program or a running device has open is not listed.</p>}
 			</div>
 		);
 	return (
 		<div className="flex flex-col gap-1">
 			<div className="flex gap-1.5">
 				<Select id={inputId} data-testid={`choice-${param.name}`} className="min-w-0 flex-1" value={value.text} onChange={(e) => (e.target.value === '\u0000other' ? setTyping(true) : onChange({ ...value, text: e.target.value }))}>
-					<option value="">{found === null ? 'looking…' : param.required || ports ? 'choose…' : 'the first one found'}</option>
+					<option value="">{found === null ? 'looking…' : param.required || ports || devices ? 'choose…' : 'the first one found'}</option>
 					{value.text && !listed.some((c) => c.value === value.text) && <option value={value.text}>{value.text} (not found now)</option>}
 					{listed.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
 					{found !== null && <option value={'\u0000other'}>Other (type it)…</option>}
@@ -113,7 +128,7 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 }
 
 function OptionField({ param, source, value, secrets, onChange, depends }: { param: Param; source: ChoiceSource | null; value: OptionValue; secrets: string[]; onChange: (v: OptionValue) => void; depends?: Record<string, string> }) {
-	// A text option that looks like a serial port, in a file written before option_choices existed: the file is not changed, but the list can be used here
+	// A text option that looks like a serial port, in a file that does not say so (port: str, not SerialPort): the file is not changed, but the list can be used here
 	const [portList, setPortList] = useState(false);
 	const looksLikePort = !param.choices && param.type === 'str' && /^(port|serial_port|com_port)$/.test(param.name) && source !== null && !('driver' in source && !source.shipped); // C# drivers list their units themselves
 	if (portList) param = { ...param, choices: 'serial_ports' };
@@ -151,13 +166,13 @@ function OptionField({ param, source, value, secrets, onChange, depends }: { par
 				</Select>
 			) : param.values ? (
 				<Select id={inputId} data-testid={`choice-${param.name}`} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })}>
-					<option value="">{param.required ? 'choose…' : placeholder}</option>
-					{param.values.map((v) => {
+					<option value="">{param.required ? 'choose…' : param.labels && param.values.includes(param.default) ? `default: ${param.labels[param.values.indexOf(param.default)]}` : placeholder}</option>
+					{param.values.map((v, i) => {
 						const text = param.type === 'json' ? JSON.stringify(v) : String(v);
-						return <option key={text} value={text}>{String(v)}</option>;
+						return <option key={text} value={text}>{param.labels?.[i] ?? String(v)}</option>;
 					})}
 				</Select>
-			) : param.choices && (source || param.choices === 'serial_ports') ? (
+			) : param.choices && (source || param.choices === 'serial_ports' || isDeviceKind(param.choices)) ? (
 				<ChoiceSelect source={source} param={param} inputId={inputId} value={value} onChange={onChange} depends={depends} />
 			) : (
 				<Input id={inputId} type={param.type === 'int' || param.type === 'float' ? 'number' : 'text'} step="any" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />

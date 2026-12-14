@@ -44,7 +44,7 @@ import re
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import ConnectionLost, Serial, Tcp, TransportTimeout
@@ -202,8 +202,7 @@ class AttocubeAnc300(Device):
     profiles = [Positioner]
     units = {"channels.*.step_voltage": "V", "channels.*.frequency": "Hz", "channels.*.capacitance": "nF"}
 
-    port: str = ""  # USB (a virtual COM port) or serial, e.g. "COM5"; leave empty for Ethernet
-    option_choices = {"port": "serial_ports"}
+    port: SerialPort = ""  # USB (a virtual COM port) or serial, e.g. "COM5"; leave empty for Ethernet
     baudrate: int = 38400
     host: str = ""  # Ethernet: the controller's address (its telnet console)
     tcp_port: int = 7230

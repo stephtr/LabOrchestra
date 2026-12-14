@@ -33,12 +33,11 @@ The base class of every Python device. A driver sets class attributes and overri
 
 | Attribute | Meaning |
 | --- | --- |
-| annotated attributes | options, set per device on the Devices page: `port: str` is required, `baudrate: int = 9600` optional, `simulate = False` a switch |
+| annotated attributes | options, set per device on the Devices page: `host: str` is required, `baudrate: int = 9600` optional, `simulate = False` a switch; `port: SerialPort` and `camera: DeviceRef[Camera]` are picked from a list (see [Options picked from a list](#options-picked-from-a-list)) |
 | `state` | dict of what the device shows; every change, also nested, is published, recorded and kept in the history |
 | `persist` | list of `state` keys that are saved and restored after a restart (each must be in `state`) |
 | `profiles` | the [profiles](/docs/reference/profiles/) the device follows, e.g. `[PressureSensor]` |
 | `units` | units of fields that no profile names: `{"channels.*.temperature": "K"}` |
-| `option_choices` | `{"port": "serial_ports"}`, or the name of a `@staticmethod` that lists the choices: a drop-down in the dialog |
 | `kind` | `"device"` (default) or `"service"` |
 
 Every device also has `self.id`, `self.log` (a `logging.Logger`: use it instead of `print`) and `self.lock` (an `RLock` for hardware access that must not overlap: actions run in parallel threads).
@@ -130,6 +129,41 @@ An action of one channel has `channel` as its first parameter; callers name the 
 `lab.laser[0].set_power(0.05)`) and the server puts its index there. It is a channel of the list of the class the method is in:
 the device's `channels`, or a part's (`generator.channels`, see `Part`). Where there is only one channel a caller may leave
 it out, with exactly the required arguments (`lab.laser.set_power(0.05)`): the channel is never an argument. The type hints of its parameters are checked and make the form in the dashboard.
+
+### Options picked from a list
+
+```python
+from laborchestra import Choices, DeviceRef, SerialPort
+```
+
+#### `SerialPort`
+
+An option holding a serial port: `port: SerialPort = ""` offers the serial ports of the server's computer (`COM3`, `/dev/ttyUSB0`); the driver gets the text as a `str`.
+
+#### `DeviceRef`
+
+An option holding the id of another device of this server: `camera: DeviceRef[Camera]` (from `laborchestra.profiles`) offers the
+devices with that profile, a plain `DeviceRef` every device. A profile of the lab's own (a subclass of `Profile`) works the same
+way. The driver gets the id as a `str`.
+
+#### `Choices`
+
+The list an option is picked from: `serial: Annotated[str, Choices("find_units")] = ""`.
+
+`source` is a list LabOrchestra makes (`"serial_ports"`, `"devices"`, `"devices:<profile>"`; `SerialPort` and
+`DeviceRef` are ready-made names for them), or the name of a `@staticmethod` of the device class that returns the choices: strings,
+`(value, label)` pairs or dicts with `value` and `label`. Such a lookup runs in the device's own environment when the dialog asks, so it
+can use the vendor's library (the connected units). A list of LabOrchestra's own needs no code of the driver to run.
+
+`source` may also be the list itself, in the same shapes: `family: Annotated[str, Choices([("auto", "From *IDN?"), *FAMILIES])] = "auto"`.
+It is offered with its labels, and any other value is refused before the driver sees it, as with a `Literal[...]`; use it where the values
+are in a table already or need labels.
+
+For a lookup used by several options, name it once: `PicoUnit = Annotated[str, Choices("find_units")]`, then `serial: PicoUnit = ""`.
+
+A list that is always the same needs no method: `connection: Literal["usb", "rs232", "tcp"] = "usb"` (or an `Enum`) is offered as a list too, and any other value is refused before the driver sees it.
+
+The older form, a table `option_choices = {"port": "serial_ports"}` on the class, is still read.
 
 ### `class Part`
 

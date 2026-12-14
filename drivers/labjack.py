@@ -56,8 +56,9 @@ import math
 import random
 import threading
 import time
+from typing import Annotated, Literal
 
-from laborchestra import Device, Part, action
+from laborchestra import Choices, Device, Part, action
 from laborchestra.profiles import AnalogInput, AnalogOutput
 from laborchestra.transport import ConnectionLost
 
@@ -410,11 +411,10 @@ class Labjack(Device):
 
     inputs = Inputs()
     outputs = Outputs()
-    option_choices = {"model": "models", "identifier": "find_devices"}
 
-    model: str = "any"  # U6, T4, T7, T8, or any (the first T-series device LJM finds, else the first U6)
-    connection: str = "any"  # T-series: any, usb, ethernet or wifi; a U6 is always usb
-    identifier: str = ""  # serial number, IP address or device name (T-series), serial number (U6); empty: the first one found
+    model: Literal["any", "U6", "T4", "T7", "T8"] = "any"  # U6, T4, T7, T8, or any (the first T-series device LJM finds, else the first U6)
+    connection: Literal["any", "usb", "ethernet", "wifi"] = "any"  # T-series: any, usb, ethernet or wifi; a U6 is always usb
+    identifier: Annotated[str, Choices("find_devices")] = ""  # serial number, IP address or device name (T-series), serial number (U6); empty: the first one found
     ains: list = [0, 1, 2, 3]  # AIN numbers to read, in this order (the channels of `inputs`)
     dacs: list = [0, 1]  # DAC numbers (0, 1), in this order (the channels of `outputs`)
     output_limits: list = []  # [[min, max], ...] in V per output, within the model's range; empty: the model's range
@@ -422,10 +422,6 @@ class Labjack(Device):
     simulate = False  # no hardware: a stand-in for the library (a T7, or the model named)
 
     state = {"simulated": False, "model": None, "serial_number": None, "connection": None}
-
-    @staticmethod
-    def models():
-        return [("any", "Any (first found)"), "U6", "T4", "T7", "T8"]
 
     @staticmethod
     def find_devices():

@@ -33,9 +33,37 @@ public sealed class ProfileAttribute(string name, int version = 1) : Attribute
 /// <summary>One entry of a list the user picks from when setting up a device: the <see cref="Value"/> goes into the option, the <see cref="Label"/> is shown.</summary>
 public sealed record Choice(string Value, string Label);
 
-/// <summary>Says that an option of the driver is picked from a list found at that moment (the units that are connected), not typed:
-/// <paramref name="method"/> is a public static method of the driver class that returns <c>IEnumerable&lt;Choice&gt;</c>. The dialog for adding
-/// a device calls it (when the device is not running) and offers a drop-down with a refresh button. Throwing an exception shows its message.</summary>
+/// <summary>Says on an option (a property of the options class) that it is picked from a list, not typed: the dialog for adding a device offers
+/// a drop-down with a refresh button. <paramref name="source"/> is a list LabOrchestra makes (<c>"serial_ports"</c>, <c>"devices"</c>,
+/// <c>"devices:&lt;profile&gt;"</c>; <see cref="SerialPortAttribute"/> and <see cref="DeviceRefAttribute"/> are the ready-made forms), or the name
+/// of a public static method of the driver class that returns <c>IEnumerable&lt;Choice&gt;</c>, such as the units that are connected:
+/// <c>[Choices(nameof(MyDriver.FindUnits))]</c>. The method is looked up on the driver that uses the options, so drivers that share an options
+/// class each bring their own. It is called when the dialog asks (the device need not run); throwing an exception shows its message.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public class ChoicesAttribute(string source) : Attribute
+{
+	public string Source { get; } = source;
+	/// <summary>Options the list depends on (as C#: <c>nameof(Options.Producer)</c>), e.g. the cameras of the chosen producer. The method then takes
+	/// <c>IReadOnlyDictionary&lt;string, string&gt;</c>: the options as typed so far, by their snake_case names (an option not typed is missing), and the
+	/// dialog looks again when one of them changes.</summary>
+	public string[] DependsOn { get; init; } = [];
+}
+
+/// <summary>An option holding a serial port (<c>COM3</c>, <c>/dev/ttyUSB0</c>): the dialog offers the serial ports of the server's computer.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class SerialPortAttribute() : ChoicesAttribute("serial_ports");
+
+/// <summary>An option holding the id of another device of this server: the dialog offers the devices with <paramref name="profile"/>
+/// (<c>[DeviceRef(Profiles.Camera)]</c>, or a profile of the lab's own by its name), or every device without one.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class DeviceRefAttribute(string? profile = null) : ChoicesAttribute(profile is null ? "devices" : "devices:" + profile)
+{
+	public string? Profile { get; } = profile;
+}
+
+/// <summary>The older form of <see cref="ChoicesAttribute"/>, on the driver class: <paramref name="method"/> is a public static method of the
+/// driver class that returns <c>IEnumerable&lt;Choice&gt;</c>. Still read; put <c>[Choices(nameof(Driver.Method))]</c> on the option instead.</summary>
+[Obsolete("Put [Choices(nameof(MyDriver.FindUnits))] on the option's property instead (SerialPort and DeviceRef for the lists LabOrchestra makes)")]
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
 public sealed class OptionChoicesAttribute(string option, string method) : Attribute
 {

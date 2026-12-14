@@ -404,6 +404,10 @@ uint32_t SA_CTL_Open(uint32_t *h, const char *locator, const char *config) {
     for (int c = 0; c < 2; c++) { values[c][slot(0x02020066)] = 1; values[c][slot(0x0305000F)] = 0x20; values[c][slot(0x03050029)] = 1000000000; }
     return 0; }
 uint32_t SA_CTL_Close(uint32_t h) { return 0; }
+uint32_t SA_CTL_FindDevices(const char *options, char *list, size_t *n) {
+    const char *found = "usb:sn:MCS2-00001234\nnetwork:sn:MCS2-00005678"; size_t i = 0;
+    for (; found[i] && i + 1 < *n; i++) list[i] = found[i];
+    list[i] = 0; *n = i; return 0; }
 uint32_t SA_CTL_GetProperty_i32(uint32_t h, int8_t idx, uint32_t key, int32_t *v, size_t *n) { if (bad(idx)) return 0x22; *v = (int32_t)values[idx][slot(key)]; return 0; }
 uint32_t SA_CTL_SetProperty_i32(uint32_t h, int8_t idx, uint32_t key, int32_t v) { if (bad(idx)) return 0x22; values[idx][slot(key)] = v; return 0; }
 uint32_t SA_CTL_GetProperty_i64(uint32_t h, int8_t idx, uint32_t key, int64_t *v, size_t *n) { if (bad(idx)) return 0x22; *v = values[idx][slot(key)]; return 0; }
@@ -437,6 +441,7 @@ def test_smaract_calls_smaractctl_as_its_header_declares_it(tmp_path):
     driver = load_file(ROOT / "drivers" / "smaract_mcs2.py", "lab_test_smaract")
     with pytest.raises(ConnectionError, match="device not found"):  # the controller is not there: offline, tried again
         driver._Hardware("network:sn:MCS2-0", str(library))
+    assert driver._Ctl(str(library)).find() == ["usb:sn:MCS2-00001234", "network:sn:MCS2-00005678"]  # the list for the option locator
     hardware = driver._Hardware("usb:ix:0", str(library))
     assert hardware.count == 2
     assert [hardware.info(i) for i in (0, 1)] == [{"type": "linear", "modes": ["closed_loop", "voltage", "step"], "mode": "closed_loop"},

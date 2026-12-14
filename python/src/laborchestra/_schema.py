@@ -11,11 +11,11 @@ import types
 import typing
 from typing import Any, Callable
 
+from ._choices import Choices, DeviceRef, is_kind, normalize
 from .errors import SchemaError
 
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 RESERVED = frozenset({"state", "persist", "id", "lab", "log", "running", "lock", "widget", "profiles", "units", "kind", "channel_names", "inverted_channels", "option_choices"})
-CHOICE_KINDS = frozenset({"serial_ports"})
 #: Names LabOrchestra may give a device class later (as it has ``kind`` or ``persist``): no option or action may take them now, so that adding
 #: one never changes what an existing driver means.
 FUTURE = frozenset({"title", "description", "category", "maker", "version", "stop_timeout_s", "connect_timeout_s", "update"})
@@ -48,8 +48,19 @@ def _plain(value: Any) -> str:
 
 def type_info(annotation: Any = MISSING, default: Any = MISSING, where: Any = None) -> dict:
     """What a type hint allows: ``type`` (bool, int, float, str, json), ``nullable`` (``X | None``, ``Optional[X]`` or a default of None),
-    ``values`` (the allowed values of a ``Literal[...]`` or an ``Enum``) and ``enum`` (the Enum class, whose member the driver gets).
-    ``Annotated[X, ...]`` is X. Without a hint the default's type counts."""
+    ``values`` (the allowed values of a ``Literal[...]``, an ``Enum`` or a ``Choices([...])``; ``labels`` the list's labels where one differs
+    from its value) and ``enum`` (the Enum class, whose member the driver gets). ``Annotated[X, ...]`` is X. Without a hint the default's type
+    counts."""
+    info = _type_info(annotation, default, where)
+    if annotation is not MISSING and annotation is not inspect.Parameter.empty and isinstance(fixed := _choice_of(annotation, where), tuple):
+        info["values"] = [value for value, _ in fixed]
+        info["type"] = "str"
+        if any(value != label for value, label in fixed):
+            info["labels"] = [label for _, label in fixed]
+    return info
+
+
+def _type_info(annotation: Any, default: Any, where: Any) -> dict:
     info: dict = {"type": "json", "nullable": default is None, "values": None, "enum": None}
     a = _resolve(annotation, where)
     if a is MISSING or a is inspect.Parameter.empty:
@@ -58,6 +69,8 @@ def type_info(annotation: Any = MISSING, default: Any = MISSING, where: Any = No
         return info
     while typing.get_origin(a) is typing.Annotated:
         a = typing.get_args(a)[0]
+    if a is DeviceRef:  # any device: its id
+        a = str
     if isinstance(a, str):  # could not be evaluated: read the plain forms
         parts = [p for p in a.replace(" ", "").split("|")]
         info["nullable"] = info["nullable"] or "None" in parts or a.startswith("Optional[")
@@ -74,6 +87,8 @@ def type_info(annotation: Any = MISSING, default: Any = MISSING, where: Any = No
         a = rest[0]
         while typing.get_origin(a) is typing.Annotated:
             a = typing.get_args(a)[0]
+        if a is DeviceRef:
+            a = str
     if typing.get_origin(a) is typing.Literal:
         info["values"] = list(typing.get_args(a))
     elif isinstance(a, type) and issubclass(a, enum.Enum):
@@ -134,14 +149,7 @@ def config_options(cls: type, base: type, infos: dict | None = None) -> list[dic
                               f"Declare the option on {cls.__name__} and read it in the part as self.device.{declared[0]}")
     if getattr(cls, "kind", "device") not in ("device", "service"):
         raise SchemaError(f"'kind' is the framework's (\"device\", or \"service\" for a Service), not {getattr(cls, 'kind')!r}: give the option another name")
-    # an option may be picked from a list the server makes when the device is added: option_choices = {"port": "serial_ports"}
-    choices = dict(getattr(cls, "option_choices", None) or {})
-    for name, kind in choices.items():
-        if kind not in CHOICE_KINDS and not _is_lookup(cls, kind):
-            raise SchemaError(
-                f"option_choices['{name}'] is '{kind}': it is neither one of the lists that exist ({', '.join(sorted(CHOICE_KINDS))}) "
-                f"nor the name of a @staticmethod or @classmethod of the class that returns the choices"
-            )
+    choices = option_sources(cls, annotations, owners)
     options = []
     for name in {**annotations, **defaults}:
         if name.startswith("_") or name in RESERVED:
@@ -160,7 +168,7 @@ def config_options(cls: type, base: type, infos: dict | None = None) -> list[dic
         if infos is not None:
             infos[name] = info
         if name in choices:
-            option["choices"] = choices[name] if choices[name] in CHOICE_KINDS else "lookup"  # "lookup": the driver finds them (list_choices)
+            option["choices"] = choices[name] if is_kind(choices[name]) else "lookup"  # "lookup": the driver finds them (list_choices)
         options.append(option)
     # a device with channels can name them (the framework puts the names into the state, see Device.channel_names): no driver has to say so
     from .device import parts
@@ -214,29 +222,60 @@ def _is_lookup(cls: type, name: Any) -> bool:
     return isinstance(name, str) and isinstance(inspect.getattr_static(cls, name, None), (staticmethod, classmethod))
 
 
+def _choice_of(annotation: Any, where: Any) -> str | tuple | None:
+    """The list an option's annotation names: ``Choices(...)`` in an ``Annotated`` (also inside ``X | None``), or a plain ``DeviceRef``."""
+    a = _resolve(annotation, where)
+    if a is DeviceRef:
+        return "devices"
+    if typing.get_origin(a) in (typing.Union, types.UnionType):
+        rest = [x for x in typing.get_args(a) if x is not type(None)]
+        a = rest[0] if len(rest) == 1 else a
+    found = None
+    while typing.get_origin(a) is typing.Annotated:
+        found = next((m.source for m in reversed(a.__metadata__) if isinstance(m, Choices)), found)
+        a = typing.get_args(a)[0]
+    return "devices" if found is None and a is DeviceRef else found
+
+
+def option_sources(cls: type, annotations: dict[str, Any] | None = None, owners: dict[str, type] | None = None) -> dict[str, str]:
+    """The options of a class that are picked from a list, and where the list comes from: a kind LabOrchestra makes or the name of the
+    class's lookup. Declared on the option (``port: SerialPort``, ``Annotated[str, Choices("find_units")]``), or in the older form
+    ``option_choices = {"port": "serial_ports"}``, which is still read."""
+    if annotations is None:
+        annotations, owners = {}, {}
+        for klass in reversed(cls.__mro__):
+            own = inspect.get_annotations(klass)
+            annotations.update(own)
+            owners.update(dict.fromkeys(own, klass))
+    found: dict[str, str] = {}
+    for name, annotation in annotations.items():
+        if not name.startswith("_") and name not in RESERVED and isinstance(source := _choice_of(annotation, (owners or {}).get(name, cls)), str):
+            found[name] = source  # a fixed list (Choices([...])) is not looked up: it is the option's values (type_info)
+    for name, source in dict(getattr(cls, "option_choices", None) or {}).items():
+        if name in found and found[name] != source:
+            raise SchemaError(f"The option '{name}' has its list twice, on the option ({found[name]!r}) and in option_choices ({source!r}): keep the one on the option")
+        found[name] = source
+    for name, source in found.items():
+        if not is_kind(source) and not _is_lookup(cls, source):
+            raise SchemaError(
+                f"The list of the option '{name}' is {source!r}: that is neither a list LabOrchestra makes (serial_ports, devices, devices:<profile>) "
+                f"nor the name of a @staticmethod or @classmethod of {cls.__name__} that returns the choices"
+            )
+    return found
+
+
 def list_choices(cls: type, option: str) -> list[dict[str, str]]:
-    """What the driver offers for an option (``option_choices = {"serial": "find_units"}``): the lookup returns strings, ``(value, label)`` pairs
-    or dicts with ``value`` and ``label``. It runs in the device's own environment, so it can use the vendor's library."""
-    kind = (getattr(cls, "option_choices", None) or {}).get(option)
-    if kind is None or kind in CHOICE_KINDS:
-        raise SchemaError(f"The option '{option}' has no list of its own (option_choices = {{'{option}': 'name of a staticmethod'}} gives it one)")
-    if not _is_lookup(cls, kind):
-        raise SchemaError(f"option_choices['{option}'] is '{kind}', which is not a @staticmethod or @classmethod of the class")
+    """What the driver offers for an option (``serial: Annotated[str, Choices("find_units")]``): the lookup returns strings, ``(value, label)``
+    pairs or dicts with ``value`` and ``label``. It runs in the device's own environment, so it can use the vendor's library."""
+    kind = option_sources(cls).get(option)
+    if kind is None or is_kind(kind):
+        raise SchemaError(f"The option '{option}' has no list of its own (Annotated[str, Choices(\"name of a staticmethod\")] gives it one)")
     found = getattr(cls, kind)()
     if inspect.isawaitable(found):
         import asyncio
 
         found = asyncio.run(found)
-    choices = []
-    for item in found:
-        if isinstance(item, dict):
-            value, label = item["value"], item.get("label", item["value"])
-        elif isinstance(item, (tuple, list)) and len(item) == 2:
-            value, label = item
-        else:
-            value = label = item
-        choices.append({"value": str(value), "label": str(label)})
-    return choices
+    return [{"value": value, "label": label} for value, label in normalize(found)]
 
 
 def action_methods(cls: type) -> dict[str, Callable]:
@@ -369,7 +408,8 @@ def coerce(value: Any, type_name: str, what: str, allow_none: bool = False) -> A
 
 def _extras(info: dict) -> dict:
     """What the schema says beyond the type, only where it applies (so that older readers see what they saw)."""
-    return {**({"nullable": True} if info["nullable"] else {}), **({"values": [_json_default(v) for v in info["values"]]} if info["values"] is not None else {})}
+    return {**({"nullable": True} if info["nullable"] else {}), **({"values": [_json_default(v) for v in info["values"]]} if info["values"] is not None else {}),
+            **({"labels": info["labels"]} if info.get("labels") else {})}
 
 
 def coerce_typed(value: Any, info: dict, what: str) -> Any:

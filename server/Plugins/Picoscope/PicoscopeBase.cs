@@ -7,7 +7,7 @@ namespace LabOrchestra.Plugins.Picoscope;
 public class PicoscopeOptions : OscilloscopeOptions
 {
 	/// <summary>The serial number of the unit to open (picked from the connected ones when the device is added); empty: the first one found.</summary>
-	public string? Serial { get; set; }
+	[Choices(nameof(Picoscope.FindUnits))] public string? Serial { get; set; }
 }
 
 /// <summary>Streaming acquisition for the PicoScope 4000a and 5000a series: the unit streams 16 bit values into pinned buffers, a
@@ -256,7 +256,6 @@ public abstract class PicoscopeBase : OscilloscopeBase<PicoscopeOptions>
 	};
 }
 
-[OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Driver("picoscope", Title = "PicoScope oscilloscope (any series)", Maker = "Pico Technology", Category = "oscilloscope", Description = "Any PicoScope of the series 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E: the series is found by itself (needs the PicoSDK installed). The signal generator is offered when the unit has one.", Widget = "oscilloscope")]
 public sealed class Picoscope : PicoscopeBase
 {

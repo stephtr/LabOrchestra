@@ -59,8 +59,9 @@ E36100A limits (the B manual: 3 % above the rating), whether a Siglent needs a p
 
 import re
 import threading
+from typing import Annotated
 
-from laborchestra import Device, action
+from laborchestra import Choices, Device, SerialPort, action
 from laborchestra.profiles import PowerSupply
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import ConnectionLost, Scpi, Serial, Tcp, TransportTimeout, Visa
@@ -642,23 +643,18 @@ class ScpiPowerSupply(Device):
     host: str = ""  # address of the supply on the network (raw socket)
     tcp_port: int = 0  # 0: the family's port, or 5025, 5555 and 9221 in turn when the family is found from *IDN?
     resource: str = ""  # a VISA resource instead (USB0::0x1AB1::0x0E11::DP8C...::INSTR); needs pyvisa
-    port: str = ""  # a serial port instead
+    port: SerialPort = ""  # a serial port instead
     baudrate: int = 9600
     stopbits: int = 1  # the E3631A wants 2
-    family: str = "auto"  # auto: from *IDN?; or one of rigol_dp800, rigol_dp1116a, keysight_e3631a, keysight_e36300, keysight_e36100, rs_hmc804x, rs_nge100, siglent_spd3303x, aim_tti
+    family: Annotated[str, Choices([("auto", "From *IDN?"), *FAMILIES])] = "auto"
     limits: list = []  # [[voltage_max, current_max], ...] per channel, for a model the driver does not know (or to allow less)
     simulate = False
     poll_s = 1.0
     timeout_s = 2.0
-    option_choices = {"port": "serial_ports", "family": "families"}
     units = {"channels.*.voltage_min": "V"}
 
     state = {"simulated": False, "identity": None, "model": None, "family": None, "channels": []}
     _fake = None  # the simulated supply, kept across restarts of the device in the same worker (as an instrument keeps its settings)
-
-    @staticmethod
-    def families():
-        return [("auto", "From *IDN?")] + [(key, key) for key in FAMILIES]
 
     def connect(self):
         self.state["simulated"] = self.simulate

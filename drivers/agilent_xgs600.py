@@ -37,7 +37,7 @@ import re
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import PressureSensor
 from laborchestra.transport import Serial, Transport, TransportTimeout
 
@@ -176,8 +176,7 @@ class _FakeXgs(Transport):
 class AgilentXgs600(Device):
     profiles = [PressureSensor]
 
-    port: str = ""  # e.g. "COM7"; not needed when simulating
-    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
+    port: SerialPort = ""  # e.g. "COM7"; not needed when simulating
     address = 0  # 0 on RS-232; on RS-485 the controller's address (1 to 32)
     baudrate = 9600  # as set on the controller (9600 or 19200)
     simulate = False  # no hardware: a fake controller that answers the protocol

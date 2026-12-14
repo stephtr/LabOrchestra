@@ -41,7 +41,7 @@ import struct
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -250,8 +250,7 @@ class TrinamicTmcm(Device):
 
     profiles = [Positioner]
 
-    port: str = ""  # e.g. "COM5" or "/dev/ttyACM0"; not needed when simulating
-    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
+    port: SerialPort = ""  # e.g. "COM5" or "/dev/ttyACM0"; not needed when simulating
     baudrate = 9600  # the module's (global parameter 65); 9600 unless changed
     address = 1  # the module's serial address (global parameter 66); 1 unless changed
     # one entry per channel: {"axis": the motor number on the module (0, 1, ...), "type": "linear" or "rotation", "scale": microsteps

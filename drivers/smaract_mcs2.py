@@ -30,8 +30,9 @@ import os
 import sys
 import threading
 import time
+from typing import Annotated
 
-from laborchestra import Device, action
+from laborchestra import Choices, Device, action
 from laborchestra.jog import Jogs
 from laborchestra.profiles import Positioner
 
@@ -81,6 +82,15 @@ class _Ctl:
             text = (self.lib.SA_CTL_GetResultInfo(result) or b"").decode("ascii", "replace")
             message = f"{what}: {text or 'error'} (0x{result:04X})"
             raise ConnectionError(message) if result >= 0xF000 else RuntimeError(message)
+
+    def find(self) -> list[str]:
+        """The locators of the controllers on USB and the network (SA_CTL_FindDevices: one per line)."""
+        find = self.lib.SA_CTL_FindDevices
+        find.argtypes, find.restype = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_size_t)], ctypes.c_uint32
+        size = ctypes.c_size_t(4096)
+        found = ctypes.create_string_buffer(size.value)
+        self._check(find(b"", found, ctypes.byref(size)), "Looking for MCS2 controllers")
+        return [line.strip() for line in found.value.decode("ascii", "replace").splitlines() if line.strip()]
 
     def open(self, locator):
         handle = ctypes.c_uint32()
@@ -291,7 +301,7 @@ class _Hardware:
 class SmaractMcs2(Device):
     profiles = [Positioner]
 
-    locator: str = ""  # e.g. "usb:ix:0" or "network:sn:MCS2-00001234"; not needed when simulating
+    locator: Annotated[str, Choices("find_controllers")] = ""  # e.g. "usb:ix:0" or "network:sn:MCS2-00001234"; not needed when simulating
     library: str = ""  # path of SmarActCTL.dll (libsmaractctl.so); empty: found on the system's search path
     simulate = False  # no hardware: stages that move at their velocity
     channel_count = 2  # with `simulate`: how many channels
@@ -299,6 +309,11 @@ class SmaractMcs2(Device):
     move_timeout_s = 120.0  # a move that lasts longer is stopped and fails
 
     state = {"simulated": False, "channels": []}
+
+    @staticmethod
+    def find_controllers():
+        """The MCS2 controllers that SmarActCTL finds on USB and the network (with the library on the search path; else type the locator)."""
+        return _Ctl().find()
 
     def connect(self):
         self._hardware = _Simulated(self.channel_count) if self.simulate else self._open()

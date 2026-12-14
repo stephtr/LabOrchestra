@@ -46,7 +46,7 @@ import struct
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -256,8 +256,7 @@ class Standa8smc(Device):
 
     profiles = [Positioner]
 
-    port: str = ""  # e.g. "COM4" or "/dev/ttyACM0"; not needed when simulating
-    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
+    port: SerialPort = ""  # e.g. "COM4" or "/dev/ttyACM0"; not needed when simulating
     stage_type = "linear"  # "linear" or "rotation"
     scale = 0.0  # full steps per mm (linear) or per degree (rotation), from the stage's data sheet; 0: positions in steps
     simulate = False  # no hardware: a fake controller that answers the protocol

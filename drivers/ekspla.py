@@ -74,8 +74,9 @@ import struct
 import sys
 import threading
 import time
+from typing import Literal
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Laser
 from laborchestra.transport import ConnectionLost
 
@@ -416,9 +417,8 @@ class Ekspla(Device):
 
     controller = "CPU8000:16"  # the pump controller that is switched and set (device name: see the module's description)
     preset: dict = {}  # changes to the register names as JSON ({"opo": {"device": "PG_CAN:32"}}, {"ovens": null}); {}: as they are
-    connection = "usb"  # usb, rs232 or tcp
-    port: str = ""  # with rs232: the COM port, e.g. "COM3"
-    option_choices = {"connection": "connections", "port": "serial_ports"}
+    connection: Literal["usb", "rs232", "tcp"] = "usb"  # rs232: set port; tcp: the address is in EKSPLA's configuration
+    port: SerialPort = ""  # with rs232: the COM port, e.g. "COM3"
     config_folder: str = ""  # the folder with the laser's REMOTECONTROL.CSV (from EKSPLA); empty: the folder of the library
     library: str = ""  # path of REMOTECONTROL64.dll; empty: in config_folder, else the system's search path
     timeout_s = 0.1  # how long the library waits for the laser's answer to a read (the old driver's value)
@@ -427,10 +427,6 @@ class Ekspla(Device):
     simulate = False  # no hardware: a stand-in for the library with the registers of the author's laser
 
     state = {"simulated": False, "channels": []}
-
-    @staticmethod
-    def connections():
-        return [("usb", "USB"), ("rs232", "RS-232 (set port)"), ("tcp", "TCP/IP (address from EKSPLA's configuration)")]
 
     def connect(self):
         self._preset = merge(PRESET, self.preset or {})

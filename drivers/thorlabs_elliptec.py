@@ -38,7 +38,7 @@ import contextlib
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -451,8 +451,7 @@ class ThorlabsElliptec(Device):
     profiles = [Positioner]
     units = {"channels.*.speed": "%"}
 
-    port: str = ""  # e.g. "COM3"; not needed when simulating
-    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
+    port: SerialPort = ""  # e.g. "COM3"; not needed when simulating
     channels = [{"address": "0"}]  # one entry per stage: its address (0 to F) and, if you like, its type ("rotation", "linear", "slider", "iris"; else taken from the model)
     simulate = False  # no hardware: stages that answer like the real ones
     poll_s = 20.0  # how often the actual positions are read; the bus times out when it is asked too often

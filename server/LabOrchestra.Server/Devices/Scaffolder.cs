@@ -14,7 +14,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 	private static readonly Dictionary<string, string> ConnectionOptions = new()
 	{
 		["none"] = "",
-		["serial"] = "    port: str = \"\"  # serial port, e.g. \"COM3\" or \"/dev/ttyUSB0\"\n    option_choices = {\"port\": \"serial_ports\"}  # the dialog for adding the device offers the serial ports\n    baudrate: int = 9600\n",
+		["serial"] = "    port: SerialPort = \"\"  # serial port, e.g. \"COM3\" or \"/dev/ttyUSB0\": the dialog for adding the device offers the computer's ports\n    baudrate: int = 9600\n",
 		["tcp"] = "    host: str = \"\"  # address of the instrument\n    tcp_port: int = 5025\n",
 		["visa"] = "    resource: str = \"\"  # VISA resource name, e.g. \"TCPIP0::192.168.0.10::INSTR\"\n",
 	};
@@ -135,6 +135,15 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		.Select(t => new Dictionary<string, object?> { ["id"] = t.Id, ["title"] = t.Title, ["description"] = t.Description, ["profile"] = t.Profile, ["source"] = t.Source, ["needs"] = t.Needs })
 		.ToList();
 
+	/// <summary>Adds <paramref name="name"/> to the template's <c>from laborchestra import ...</c> line (classes first, as the shipped files write it).</summary>
+	private static string ImportFromLaborchestra(string text, string name) =>
+		Regex.Replace(text, @"(?m)^from laborchestra import ([^\n#]+)$", m =>
+		{
+			var names = m.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Append(name).Distinct()
+				.OrderBy(n => char.IsLower(n[0])).ThenBy(n => n, StringComparer.Ordinal);
+			return "from laborchestra import " + string.Join(", ", names);
+		}, RegexOptions.None, TimeSpan.FromSeconds(1));
+
 	/// <summary>Fills the connection's placeholders. With a real connection the "TODO: open the connection" line that follows <c>{{connection}}</c> is replaced
 	/// by the code; without one the template's own line stays. A template of the lab's own that has no placeholder is left as it is.</summary>
 	private static string ApplyConnection(string text, ConnectionCode code)
@@ -146,6 +155,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 				: $"# dependencies = [{string.Join(", ", code.Dependencies.Select(d => $"\"{d}\""))}]  # libraries this file imports: LabOrchestra installs them for it\n")
 			+ "# ///\n";
 		text = text.Replace("{{header}}\n", header).Replace("{{imports}}\n", code.Import).Replace("{{close}}\n", code.Close.Length == 0 ? "" : "\n" + code.Close);
+		if (text.Contains("port: SerialPort")) text = ImportFromLaborchestra(text, "SerialPort");
 		return code.Connect.Length == 0
 			? text.Replace("{{connection_hint}}\n", "")
 			: Regex.Replace(text, @"\{\{connection_hint\}\}\n[ ]*raise NotImplementedError\(""TODO: open the connection[^\n]*\n", _ => code.Connect);

@@ -55,8 +55,9 @@ hardware.**
 """
 import math
 import re
+from typing import Annotated
 
-from laborchestra import Device, action
+from laborchestra import Choices, Device, SerialPort, action
 from laborchestra.profiles import FunctionGenerator
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import Scpi, Tcp, open_transport
@@ -484,23 +485,17 @@ class ScpiFunctionGenerator(Device):
     host: str = ""  # network address of the generator
     tcp_port: int = 5025  # its socket port: 5025 for Keysight and Siglent, 5555 for Rigol; Tektronix: as set at the instrument
     resource: str = ""  # or a VISA address (USB-TMC, GPIB): USB0::0x0957::0x2C07::MY52800000::INSTR
-    port: str = ""  # or a serial port (GW Instek: the virtual COM port of its USB connection)
+    port: SerialPort = ""  # or a serial port (GW Instek: the virtual COM port of its USB connection)
     baudrate: int = 115200
-    family: str = ""  # empty: from *IDN?; or one of keysight_33500, keysight_33200, rigol_dg1000z, rigol_dg1000, tektronix_afg3000,
-    #                    tektronix_afg1000, gw_instek_afg2225, gw_instek_afg2000, siglent_sdg
+    family: Annotated[str, Choices([("auto", "From *IDN?"), *FAMILIES])] = "auto"
     channel_count: int = 0  # 0: from the model; set it for a model the driver does not know
     simulate = False  # a simulated Keysight 33522B
     poll_s = 2.0  # how often the instrument is read back
     timeout_s = 2.0
-    option_choices = {"port": "serial_ports", "family": "families"}
 
     state = {"simulated": False, "identity": None, "family": None, "model": None, "channels": []}
 
     _fake = None  # the simulated instrument, kept across restarts of the device in the same worker
-
-    @staticmethod
-    def families():
-        return [("", "From *IDN? (automatic)")] + [(key, key) for key in FAMILIES]
 
     def connect(self):
         self.state["simulated"] = self.simulate
@@ -518,9 +513,9 @@ class ScpiFunctionGenerator(Device):
         self._scpi = Scpi(transport)
         self._scpi.open()
         identity = self._scpi.idn().strip()
-        key = self.family or family_of(identity)
+        key = self.family if self.family not in ("auto", "") else family_of(identity)
         if key not in FAMILIES:
-            said = f"The option family is {self.family!r}" if self.family else f"The generator says it is {identity!r}, which this driver does not know"
+            said = f"The option family is {self.family!r}" if self.family not in ("auto", "") else f"The generator says it is {identity!r}, which this driver does not know"
             raise ValueError(said + f": set the option 'family' to one of {', '.join(FAMILIES)} if it speaks the commands of one of them")
         self._family = FAMILIES[key]
         model = (identity.split(",") + [""])[1].strip()

@@ -25,3 +25,10 @@ test('a traceback already in the error is not repeated, the log is cut to the la
 	assert.match(text, /````text\nboom ``` here/);
 	assert.match(text, /^x \(LabOrchestra\)\./);
 });
+
+test('a long log entry keeps its end: the last line of a traceback is the error', () => {
+	const traceback = `Traceback (most recent call last):\n${'  File "worker.py", line 1, in _main\n'.repeat(40)}RuntimeError: SmarAct's library SmarActCTL was not found`;
+	const text = aiReportText({ title: 'x', error: 'e', logSource: 's' }, {}, [{ time: 'T00:00:01', level: 'error', message: 'connect() failed', traceback }]);
+	assert.match(text, /characters left out/);
+	assert.match(text, /RuntimeError: SmarAct's library SmarActCTL was not found\n```/);
+});

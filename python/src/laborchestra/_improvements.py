@@ -27,8 +27,17 @@ def _serial_port_choices(cls: type, options: list[dict]) -> str | None:
     return f"the option {names} is typed by hand; the dialog for adding the device could offer the serial ports of the computer"
 
 
+def _choices_on_the_option(cls: type, options: list[dict]) -> str | None:
+    table = getattr(cls, "option_choices", None)
+    if not table:
+        return None
+    names = ", ".join(f"`{n}`" for n in table)
+    return f"the list of {names} is named in `option_choices`; it can be said on the option itself"
+
+
 CHECKS: dict[str, Callable[[type, list[dict]], str | None]] = {
     "serial-port-choices": _serial_port_choices,
+    "choices-on-the-option": _choices_on_the_option,
 }
 
 

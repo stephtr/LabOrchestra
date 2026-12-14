@@ -140,7 +140,7 @@ public sealed partial class DeviceCatalog(Workspace workspace, EnvironmentManage
 		return line[marker.Length..];
 	}
 
-	/// <summary>What the lookup of a Python device offers for an option (<c>option_choices = {"serial": "find_units"}</c>), such as the connected units
+	/// <summary>What the lookup of a Python device offers for an option (<c>serial: Annotated[str, Choices("find_units")]</c>), such as the connected units
 	/// of a vendor's library. It runs in the device's own environment, which has that library (the server's own Python has not).</summary>
 	public async Task<List<Dictionary<string, string>>> ListChoicesAsync(string? file, string? package, string? entry, string? python, string option, CancellationToken cancel)
 	{

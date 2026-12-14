@@ -36,7 +36,7 @@ import re
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import PressureSensor
 from laborchestra.transport import Serial, Transport, TransportTimeout
 
@@ -119,8 +119,7 @@ class _FakeBus(Transport):
 class Kjlc300(Device):
     profiles = [PressureSensor]
 
-    port: str = ""  # e.g. "COM6"; not needed when simulating
-    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
+    port: SerialPort = ""  # e.g. "COM6"; not needed when simulating
     addresses = [1]  # one gauge per entry, one channel each, in this order: its address (menu "RS485 OFFSET" x 16 + "RS485 ADDR"; factory 1; also needed on RS-232)
     baudrate = 19200  # as set on the gauges (factory 19200)
     simulate = False  # no hardware: gauges that answer the protocol

@@ -49,7 +49,7 @@ import sys
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.transport import ConnectionLost, Serial, Transport, TransportTimeout
 
@@ -365,8 +365,7 @@ class ArcusPerformax(Device):
     profiles = [Positioner]
 
     model: str = "4EX"  # "4EX" (PMX-4EX-SA, Performax-4EX: axes X, Y, Z, U), "2EX" (X, Y) or "DMX-J-SA" (one motor)
-    port: str = ""  # RS-485: the serial port of the adapter, e.g. "COM5"
-    option_choices = {"port": "serial_ports"}
+    port: SerialPort = ""  # RS-485: the serial port of the adapter, e.g. "COM5"
     baudrate: int = 9600
     address: int = 0  # RS-485: the two digits of the controller's device number (DN, e.g. 4EX03 -> 3)
     usb: bool = False  # connect over USB through Arcus' PerformaxCom.dll (Windows) instead of RS-485

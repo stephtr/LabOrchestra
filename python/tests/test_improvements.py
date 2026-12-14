@@ -8,14 +8,14 @@ from pathlib import Path
 import laborchestra
 from helpers import PASSPHRASE, build_server, free_port, launch, stop_server, wait_for
 from test_mcp import call, invoke
-from laborchestra import Device
+from laborchestra import Device, SerialPort
 from laborchestra._improvements import CHECKS, find
 from laborchestra._load import load_file
 from laborchestra._schema import config_options
 
 NOTES = Path(__file__).resolve().parents[2] / "docs" / "ai" / "improvements"
 
-OLD_GAUGE = '''from laborchestra import Device
+OLD_GAUGE = '''from laborchestra import Device, SerialPort
 
 
 class OldGauge(Device):
@@ -36,6 +36,9 @@ def test_a_port_typed_by_hand_is_found_and_a_port_list_or_another_name_is_not():
         port: str = ""
 
     class New(Device):
+        port: SerialPort = ""
+
+    class Table(Device):  # the older form: the list is offered, but it could be said on the option
         port: str = ""
         option_choices = {"port": "serial_ports"}
 
@@ -47,6 +50,7 @@ def test_a_port_typed_by_hand_is_found_and_a_port_list_or_another_name_is_not():
 
     assert _found(Old) == ["serial-port-choices"]
     assert _found(New) == []
+    assert _found(Table) == ["choices-on-the-option"]
     assert _found(Network) == []
     assert _found(Bridge) == []
 
@@ -76,7 +80,7 @@ def test_the_server_lists_what_a_running_device_file_could_use_and_forgets_it_wh
     (workspace / "devices").mkdir(parents=True)
     gauge = workspace / "devices" / "old_gauge.py"
     gauge.write_text(OLD_GAUGE)
-    (workspace / "devices" / "new_gauge.py").write_text(OLD_GAUGE.replace('    baudrate', '    option_choices = {"port": "serial_ports"}\n    baudrate'))
+    (workspace / "devices" / "new_gauge.py").write_text(OLD_GAUGE.replace('port: str', 'port: SerialPort'))
     (workspace / "devices.json").write_text(json.dumps({"devices": {
         "gauge": {"file": "devices/old_gauge.py"}, "gauge2": {"file": "devices/old_gauge.py"}, "fine": {"file": "devices/new_gauge.py"},
     }}))
@@ -91,7 +95,7 @@ def test_the_server_lists_what_a_running_device_file_could_use_and_forgets_it_wh
             text = listed.read_text()
             assert "Used by: `gauge`, `gauge2`" in text  # one file, two devices: listed once
             assert "`serial-port-choices`" in text and "the option `port` is typed by hand" in text
-            assert "# What each item means" in text and 'option_choices = {"port": "serial_ports"}' in text  # the note is in the list itself
+            assert "# What each item means" in text and 'port: SerialPort = ""' in text  # the note is in the list itself
             assert "new_gauge.py" not in text
             assert (workspace / ".laborchestra" / ".gitignore").read_text().strip().endswith("*")
 
@@ -104,7 +108,7 @@ def test_the_server_lists_what_a_running_device_file_could_use_and_forgets_it_wh
                                                  "items": [{"id": "serial-port-choices", "title": "Offer the serial ports in a list", "reason": problems["improvements"][0]["items"][0]["reason"]}], "kept": []}]
 
             # the change is made (here: by hand), the devices start again: the list says that nothing is left
-            gauge.write_text(OLD_GAUGE.replace('    baudrate', '    option_choices = {"port": "serial_ports"}\n    baudrate'))
+            gauge.write_text(OLD_GAUGE.replace('port: str', 'port: SerialPort'))
             lab.restart_device("gauge")
             lab.restart_device("gauge2")
             wait_for(lambda: "Nothing to do" in listed.read_text(), 90, "the list after the change")

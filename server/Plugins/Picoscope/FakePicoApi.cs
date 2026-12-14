@@ -77,7 +77,6 @@ internal sealed class FakePicoApi : IPicoApi
 }
 
 /// <summary>A PicoScope without the PicoSDK, for the tests of the drivers: pick a model with the serial number (MODEL-3204A has two channels).</summary>
-[OptionChoices(nameof(PicoscopeOptions.Serial), nameof(FindUnits))]
 [Driver("picoscope_test_unit", Title = "PicoScope test unit", Category = "example", Description = "A simulated PicoScope that runs the real PicoScope driver code without the PicoSDK: the model comes from the serial number.", Widget = "oscilloscope")]
 public sealed class PicoscopeTestUnit : PicoscopeBase
 {

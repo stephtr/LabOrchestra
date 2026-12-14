@@ -49,7 +49,7 @@ import math
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import ConnectionLost, Serial, Tcp, Transport, TransportTimeout
@@ -388,8 +388,7 @@ class PhysikInstrumenteGcs(Device):
     profiles = [Positioner]
     units = {"channels.*.voltage_min": "V", "channels.*.voltage_max": "V"}
 
-    port: str = ""  # RS-232 or USB (a virtual COM port), e.g. "COM3"; not needed for TCP/IP or when simulating
-    option_choices = {"port": "serial_ports"}  # the dialog for adding the device offers the serial ports
+    port: SerialPort = ""  # RS-232 or USB (a virtual COM port), e.g. "COM3"; not needed for TCP/IP or when simulating
     baudrate: int = 115200  # as set on the controller (older controllers are often at 9600 or 38400)
     rtscts: bool = False  # hardware handshake, for a controller set up for it
     host: str = ""  # TCP/IP: the controller's address (instead of `port`)

@@ -134,9 +134,9 @@ def test_drivers_can_be_listed_and_used_through_the_management_api(lab, cs_serve
     assert listed["demo_counter"]["title"] == "Demo counter" and listed["demo_counter"]["category"] == "example"
     assert lab.describe_driver("demo_counter")["class"] == "DemoCounter"
     options = {o["name"]: o for o in lab.describe_driver("demo_counter")["config"]}
-    assert options["unit"]["choices"] is True and not options["step"]["choices"]
+    assert options["unit"]["choices"] == "lookup" and not options["step"]["choices"]
     assert lab.list_choices("demo_counter", "unit") == [{"value": "demo-1", "label": "Demo unit 1"}, {"value": "demo-2", "label": "Demo unit 2"}]
-    with pytest.raises(Exception, match="not picked from a list"):
+    with pytest.raises(Exception, match="has no list of its own"):
         lab.list_choices("demo_counter", "step")
     with pytest.raises(Exception, match="PicoSDK"):  # no library on this computer: the message says what to install
         lab.list_choices("picoscope", "serial")

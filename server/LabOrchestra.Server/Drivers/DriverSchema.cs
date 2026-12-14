@@ -135,15 +135,45 @@ public static partial class DriverSchema
 		return found;
 	}
 
-	/// <summary>The list an option is picked from (see <see cref="OptionChoicesAttribute"/>): value and label of each entry.</summary>
+	/// <summary>Whether <paramref name="source"/> names a list LabOrchestra makes (<c>serial_ports</c>, <c>devices</c>, <c>devices:&lt;profile&gt;</c>)
+	/// rather than a lookup method of the driver; the same rule as Python's <c>laborchestra._choices.is_kind</c>.</summary>
+	public static bool IsChoiceKind(string source) =>
+		source is "serial_ports" or "devices" || (source.StartsWith("devices:", StringComparison.Ordinal) && ProfileName().IsMatch(source[8..]));
+
+	[System.Text.RegularExpressions.GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
+	private static partial System.Text.RegularExpressions.Regex ProfileName();
+
+	/// <summary>The options of a driver that are picked from a list (by wire name): where the list comes from and the options it depends on.
+	/// Declared on the option's property (<see cref="ChoicesAttribute"/>, <see cref="SerialPortAttribute"/>, <see cref="DeviceRefAttribute"/>), or
+	/// in the older form on the driver class (<c>OptionChoicesAttribute</c>), which is still read. A lookup that is not a public static method of
+	/// the driver is an error that says so.</summary>
+	public static Dictionary<string, (string Source, List<string> DependsOn)> ChoiceSources(Type driver)
+	{
+		var found = new Dictionary<string, (string Source, List<string> DependsOn)>();
+		foreach (var p in TypesOf(driver).Options.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+			if (p.GetCustomAttribute<ChoicesAttribute>(inherit: true) is { } a)
+				found[Wire.Name(p.Name)] = (a.Source, a.DependsOn.Select(Wire.Name).ToList());
+#pragma warning disable CS0618 // the older form is read on purpose
+		foreach (var a in driver.GetCustomAttributes<OptionChoicesAttribute>())
+			if (!found.TryAdd(Wire.Name(a.Option), (a.Method, a.DependsOn.Select(Wire.Name).ToList())) && found[Wire.Name(a.Option)].Source != a.Method)
+				throw new InvalidOperationException($"{driver.Name}: the option {Wire.Name(a.Option)} has its list twice, on the property and in [OptionChoices]: keep the one on the property");
+#pragma warning restore CS0618
+		foreach (var (option, (source, _)) in found)
+			if (!IsChoiceKind(source) && driver.GetMethods(BindingFlags.Public | BindingFlags.Static).All(m => m.Name != source))
+				throw new InvalidOperationException($"{driver.Name}: the list of the option {option} is \"{source}\": that is neither a list LabOrchestra makes " +
+					$"(serial_ports, devices, devices:<profile>) nor a public static method of {driver.Name}");
+		return found;
+	}
+
+	/// <summary>The list an option is picked from, found by the driver's own method (see <see cref="ChoicesAttribute"/>): value and label of each entry.</summary>
 	public static List<Dictionary<string, string>> Choices(Type driver, string option, IReadOnlyDictionary<string, string>? options = null)
 	{
-		var attribute = driver.GetCustomAttributes<OptionChoicesAttribute>().FirstOrDefault(a => Wire.Name(a.Option) == option)
-			?? throw new ArgumentException($"The option \"{option}\" of this driver is not picked from a list");
+		if (!ChoiceSources(driver).TryGetValue(option, out var found) || IsChoiceKind(found.Source))
+			throw new ArgumentException($"The option \"{option}\" of this driver has no list of its own");
 		// with the options typed so far, if the method takes them (a list that depends on another option), else without
-		var withOptions = driver.GetMethod(attribute.Method, BindingFlags.Public | BindingFlags.Static, [typeof(IReadOnlyDictionary<string, string>)]);
-		var method = withOptions ?? driver.GetMethod(attribute.Method, BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes)
-			?? throw new InvalidOperationException($"{driver.Name} has no public static method {attribute.Method}()");
+		var withOptions = driver.GetMethod(found.Source, BindingFlags.Public | BindingFlags.Static, [typeof(IReadOnlyDictionary<string, string>)]);
+		var method = withOptions ?? driver.GetMethod(found.Source, BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes)
+			?? throw new InvalidOperationException($"{driver.Name} has no public static method {found.Source}()");
 		object?[]? arguments = withOptions is null ? null : [options ?? new Dictionary<string, string>()];
 		try { return ((IEnumerable<Choice>)method.Invoke(null, arguments)!).Select(c => new Dictionary<string, string> { ["value"] = c.Value, ["label"] = c.Label }).ToList(); }
 		catch (TargetInvocationException e) when (e.InnerException is not null) { throw new InvalidOperationException(e.InnerException.Message, e.InnerException); }
@@ -154,6 +184,7 @@ public static partial class DriverSchema
 		var (optionsType, _) = TypesOf(driver);
 		var json = Wire.NewJson();
 		var defaults = Activator.CreateInstance(optionsType)!;
+		var lists = ChoiceSources(driver);
 		var config = optionsType.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanWrite).Select(p =>
 		{
 			var required = p.GetCustomAttribute<RequiredMemberAttribute>() is not null;
@@ -163,9 +194,9 @@ public static partial class DriverSchema
 				["type"] = TypeName(p.PropertyType),
 				["default"] = required ? null : Plain.FromJson(JsonSerializer.SerializeToElement(p.GetValue(defaults), json)),
 				["required"] = required,
-				["choices"] = driver.GetCustomAttributes<OptionChoicesAttribute>().Any(a => Wire.Name(a.Option) == Wire.Name(p.Name)),
-				["choices_depend_on"] = driver.GetCustomAttributes<OptionChoicesAttribute>().FirstOrDefault(a => Wire.Name(a.Option) == Wire.Name(p.Name)) is { DependsOn.Length: > 0 } a
-					? a.DependsOn.Select(Wire.Name).ToList() : null,
+				// a list LabOrchestra makes by its name, else "lookup": the driver's own method finds it (list_choices); as a Python device says it
+				["choices"] = lists.TryGetValue(Wire.Name(p.Name), out var list) ? IsChoiceKind(list.Source) ? list.Source : "lookup" : null,
+				["choices_depend_on"] = list.DependsOn is { Count: > 0 } depends ? depends : null,
 			};
 		}).ToList();
 		// a device with channels can name them (the host puts the names into the state): offered as an option, nothing to declare in a driver
