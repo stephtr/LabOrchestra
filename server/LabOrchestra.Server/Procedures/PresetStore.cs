@@ -21,7 +21,7 @@ public sealed partial class PresetStore(string workspace)
 	public string File => Path.Combine(workspace, "presets.json");
 	private static string BuiltInFile => Path.Combine(AppContext.BaseDirectory, "builtin", "presets.json");
 
-	[GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
+	[GeneratedRegex("^[a-z0-9]+(_[a-z0-9]+)*$")]
 	private static partial Regex ValidId();
 
 	private static JsonObject ReadEntries(string file)
@@ -35,7 +35,7 @@ public sealed partial class PresetStore(string workspace)
 		var entries = o["presets"] as JsonObject ?? new JsonObject();
 		foreach (var (id, entry) in entries)
 		{
-			if (!ValidId().IsMatch(id)) throw new InvalidOperationException($"{file}: the preset id '{id}' must be snake_case and start with a letter (lowercase letters, digits, underscores)");
+			if (!ValidId().IsMatch(id)) throw new InvalidOperationException($"{file}: the preset id '{id}' must be snake_case (lowercase letters, digits, underscores)");
 			if (entry is not JsonObject fields) throw new InvalidOperationException($"{file}: the preset '{id}' is not an object such as {{\"title\": ..., \"procedure\": ..., \"params\": {{...}}}}");
 			Known(fields, EntryKeys, $"{file}: the preset '{id}'");
 		}
@@ -92,7 +92,7 @@ public sealed partial class PresetStore(string workspace)
 
 	public void Save(string id, string title, string procedure, JsonObject parameters)
 	{
-		if (!ValidId().IsMatch(id) || id.Length > 80) throw new ArgumentException($"A preset id is snake_case and starts with a letter (lowercase letters, digits, underscores), got '{id}'");
+		if (!ValidId().IsMatch(id) || id.Length > 80) throw new ArgumentException($"A preset id is snake_case (lowercase letters, digits, underscores), got '{id}'");
 		if (string.IsNullOrWhiteSpace(title) || title.Length > 80) throw new ArgumentException("A preset needs a title of at most 80 characters");
 		Change(entries => entries[id] = new JsonObject { ["title"] = title.Trim(), ["procedure"] = procedure, ["params"] = parameters.DeepClone() });
 	}

@@ -126,8 +126,10 @@ def test_presets_are_shipped_saved_in_the_workspace_and_started_with_one_call(se
     lab.delete_preset("record_30_s")
     lab.delete_preset("twice")
     assert {"record_30_s", "twice"}.isdisjoint(p["id"] for p in lab.list_presets())
-    (workspace / "presets.json").write_text(json.dumps({"presets": {"orphan": {"procedure": "nothing", "params": {}}}}))
-    assert next(p for p in lab.list_presets() if p["id"] == "orphan")["error"] == "There is no procedure 'nothing'"
+    # an id may start with a digit: "Save as preset…" makes 500_khz_detuning from "500 kHz detuning"
+    (workspace / "presets.json").write_text(json.dumps({"presets": {"orphan": {"procedure": "nothing", "params": {}}, "500_khz": {"procedure": "label", "params": {}}}}))
+    listed = {p["id"]: p for p in lab.list_presets()}
+    assert listed["orphan"]["error"] == "There is no procedure 'nothing'" and "500_khz" in listed
     (workspace / "presets.json").write_text("{broken")
     listing = invoke(lab, "list_presets")
     assert "is not valid" in listing["problem"] and any(p["id"] == "record_1_min" for p in listing["presets"])
