@@ -129,7 +129,7 @@ async function tour() {
 	try {
 		script("lab.set_secret('slack_token', 'xoxb-not-a-real-token')");
 		script("for d in ('acq', 'acq2', 'waveplates', 'rf', 'pressure', 'turbo', 'particle_name'): getattr(lab, d).wait_ready(120)");
-		script("lab.acq.start(); lab.acq2.start(); lab.turbo.start(0); lab.turbo.start(1); time.sleep(12)");
+		script("lab.acq.start(); lab.acq2.start(); lab.turbo[0].start(); lab.turbo[1].start(); time.sleep(12)");
 		for (const scheme of SCHEMES) {
 			const wide = { width: 1440, height: 860 };
 			let page = await open(url, scheme, wide);

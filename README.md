@@ -34,27 +34,28 @@ Scientific experiments juggle many devices, each with its own program, API and q
 
 | Area | Highlights |
 | --- | --- |
-| **Devices** | Python devices run as separate worker processes, each with its own environment (managed with `uv`), supervised and restarted on failure. C# devices run inside the server for high data rates. Add, stop, restart and remove them at runtime; configuration lives in `devices.json`. |
+| **Devices** | Python devices run as separate worker processes, each with its own environment (managed with `uv`), supervised and restarted on failure; a lost instrument makes a device *offline* and it reconnects by itself. C# devices run inside the server for high data rates. Add, stop, restart and remove them at runtime; configuration lives in `devices.json`. Devices follow **profiles** (pressure sensor, positioner, laser, frequency and function generator, power supply, oscilloscope, camera, ...), so widgets, scripts and AI tools work with every make. |
 | **Device packages and plugins** | Python drivers are plain files or packages with entry points (PyPI). C# drivers are plugins built against `LabOrchestra.Sdk`, loadable and replaceable while the server runs. |
-| **Dashboard** | Web client with split panes, movable gutters, areas of compact widgets and several views. Widgets for the standard device kinds (oscilloscope with live FFT, camera, pressure, positioners, RF generators, pumps, traces, recording) and your own widgets written in React (`.tsx` in the workspace, compiled by the server). |
-| **Instruments** | More than 30 drivers come with it ([list](https://laborchestra.com/docs/guides/supported-instruments/)): PicoScope oscilloscopes (one driver for the series 2000A to 6000E) and GenICam cameras (GigE Vision, USB3 Vision, through the vendor's GenTL producer); positioners from Thorlabs (Elliptec, Kinesis/APT), SmarAct, Attocube, Physik Instrumente, Newport Picomotor, Mad City Labs, Trinamic, Standa and Arcus; lasers from Toptica, NKT Photonics, Light Conversion and EKSPLA; RF and function generators and DC power supplies over SCPI (Keysight, Rigol, Tektronix, R&S, Siglent and more) and Elektro-Automatik supplies; vacuum gauges and turbo pumps from Pfeiffer, Leybold, Kurt J. Lesker and Agilent; the Thorlabs PAX polarimeter, filter wheels and LabJack DAQs. Every Python driver can simulate its instrument. Yours is not there? A driver is a Python file; an exchange for drivers is planned. |
+| **Dashboard** | Web client with split panes, movable gutters, areas of compact widgets and several views. Widgets for the standard device kinds (oscilloscope with live FFT, camera with processed views, pressure, positioners and a stage control for keyboard and gamepad, lasers, RF generators, pumps, traces, recording) and your own widgets written in React (`.tsx` in the workspace, compiled by the server). |
+| **Instruments** | More than 30 drivers come with it, for oscilloscopes, cameras, positioners, lasers, signal generators, power supplies, vacuum gauges and pumps, and DAQs: see [which instruments work out of the box](https://laborchestra.com/docs/guides/supported-instruments/). Every Python driver can simulate its instrument. Yours is not there? A driver is a Python file; an exchange for drivers is planned. |
 | **Oscilloscope pipeline** | Raw data stays inside the server (ring buffers, FFT, disk); the browser gets decimated frames, with backpressure per client. Simulated and PicoScope drivers are included. |
+| **Recordings** | Open formats, readable without LabOrchestra: a YAML header with the state of every device at start and end, every change as one line of JSON (with its time and who made it), streamed data (oscilloscope channels, camera frames) as NumPy `.npy` files. Tags with units from the record bar; `laborchestra.load_recording` reads them back. |
 | **Procedures** | Python functions with typed parameters, run in their own process with pause and abort, presets, and event triggers (for example after a recording finished). |
-| **Python access** | The `laborchestra` package: write devices (`Device`, `@action`), control the lab from scripts (`laborchestra.connect`), load recordings. |
-| **AI access** | An MCP endpoint (off by default, read-only or control mode, revocable tokens) lets Claude read state, call actions and start procedures. Guides for coding agents are written into the workspace, so Claude Code can write drivers, widgets and procedures, see the errors of the running server, and bring older driver files up to date after an update. |
+| **Python access** | The `laborchestra` package: write devices (`Device`, `@action`), control the lab from scripts (`laborchestra.connect`; a channel by its name, `lab.laser.pump.set_power(0.05)`), load recordings, check files without hardware (`laborchestra check`). |
+| **AI access** | An MCP endpoint (off by default, read-only or control mode, revocable tokens) lets Claude read state, call actions and start procedures. Guides for coding agents are written into the workspace, so Claude Code can write drivers, widgets and procedures, see the errors of the running server, and bring older files up to date after an update. |
 | **Desktop app** | The tray app "LabOrchestra Server" supervises the server, handles first-run setup, network access with a certificate for other computers, and signed updates with rollback. |
 
 ## Install
 
 Download the package for your system from the [releases page](https://github.com/stephtr/LabOrchestra/releases): an installer for Windows (x64), a disk image for macOS (Apple silicon), an archive for Linux (x64). They are self-contained: no .NET, Node or `uv` needs to be installed. The [installation guide](https://laborchestra.com/docs/getting-started/install/) has the steps for each system.
 
-Scripts, notebooks and remote workers use the Python package from PyPI (the installed server brings its own copy):
+Scripts, notebooks and remote workers use the Python package from PyPI, in the version of the server (the installed server brings its own copy for its devices and procedures):
 
 ```bash
-pip install laborchestra
+pip install "laborchestra==0.2.0"
 ```
 
-The C# plugin SDK is `LabOrchestra.Sdk` on NuGet.
+The C# plugin SDK is `LabOrchestra.Sdk` on NuGet (0.2.0; plugins built for 0.1 need a rebuild).
 
 ## Build from source
 
@@ -73,15 +74,15 @@ class Blinky(Device):
 
     period_s = 0.5  # an option (has a default); shown in the device dialog
 
-    state = {"on": False}  # everything in here is shown live and recorded when it changes
+    state = {"is_on": False}  # everything in here is shown live and recorded when it changes
 
     @action
-    def set_on(self, on: bool) -> None:
-        self.state["on"] = on
+    def set_on(self, is_on: bool) -> None:
+        self.state["is_on"] = is_on
 
     def run(self):
         while self.running:
-            self.state["on"] = not self.state["on"]
+            self.state["is_on"] = not self.state["is_on"]
             self.sleep(self.period_s)
 ```
 
@@ -94,7 +95,7 @@ import laborchestra
 
 lab = laborchestra.connect()   # on the lab PC it finds the server by itself
 lab.blinky.set_on(True)        # returns when the device is done
-print(lab.blinky.state["on"])
+print(lab.blinky.state["is_on"])
 ```
 
 From another computer, give the address and the passphrase: `laborchestra.connect("https://lab-pc:5443", "passphrase")`, after trusting its certificate once with `laborchestra trust` (see [Network access](https://laborchestra.com/docs/guides/network-access/)). More in [Scripts and notebooks](https://laborchestra.com/docs/getting-started/scripts/).
