@@ -8,6 +8,7 @@
 /* all of the client's sources: a component added to the SDK brings its classes along */
 @source '../../../client/src';
 @source '../components/sdk';
+@source '../components/drivers';
 
 /* light-dark() in the tokens follows color-scheme; the docs switch it with data-theme (Starlight sets it too, but this stylesheet has to see it) */
 :root { color-scheme: dark; }

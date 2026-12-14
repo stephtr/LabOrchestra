@@ -4,53 +4,20 @@ description: "The drivers that come with LabOrchestra, and what to do when yours
 sources:
   - drivers/
   - server/Plugins/
+  - client/src/DriverPicker.tsx
+  - docs/src/data/driver-needs.json
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import DriverList from '../../../components/drivers/DriverList.tsx';
 
-These instruments have a driver that comes with LabOrchestra: add the device and fill in how it is connected (some need the vendor's library, see the last column). The drivers come from the lab where LabOrchestra was developed, so the list follows the instruments that lab owns, not a plan of what matters most. If your instrument is missing, that means nobody has written the driver yet, not that it cannot be done: a driver is a Python file of a few dozen lines, see [Write a device](/docs/guides/write-a-device/).
+These instruments have a driver that comes with LabOrchestra: add the device and fill in how it is connected. Choose the kind of instrument or search, as in **Add device…**; a driver shows what it needs (some need the vendor's library) and its name for `devices.json`. The drivers come from the lab where LabOrchestra was developed, so the list follows the instruments that lab owns, not a plan of what matters most. If your instrument is missing, that means nobody has written the driver yet, not that it cannot be done: a driver is a Python file of a few dozen lines, see [Write a device](/docs/guides/write-a-device/).
 
-| Instrument (as in **Add device…**) | Category | Driver | Needs |
-| --- | --- | --- | --- |
-| Thorlabs Elliptec stages (rotation, linear, slider, iris) | `motion` | Python, `thorlabs_elliptec` | serial port; several stages on one bus by `address`, moving at the same time; the type of each is read from the stage |
-| SmarAct MCS2 positioner controller | `motion` | Python, `smaract_mcs2` | SmarAct's MCS2 software installed (the driver calls its library SmarActCTL directly; option **library** if it is not found) |
-| Newport Picomotor 8742 controller (New Focus; four axes, open loop: positions are counted steps) | `motion` | Python, `newport_picomotor` | USB (on Windows the USB driver of Newport's free Picomotor application; on Linux a udev rule), or network (Ethernet, port 23, option **host**); RS-485 chains are not supported |
-| Thorlabs Kinesis / APT motion controllers: KDC101, TDC001 (DC servo), KBD101 (brushless), K10CR1, KST101/201, LTS150/300, BSC201–203 racks (stepper), KIM101/001 (piezo inertia, counted steps), MFF101/102 flip mount | `motion` | Python, `thorlabs_kinesis` | USB (a virtual COM port; on Windows the device's "Load VCP" setting must be on); option **stage** says what a motor controller drives (Z825B, MTS50-Z8, PRM1-Z8, …) |
-| Toptica iBeam smart CW diode laser | `optics` | Python, `toptica_ibeam_smart` | serial port (RS-232 or USB) |
-| NKT Photonics Koheras fiber laser (BASIK, BASIK MIKRO; the BASIK in an ADJUSTIK or BOOSTIK; wavelength tuning) | `optics` | Python, `nkt_koheras` | serial port (USB or RS-485 adapter); no vendor library |
-| Light Conversion PHAROS femtosecond laser (attenuator, pulse picker, bursts) | `optics` | Python, `light_conversion_pharos` | network: the PHAROS Supervisor REST API (port 20022); older units with only PHAROS_API.dll are not supported |
-| EKSPLA pulsed lasers with a CPU8000 controller (OPO tuning where the laser's configuration has it) | `optics` | Python, `ekspla` | EKSPLA's REMOTECONTROL library and its REMOTECONTROL.CSV, installed by you (Windows) |
-| Thorlabs FW102C / FW212C motorized filter wheel (6 or 12 positions) | `optics` | Python, `thorlabs_fw102c` | USB (a virtual COM port) |
-| Attocube ANC300 piezo controller (ANM150/200/300 modules: steps, offset voltage) | `motion` | Python, `attocube_anc300` | USB or serial port, or network (option **host**, telnet with the controller's password) |
-| Attocube ANC350 closed-loop piezo controller | `motion` | Python, `attocube_anc350` | USB (raw USB through libusb; on Windows a libusb or WinUSB driver for it) |
-| Physik Instrumente (PI) controllers that speak GCS (C-863, C-884, E-709, E-727, E-754, E-517, E-516, …) | `motion` | Python, `physik_instrumente_gcs` | serial port / USB, or network (option **host**, port 50000) |
-| Physik Instrumente (PI) E-515 module in an E-500 rack | `motion` | Python, `physik_instrumente_e515` | serial port |
-| SmarAct SCU positioner controller (SCU3D, SCU1D) | `motion` | Python, `smaract_scu3d` | SmarAct's SCU3DControl library, installed by you (Windows) |
-| Mad City Labs Nano-Drive piezo nanopositioner (one to three axes, closed loop, µm) | `motion` | Python, `mad_city_labs_nanodrive` | Mad City Labs' Madlib, installed by you (with its Nano-Drive software; option **library** if it is not found); several controllers by **serial** |
-| Trinamic TMCM stepper motor modules (TMCM-1110, 3110, 6110, TMCL) | `motion` | Python, `trinamic_tmcm` | serial port / USB |
-| Standa 8SMC4 / 8SMC5 stepper motor controller | `motion` | Python, `standa_8smc` | USB (a virtual COM port); one device per controller |
-| Arcus Performax stepper motor controllers (PMX-4EX, PMX-2EX, DMX-J-SA) | `motion` | Python, `arcus_performax` | RS-485, or USB through Arcus' PerformaxCom.dll (Windows, installed by you) |
-| Pfeiffer gauge controllers TPG 261, 262, 361, 362, 366 and the MaxiGauge TPG 256 A (readings in mbar whatever unit the controller shows; gauge type, on/off, relays, the controller's errors) | `vacuum` | Python, `pfeiffer_tpg` | serial port |
-| Pfeiffer DigiLine gauges (CPT, PPT, RPT, HPT, MPT 100/200), directly or through a DPG 202 | `vacuum` | Python, `pfeiffer_dpg` | RS-485 or the DPG 202's USB port; gauges on one port by **address** |
-| LabJack U6, T4, T7, T8 (analog inputs with ranges, analog outputs) | `io` | Python, `labjack` | LabJack's LJM library (T series) or the UD driver / Exodriver (U6), installed by you |
-| Pfeiffer turbo pumps (TM 700, TC 110) | `vacuum` | Python, `pfeiffer_turbo_pump` | RS-485, Pfeiffer Vacuum protocol; pumps on one bus share its `port` and differ by `address` |
-| Leybold ITR 90 gauge (also sold by Pfeiffer and INFICON) | `vacuum` | Python, `leybold_itr` | serial port (RS-232) |
-| Kurt J. Lesker KJLC 300 convection gauge | `vacuum` | Python, `kjlc_300` | serial port (RS-232 or RS-485; several gauges on one bus by **addresses**) |
-| Agilent XGS-600 gauge controller | `vacuum` | Python, `agilent_xgs600` | serial port (RS-232 or RS-485); the gauges are read from the controller |
-| Rohde & Schwarz SMA100B RF generator | `source` | Python, `rohde_schwarz_sma100b` | network (HiSLIP) |
-| SCPI RF generator (any make) | `source` | Python, `scpi_frequency_generator` | network, port 5025 |
-| Function generators over SCPI: Keysight/Agilent 33500B, 33600A, 33210A/33220A/33250A; Rigol DG1000Z, DG800, DG900, DG1022; Tektronix AFG3000, AFG31000, AFG1000; GW Instek AFG-2000/2225; Siglent SDG1000X/2000X/6000X | `source` | Python, `scpi_function_generator` | network (port 5025; Rigol 5555), USB (VISA) or, for GW Instek, its virtual serial port |
-| DC power supplies over SCPI: Rigol DP800, DP1116A; Keysight E3631A, E36300, E36100; R&S HMC804x, NGE100; Siglent SPD3303X; Aim-TTi CPX, QL, MX | `power` | Python, `scpi_power_supply` | network, USB (VISA) or serial port |
-| Elektro-Automatik PS 2000 B power supply (one output, or outputs 1 and 2 of a triple model) | `power` | Python, `elektro_automatik_ps2000b` | USB (a virtual COM port) |
-| Thorlabs PAX polarimeter | `optics` | Python, `thorlabs_pax` | VISA |
-| PicoScope oscilloscope (any series): 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E | `oscilloscope` | C# plugin: `picoscope` (finds the series by itself; also a frequency generator when the unit has one; the 6000E and 3000E run at 8 bit and are not yet tried on a unit) | PicoSDK, installed by you; with several units, pick one by serial number in the dialog (**Serial**, a list of the connected ones) |
-| **GenICam camera (GigE Vision, USB3 Vision)** | `imaging` | C# plugin: `genicam_camera` (reads the camera's own GenICam description, so exposure, region of interest and every other feature are there) | the camera vendor's **GenTL producer** (a `.cti` file, installed with the vendor's software; pick it and the camera in the dialog) |
-| Simulated camera | `imaging` | C# plugin, `simulated_camera` | nothing |
-| Simulated oscilloscope | `oscilloscope` | C# plugin, `simulated_oscilloscope` | nothing |
+<DriverList client:load />
 
 Every Python driver has the option `simulate`, so you can build a dashboard before the instrument is connected. Vendor SDKs are not shipped: you install them yourself. The names of the drivers say maker and product line (`thorlabs_elliptec`); in `devices.json` a driver is named by `"driver"`, the Python ones as well as the C# ones (`"driver": "thorlabs_elliptec"`). A `devices.json` that still uses an older name (`elliptec`, `smaract`, `rs_sma100b`, `pfeiffer_pressure`, `thorlabs_polarimeter`, `gentl`), or the older form `"file": "shipped:<name>"`, keeps working, and the next change on the Devices page writes the new one. The oscilloscope acquires continuously; triggered acquisition is planned.
 
-In **Add device…** the same drivers are grouped by category, a tile each, and **Search drivers** finds one by maker, model or kind. A driver that comes with LabOrchestra is updated with it; "Make my own copy to change it…" copies it into your workspace.
+A driver that comes with LabOrchestra is updated with it; "Make my own copy to change it…" copies it into your workspace.
 
 <Aside title="An exchange for drivers is planned">
 Drivers should not have to be rewritten in every lab. We are planning a place where labs can share drivers and find those of others, on top of PyPI for Python packages. Until it exists, a driver you wrote can be shared as a Python package ([Device packages](/docs/guides/device-packages/)) or as a pull request to this repository.
