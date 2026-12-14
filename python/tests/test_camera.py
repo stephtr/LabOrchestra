@@ -172,7 +172,7 @@ def test_a_camera_with_a_clock_of_its_own_records_the_times_and_a_free_running_o
     rec = laborchestra.load_recording(data / "recordings" / "clocks")
     assert (rec.base / "clocked_t.npy").exists() and not (rec.base / "free_t.npy").exists()
     times = rec.frame_times("clocked")
-    assert len(times) == len(rec.frames("clocked")) and times[0] >= -0.011
+    assert len(times) == len(rec.frames("clocked")) and times[0] >= -0.02  # the frame taken before the start, plus timer jitter (Windows)
     assert np.allclose(np.diff(times), 0.01, atol=1e-6)  # the camera's clock: exactly on schedule, no jitter of the arrival
     assert 120 < free_rate < 260 and rec.frame_rate("free") == free_rate
     assert np.allclose(rec.frame_times("free"), np.arange(len(rec.frames("free"))) / free_rate)

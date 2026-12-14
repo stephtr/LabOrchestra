@@ -54,7 +54,7 @@ def _events() -> dict[str, int]:
                 depth += {"(": 1, ")": -1}.get(text[i], 0)
                 i += 1
             args = _split_top(text[start:i - 1])[1:]
-            if args and re.fullmatch(r"cancel\w*|ct|token", args[-1]):
+            if args and re.fullmatch(r"cancel\w*|ct|token|CancellationToken\.None", args[-1]):
                 args = args[:-1]
             events[match.group(1)] = len(args)
     return events
