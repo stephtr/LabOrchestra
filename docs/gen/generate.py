@@ -67,8 +67,32 @@ def signature(name: str, obj) -> str:
     sig = re.sub(r"\b_(Recording|Device|Progress)\b", r"\1", sig)  # private helper classes: the reader needs the name only
     # the same text on every Python version (3.13 prints Union[A, B] and pathlib.Path, 3.15 prints A | B and pathlib._local.Path)
     sig = re.sub(r"pathlib\.(?:_local\.)?Path", "Path", sig)
-    sig = re.sub(r"(?:typing\.)?Union\[([^\[\]]+)\]", lambda m: m.group(1).replace(", ", " | "), sig)
-    return f"{name}{sig}"
+    return f"{name}{pep604(sig)}"
+
+
+def pep604(text: str) -> str:
+    """Union[A, B] -> A | B and Optional[A] -> A | None, also nested: 3.13 prints these, 3.14 the short form."""
+    m = re.search(r"\b(?:typing\.)?(Union|Optional)\[", text)
+    if not m:
+        return text
+    depth, parts, start = 0, [], m.end()
+    for i in range(m.end(), len(text)):
+        c = text[i]
+        if c in "[(":
+            depth += 1
+        elif c in "])" and depth:
+            depth -= 1
+        elif c == "]":
+            parts.append(text[start:i].strip())
+            break
+        elif c == "," and depth == 0:
+            parts.append(text[start:i].strip())
+            start = i + 1
+    else:
+        return text
+    if m.group(1) == "Optional":
+        parts.append("None")
+    return text[:m.start()] + " | ".join(pep604(p) for p in parts) + pep604(text[i + 1:])
 
 
 def member_doc(cls, name: str, fallback=None) -> str:
@@ -308,7 +332,7 @@ def field_comments(cls) -> dict[str, str]:
 def type_text(t) -> str:
     text = str(t).replace("typing.", "").replace("<class '", "").replace("'>", "")
     text = re.sub(r"Annotated\[(.+?), Unit\([^)]*\)\]", r"\1", text)
-    return text.replace("NoneType", "None").replace("laborchestra.profiles.standard.", "")
+    return pep604(text.replace("NoneType", "None").replace("laborchestra.profiles.standard.", ""))
 
 
 def cell(text: str) -> str:

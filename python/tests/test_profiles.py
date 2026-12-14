@@ -19,7 +19,7 @@ from laborchestra._schema import action_methods
 def drivers():
     """Every Device class in drivers/ and in the test devices that names profiles."""
     found = []
-    for path in sorted((ROOT / "drivers").glob("*.py")) + sorted(DEVICES.glob("*.py")) + [ROOT / "workspace" / "devices" / "demo_pressure.py"]:
+    for path in sorted((ROOT / "drivers").glob("*.py")) + sorted(DEVICES.glob("*.py")) + [ROOT / "templates" / "demo" / "devices" / "demo_pressure.py"]:
         spec = importlib.util.spec_from_file_location(f"driver_{path.stem}", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

@@ -52,7 +52,7 @@ lab.pressure.chamber.set_pressure(1e-3)
 
 ## Writing a device
 
-See `drivers/` for real ones and `workspace/devices/demo_pressure.py` for the smallest. What to rely on:
+See `drivers/` for real ones and `templates/demo/devices/demo_pressure.py` for the smallest. What to rely on:
 
 - Class attributes are options (annotated without default: required). `state` is a dict; every change, also nested, is published. `persist = ["key"]` saves state keys.
 - `connect()` opens hardware (raise to say why not), `run()` is the long loop (`while self.running:` and `self.sleep(s)` instead of `time.sleep`), `close()` releases hardware.

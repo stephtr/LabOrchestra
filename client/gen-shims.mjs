@@ -27,7 +27,7 @@ const sdk = fs.readFileSync('src/widget-sdk.tsx', 'utf8');
 fs.writeFileSync(`${out}/widget.js`, shim('@laborchestra/widget', [...sdk.matchAll(/^export (?:const|function|class) (\w+)/gm)].map((m) => m[1])));
 
 // the theme of the host (src/tokens.css) goes into the compiler, so that widgets can use bg-brand and the like
-const tokens = fs.readFileSync('src/tokens.css', 'utf8');
+const tokens = fs.readFileSync('src/tokens.css', 'utf8').replace(/\r\n/g, '\n'); // a Windows checkout has CRLF
 const theme = /@theme\s*\{([^}]*)\}/.exec(tokens)?.[1] ?? '';
 // and what dark: means (the theme chosen in the dashboard), or the host's dark: classes would follow the system in the server's stylesheet
 const variant = /@custom-variant dark \{[\s\S]*?\n\}\n/.exec(tokens)?.[0] ?? '';

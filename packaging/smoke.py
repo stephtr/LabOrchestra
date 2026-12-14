@@ -188,7 +188,7 @@ def main() -> int:
             check(True, "a C# plugin runs, with the native FFT")
 
             (workspace / "devices").mkdir(exist_ok=True)
-            shutil.copy(ROOT / "workspace" / "devices" / "demo_pressure.py", workspace / "devices" / "pressure.py")
+            shutil.copy(ROOT / "templates" / "demo" / "devices" / "demo_pressure.py", workspace / "devices" / "pressure.py")
             lab.add_device("pressure", file="devices/pressure.py")
             status = lambda: invoke("get_devices")["pressure"]
             wait_for(lambda: status()["status"] in ("ready", "error"), "the Python device to start or to say why not", 600)

@@ -29,10 +29,25 @@ def wait_for(condition, timeout=20, message="condition", interval=0.1):
     raise AssertionError(f"Timed out waiting for {message}")
 
 
+_WORKER = int(os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw") or 0)
+_PORTS_PER_WORKER = 400
+_next_port = os.getpid() % _PORTS_PER_WORKER
+
+
 def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    """A free port from this xdist worker's own range (20000 + 400 per worker, below every system's range for port 0). Asking the system
+    for port 0 let two workers get the same port: one server could not bind it, and its tests talked to the other worker's server."""
+    global _next_port
+    for _ in range(_PORTS_PER_WORKER):
+        port = 20000 + _WORKER * _PORTS_PER_WORKER + _next_port
+        _next_port = (_next_port + 1) % _PORTS_PER_WORKER
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    raise AssertionError(f"no free port for worker {_WORKER}")
 
 
 BUILT = "LABORCHESTRA_TEST_SERVER_BUILT"  # set once the server was built in this run (inherited by the xdist workers)
@@ -71,6 +86,8 @@ def launch(workspace: Path, data_dir: Path, url: str, python: str | None = sys.e
     port = int(url.rsplit(":", 1)[1])
 
     def up():
+        if process.poll() is not None:  # ended (e.g. the port was taken): whatever answers there is not this server
+            raise AssertionError(f"the server ended with code {process.returncode}")
         with socket.create_connection(("127.0.0.1", port), timeout=0.5):
             return True
 
