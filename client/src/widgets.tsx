@@ -1,11 +1,11 @@
 import type { ComponentType } from 'react';
 import { DeviceCard } from './DeviceCard';
-import { StatusBadge } from './ui';
+import { StatusBadge, type IconName } from './ui';
 import { channelLabel, formatNumber, unitFor } from './format';
 import { ButtonWidget, NumberWidget, ValueWidget } from './generic';
 import { FrequencyWidget, PolarimeterWidget, PressureWidget, RecordingWidget, TurboPumpWidget } from './compact';
-import { CameraFlyoutWidget } from './CameraFlyout';
-import { JogPadWidget, JogTile } from './JogPad';
+import { WidgetWindow } from './WidgetWindow';
+import { JogPadWidget, JogTile, JogWindowStatus } from './JogPad';
 import { JogPadSettings } from './JogPadSettings';
 import type { WidgetInstance } from './layout';
 import { WidgetInstanceContext } from './sdkControls';
@@ -46,6 +46,11 @@ export type WidgetDef = {
 	needsDevice?: boolean;
 	/** The widget shows by itself which of its devices are offline (it uses several), so the dashboard does not cover it when its own is. */
 	showsOffline?: boolean;
+	/**
+	 * Offer the widget also as a small tile (type `<type>_window`, size S) that opens it in a window over the page (`WidgetWindow`): its own props, settings and
+	 * own props are the tile's. `status` is the line of the tile (default: recording, running/stopped, moving or the device's status, from the profiles' fields).
+	 */
+	window?: { status?: ComponentType<WidgetProps>; icon?: IconName; defaultSize?: { width: number; height: number }; description?: string };
 	/** What the picker offers for a device: one instance per channel (props {channel}); default one instance without props. */
 	variants?: (info: DeviceInfo) => { label: string; props?: Record<string, unknown> }[];
 	component: ComponentType<WidgetProps>;
@@ -96,13 +101,12 @@ const perChannel = (profile?: string) => (info: DeviceInfo) => {
 
 const definitions: WidgetDef[] = [
 	{ type: 'oscilloscope', description: 'Spectrum or time trace with the controls of the instrument', title: 'Oscilloscope', size: 'main', props: [{ name: 'frequency_offset', label: 'Frequency offset', type: 'number', unit: 'Hz', default: 0, help: 'Subtracted from the frequencies of the spectrum, for example for a heterodyne detection: with 5 MHz, a signal measured at 6 MHz is shown at 1 MHz. Only the labels change; the recording keeps the measured frequencies.' }], accepts: (i) => i.schema?.widget === 'oscilloscope', component: ({ id, device, info, props }) => <OscilloscopeWidget id={device} instanceId={id} info={info} frequencyOffset={typeof props.frequency_offset === 'number' ? props.frequency_offset : 0} props={props} /> },
-	{ type: 'camera', description: 'The picture of a camera: raw, average, differential or against a reference; start, exposure, zoom, all features', title: 'Camera', size: 'main', accepts: (i) => hasProfile(i, 'camera'), component: ({ id, device, info, props }) => <CameraWidget id={device} instanceId={id} info={info} pinned={Array.isArray(props.pinned) ? props.pinned.filter((p): p is string => typeof p === 'string') : []} props={props} /> },
+	{ type: 'camera', description: 'The picture of a camera: raw, average, differential or against a reference; start, exposure, zoom, all features', title: 'Camera', size: 'main', accepts: (i) => hasProfile(i, 'camera'), window: { icon: 'camera', description: 'A camera as a small tile; a click shows its picture in a window that can be moved, folded, resized and pinned' }, component: ({ id, device, info, props }) => <CameraWidget id={device} instanceId={id} info={info} pinned={Array.isArray(props.pinned) ? props.pinned.filter((p): p is string => typeof p === 'string') : []} props={props} /> },
 	{ type: 'device_card', description: 'Everything a device has: state, actions and log', generic: true, title: 'Device card', size: 'main', accepts: () => true, component: ({ device, info }) => <DeviceCard id={device} info={info} /> },
 	{ type: 'pressure', description: 'Pressure of one gauge', title: 'Pressure', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'pressure_sensor'), variants: perChannel('pressure_sensor'), component: PressureWidget },
-	{ type: 'camera_window', description: 'A camera as a small tile; a click shows its picture in a window that can be moved, folded, resized and pinned', title: 'Camera window', size: 'S', accepts: (i) => hasProfile(i, 'camera'), component: CameraFlyoutWidget },
 	{ type: 'turbo_pump', description: 'State and speed of a pump; click for the controls', title: 'Turbo pump', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'turbo_pump'), variants: perChannel('turbo_pump'), component: TurboPumpWidget },
 	{ type: 'positioner', description: 'One channel of a stage: its position to type, a step with a click, held it moves', title: 'Stage', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }], accepts: (i) => hasProfile(i, 'positioner'), variants: perChannel('positioner'), component: JogTile },
-	{ type: 'jog_pad', description: 'Arrow buttons that move stages: pads and single axes in groups, held to move; keyboard and gamepad', title: 'Stage control', size: 'main', settings: JogPadSettings, showsOffline: true, accepts: (i) => hasProfile(i, 'positioner'), component: JogPadWidget },
+	{ type: 'jog_pad', description: 'Arrow buttons that move stages: pads and single axes in groups, held to move; keyboard and gamepad', title: 'Stage control', size: 'main', settings: JogPadSettings, showsOffline: true, window: { status: JogWindowStatus, icon: 'move', defaultSize: { width: 440, height: 520 }, description: 'Where a stage is, as a small tile; a click opens the stage control in a window' }, accepts: (i) => hasProfile(i, 'positioner'), component: JogPadWidget },
 	{ type: 'frequency', description: 'Frequency of an output, and whether it is on', title: 'Frequency', size: 'S', props: [{ name: 'channel', label: 'Channel', type: 'integer', min: 0, default: 0 }, { name: 'offset', label: 'Offset', type: 'number', unit: 'Hz', default: 0, help: 'The tile shows and takes the frequency relative to this one (Δ before it), for a detuning from a resonance or a reference: with 4.6 GHz, typing 2 MHz sets 4.602 GHz. The absolute frequency is in its tooltip; recordings keep the absolute frequency.' }, { name: 'switch', label: 'On/off switch', type: 'boolean', default: false, help: 'A button that switches the output on and off. Off by default: one click could put power on what is connected.' }], accepts: (i) => hasProfile(i, 'frequency_generator'), variants: perChannel('frequency_generator'), component: FrequencyWidget },
 	{ type: 'polarimeter', description: 'Polarization and power', title: 'Polarization', size: 'S', accepts: (i) => hasProfile(i, 'polarimeter'), component: PolarimeterWidget },
 	{ type: 'recording', description: 'Start and stop recordings, take snapshots', title: 'Recording', size: 'S', needsDevice: false, accepts: () => false, component: RecordingWidget },
@@ -113,6 +117,23 @@ const definitions: WidgetDef[] = [
 	{ type: 'trace', generic: true, description: 'A value over the last hours: now, change per hour, min and max, and its curve', title: 'Trace', size: 'M', width: 320, configure: true, props: [{ name: 'path', label: 'State field', type: 'text' }, { name: 'range', label: 'Time range', type: 'select', options: ['1h', '6h', '24h', '7d'], default: '6h' }, { name: 'scale', label: 'Scale', type: 'select', options: ['linear', 'log'], default: 'linear', help: 'Log suits pressures that change by orders of magnitude' }], accepts: (i) => Object.keys(i.state ?? {}).length > 0, component: TraceWidget },
 	{ type: 'summary', description: 'Status and the first values of a device', generic: true, title: 'Summary', size: 'S', accepts: () => true, component: Summary },
 ];
+
+/** A definition with `window`, as a small tile that opens it in a window; listed right after it. */
+function windowDef(def: WidgetDef): WidgetDef {
+	return {
+		type: `${def.type}_window`,
+		title: `${def.title} window`,
+		size: 'S',
+		accepts: def.accepts,
+		props: def.props,
+		settings: def.settings,
+		showsOffline: def.showsOffline,
+		variants: def.variants,
+		description: def.window?.description ?? `${def.description ?? def.title}, as a small tile that opens it in a window`,
+		component: (p) => <WidgetWindow def={def} {...p} />,
+	};
+}
+const builtIn = definitions.flatMap((d) => (d.window ? [d, windowDef(d)] : [d]));
 
 /** A widget of the workspace (widgets/<name>.tsx) as an entry of the registry: its type is "ws:<name>". */
 const runtimeDefs = new WeakMap<RuntimeWidget, WidgetDef>();
@@ -167,7 +188,7 @@ function makeRuntimeDef(w: RuntimeWidget): WidgetDef {
 
 /** The widgets that can be placed: the built-in ones and those of the workspace. */
 export function allWidgetDefs(): WidgetDef[] {
-	return [...definitions, ...Object.values(runtimeWidgets().widgets).map(runtimeDef)];
+	return [...builtIn, ...Object.values(runtimeWidgets().widgets).map(runtimeDef)];
 }
 
 /** Like allWidgetDefs, for components: they render again when a widget is built or changed. */

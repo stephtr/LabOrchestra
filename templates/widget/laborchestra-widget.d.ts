@@ -137,7 +137,7 @@ declare module '@laborchestra/widget' {
 	/** A window of this widget instance that floats over the page. Its size, folded and pinned are kept per browser, and its place while it stays open
 	 * (closed and opened again, it appears next to what opened it); a pinned window that was open comes back after a reload. `name` only for a widget with more than one window. */
 	export function useFlyout(name?: string): FlyoutHandle;
-	/** The window: moved by its title, folded to it, resized at the corner, pinned (not pinned, a click outside or Escape closes it). Not in the
+	/** The window: moved by its title, folded to it, resized at any of its corners, pinned (not pinned, a click outside or Escape closes it). Not in the
 	 * widget's box: not clipped by the dashboard. `resizable={false}`: as high as its content, `width` px wide (416). `foldable={false}`: no fold
 	 * button (a small panel of settings). */
 	export const Flyout: (props: {

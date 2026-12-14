@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOwnProp } from './dock';
-import { channelLabel } from './format';
+import { channelLabel, groupDigits } from './format';
 import { callAction, getStore, useStoreSelect, type DeviceInfo } from './store';
 import { Flyout, useFlyout } from './FloatingPanel';
 import { Field, Icon, IconButton, Segmented, Select, type IconName } from './ui';
@@ -258,7 +258,8 @@ export function JogPadWidget({ id, device, info, props }: WidgetProps) {
 			<div ref={strip} onScroll={scrolled} className={`flex min-h-0 flex-1 items-start overflow-y-auto ${paged ? 'snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]' : 'gap-3 overflow-x-auto p-3'}`}>
 				{groups.length === 0 && <p className="p-3 text-sm text-muted">No stage set up: choose the channels in the settings of this widget (⚙ while editing the layout).</p>}
 				{groups.map((g) => (
-					<div key={g.id} className={paged ? 'flex w-full flex-none snap-start snap-always justify-center p-3' : 'max-w-full flex-none'}>
+					// a page out of sight takes no focus: Tab from the last field of a page leaves the widget instead of scrolling to a hidden page
+					<div key={g.id} inert={paged && g.id !== group?.id} className={paged ? 'flex w-full flex-none snap-start snap-always justify-center p-3' : 'max-w-full flex-none'}>
 						<GroupCard g={g} refs={refs(g)} room={room} device={device} devices={devices} selected={g.id === group?.id && groups.length > 1 && !paged} gamepad={padActive && g.id === group?.id}
 							locked={locked.includes(g.id)} onLock={(on) => setLocked(on ? [...locked, g.id] : locked.filter((x) => x !== g.id))}
 							stepOf={(u) => stepOf(g, u)} onStep={(u, v) => setSteps({ ...steps, [g.id]: { ...steps[g.id], [u]: v } })}
@@ -276,8 +277,11 @@ type Room = { w: number; h: number };
 /** How a card shows its channels: a table; in a narrow widget each channel as a block, its name above its values; in a very narrow one
  * without the position (the target stays; the position is the name's tooltip). */
 type Layout = 'table' | 'stacked' | 'tiny';
-const DIGITS: Record<string, number> = { deg: 3, um: 2, V: 2, percent: 1, steps: 0, slot: 0 };
+// fixed per unit, so that every widget shows a position alike (µm to the nanometre, degrees to the millidegree)
+const DIGITS: Record<string, number> = { deg: 3, um: 3, V: 2, percent: 1, steps: 0, slot: 0 };
 const show = (v: number | null | undefined, unit: string) => (typeof v === 'number' ? v.toFixed(Math.abs(v) >= 1e6 ? 0 : DIGITS[unit] ?? 3) : '—');
+/** A number shown (not typed): as `show`, its digits grouped in threes as in the fields (which group by themselves). */
+const readout = (v: number | null | undefined, unit: string) => groupDigits(show(v, unit));
 
 /** One stage: its name and buttons, its controls, a table of its channels, and its step. */
 function GroupCard({ g, refs, room, device, devices, selected, gamepad, locked, onLock, stepOf, onStep, active, error, fail, onSelect, onStop, onPress, onRelease }: {
@@ -432,7 +436,7 @@ function Row({ r, dir, layout, details, fail, testId }: { r: Ref; dir: 'x' | 'y'
 	const dim = r.offline ? 'pointer-events-none opacity-45' : '';
 	const name = (
 		<span className={`flex min-w-0 items-center gap-1.5 text-sm text-ink ${table ? '' : 'flex-1'} ${dim}`} data-testid={testId}
-			title={layout === 'tiny' && c ? `${r.label}: at ${show(c.actual_position, c.unit)} ${unit}` : undefined}>
+			title={layout === 'tiny' && c ? `${r.label}: at ${readout(c.actual_position, c.unit)} ${unit}` : undefined}>
 			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className={`flex-none text-faint ${dir === 'y' ? 'rotate-90' : ''}`}>
 				<path d="M2 8h12M5 5L2 8l3 3M11 5l3 3-3 3" />
 			</svg>
@@ -449,7 +453,7 @@ function Row({ r, dir, layout, details, fail, testId }: { r: Ref; dir: 'x' | 'y'
 	const position = (
 		<span className={`whitespace-nowrap text-right tabular-nums ${dim}`} data-testid={`${testId}-actual`}>
 			{/* room for "-1234.56" (tabular digits), so the column keeps its width while the stage moves */}
-			<span className="inline-block min-w-[8ch] text-lg text-ink">{show(c?.actual_position, c?.unit ?? '')}</span>
+			<span className="inline-block min-w-[8ch] text-lg text-ink">{readout(c?.actual_position, c?.unit ?? '')}</span>
 			<span className="ml-1 text-xs text-faint">{unit}</span>
 		</span>
 	);
@@ -502,7 +506,7 @@ export function JogTile({ id, device, info, props }: WidgetProps) {
 		return () => { document.removeEventListener('visibilitychange', away); release(); };
 	}, []); // eslint-disable-line react-hooks/exhaustive-deps
 	const key = (direction: 1 | -1) => (
-		<button type="button" aria-label={direction > 0 ? 'Step up' : 'Step down'} title={`${direction > 0 ? '+' : '−'} (click: one step of ${show(step, c?.unit ?? '')} ${UNIT[c?.unit ?? ''] ?? ''}; hold: moves until let go)`}
+		<button type="button" aria-label={direction > 0 ? 'Step up' : 'Step down'} title={`${direction > 0 ? '+' : '−'} (click: one step of ${String(step)} ${UNIT[c?.unit ?? ''] ?? ''}; hold: moves until let go)`}
 			disabled={!c} aria-pressed={lit === direction} data-testid={`positioner-${direction > 0 ? 'up' : 'down'}-${device}-${channel}`}
 			className={`flex h-7 w-7 touch-none select-none items-center justify-center transition-colors duration-75 disabled:opacity-35 ${direction > 0 ? 'rounded-r-lg' : 'rounded-l-lg'} ${lit === direction ? 'bg-accent text-white dark:text-ground' : 'bg-raised text-ink hover:bg-hover'}`}
 			onPointerDown={(e) => {
@@ -576,3 +580,28 @@ export function JogTile({ id, device, info, props }: WidgetProps) {
 	);
 }
 
+
+/** The line of the stage control's window tile: where the channels of its first stage are, and a dot while one moves (all stages in the tooltip). */
+export function JogWindowStatus({ device, info, props }: WidgetProps) {
+	const groups = useMemo(() => groupsOf(props, device, info), [props, device, info]);
+	const ids = useMemo(() => [...new Set([device, ...groups.flatMap((g) => g.controls.flatMap((c) => [c.x?.device, c.y?.device]))].filter((d): d is string => !!d))], [device, groups]);
+	const devices = useStoreSelect((s) => Object.fromEntries(ids.map((d) => [d, s.devices[d]])) as Record<string, DeviceInfo | undefined>,
+		(a, b) => ids.every((d) => a[d] === b[d]));
+	const axes = (g: Group) => [...new Map(g.controls.flatMap((c) => [c.x, c.y]).filter((a): a is Axis => !!a).map((a) => [`${a.device}:${a.channel}`, a])).values()];
+	const text = (a: Axis) => {
+		const c = channelsOf(devices[a.device])[a.channel];
+		const unit = c?.unit ?? '';
+		return `${channelLabel(c) ?? `Channel ${a.channel}`} ${readout(c?.actual_position ?? c?.target_position, unit)}${c?.unit ? `${c.unit === 'deg' ? '' : ' '}${UNIT[c.unit] ?? c.unit}` : ''}`;
+	};
+	const first = groups[0] ? axes(groups[0]) : [];
+	const moving = groups.some((g) => axes(g).some((a) => channelsOf(devices[a.device])[a.channel]?.is_moving === true));
+	const offline = ids.filter((d) => devices[d]?.status === 'offline');
+	const tip = groups.map((g) => `${g.name}: ${axes(g).map(text).join(', ')}`).join('\n');
+	return (
+		<span className="flex min-w-0 flex-1 items-center gap-1.5" title={tip} data-testid={`jog-window-status-${device}`}>
+			{offline.length > 0 ? <Icon name="warning" size={14} className="flex-none text-warn" aria-label={`${offline.join(', ')} offline`} /> : null}
+			<span className="min-w-0 truncate">{first.length ? first.map(text).join(' · ') : <span className="text-muted">no channels</span>}</span>
+			<span className={`size-1.5 flex-none rounded-full bg-busy ${moving ? 'animate-pulse' : 'invisible'}`} title="moving" />
+		</span>
+	);
+}
