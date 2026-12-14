@@ -983,6 +983,8 @@ export function Dashboard() {
 	const [note, setNote] = useState<string | null>(null);
 	const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
 	const [configuring, setConfiguring] = useState<WidgetInstance | null>(null);
+	// the settings dialog's values, shown by the widget while the dialog is open (an offset is tuned while watching the widget); dropped when it closes
+	const [preview, setPreview] = useState<{ id: string; props: Record<string, unknown> } | null>(null);
 	const [dragging, setDragging] = useState<WidgetInstance | null>(null);
 	const [chosen, setChosen] = useState<Chosen | null>(null);
 	const layoutRoot = useRef<HTMLDivElement>(null);
@@ -1245,7 +1247,7 @@ export function Dashboard() {
 	// A widget that is being set up in the picker is drawn where it will be (a placeholder, never saved: `apply` works on the stored view). While
 	// something is dragged it is left out, so that the places that can be dropped on are those of the stored view.
 	const setUp = chosen && picking && !dragging ? (chosen.place ?? atTheEnd)(view, { id: SETUP_ID, type: chosen.type, device: chosen.device }) : null;
-	const shown = setUp ?? view;
+	const shown = preview ? setProps(setUp ?? view, preview.id, preview.props) : setUp ?? view;
 	const dockApi = useMemo(() => ({ render: renderDock, count: (id: string) => mains(shown.root).find((m) => m.widget.id === id)?.dock?.length ?? 0 }), [shown]);
 	const ctx: Ctx = { editing, dragging, setDragging, drop, setDrop, apply, dropped, view: shown, configure: setConfiguring };
 	const empty = !shown.root;
@@ -1395,7 +1397,11 @@ export function Dashboard() {
 						title={widgetDef(configuring.type)?.title ?? configuring.type}
 						specs={widgetDef(configuring.type)?.props ?? []}
 						onSave={(props) => apply((v) => setProps(v, configuring.id, props))}
-						onClose={() => setConfiguring(null)}
+						onPreview={(props) => setPreview({ id: configuring.id, props })}
+						onClose={() => {
+							setPreview(null);
+							setConfiguring(null);
+						}}
 					/>
 				)}
 				{creatingWidget && <NewWidgetDialog onClose={() => setCreatingWidget(false)} />}

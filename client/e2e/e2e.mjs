@@ -583,7 +583,6 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	assert.equal(script("print(lab.scope.state['channels'][0]['coupling'])"), 'DC');
 	await page.getByTestId('osc-settings').click();
 	await page.getByTestId('osc-fft-settings').getByLabel('Window function').selectOption('hann');
-	await page.waitForFunction(() => true);
 	for (let i = 0; i < 50 && script("print(lab.scope.state['channels'][0]['range'], lab.scope.state['fft_window_function'])") !== '2000 hann'; i++) await new Promise((r) => setTimeout(r, 100));
 	assert.equal(script("print(lab.scope.state['channels'][0]['range'], lab.scope.state['fft_window_function'])"), '2000 hann');
 	ok('channel range (under the arrow) and FFT settings (the arrow next to FFT)');
@@ -878,7 +877,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await offsetDialog.waitFor({ state: 'detached' });
 	await scopePane.getByLabel('Widget settings').click();
 	offsetDialog = page.getByTestId('widget-settings');
-	assert.equal(await offsetDialog.getByTestId('prop-frequency_offset').inputValue(), '5 MHz');
+	assert.equal(await offsetDialog.getByTestId('prop-frequency_offset').inputValue(), '5.000'); // the number field of the widgets: "MHz" after it
 	await offsetDialog.getByTestId('prop-frequency_offset').fill('');
 	await offsetDialog.getByTestId('settings-save').click();
 	await offsetDialog.waitFor({ state: 'detached' });
@@ -971,7 +970,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await positionInput.fill('42.5');
 	await positionInput.press('Enter');
 	// the stage reports where it got to, in its own steps (an ELL14 has 143360 per turn): 42.4989, not 42.5
-	const near = (target) => page.waitForFunction((t) => Math.abs(Number(document.querySelector('[data-testid="positioner-input-stages-1"]')?.value) - t) < 0.01, target);
+	const near = (target) => page.waitForFunction((t) => Math.abs(Number(document.querySelector('[data-testid="positioner-input-stages-1"]')?.value.replaceAll('\u2009', '')) - t) < 0.01, target);
 	await near(42.5).catch((e) => {
 		console.log('the stage, when its widget did not show the new position:', script('print(lab.stages.state)'), script("print(lab.events('stages', 'action')[-3:])"));
 		throw e;
@@ -984,11 +983,21 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	const frequencyInput = page.getByTestId('frequency-input-rf-0');
 	await frequencyInput.fill('1.5 MHz');
 	await frequencyInput.press('Enter');
-	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-input-rf-0"]')?.value === '1.5 MHz');
+	// shown in the prefix that suits it, with the unit after the field
+	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-input-rf-0"]')?.value === '1.500');
 	assert.equal(script("print(lab.rf.state['channels'][0]['frequency'])"), '1500000.0');
-	await page.getByTestId('frequency-on-rf-0').click();
-	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-on-rf-0"]')?.getAttribute('aria-pressed') === 'true');
-	ok('RF widget: frequency with SI suffix, output on');
+	// Arrow up changes the digit left of the caret (here the last: 1 kHz) and sends at once
+	await frequencyInput.click();
+	await frequencyInput.press('End');
+	await frequencyInput.press('ArrowUp');
+	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-input-rf-0"]')?.value === '1.501');
+	await frequencyInput.press('Escape');
+	assert.equal(script("print(lab.rf.state['channels'][0]['frequency'])"), '1501000.0');
+	// no on/off switch unless the tile's settings ask for it (one click could put power on what is connected): only the state
+	assert.equal(await page.getByTestId('frequency-on-rf-0').count(), 0);
+	script('lab.rf.channels[0].set_on(True)');
+	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-state-rf-0"]')?.textContent === 'on');
+	ok('RF widget: frequency with SI prefix, a digit stepped with the arrow key, the output state without a switch');
 
 	await page.getByTestId('turbo-mode-turbo-1').waitFor();
 	assert.match(await text('turbo-mode-turbo-1'), /Stopped/);
@@ -1036,10 +1045,10 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	const generator = page.getByTestId('frequency-input-scope-0');
 	await generator.fill('250 kHz');
 	await generator.press('Enter');
-	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-input-scope-0"]')?.value === '250 kHz');
+	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-input-scope-0"]')?.value === '250.000');
 	assert.equal(Number(script("print(lab.scope.state['generator']['channels'][0]['frequency'])")), 250000);
-	await page.getByTestId('frequency-on-scope-0').click();
-	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-on-scope-0"]')?.getAttribute('aria-pressed') === 'false');
+	script('lab.scope.generator[0].set_on(False)');
+	await page.waitForFunction(() => document.querySelector('[data-testid="frequency-state-scope-0"]')?.textContent === 'off');
 	ok('oscilloscope with generator: the frequency widget controls its generator channel');
 
 	// generic widgets, configured in the picker: a state field, a number with its action, a button

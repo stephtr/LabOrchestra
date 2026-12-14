@@ -22,7 +22,7 @@ export function initialValues(specs: PropSpec[], props: Record<string, unknown> 
 	return Object.fromEntries(
 		specs.map((s) => {
 			const value = props?.[s.name] ?? s.default;
-			return [s.name, s.type === 'boolean' ? Boolean(value) : value === undefined || value === null ? '' : s.unit && typeof value === 'number' ? formatSI(value, s.unit, 6) : String(value)];
+			return [s.name, s.type === 'boolean' ? Boolean(value) : value === undefined || value === null ? '' : s.unit && typeof value === 'number' ? formatSI(value, s.unit, 12) : String(value)];
 		}),
 	);
 }

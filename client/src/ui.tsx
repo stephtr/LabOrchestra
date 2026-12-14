@@ -1,5 +1,6 @@
 import { ButtonHTMLAttributes, forwardRef, RefObject, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { formatSI, groupDigits, groupedCaret, parseSI, plainNumber, siField, stepDigit, THIN } from './format';
 
 /** The building blocks of the interface: one look for buttons, fields, badges and dialogs. */
 
@@ -497,35 +498,160 @@ export function Tile({ label, testId, children, problem }: { label: string; test
 	);
 }
 
-/** A number the user can type: shows the device's value until the user starts editing, applies on Enter or when leaving the field. */
-export function Field({ value, format, parse, onCommit, testId, label, suffix, className = 'w-24 rounded-md' }: { value: number | null | undefined; format: (v: number) => string; parse: (text: string) => number; onCommit: (v: number) => void; testId?: string; label: string; suffix?: string; className?: string }) {
+/**
+ * A number the user can type: shows the device's value until the user starts editing, applies on Enter or when leaving the field. Arrow up and down change
+ * the digit left of the caret (as an instrument's knob; `stepDigit`) and apply at once; the field keeps that text until it is left. Digits are shown in
+ * groups of three with thin spaces (`groupDigits`), which the caret skips; a comma typed is a decimal point (`plainNumber`). With `unit` the field picks the SI
+ * prefix from the value (`siField`: "1.500" and "MHz") and reads what is typed in it ("2.4") or with a prefix of its own ("2.4 GHz", "2400 k"); the prefix
+ * stays while the text is edited, so the digits never change their meaning under the caret. With `offset` it shows and takes the value relative to it
+ * (Δ before the field, the absolute value in its tooltip): what is typed is sent plus the offset.
+ */
+export function Field({ value: absolute, format, parse, onCommit: send, onClear, testId, id, placeholder, label, suffix, unit, offset = 0, className = 'w-24 rounded-md' }: {
+	value: number | null | undefined;
+	format?: (v: number) => string;
+	parse?: (text: string) => number;
+	onCommit: (v: number) => void;
+	testId?: string;
+	label: string;
+	suffix?: string;
+	/** a unit with an SI prefix chosen from the value; instead of `format`, `parse` and `suffix` */
+	unit?: string;
+	/** the field shows and takes the value minus this (a detuning from a reference frequency); `onCommit` gets the absolute value */
+	offset?: number;
+	/** the field was emptied and left (a setting back to its default); without it an empty field goes back to the value, it never sends 0 */
+	onClear?: () => void;
+	/** shown while there is no value (instead of "—") */
+	placeholder?: string;
+	id?: string;
+	className?: string;
+}) {
+	// everything below works with the relative value; only what is sent and the tooltip are absolute
+	const value = typeof absolute === 'number' ? absolute - offset : absolute;
+	const onCommit = (v: number) => send(v + offset);
+	const absoluteText = (v: number) => (unit !== undefined ? formatSI(v, unit, 10) : String(v));
 	const [draft, setDraft] = useState<string | null>(null);
-	const shown = draft ?? (typeof value === 'number' ? format(value) : '—');
+	const held = useRef<string | null>(null); // the prefix while the text is edited
+	const prefix = draft !== null && held.current !== null ? held.current : unit !== undefined && typeof value === 'number' ? siField(value).prefix : '';
+	const edit = (text: string) => {
+		if (held.current === null) held.current = prefix;
+		setDraft(text);
+	};
+	const show = format ?? (unit !== undefined ? (v: number) => siField(v).text : (v: number) => String(v));
+	// a text without a letter is in the prefix shown
+	const read = parse ?? (unit !== undefined ? (text: string) => parseSI(/[a-zµμ]/i.test(text) ? text : `${text} ${prefix}${unit}`, unit) : Number);
+	const shown = draft ?? (typeof value === 'number' ? groupDigits(show(value)) : placeholder !== undefined ? '' : '—');
+	// a unit typed into the field replaces the one shown after it
+	const after = unit !== undefined ? (draft !== null && /[a-zµμ]/i.test(draft) ? undefined : `${prefix}${unit}`) : suffix;
+	const input = useRef<HTMLInputElement>(null);
+	const caret = useRef<number | null>(null); // where the caret goes after an arrow key changed the text
+	const sent = useRef<number | null>(null); // what the arrow keys sent: not sent again when the field is left
+	useLayoutEffect(() => {
+		if (caret.current === null || !input.current) return;
+		input.current.setSelectionRange(caret.current, caret.current);
+		caret.current = null;
+	});
+	const cancelled = useRef(false); // Escape: the blur that follows sends nothing (its handler still sees the text)
 	const commit = () => {
+		if (cancelled.current) {
+			cancelled.current = false;
+			sent.current = null;
+			return;
+		}
 		if (draft === null) return;
-		const parsed = parse(draft);
+		const text = plainNumber(draft).text;
 		setDraft(null);
-		if (Number.isFinite(parsed) && parsed !== value) onCommit(parsed);
+		held.current = null;
+		if (text.trim() === '') {
+			sent.current = null;
+			onClear?.();
+			return;
+		}
+		const parsed = read(text);
+		if (Number.isFinite(parsed) && parsed !== value && parsed !== sent.current) onCommit(parsed);
+		sent.current = null;
+	};
+	const stepAt = (el: HTMLInputElement, direction: 1 | -1) => {
+		// with a selection (all of it, after the field was entered) the end counts: the last digit
+		const at = el.selectionStart !== el.selectionEnd ? el.selectionEnd : el.selectionStart;
+		const plain = plainNumber(el.value, at ?? el.value.length);
+		const next = stepDigit(plain.text, plain.caret, direction);
+		const parsed = next ? read(next.text) : NaN;
+		if (!next || !Number.isFinite(parsed)) return;
+		const grouped = groupDigits(next.text);
+		caret.current = groupedCaret(grouped, next.caret);
+		edit(grouped);
+		sent.current = parsed;
+		onCommit(parsed);
+	};
+	// the caret passes a thin space together with the digit beyond it, so a group's gap is never a place of its own (Shift: the selection grows the same way)
+	const moveOverGaps = (e: React.KeyboardEvent<HTMLInputElement>) => {
+		const el = e.currentTarget;
+		const v = el.value;
+		const back = el.selectionDirection === 'backward';
+		const end = (back ? el.selectionStart : el.selectionEnd) ?? 0;
+		const other = (back ? el.selectionEnd : el.selectionStart) ?? 0;
+		if (!e.shiftKey && end !== other) return; // the browser collapses a selection to its edge
+		const left = e.key === 'ArrowLeft';
+		let at = end;
+		if (left ? at === 0 : at === v.length) return;
+		at += left ? -1 : 1;
+		if ((left ? v[at] : v[at - 1]) === THIN) at += left ? -1 : 1;
+		e.preventDefault();
+		at = Math.max(0, Math.min(v.length, at));
+		if (!e.shiftKey) el.setSelectionRange(at, at);
+		else el.setSelectionRange(Math.min(at, other), Math.max(at, other), at < other ? 'backward' : 'forward');
+	};
+	// Backspace or Delete next to a gap removes the digit beyond it (the gap alone would come back with the next grouping)
+	const deleteOverGaps = (e: React.KeyboardEvent<HTMLInputElement>) => {
+		const el = e.currentTarget;
+		if (el.selectionStart !== el.selectionEnd || el.selectionStart === null) return;
+		const at = el.selectionStart;
+		if (e.key === 'Backspace' && el.value[at - 1] === THIN) el.setSelectionRange(at - 1, at - 1);
+		if (e.key === 'Delete' && el.value[at] === THIN) el.setSelectionRange(at + 1, at + 1);
 	};
 	return (
-		<span className={`inline-flex h-7 items-center border border-line bg-field px-2 focus-within:border-accent ${className}`}>
-			<input
-				data-testid={testId}
-				aria-label={label}
-				className="h-auto w-full min-w-0 rounded-none border-0 bg-transparent p-0 text-right text-sm tabular-nums outline-none"
-				value={shown}
-				onChange={(e) => setDraft(e.target.value)}
-				onFocus={(e) => e.target.select()}
-				onBlur={commit}
-				onKeyDown={(e) => {
-					if (e.key === 'Enter') e.currentTarget.blur();
-					if (e.key === 'Escape') {
-						setDraft(null);
-						e.currentTarget.blur();
+		// the tooltip on the whole field (also over Δ and the unit); Δ, the number and the unit on one baseline (the number is a size larger)
+		<span className={`inline-flex h-7 items-center border border-line bg-field px-2 focus-within:border-accent ${className}`}
+			title={offset !== 0 ? `Relative to ${absoluteText(offset)}${typeof absolute === 'number' ? `: ${absoluteText(absolute)}` : ''}` : undefined}>
+			<span className="flex min-w-0 flex-1 items-baseline">
+				{offset !== 0 && <span className="flex-none pr-1 text-xs text-faint" aria-hidden="true">Δ</span>}
+				<input
+					id={id}
+					placeholder={placeholder}
+					data-testid={testId}
+					aria-label={offset !== 0 ? `${label}, relative to ${absoluteText(offset)}` : label}
+					className="h-auto w-full min-w-0 rounded-none border-0 bg-transparent p-0 text-right text-sm tabular-nums outline-none"
+					ref={input}
+					value={shown}
+					onChange={(e) => {
+						edit(e.target.value);
+						sent.current = null;
+					}}
+					onFocus={(e) => e.target.select()}
+					onBlur={commit}
+					onKeyDown={(e) => {
+						// in a form (a settings dialog) Enter applies the value and lets the form submit, which it would not once the field has lost the focus
+					if (e.key === 'Enter') {
+						if (e.currentTarget.form) commit();
+						else e.currentTarget.blur();
 					}
-				}}
-			/>
-			{suffix && <span className="flex-none pl-1 text-xs text-faint">{suffix}</span>}
+						const plainKey = !e.altKey && !e.ctrlKey && !e.metaKey;
+						if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && plainKey) {
+							e.preventDefault();
+							stepAt(e.currentTarget, e.key === 'ArrowUp' ? 1 : -1);
+						}
+						if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && plainKey) moveOverGaps(e);
+						if (e.key === 'Backspace' || e.key === 'Delete') deleteOverGaps(e);
+						if (e.key === 'Escape') {
+							setDraft(null);
+							held.current = null;
+							cancelled.current = true;
+							e.currentTarget.blur();
+						}
+					}}
+				/>
+				{after && <span className="flex-none pl-1 text-xs text-faint">{after}</span>}
+			</span>
 		</span>
 	);
 }

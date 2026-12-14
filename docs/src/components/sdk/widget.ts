@@ -8,6 +8,4 @@ export { Slider } from '../../../../client/src/ui';
 export { StartStop } from './standIns'; // the real component with a simulated device
 export { StatusDot } from '../../../../client/src/ui';
 export { Tile } from '../../../../client/src/ui';
-export { formatSI } from '../../../../client/src/format';
-export { parseFrequency } from '../../../../client/src/format';
 export { useSdkFlyout as useFlyout } from '../../../../client/src/sdkControls';

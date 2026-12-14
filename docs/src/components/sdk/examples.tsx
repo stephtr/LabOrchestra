@@ -2,7 +2,7 @@
 // Write them as a widget would: import from '@laborchestra/widget' (in the docs an alias of ./widget.ts, which the generator writes) and nothing else.
 // A device's action is stood in for by `pretend`, which settles after a moment; StartStop's device is simulated (./standIns.tsx).
 import { useState } from 'react';
-import { Button, ErrorText, Flyout, formatSI, NumberField, parseFrequency, Segmented, Slider, StartStop, StatusDot, Tile, useFlyout } from '@laborchestra/widget';
+import { Button, ErrorText, Flyout, NumberField, Segmented, Slider, StartStop, StatusDot, Tile, useFlyout } from '@laborchestra/widget';
 
 const pretend = (ms = 600) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -77,8 +77,8 @@ export function NumberFieldExample() {
 	const [frequency, setFrequency] = useState(1.5e6);
 	return (
 		<Tile label="Frequency">
-			{/* type "2.5 MHz"; Enter or leaving the field sends it */}
-			<NumberField value={frequency} format={(v) => formatSI(v, 'Hz')} parse={parseFrequency} onCommit={setFrequency} label="Frequency" />
+			{/* type "2.5" (in the prefix shown) or "2.5 GHz"; Enter or leaving the field sends it. Arrow up and down change the digit left of the caret */}
+			<NumberField value={frequency} unit="Hz" onCommit={setFrequency} label="Frequency" className="w-36 rounded-md" />
 		</Tile>
 	);
 }

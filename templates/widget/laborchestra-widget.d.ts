@@ -196,11 +196,22 @@ declare module '@laborchestra/widget' {
 	 * height of the widget's size (S: 60 px, M: 128 px): give it no height, background or padding of its own. */
 	export const Tile: (props: { label: string; children: ReactNode; problem?: string | null }) => ReactNode;
 	/** A number to type: shows `value` (through `format`) until the user starts typing, and calls `onCommit` with the parsed number on Enter or when
-	 * the field is left (Escape goes back). A value the user is typing is not overwritten by state updates. */
+	 * the field is left (Escape goes back). A value the user is typing is not overwritten by state updates. Arrow up and down change the digit left of
+	 * the caret by one, carrying over, as an instrument's knob does ("0.095" -> "0.105"; a unit after the number stays: "1.5 MHz" -> "1.6 MHz"), and call
+	 * `onCommit` at once; after the field was entered (all of it selected) they change the last digit. Digits are shown in groups of three with thin
+	 * spaces (U+2009, "1 234.567 8"), which the caret skips; `parse` gets the text without them, and a comma typed as the decimal point as a point.
+	 * With `unit` the field does the formatting itself: the number in the SI prefix that suits the value ("1.500" and "MHz" after it), every digit it
+	 * has and at least three decimals; what is typed is in that prefix ("2.4") or names its own ("2.4 GHz", "2400 k"). Without `unit`, give `format` and
+	 * `parse` (`String` and `Number` by default). */
 	export const NumberField: (props: {
 		value: number | null | undefined;
-		format: (v: number) => string;
-		parse: (text: string) => number;
+		/** a unit with an SI prefix chosen from the value ("Hz", "V", "s"): instead of `format`, `parse` and `suffix` */
+		unit?: string;
+		/** shows and takes the value relative to this (Δ before the field, the reference and the absolute value in its tooltip): a detuning from a
+		 * resonance; `onCommit` gets the absolute value */
+		offset?: number;
+		format?: (v: number) => string;
+		parse?: (text: string) => number;
 		onCommit: (v: number) => void;
 		/** for screen readers */
 		label: string;

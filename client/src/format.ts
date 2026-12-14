@@ -66,3 +66,83 @@ export function channelLabel(channel: unknown): string | undefined {
 	if (typeof c?.label === 'string' && c.label) return c.label;
 	return typeof c?.name === 'string' && c.name ? channelTitle(c.name) : undefined;
 }
+
+/**
+ * The text of a number field after Arrow up or down (`direction` 1 or -1): the digit left of the caret goes up or down by one, carrying over as on an
+ * instrument's knob ("0.095", caret after the 9, up: "0.105"). The other digits and the number of decimals stay, and so does anything around the number
+ * (a unit, an SI prefix: "1.5 MHz"). With no digit left of the caret (at the start) the first digit counts. The caret ends right after the digit that changed.
+ * Null when the text has no number.
+ */
+export function stepDigit(text: string, caret: number, direction: 1 | -1): { text: string; caret: number } | null {
+	const numbers = [...text.matchAll(/[-+]?(?:\d+(?:\.\d*)?|\.\d+)/g)];
+	// the number the caret is in or at the end of, else the last one before it, else the first
+	const m = numbers.find((n) => caret >= n.index && caret <= n.index + n[0].length) ?? numbers.filter((n) => n.index + n[0].length <= caret).at(-1) ?? numbers[0];
+	if (!m) return null;
+	const token = m[0];
+	const start = m.index;
+	const at = Math.min(Math.max(caret - start, 0), token.length);
+	let digit = -1;
+	for (let i = at - 1; i >= 0 && digit < 0; i--) if (/\d/.test(token[i]!)) digit = i;
+	for (let i = at; i < token.length && digit < 0; i++) if (/\d/.test(token[i]!)) digit = i;
+	if (digit < 0) return null;
+	const point = token.includes('.') ? token.indexOf('.') : token.length;
+	const decimals = Math.max(0, token.length - point - 1);
+	const place = digit < point ? point - digit - 1 : point - digit;
+	const value = Number(token) + direction * 10 ** place;
+	const plain = (Object.is(Number(value.toFixed(decimals)), -0) ? 0 : value).toFixed(decimals) + (token.endsWith('.') ? '.' : '');
+	const next = token.startsWith('+') && !plain.startsWith('-') ? `+${plain}` : plain; // a plus typed in front stays
+	// the caret goes right after the digit that changed, counted from the end, so the next press changes the same place value
+	const fromEnd = token.length - digit - 1;
+	return { text: text.slice(0, start) + next + text.slice(start + token.length), caret: start + next.length - fromEnd };
+}
+
+/** The thin space (U+2009) that groups the digits of a number field in threes. */
+export const THIN = '\u2009';
+
+/** Digits in groups of three, thin spaces between, on both sides of the point ("-1234567.12345" -> "-1 234 567.123 45"); the rest of the text stays. */
+export function groupDigits(text: string): string {
+	return text.replace(/(\d+)(?:\.(\d+))?/g, (_, whole: string, fraction?: string) =>
+		whole.replace(/\B(?=(\d{3})+$)/g, THIN) + (fraction === undefined ? '' : `.${fraction.replace(/(\d{3})(?=\d)/g, `$1${THIN}`)}`));
+}
+
+/**
+ * The text of a number field as `parse` and `stepDigit` take it: without the thin spaces of `groupDigits`, a comma as the decimal point (when there is no
+ * point; with both, the commas group thousands) and the minus sign U+2212 as "-". `caret` (a place in `text`) is mapped along.
+ */
+export function plainNumber(text: string, caret = text.length): { text: string; caret: number } {
+	const strip = (t: string) => t.split(THIN).join('').replace(/\u2212/g, '-');
+	const all = strip(text);
+	const both = all.includes('.') && all.includes(',');
+	const fix = (t: string) => (both ? t.replace(/,/g, '') : t.replace(/,/g, '.'));
+	return { text: fix(all), caret: fix(strip(text.slice(0, caret))).length };
+}
+
+/** Where `plainCaret` (a place in the text without thin spaces) is in `grouped`: right after the same digit, before a thin space that follows it. */
+export function groupedCaret(grouped: string, plainCaret: number): number {
+	let seen = 0;
+	for (let i = 0; i < grouped.length; i++) {
+		if (seen === plainCaret) return i;
+		if (grouped[i] !== THIN) seen++;
+	}
+	return grouped.length;
+}
+
+/** How many decimals a number is written with (0.005 -> 3, 2.5e-7 -> 8, 10 -> 0), at most 9. */
+export function decimalsOf(x: number): number {
+	if (!Number.isFinite(x) || x === 0) return 0;
+	const [mantissa = '', exponent = '0'] = Number(Math.abs(x).toPrecision(12)).toExponential().split('e');
+	const digits = (mantissa.split('.')[1] ?? '').length - Number(exponent);
+	return Math.min(9, Math.max(0, digits));
+}
+
+const FIELD_PREFIXES = ['p', 'n', 'µ', 'm', '', 'k', 'M', 'G', 'T'];
+
+/**
+ * A value of a number field with a unit (`NumberField unit="Hz"`): the number in the SI prefix that suits it, with at least three decimals and more when
+ * the value has them (up to nine), so every digit there can be stepped: 1.5e6 Hz -> "1.500" and "M", 1500012.5 Hz -> "1.500 012 5" (grouped) and "M".
+ */
+export function siField(value: number, digits = 3): { text: string; prefix: string } {
+	const exponent = value === 0 || !Number.isFinite(value) ? 0 : Math.max(-4, Math.min(4, Math.floor(Math.log10(Math.abs(value)) / 3)));
+	const scaled = Number((value / 10 ** (exponent * 3)).toPrecision(12));
+	return { text: scaled.toFixed(Math.max(digits, decimalsOf(scaled))), prefix: FIELD_PREFIXES[exponent + 4]! };
+}

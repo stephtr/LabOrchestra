@@ -63,8 +63,12 @@ export function FrequencyWidget(p: WidgetProps) {
 	return (
 		<Tile label={labelOf(p, c, channel, channels.length > 1)} testId={`frequency-${p.device}-${channel}`} problem={error ?? (!c ? `no channel ${channel}` : null)}>
 			<div className="flex items-center gap-1" title={span ? `This output takes ${span}` : undefined}>
-				<Field value={c?.frequency} format={(v) => formatSI(v, 'Hz')} parse={parseFrequency} onCommit={(v) => run('set_frequency', v)} testId={`frequency-input-${p.device}-${channel}`} label="Frequency" />
-				<Button
+				<Field value={c?.frequency} unit="Hz" offset={typeof p.props.offset === 'number' ? p.props.offset : 0} onCommit={(v) => run('set_frequency', v)} testId={`frequency-input-${p.device}-${channel}`} label="Frequency" className="w-36 rounded-md" />
+				{/* the switch only when the tile's settings ask for it: one click could put power on what is connected; otherwise only the state */}
+				{p.props.switch !== true ? (
+					<span data-testid={`frequency-state-${p.device}-${channel}`} title={c?.is_on ? 'The output is on' : 'The output is off'}
+						className={`w-8 flex-none text-center text-xs font-medium ${c?.is_on ? 'text-good' : 'text-faint'}`}>{c ? (c.is_on ? 'on' : 'off') : ''}</span>
+				) : <Button
 					data-testid={`frequency-on-${p.device}-${channel}`}
 					aria-pressed={c?.is_on ?? false}
 					disabled={!c}
@@ -73,7 +77,7 @@ export function FrequencyWidget(p: WidgetProps) {
 					onClick={() => run('set_on', !c?.is_on)}
 				>
 					{c?.is_on ? 'On' : 'Off'}
-				</Button>
+				</Button>}
 			</div>
 		</Tile>
 	);
