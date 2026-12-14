@@ -162,7 +162,7 @@ def load_library(path: str = "", config_folder: str = ""):
         raise RuntimeError(f"EKSPLA's library {library_name()} was not found: install EKSPLA's software for the laser, and set the option "
                            f"'library' to the path of {library_name()} (or 'config_folder' to the folder that holds it and REMOTECONTROL.CSV)")
     folder = os.path.dirname(os.path.abspath(path))
-    if sys.platform == "win32":  # the helper libraries (usbcand64.dll, ...) are loaded by REMOTECONTROL later, by name
+    if sys.platform == "win32" and os.path.isdir(folder):  # the helper libraries (usbcand64.dll, ...) are loaded by REMOTECONTROL later, by name
         os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
         os.add_dll_directory(folder)
     try:

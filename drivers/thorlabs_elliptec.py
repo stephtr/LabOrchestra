@@ -34,6 +34,7 @@ Written from Thorlabs' ELLx protocol manual, with what three open-source drivers
 this driver used before, `thorlabs-elliptec` (Patrick Tapping) and pylablib's `Thorlabs.elliptec` (Alexey Shkarin); no code of them
 is in this file."""
 
+import contextlib
 import threading
 import time
 
@@ -103,6 +104,23 @@ class _Bus:
         self._late = False  # an access timed out or a move was stopped: a reply may still come
         self._moves: dict[str, _Move] = {}
         self._mutex = threading.Lock()
+        self._wanted = 0  # commands waiting for the bus: a waiting move lets them have it first
+
+    @contextlib.contextmanager
+    def _hold(self):
+        """The bus for a command. A move that waits for its end takes the bus again and again to read it; a lock has no turn order,
+        so without this a command (another move, a stop) could wait for the whole move."""
+        with self._mutex:
+            self._wanted += 1
+        try:
+            self.t.lock.acquire()
+        finally:
+            with self._mutex:
+                self._wanted -= 1
+        try:
+            yield
+        finally:
+            self.t.lock.release()
 
     def _deliver(self, line: str) -> tuple[str, str, str] | None:
         """(address, code, data) of a line; None for noise and for a line that ended a move (it went to the move)."""
@@ -139,7 +157,7 @@ class _Bus:
         (a status). Lines of other stages and messages a stage sends by itself are read past (or handed to their move)."""
         t = self.t
         wait = t.timeout if timeout is None else timeout
-        with t.lock:
+        with self._hold():
             self._catch_up()
             t.write(f"{address}{command}{data}")
             end = time.monotonic() + wait
@@ -157,7 +175,7 @@ class _Bus:
         the bus whenever nobody else does; `stop` set before the command went out is an InterruptedError."""
         t, move = self.t, _Move(command)
         try:
-            with t.lock:
+            with self._hold():
                 self._catch_up()
                 if stop.is_set():
                     raise InterruptedError(f"The move of the stage at address {address} was stopped before it started")
@@ -170,6 +188,9 @@ class _Bus:
                 if left <= 0:
                     self._late = True
                     raise TransportTimeout(f"The stage at address {address} did not report the end of '{command}' within {timeout:g} s")
+                if self._wanted:  # a command waits for the bus: it goes first
+                    time.sleep(0.002)
+                    continue
                 if t.lock.acquire(timeout=min(left, 0.05)):
                     try:
                         if not move.done.is_set():
@@ -191,7 +212,7 @@ class _Bus:
             if move is None:
                 return
             move.stopped = True
-        with self.t.lock:
+        with self._hold():
             self.t.write(f"{address}st")
             self._late = True  # a stopped move may still send its end after the answer to `st`
 
@@ -331,6 +352,7 @@ class _FakeBus(Transport):
         self._out: list[tuple[float, bytes, str | None]] = []  # (when, line, the address of the move that it ends)
         self._moving: dict[str, tuple[int, int, float, float]] = {}  # address -> (from, to, start, end)
         self.move_s = 0.05
+        self.moves: list[tuple[str, float, float]] = []  # (address, start, end) of every move, so that tests can see two overlap
         self.fail_next: dict[str, int] = {}  # address -> a status that the next move of that stage answers with (for tests)
         self.cannot_stop: set[str] = set()  # addresses that answer `st` with "command not supported" (for tests)
 
@@ -390,6 +412,7 @@ class _FakeBus(Transport):
                 target %= pulses
             now = time.monotonic()
             self._moving[address] = (start, target, now, now + self.move_s)
+            self.moves.append((address, now, now + self.move_s))
             self._reply(f"{address}PO{hex32(target)}", self.move_s, move=address)
         elif command == "gv":
             self._reply(f"{address}GV{stage['speed']:02X}")

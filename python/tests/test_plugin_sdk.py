@@ -9,8 +9,7 @@ import sys
 import pytest
 
 import laborchestra
-from helpers import DOTNET, PASSPHRASE, ROOT, free_port, launch, stop_server, wait_for
-from test_tray import built  # noqa: F401  (a fixture)
+from helpers import DOTNET, PASSPHRASE, ROOT, build_server, free_port, launch, stop_server, wait_for
 from test_updates import preflight
 
 SDK = ROOT / "server" / "LabOrchestra.Sdk"
@@ -33,6 +32,12 @@ public sealed class Camera : Device<Options, State>
 def build(project, *more):
     done = subprocess.run([DOTNET, "build", str(project), "-c", "Release", "-v", "q", "--nologo", *more], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.fixture(scope="module")
+def built():
+    """Only the server: the preflight is the server's (building the tray app here too collided with test_tray's build on Windows)."""
+    build_server()
 
 
 @pytest.fixture(scope="module")

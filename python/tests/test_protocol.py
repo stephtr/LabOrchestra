@@ -35,7 +35,7 @@ def _split_top(text: str) -> list[str]:
 
 
 def _methods(hub: str) -> dict[str, int]:
-    text = (SERVER / "Hubs" / f"{hub}.cs").read_text()
+    text = (SERVER / "Hubs" / f"{hub}.cs").read_text(encoding="utf-8")
     found = re.findall(r'\[HubMethodName\("([a-z_]+)"\)\]\s*(?:\[[^\]]*\]\s*)*public [^(]*\(([^)]*)\)', text)
     return {name: len(_split_top(params)) for name, params in found}
 
@@ -46,7 +46,7 @@ def _events() -> dict[str, int]:
     for file in SERVER.rglob("*.cs"):
         if "/obj/" in file.as_posix() or "/bin/" in file.as_posix():
             continue
-        text = file.read_text()
+        text = file.read_text(encoding="utf-8")
         for match in re.finditer(r'\b(?:SendAsync|Send|InvokeAsync<[^>]*>)\("([a-z_]+)"', text):
             depth, i = 1, text.index("(", match.start()) + 1
             start = i
@@ -62,7 +62,7 @@ def _events() -> dict[str, int]:
 
 def _current() -> dict:
     return {
-        "protocol": int(re.search(r"public const int Current = (\d+);", (SERVER / "Protocol.cs").read_text()).group(1)),
+        "protocol": int(re.search(r"public const int Current = (\d+);", (SERVER / "Protocol.cs").read_text(encoding="utf-8")).group(1)),
         "methods": {hub: _methods(hub) for hub in ("ControlHub", "DeviceHub", "StreamHub")},
         "events": dict(sorted(_events().items())),
     }
@@ -71,7 +71,7 @@ def _current() -> dict:
 def test_all_sides_speak_the_same_protocol_number():
     import laborchestra._hub as hub
 
-    client = int(re.search(r"export const PROTOCOL = (\d+);", (ROOT / "client" / "src" / "store.ts").read_text()).group(1))
+    client = int(re.search(r"export const PROTOCOL = (\d+);", (ROOT / "client" / "src" / "store.ts").read_text(encoding="utf-8")).group(1))
     assert _current()["protocol"] == hub.PROTOCOL == client, "Protocol.Current, PROTOCOL in _hub.py and in client/src/store.ts must be equal"
 
 
@@ -80,7 +80,7 @@ def test_the_hub_surface_changes_only_with_a_new_protocol_number():
     assert len(current["methods"]["ControlHub"]) > 50 and "call" in current["events"]  # the parsing still finds them
     if os.environ.get("LABORCHESTRA_UPDATE_PROTOCOL") == "1":
         RECORDED.write_text(json.dumps(current, indent=1) + "\n")
-    recorded = json.loads(RECORDED.read_text())
+    recorded = json.loads(RECORDED.read_text(encoding="utf-8"))
     if current == recorded:
         return
     changed = sorted(

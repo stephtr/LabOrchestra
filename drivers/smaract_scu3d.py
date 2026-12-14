@@ -88,7 +88,7 @@ def load_library(path: str = ""):
     if not path:
         raise RuntimeError("SmarAct's library SCU3DControl was not found: install the SCU software (with its USB driver), or set the option "
                            "'library' to the path of " + ("SCU3DControl.dll" if sys.platform == "win32" else "libscu3dcontrol.so"))
-    if sys.platform == "win32" and os.path.dirname(path):
+    if sys.platform == "win32" and os.path.isdir(os.path.dirname(path)):  # a folder that is not there: CDLL says what is wrong
         os.add_dll_directory(os.path.dirname(path))  # FTDI's library beside it
     try:
         lib = ctypes.CDLL(path)

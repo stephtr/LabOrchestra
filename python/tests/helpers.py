@@ -1,10 +1,12 @@
 """Starting the real server for tests."""
 
+import contextlib
 import os
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -48,6 +50,29 @@ def free_port() -> int:
                 continue
         return port
     raise AssertionError(f"no free port for worker {_WORKER}")
+
+
+@contextlib.contextmanager
+def exclusive(name: str, stale_s: float = 900):
+    """Only one test process at a time (xdist workers are processes): for builds into the same folder, which Windows refuses while
+    another build holds a file. A lock left by a killed run counts as gone after `stale_s`."""
+    path = Path(tempfile.gettempdir()) / f"laborchestra-test-{name}.lock"
+    while True:
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime > stale_s:
+                    path.unlink()
+            except FileNotFoundError:
+                pass
+            time.sleep(0.2)
+    try:
+        yield
+    finally:
+        os.close(handle)
+        path.unlink(missing_ok=True)
 
 
 BUILT = "LABORCHESTRA_TEST_SERVER_BUILT"  # set once the server was built in this run (inherited by the xdist workers)

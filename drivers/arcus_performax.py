@@ -93,7 +93,7 @@ def load_performax(library: str = ""):
     if not path:
         raise ConnectionLost("Arcus' PerformaxCom.dll was not found: install Arcus' Drivers and Tools (USB, Windows only), set the option 'library' "
                              "to the DLL, or connect over RS-485 with 'port'")
-    if sys.platform == "win32" and os.path.dirname(path):
+    if sys.platform == "win32" and os.path.isdir(os.path.dirname(path)):  # a folder that is not there: CDLL says what is wrong
         os.add_dll_directory(os.path.dirname(path))  # SiUSBXp.dll, which it needs, lies beside it
     try:
         lib = ctypes.CDLL(path)  # cdecl, as pylablib loads it

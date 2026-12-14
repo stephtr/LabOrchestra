@@ -934,7 +934,7 @@ def test_elliptec_speaks_the_ellx_protocol_and_reports_the_stages_errors():
 def test_elliptec_channels_move_at_the_same_time_and_stop():
     import threading
     module, device = elliptec([{"address": "0"}, {"address": "1"}])
-    device._transport.move_s = 1.5  # one after the other would take 3 s; the margins are for a busy CI runner
+    device._transport.move_s = 3.0  # long, so that the moves overlap even when a busy CI runner starts the second thread late
     results = {}
 
     def run(name, call):
@@ -943,7 +943,6 @@ def test_elliptec_channels_move_at_the_same_time_and_stop():
         except Exception as e:
             results[name] = e
 
-    start = time.monotonic()
     moves = [threading.Thread(target=run, args=(i, lambda i=i: device.set_position(i, 90.0))) for i in (0, 1)]
     for t in moves:
         t.start()
@@ -952,7 +951,8 @@ def test_elliptec_channels_move_at_the_same_time_and_stop():
     device.update_positions()  # leaves the moving channels alone instead of waiting for them
     for t in moves:
         t.join()
-    assert time.monotonic() - start < 2.7, "the second move waited for the first"
+    (_, start0, end0), (_, start1, end1) = device._transport.moves[-2:]
+    assert max(start0, start1) < min(end0, end1), "the second move waited for the first"
     assert results == {0: None, 1: None} and [c["actual_position"] for c in device.state["channels"]] == [pytest.approx(90.0, abs=0.01)] * 2
 
     device._transport.move_s = 4.0  # the stop comes long before the end, even on a slow runner

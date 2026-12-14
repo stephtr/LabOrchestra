@@ -59,7 +59,7 @@ class _Ctl:
         if not path:
             raise RuntimeError("SmarAct's library SmarActCTL was not found: install SmarAct's MCS2 software, or set the option 'library' to the path of "
                                + ("SmarActCTL.dll" if sys.platform == "win32" else "libsmaractctl.so"))
-        if sys.platform == "win32" and os.path.dirname(path):
+        if sys.platform == "win32" and os.path.isdir(os.path.dirname(path)):  # a folder that is not there: CDLL says what is wrong
             os.add_dll_directory(os.path.dirname(path))  # the libraries it needs beside it
         try:
             self.lib = lib = ctypes.CDLL(path)

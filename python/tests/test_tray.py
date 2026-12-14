@@ -14,7 +14,7 @@ import urllib.request
 import pytest
 
 import laborchestra
-from helpers import CSPROJ, DOTNET, ROOT, build_server, free_port, wait_for
+from helpers import CSPROJ, DOTNET, ROOT, build_server, exclusive, free_port, wait_for
 
 TRAY = ROOT / "desktop" / "LabOrchestra.Tray"
 TRAY_DLL = TRAY / "bin" / "Release" / "net11.0" / "LabOrchestra.dll"
@@ -24,7 +24,8 @@ SERVER_DLL = CSPROJ.parent / "bin" / "Release" / "net11.0" / "LabOrchestra.Serve
 @pytest.fixture(scope="module")
 def built():
     build_server()
-    done = subprocess.run([DOTNET, "build", str(TRAY), "-c", "Release", "-v", "q", "--nologo"], capture_output=True, text=True)
+    with exclusive("tray-build"):  # test_tray and test_updates build it, and parallel workers must not build into one folder at once
+        done = subprocess.run([DOTNET, "build", str(TRAY), "-c", "Release", "-v", "q", "--nologo"], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
 
 
