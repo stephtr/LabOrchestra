@@ -24,17 +24,17 @@ It is a C# plugin, not a Python device. A camera can deliver hundreds of megabyt
 
 <Steps>
 
-1. On the lab PC, open the **Devices** page and click **New C# plugin…** in the section **Drivers**, with the name `ParticleTracking`. Or, on the command line in the workspace:
+1. On the lab PC, open the **Devices** page and click **New C# plugin…** in the section **Drivers**, with the name `SpotTracker`. Or, on the command line in the workspace:
 
    ```sh
-   laborchestra new plugin ParticleTracking
+   laborchestra new plugin SpotTracker
    ```
 
-   This makes `plugin_src/ParticleTracking/` in the workspace. You need the [.NET SDK](https://dotnet.microsoft.com/download) (version 11) to build it; see [C# plugins](/docs/guides/plugins/).
+   This makes `plugin_src/SpotTracker/` in the workspace, with the driver `spot_tracker` in `SpotTrackerDevice.cs`. You need the [.NET SDK](https://dotnet.microsoft.com/download) (version 11) to build it; see [C# plugins](/docs/guides/plugins/).
 
-2. Delete `ParticleTrackingDevice.cs` (the example driver) and add `SpotTracker.cs` with the code below.
+2. Replace everything in `SpotTrackerDevice.cs` (an example driver) with the code below.
 
-3. Build, in `plugin_src/ParticleTracking`:
+3. Build, in `plugin_src/SpotTracker`:
 
    ```sh
    dotnet build
@@ -50,7 +50,7 @@ It is a C# plugin, not a Python device. A camera can deliver hundreds of megabyt
 using LabOrchestra.Sdk;
 using LabOrchestra.Sdk.Imaging;
 
-namespace ParticleTrackingPlugin;
+namespace SpotTrackerPlugin;
 
 public sealed class SpotOptions : CameraScopeOptions
 {
@@ -64,7 +64,7 @@ public sealed class SpotOptions : CameraScopeOptions
 
 /// <summary>Tracks a bright particle on a camera's frames: its position as an oscilloscope.</summary>
 [Driver("spot_tracker", Title = "Spot tracker", Category = "imaging")]
-public sealed class SpotTracker : CameraScopeBase<SpotOptions>
+public sealed class SpotTrackerDevice : CameraScopeBase<SpotOptions>
 {
 	protected override IReadOnlyList<string> ChannelUnits { get; } = ["px", "px", "1"];
 
@@ -145,11 +145,11 @@ When a frame does not reach the tracker (the camera lost it, or `Measure` took l
 
 ## With OpenCV
 
-[OpenCvSharp](https://github.com/shimat/opencvsharp) brings OpenCV to C#, with the same functions as Python's `cv2` in a class called `Cv2`. This version blurs the frame (so a hot pixel does not count), takes the outlines of everything above the threshold, and the centre of the largest one.
+[OpenCvSharp](https://github.com/shimat/opencvsharp) brings OpenCV to C#, with the same functions as Python's `cv2` in a class called `Cv2`. This version blurs the frame (so a hot pixel does not count), takes the outlines of everything above the threshold, and the centre of the largest one, each of its pixels weighted by how far its blurred value is above the threshold.
 
 <Steps>
 
-1. Add OpenCvSharp and the OpenCV library of the computer the server runs on (only one of the three), in `plugin_src/ParticleTracking`:
+1. Add OpenCvSharp and the OpenCV library of the computer the server runs on (only one of the three), in `plugin_src/SpotTracker`:
 
    ```sh
    dotnet add package OpenCvSharp4
@@ -160,9 +160,9 @@ When a frame does not reach the tracker (the camera lost it, or `Measure` took l
 
    The runtime package brings OpenCV itself, about 60 MB. If you build on one computer for another (on a Mac for the lab's Windows PC), add the package of the computer that runs the server.
 
-2. Add `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` to the `PropertyGroup` of `ParticleTracking.csproj`: the frame's pixels are handed to OpenCV by their address, without a copy.
+2. Add `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` to the `PropertyGroup` of `SpotTracker.csproj`: the frame's pixels are handed to OpenCV by their address, without a copy.
 
-3. In `SpotTracker.cs`, add `using OpenCvSharp;` at the top, replace the option `Window` by
+3. In `SpotTrackerDevice.cs`, add `using OpenCvSharp;` at the top, replace the option `Window` by
 
    ```csharp
    	/// <summary>Spots smaller than this many pixels are noise.</summary>
@@ -178,22 +178,30 @@ When a frame does not reach the tracker (the camera lost it, or `Measure` took l
    and the class `Tracker` by this one:
 
    ```csharp
-   	private sealed unsafe class Tracker(double threshold, double minArea) : IFrameSignal, IDisposable
+   	private sealed unsafe class Tracker(double threshold, double minArea) : IFrameSignal
    	{
-   		private readonly Mat _blurred = new(), _mask = new();
    		private Point2d? _last;
 
    		public void Measure(Frame frame, Span<float> values)
    		{
    			using var image = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_16UC1, (IntPtr)frame.Pointer);
-   			Cv2.GaussianBlur(image, _blurred, new Size(11, 11), 0);
-   			Cv2.Compare(_blurred, new Scalar(threshold), _mask, CmpTypes.GT);
-   			Cv2.FindContours(_mask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
-   			var largest = contours.Where(c => Cv2.ContourArea(c) > minArea).OrderByDescending(c => Cv2.ContourArea(c)).FirstOrDefault();
+   			using var blurred = new Mat();
+   			Cv2.GaussianBlur(image, blurred, new Size(11, 11), 0);
+   			using var mask = new Mat();
+   			Cv2.Compare(blurred, new Scalar(threshold), mask, CmpTypes.GT);
+   			Cv2.FindContours(mask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+   			var (largest, area) = (-1, minArea);
+   			for (var i = 0; i < contours.Length; i++)
+   				if (Cv2.ContourArea(contours[i]) is var a && a > area) (largest, area) = (i, a);
    			_last = null;
-   			if (largest is not null)
+   			if (largest >= 0)
    			{
-   				var m = Cv2.Moments(largest);
+   				// the largest spot filled in, and each of its pixels weighted by how far its blurred value is above the threshold
+   				using var spot = new Mat(mask.Size(), MatType.CV_8UC1, Scalar.All(0));
+   				Cv2.DrawContours(spot, contours, largest, Scalar.All(255), thickness: -1);
+   				using var weights = new Mat(blurred.Size(), blurred.Type(), Scalar.All(0));
+   				Cv2.Subtract(blurred, new Scalar(threshold), weights, spot);
+   				var m = Cv2.Moments(weights);
    				_last = new Point2d(m.M10 / m.M00, m.M01 / m.M00);
    				(values[0], values[1]) = ((float)_last.Value.X, (float)_last.Value.Y);
    			}
@@ -203,8 +211,6 @@ When a frame does not reach the tracker (the camera lost it, or `Measure` took l
    		public string OverlayTitle => "Particle";
 
    		public IReadOnlyList<Shape> Overlay() => _last is { } p ? [Shape.Crosshair(p.X + 0.5, p.Y + 0.5, 12)] : [];
-
-   		public void Dispose() { _blurred.Dispose(); _mask.Dispose(); }
    	}
    ```
 
@@ -212,8 +218,9 @@ When a frame does not reach the tracker (the camera lost it, or `Measure` took l
 
 </Steps>
 
-- **`Mat.FromPixelData`** puts an OpenCV image over the frame's pixels without a copy; like the pixels, it is valid only during the call. The blurred image and the mask are kept from frame to frame (and disposed with the measurement), so nothing is allocated per frame.
-- **`Cv2.Compare`** gives the mask (255 where the blurred value is above the threshold), **`FindContours`** the outlines of the bright spots, and **`Moments`** of the largest one its centre. That centre is the centre of the outline: it moves only when the outline changes, so it follows small motion less finely than the weighted centre above. For both, weight the pixels inside the outline: fill it into a mask of its own (`Cv2.DrawContours` with thickness -1) and take `Cv2.Moments` of the blurred picture minus the threshold inside it.
+- **`Mat.FromPixelData`** puts an OpenCV image over the frame's pixels without a copy; like the pixels, it is valid only during the call. `using` frees each image at the end of the call.
+- **`Cv2.Compare`** gives the mask (255 where the blurred value is above the threshold) and **`FindContours`** the outlines of the bright spots. `ContourArea` is the area inside an outline, a little less than the number of its pixels.
+- **The centre:** `DrawContours` with thickness -1 fills the largest outline into a mask of its own, `Subtract` with that mask takes the blurred picture minus the threshold inside it (zero elsewhere), and **`Moments`** of that picture give the centre weighted by brightness. `Cv2.Moments(largest)` of the outline alone would be the centre of the outline, as Python's `cv2.moments(contour)`: it moves only when a pixel at the edge crosses the threshold, so a particle moving by less than a pixel often gives the same position as before.
 - **Replacing the plugin while the server runs** (`"plugin_reload": true`): OpenCV is a native library and stays loaded until the server ends. If a replaced plugin fails to load OpenCV again, restart the server.
 
 ## Going further
