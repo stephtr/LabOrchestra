@@ -14,7 +14,7 @@ from ._local import resolve
 from ._patch import PatchError, apply_patch
 from ._versions import warn_if_outdated
 from .stream import AsyncStream, SyncStream
-from .errors import LabOrchestraError, RemoteError, RunFailed, UnknownDevice
+from .errors import LabOrchestraError, RemoteError, RunFailed, ServerConnectionLost, UnknownDevice
 
 if TYPE_CHECKING:  # for editors: the lab with its devices, from the workspace's typings/laborchestra_lab.pyi (else the plain classes)
     import laborchestra_lab
@@ -518,6 +518,15 @@ class AsyncLab:
                 result = await self._hub.invoke("action", device_id, action, list(args), timeout=None)
             else:
                 result = await self._hub.invoke("channel_action", device_id, channel, action, list(args), timeout=None)
+        except ServerConnectionLost as e:  # say which call: a script or service may have many going
+            what = f"{device_id}.{action}" + (f" (channel {channel})" if channel is not None else "")
+            error = ServerConnectionLost(
+                f"{e} while waiting for {what}: the call had reached the server, so it may have run on the device"
+                if e.sent
+                else f"{what} was not sent. {e}"
+            )
+            error.device, error.action, error.sent = device_id, action, e.sent
+            raise error from None
         except RemoteError as e:
             e.device, e.action = device_id, action
             if e.traceback and e.type not in _REFUSALS:  # a failure of the device: its side of the story, printed with the script's traceback

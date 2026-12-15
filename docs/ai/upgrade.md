@@ -82,7 +82,7 @@ Search: `rg -n "lab\.(status|device|logs|events|notes|history|snapshot|run_prese
 
 - `lab.wait_for_run(id)` raises `RunFailed` unless the run finished; pass `check=False` to get the run back as before.
 - Errors of devices are Python's own types now: a refusal is also a `ValueError`, a timeout a `TimeoutError` (`except ValueError` works). Code that compared `e.type == "ValueError"` still works; prefer `except`.
-- `get_fft(channel, f_min, f_max)` of an oscilloscope returns a numpy array of two rows (frequencies, values); `f, v = scope.get_fft(...)` still unpacks.
+- `get_fft(channel, f_min, f_max)` of an oscilloscope returns a numpy array of two rows (frequencies, values); `f, v = scope.get_fft(...)` still unpacks. **The caller needs numpy:** a device, service or procedure that calls `get_fft` or `get_image` must list it in the header of its file (`# dependencies = ["numpy"]`); a file without a header runs in an environment without numpy, and every such call fails with `ImportError`. Search: `rg -l "\.(get_fft|get_image)\(" --glob '*.py'`, then check each file's header (`laborchestra check` warns).
 - **The oscilloscope's spectrum is in dBV rms** (a sine of 1 V rms reads 0 dBV whatever the FFT length). Before it moved by 6 dB per doubling of the FFT length. Thresholds and plots that compare with spectra of before must change; `rec.saved_spectrum` converts old recordings.
 
 ### Must change: state fields and actions that were renamed

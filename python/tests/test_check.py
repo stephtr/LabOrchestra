@@ -136,6 +136,23 @@ def test_a_file_that_does_not_load_names_the_line_and_a_missing_library_the_head
     assert found["devices/fails.py"]["problems"][0]["line"] == 2 and "opened the port at import" in messages(found["devices/fails.py"])
 
 
+def test_a_file_that_receives_an_array_without_numpy_in_its_header_is_warned(tmp_path, capsys):
+    service = """
+        from laborchestra import Service
+
+
+        class Watch(Service):
+            def run(self):
+                while self.running:
+                    frequencies, values = self.lab.scope.get_fft(0, 0, 0)
+                    self.sleep(1)
+        """
+    ws = workspace(tmp_path, {"services/plain.py": service, "services/with_numpy.py": '# /// script\n# dependencies = ["numpy"]\n# ///\n' + textwrap.dedent(service)})
+    code, found = results(capsys, ws / "services/plain.py", ws / "services/with_numpy.py")
+    assert 'dependencies = ["numpy"]' in messages(found["services/plain.py"]) and found["services/plain.py"]["problems"][0]["line"] == 8
+    assert "numpy" not in messages(found["services/with_numpy.py"])
+
+
 def test_a_procedure_may_use_only_what_it_declares_and_should_sleep_through_the_lab(tmp_path, capsys):
     ws = workspace(tmp_path, {"procedures/scan.py": '''
         import asyncio

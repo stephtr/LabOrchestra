@@ -200,6 +200,25 @@ def check_python(path: Path, result: Result, workspace: Path | None) -> None:
     if not procedures and not classes:
         result.add("error", "The file has no Device class and no @procedure function")
     _check_later_imports(tree, path, result)
+    _check_array_results(tree, path, result)
+
+
+# actions of the shipped drivers whose result is an array: a numpy array in a script, so the file's environment needs numpy
+ARRAY_ACTIONS = {"get_fft", "get_image"}
+
+
+def _check_array_results(tree: ast.AST, path: Path, result: Result) -> None:
+    """A file that calls an action returning an array must have numpy in its environment, and the server builds that from its header only:
+    without it every such call fails (and only after the whole result came over the network). The editing environment may have numpy anyway,
+    so this looks at the header, not at what can be imported here."""
+    dependencies = script_metadata(path.read_text("utf-8", errors="replace")).get("dependencies") or []
+    if any(re.split(r"[<>=!~;\[ ]", d.strip(), maxsplit=1)[0].lower() == "numpy" for d in dependencies):
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ARRAY_ACTIONS:
+            result.add("warning", f"{node.func.attr}() returns a numpy array, and numpy is not in the file's header: every call would fail with an ImportError. "
+                       'Add it: # dependencies = ["numpy"]', node.lineno)
+            return
 
 
 def _check_later_imports(tree: ast.AST, path: Path, result: Result) -> None:

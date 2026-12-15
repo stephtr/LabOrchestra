@@ -139,10 +139,12 @@ class Hub:
         try:
             await self.wait_connected(RECONNECT_WAIT_S)
         except asyncio.TimeoutError:
-            raise ServerConnectionLost(
+            error = ServerConnectionLost(
                 f"Not connected to the LabOrchestra server ({self.url.split('/hub/')[0]}): it did not answer for {RECONNECT_WAIT_S:g} s "
                 "(stopped, or restarting). The connection is tried again in the background."
-            ) from None
+            )
+            error.sent = False
+            raise error from None
 
     async def invoke(self, target: str, *args: Any, timeout: float | None = 30) -> Any:
         await self._connection()
@@ -188,7 +190,7 @@ class Hub:
                     self._connected.set()
                     background = {asyncio.create_task(self._ping(ws))}
                     if self._on_connected:
-                        background.add(asyncio.create_task(self._safe(self._on_connected())))
+                        background.add(asyncio.create_task(self._safe(self._on_connected)))  # called inside the task: a task cancelled before it starts leaves no coroutine behind
                     try:
                         for message in _unpack(rest):
                             self._dispatch(ws, message, background)
@@ -231,13 +233,15 @@ class Hub:
             self._connected.clear()
             for future in self._pending.values():
                 if not future.done():
-                    future.set_exception(ServerConnectionLost("Connection to the server lost"))
+                    error = ServerConnectionLost("Connection to the server lost")
+                    error.sent = True
+                    future.set_exception(error)
             self._pending.clear()
             await asyncio.sleep(self._retry_delay)
 
-    async def _safe(self, coroutine) -> None:
+    async def _safe(self, callback) -> None:
         try:
-            await coroutine
+            await callback()
         except asyncio.CancelledError:
             raise
         except Exception:

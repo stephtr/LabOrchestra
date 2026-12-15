@@ -50,6 +50,9 @@ def decode(value: Any, what: str = "the result") -> Any:
     try:
         import numpy as np
     except ImportError:
-        raise ImportError(f"{what} is an array: install numpy to receive it (pip install numpy)") from None
+        raise ImportError(
+            f"{what} is an array: install numpy to receive it (pip install numpy; a device, service or procedure names it in the header "
+            'of its file: # dependencies = ["numpy"])'
+        ) from None
     a = value["ndarray"]
     return np.frombuffer(bytes(a["data"]), dtype=np.dtype(a["dtype"])).reshape([int(n) for n in a["shape"]]).copy()

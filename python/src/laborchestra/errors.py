@@ -24,8 +24,13 @@ class AuthError(LabOrchestraError):
 
 
 class ServerConnectionLost(LabOrchestraError):
-    """The connection to the LabOrchestra server was lost while a call was pending. (A lost instrument is
-    ``laborchestra.transport.ConnectionLost``.)"""
+    """The connection to the LabOrchestra server was lost while a call was pending, or there was none for a while. (A lost instrument is
+    ``laborchestra.transport.ConnectionLost``.) For an action, ``device`` and ``action`` name it, and ``sent`` says whether it had reached
+    the server (then it may have run on the device)."""
+
+    device: str | None = None
+    action: str | None = None
+    sent: bool | None = None
 
 
 class SchemaError(LabOrchestraError):

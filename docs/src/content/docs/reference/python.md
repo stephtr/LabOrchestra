@@ -1509,5 +1509,5 @@ An error of a device or of the server is a `RemoteError` and also the built-in e
 | `RunFailed` | A procedure run did not finish (`wait_for_run`): it failed, crashed or was aborted. `run` is the run (`outcome`, `error`, `reason`). |
 | `UnknownDevice` | There is no device of that id (`lab.<id>`): the message lists the devices. |
 | `AuthError` | The server rejected the token. |
-| `ServerConnectionLost` | The connection to the LabOrchestra server was lost while a call was pending. (A lost instrument is `laborchestra.transport.ConnectionLost`.) |
+| `ServerConnectionLost` | The connection to the LabOrchestra server was lost while a call was pending, or there was none for a while. (A lost instrument is `laborchestra.transport.ConnectionLost`.) For an action, `device` and `action` name it, and `sent` says whether it had reached the server (then it may have run on the device). |
 | `SchemaError` | A device does not follow the conventions (names, types). |
