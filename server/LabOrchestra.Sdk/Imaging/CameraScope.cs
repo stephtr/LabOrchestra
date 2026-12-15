@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using LabOrchestra.Sdk.Oscilloscopes;
 using Microsoft.Extensions.Logging;
 
@@ -99,7 +100,26 @@ public abstract class CameraScopeBase<TOptions, TState> : OscilloscopeBase<TOpti
 		{
 			for (var c = 0; c < s.Channels.Count; c++) (s.Channels[c].IsActive, s.Channels[c].Unit, s.Channels[c].Coupling) = (true, units[c], "DC");
 		});
+		WarmUp();
 		return Task.CompletedTask;
+	}
+
+	/// <summary>Measures a blank frame once, while the device connects: the libraries the measurement uses are loaded and its code is compiled
+	/// before the camera's first frame (OpenCV's first call took long enough to skip 40 to 70 frames at 200 per second). What it measures is thrown
+	/// away; a measurement that fails on a blank frame is not an error.</summary>
+	private unsafe void WarmUp()
+	{
+		const int size = 64;
+		var pixels = (ushort*)NativeMemory.AllocZeroed(size * size * sizeof(ushort));
+		try
+		{
+			var frame = new Frame(null, pixels, size, size);
+			var signal = CreateSignal(new FrameFormat(size, size, 16, null, new Roi { Width = size, Height = size }));
+			try { signal.Measure(frame, new float[ChannelCount]); }
+			finally { (signal as IDisposable)?.Dispose(); }
+		}
+		catch (Exception e) { Log.LogDebug("Measuring a blank frame to load the measurement's code failed: {Message}", e.Message); }
+		finally { NativeMemory.Free(pixels); }
 	}
 
 	/// <summary>Coupling has no meaning here (the values are measured, not an input's voltage).</summary>

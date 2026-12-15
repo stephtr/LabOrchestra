@@ -12,13 +12,15 @@ internal sealed unsafe class PffftRealFft : IRealFft, IDisposable
 	[DllImport("pffft")] private static extern void pffft_aligned_free(nint pointer);
 	[DllImport("pffft")] private static extern void pffft_transform_ordered(nint setup, nint input, nint output, nint work, int direction);
 
-	private static int _resolverInstalled;
 	private readonly nint _setup, _input, _output, _work;
 	private readonly int _n;
 
+	// once, before any instance: a static constructor runs once and other threads wait for it (a flag let a second device starting at the same time
+	// call pffft before the first had installed the resolver, and it fell back to the managed FFT)
+	static PffftRealFft() => InstallResolver();
+
 	public PffftRealFft(int n)
 	{
-		InstallResolver();
 		_n = n;
 		_setup = pffft_new_setup(n, 0);
 		if (_setup == 0) throw new ArgumentException($"pffft does not support the FFT length {n}");
@@ -49,7 +51,6 @@ internal sealed unsafe class PffftRealFft : IRealFft, IDisposable
 
 	private static void InstallResolver()
 	{
-		if (Interlocked.Exchange(ref _resolverInstalled, 1) == 1) return;
 		// the server brings pffft (the plugins share the server's SDK, so they share its pffft): next to the SDK, or in the server's plugins folder, where the
 		// server's build and the release put it; a plugin author's own build has none, and the managed FFT is used
 		var assembly = typeof(PffftRealFft).Assembly;

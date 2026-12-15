@@ -17,6 +17,11 @@ public sealed class PluginLoadContext(string path, bool collectible = false) : A
 		if (name.Name == "LabOrchestra.Sdk" || name.Name!.StartsWith("Microsoft.Extensions.")) return null; // from the server
 		return _resolver.ResolveAssemblyToPath(name) is { } found ? LoadFromAssemblyPath(found) : null;
 	}
+
+	/// <summary>A native library of a NuGet package the plugin uses (OpenCvSharp's <c>runtimes/&lt;platform&gt;/native/</c>), found through the plugin's
+	/// deps.json; else the usual search.</summary>
+	protected override IntPtr LoadUnmanagedDll(string name)
+		=> _resolver.ResolveUnmanagedDllToPath(name) is { } found ? LoadUnmanagedDllFromPath(found) : IntPtr.Zero;
 }
 
 /// <summary>Where plugins are looked for. A <see cref="Dynamic"/> folder is watched: a plugin that appears there is loaded while the server runs, and

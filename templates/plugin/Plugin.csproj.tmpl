@@ -12,6 +12,9 @@
 		<OutputPath>$(MSBuildProjectDirectory)/../../plugins/</OutputPath>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<GenerateDependencyFile>true</GenerateDependencyFile>
+		<!-- a plugin is loaded at run time: the NuGet packages it uses are copied next to it (with their native libraries under runtimes/, which the
+		     server finds through the .deps.json), or it builds and then fails to load them -->
+		<EnableDynamicLoading>true</EnableDynamicLoading>
 		<!-- the XML file next to the dll: the /// comments of actions become their descriptions in the dashboard and in MCP -->
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<NoWarn>$(NoWarn);CS1591</NoWarn>
