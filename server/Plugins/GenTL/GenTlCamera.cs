@@ -181,6 +181,9 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 			var intervals = new ClockGaps();
 			var timingChanges = Volatile.Read(ref _timingChanges);
 			var triggered = Triggered();
+			var (reference, referenceFrom) = ExpectedPeriod();
+			intervals.Restart(reference);
+			var fasterReported = false;
 			var clockGapsReported = false;
 			while (!cancel.IsCancellationRequested)
 			{
@@ -198,15 +201,23 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 					{
 						timingChanges = Volatile.Read(ref _timingChanges);
 						triggered = Triggered();
-						intervals.Restart();
+						(reference, referenceFrom) = ExpectedPeriod();
+						intervals.Restart(reference);
 					}
 					// frames the camera's clock shows missing that the numbers did not (skipped before they were numbered, or a producer that numbers what it delivers)
 					var missing = clock.FromCamera && !clock.Reanchored && !triggered && time is { } t ? intervals.Missing(t, lost + 1) : intervals.Restart();
 					if (missing > 0 && !clockGapsReported)
 					{
 						clockGapsReported = true;
-						Log.LogWarning("The camera's clock shows frames missing that its frame numbers do not ({Missing} in one gap): they are counted as lost by the camera. " +
-							"The camera skipped them before numbering them, or the producer numbers the frames it delivers, not the camera's", missing);
+						Log.LogWarning("The camera's clock shows frames missing that its frame numbers do not ({Missing} in one gap, against {Reference}): they are counted as " +
+							"lost by the camera. The camera skipped them before numbering them, or the producer numbers the frames it delivers, not the camera's",
+							missing, intervals.AgainstExpected ? $"{referenceFrom}, {1 / intervals.Period:0.###} Hz" : $"the measured interval of {intervals.Period * 1000:0.###} ms");
+					}
+					if (intervals.FasterThanExpected && !fasterReported)
+					{
+						fasterReported = true;
+						Log.LogInformation("The camera delivers frames faster than {Expected} ({Measured:0.###} Hz, expected {Rate:0.###} Hz): it does not follow it. " +
+							"Missing frames are looked for against the measured interval", referenceFrom, 1 / intervals.Period, reference is { } r ? 1 / r : 0);
 					}
 					if (lost + missing > 0) sink.Lost(lost + missing); // so that the pipeline's numbers show the gap
 					if (buffer.Incomplete || buffer.Size is > 0 && buffer.Size < expected) { sink.Lost(1); continue; } // an incomplete frame
@@ -224,6 +235,24 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 			try { stream.Stop(); } catch (Exception e) { Log.LogDebug(e, "Stopping the stream failed"); }
 			if (map.Has("TLParamsLocked")) try { map.Set("TLParamsLocked", JsonSerializer.SerializeToElement(false)); } catch { }
 		}
+	}
+
+	// the rate a free-running camera says it reaches, under its vendor's name (FLIR/Spinnaker; Basler; older Basler)
+	private static readonly string[] ResultingFrameRate = ["AcquisitionResultingFrameRate", "ResultingFrameRate", "ResultingFrameRateAbs"];
+
+	/// <summary>The period frames should come at, and where it comes from: the fixed rate as the camera reads it back, or while it runs freely
+	/// (AcquisitionFrameRateEnable off) the rate it says it reaches; null when neither is known.</summary>
+	private (double? Period, string From) ExpectedPeriod()
+	{
+		try
+		{
+			var free = Map.Has("AcquisitionFrameRateEnable") && Map.Get("AcquisitionFrameRateEnable") is false;
+			if (!free && Try("AcquisitionFrameRate") is { } rate and > 0) return (1 / rate, "the rate set");
+			foreach (var name in ResultingFrameRate)
+				if (Try(name) is { } reached and > 0) return (1 / reached, $"the rate the camera says it reaches ({name})");
+		}
+		catch (Exception) { }
+		return (null, "");
 	}
 
 	/// <summary>Frames are taken on a trigger: their intervals are the trigger's, with no period to find gaps in.</summary>
@@ -261,13 +290,16 @@ public sealed class GenTlTestOptions : GenTlOptions
 
 	/// <summary>Every n-th frame is skipped before the camera numbers it (as a camera whose transmit buffer is full may): only its clock shows the gap (0: none).</summary>
 	public int SkipEvery { get; set; }
+
+	/// <summary>The time stamps of two frames out of every n are 0.35 periods early and late, with nothing lost: such jitter must not count as a loss (0: none).</summary>
+	public int JitterEvery { get; set; }
 }
 
 /// <summary>A camera with a GenICam description and a data stream, in memory: for trying the generic features and the acquisition without a producer or hardware.</summary>
 [Driver("genicam_test_unit", Title = "GenICam test unit", Category = "example", Description = "A camera in memory that has the features and the data stream of a GigE Vision camera.", Widget = "camera")]
 public sealed class GenicamTestUnit : GenTlCameraBase<GenTlTestOptions>
 {
-	internal override IGenTlSource OpenSource() => new FakeGenTlSource(Options.Width, Options.Height, Options.FrameRate) { LoseEvery = Options.LoseEvery, SkipEvery = Options.SkipEvery };
+	internal override IGenTlSource OpenSource() => new FakeGenTlSource(Options.Width, Options.Height, Options.FrameRate) { LoseEvery = Options.LoseEvery, SkipEvery = Options.SkipEvery, JitterEvery = Options.JitterEvery };
 }
 
 public sealed class GenTlProducerOptions : GenTlOptions
@@ -374,24 +406,37 @@ internal sealed class CameraClock(long ticksPerSecond)
 	}
 }
 
-/// <summary>Finds frames missing in the camera's clock: an interval of k frame periods where the frame numbers stepped by fewer. The period is the median of
-/// the recent intervals (each divided by the step of the frame numbers), so it follows the camera, whatever rate was asked for; it is learnt anew after a
-/// change of the exposure, the rate or a feature (<see cref="Restart"/>), and nothing is judged before 8 intervals are known. A camera's clock has no jitter
-/// of the transport, so an interval of 1.5 periods is one frame missing. A camera that slows down by itself (automatic exposure) is counted as losing frames
-/// until the median has moved, at most about 16 frames; a triggered camera has no period and is not checked.</summary>
+/// <summary>Finds frames missing in the camera's clock. The reference is the period the camera should deliver frames at: the rate set (as the camera reads
+/// it back) while a fixed rate is on, else the rate the camera says it reaches (a vendor feature such as AcquisitionResultingFrameRate), so that a camera that
+/// delivers fewer frames (every other frame, when the link carries only half) shows them as missing. Without either, or when the camera clearly runs faster
+/// than that (it does not follow the setting), the median of the last 32 intervals (each divided by the step of the frame numbers). Each frame is judged by the slot it falls in, counted from the slot of the frame before (which follows the frames slowly), not by its
+/// interval alone: a time stamp early or late by less than half a period is never a loss. Nothing is judged before 8 intervals are known; learnt anew after
+/// a change of the exposure, the rate or a feature (<see cref="Restart"/>); a triggered camera is not checked. Without a fixed rate, a camera that slows down
+/// by itself (automatic exposure) is counted as losing frames until the median has moved, at most about 16 frames.</summary>
 internal sealed class ClockGaps
 {
 	private const int Window = 32, Needed = 8;
-	private readonly double[] _periods = new double[Window], _sorted = new double[Window];
+	private readonly double[] _intervals = new double[Window], _sorted = new double[Window];
 	private int _count, _next;
 	private double? _last;
+	private double _slot;          // where the last frame's slot is: its expected time, pulled slowly towards the frames
+	private double? _expected;
 
-	/// <summary>Forgets the period and the last time. Returns 0, so that it can stand where <see cref="Missing"/> would.</summary>
-	public long Restart()
+	/// <summary>The period the last frame was judged against, and whether it was the expected one (not the median).</summary>
+	public double Period { get; private set; }
+	public bool AgainstExpected { get; private set; }
+	/// <summary>The camera delivers frames clearly faster than expected (it does not follow the setting).</summary>
+	public bool FasterThanExpected { get; private set; }
+
+	/// <summary>Forgets what it learnt; <paramref name="expectedPeriod"/>: the period frames should come at, or null when it is not known. Returns 0, so
+	/// that it can stand where <see cref="Missing"/> would.</summary>
+	public long Restart(double? expectedPeriod)
 	{
-		(_count, _next, _last) = (0, 0, null);
+		(_count, _next, _last, _expected, Period, AgainstExpected, FasterThanExpected) = (0, 0, null, expectedPeriod, 0, false, false);
 		return 0;
 	}
+
+	public long Restart() => Restart(_expected);
 
 	/// <summary>The frames missing between the last frame and this one (at <paramref name="seconds"/>), beyond the <paramref name="step"/> the frame numbers
 	/// show (1 = the next frame).</summary>
@@ -399,21 +444,25 @@ internal sealed class ClockGaps
 	{
 		var last = _last;
 		_last = seconds;
-		if (last is not { } before || step < 1) return 0;
-		var interval = seconds - before;
-		if (interval <= 0) return Restart();
-		long missing = 0;
-		if (_count >= Needed)
+		if (last is not { } before || step < 1 || seconds <= before)
 		{
-			Array.Copy(_periods, _sorted, _count);
-			Array.Sort(_sorted, 0, _count);
-			var period = _sorted[_count / 2];
-			var frames = (long)Math.Round(interval / period);
-			if (frames > step && frames - step < 1_000_000) missing = frames - step;
+			_slot = seconds;
+			return 0;
 		}
-		_periods[_next] = interval / step; // as the numbers say: a loss is one long sample among many, a camera that slows down by itself moves the median within 16 frames
+		_intervals[_next] = (seconds - before) / step;
 		_next = (_next + 1) % Window;
 		_count = Math.Min(_count + 1, Window);
+		Array.Copy(_intervals, _sorted, _count);
+		Array.Sort(_sorted, 0, _count);
+		var median = _sorted[_count / 2];
+		FasterThanExpected = _expected is { } expected && median < 0.98 * expected;
+		AgainstExpected = _expected is not null && !FasterThanExpected;
+		var period = Period = AgainstExpected ? _expected!.Value : median;
+		var slots = Math.Max(step, (long)Math.Round((seconds - _slot) / period)); // an early frame takes the next slot
+		// the slot is followed from the second frame on, so that jitter of the first ones has averaged out before anything is judged
+		var missing = _count >= Needed && slots - step is var extra and < 1_000_000 ? extra : 0;
+		_slot += slots * period;
+		_slot += 0.2 * (seconds - _slot); // the rate read back and the camera's clock may differ a little: follow the frames, slowly enough to ride out jitter
 		return missing;
 	}
 }

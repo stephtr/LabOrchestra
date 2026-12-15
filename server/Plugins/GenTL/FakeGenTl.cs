@@ -131,6 +131,9 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 	/// <summary>Every n-th frame that is due is skipped before it is numbered: the frame numbers run on, the clock shows the gap (0: none).</summary>
 	internal int SkipEvery { get; set; }
 
+	/// <summary>The frame before every n-th one is stamped 0.35 periods early, the n-th one 0.35 periods late: jitter of the time stamps, nothing lost (0: none).</summary>
+	internal int JitterEvery { get; set; }
+
 	public void Dispose() { }
 
 	private sealed unsafe class FakeStream : IGenTlStream
@@ -180,7 +183,8 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 			}
 			Fill((byte*)buffer.Memory);
 			// the camera's clock: started long before this acquisition, exactly one period per frame that was due
-			var ticks = 1_000_000_000_000L + (long)Math.Round(due * 125_000_000.0 / Math.Max(0.1, _source.FrameRate));
+			var slots = due + (_source.JitterEvery > 0 ? (due % _source.JitterEvery) switch { 0 => 0.35, var r when r == _source.JitterEvery - 1 => -0.35, _ => 0.0 } : 0.0);
+			var ticks = 1_000_000_000_000L + (long)Math.Round(slots * 125_000_000.0 / Math.Max(0.1, _source.FrameRate));
 			return new GenTlBuffer(buffer.Handle, buffer.Memory, _payload, id, TimestampTicks: ticks);
 		}
 

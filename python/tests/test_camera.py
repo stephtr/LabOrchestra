@@ -377,6 +377,8 @@ def gen_server(tmp_path_factory):
         "gen": {"driver": "genicam_test_unit", "config": {"width": 320, "height": 240, "frame_rate": 100}},
         "gen_lossy": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 200, "lose_every": 7}},
         "gen_skipping": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 200, "skip_every": 9}},
+        "gen_half": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 200, "skip_every": 2}},
+        "gen_jitter": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 200, "jitter_every": 5}},
         "nocti": {"driver": "genicam_camera", "config": {"producer": str(workspace / "missing.cti")}},
     }
     (workspace / "devices.json").write_text(json.dumps({"devices": devices}))
@@ -555,3 +557,22 @@ def test_a_genicam_camera_runs_freely_with_acquisition_frame_rate_enable_off(gen
     gen.gen.set_frame_rate(40.0)
     assert gen.gen.state["frame_rate_target"] == 40.0 and gen.gen.get_feature("AcquisitionFrameRateEnable")["value"] is True
     gen.gen.set_frame_rate(100.0)
+
+
+def test_a_camera_that_delivers_fewer_frames_than_set_loses_them_and_jitter_of_its_clock_is_no_loss(gen_server):
+    """Against the rate set, not the intervals alone: a camera that delivers every other frame (as when its link carries half) loses half of them, which the
+    intervals by themselves (always two periods) would never show; time stamps 0.35 periods early and late in turn are no loss (two intervals of 1.7 and
+    0.65 periods), since each frame is judged by the slot it falls in."""
+    with laborchestra.connect(gen_server, PASSPHRASE) as lab:
+        for camera in (lab.gen_half, lab.gen_jitter):
+            camera.wait_ready(30)
+            camera.start()
+        try:
+            wait_for(lambda: lab.gen_half.state["frames_acquired"] > 200 and lab.gen_jitter.state["frames_acquired"] > 400, 10, "frames arrive")
+            half, jitter = lab.gen_half.state, lab.gen_jitter.state
+            assert abs(half["frames_lost_by_camera"] - half["frames_acquired"]) < 30  # one lost for every one delivered, apart from the first 8 intervals
+            assert any("against the rate set, 200 Hz" in e["message"] for e in lab.gen_half.get_logs(level="WARNING"))
+            assert jitter["frames_lost_by_camera"] == 0 and jitter["frames_dropped"] == 0
+        finally:
+            lab.gen_half.stop()
+            lab.gen_jitter.stop()
