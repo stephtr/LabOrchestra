@@ -14,7 +14,7 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 This guide builds a particle tracker of your own. On every frame of a camera it finds a bright particle and its centre. The position becomes an oscilloscope with one sample per frame, so you get its spectrum (how the particle moves in a trap, say), its time trace and its recording, and the camera's picture shows a cross on the particle. The first version is plain C#, about 20 lines for the measurement; the second does the same with [OpenCV](https://opencv.org), for blurring, outlines and everything else `cv2` has.
 
-LabOrchestra has a built-in tracker (the driver **Particle tracker**, see [Cameras](/docs/guides/cameras/#tracking-a-particle)). Write your own when you want another method: a centre weighted by brightness (as below), several particles, a fit.
+LabOrchestra has a built-in tracker (the driver **Particle tracker**, see [Cameras](/docs/guides/cameras/#tracking-a-particle)). Write your own when you want another method (several particles, a fit, a search near the last position) or something to measure besides the position.
 
 <Aside>
 It is a C# plugin, not a Python device. A camera can deliver hundreds of megabytes a second, so its frames stay inside the server, and only code that runs there (a plugin) sees every frame. A Python device can take the newest frame now and then (the camera's `get_image` action), not each one.

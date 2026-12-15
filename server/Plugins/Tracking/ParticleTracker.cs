@@ -10,7 +10,8 @@ namespace LabOrchestra.Plugins.Tracking;
 /// pixel's centre), <c>max</c> (the brightest pixel near it), <c>sum</c> (of the pixels around it) and <c>found</c> (1 or 0; the others are NaN in a
 /// recording for a frame without the particle). It marks the particle on the camera's picture.
 /// <para>The spot is found as with OpenCV's GaussianBlur (11 x 11), threshold and the largest contour: the blurred frame above <c>threshold</c>, the
-/// largest connected area of it between <c>min_area</c> and <c>max_area</c> pixels, its centroid. The camera needs a known frame rate (a fixed one, or
+/// largest connected area of it between <c>min_area</c> and <c>max_area</c> pixels, and its centre, each pixel weighted by how far it is above the
+/// threshold (so the position follows the particle below a pixel). The camera needs a known frame rate (a fixed one, or
 /// the rate a free-running camera reports): the sample rate.</para>
 /// </summary>
 [Driver("particle_tracker", Title = "Particle tracker", Category = "imaging", Description = "Tracks a bright particle on a camera's frames: its position and brightness as an oscilloscope, one sample per frame.")]

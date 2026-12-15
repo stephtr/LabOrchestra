@@ -7,13 +7,14 @@ using System.Runtime.Intrinsics.X86;
 
 namespace LabOrchestra.Plugins.Tracking;
 
-/// <summary>What <see cref="SpotFinder"/> found on a frame: the centroid (pixels of the frame, from the upper left pixel's centre), the radius, and the
+/// <summary>What <see cref="SpotFinder"/> found on a frame: the centre weighted by brightness (pixels of the frame, from the upper left pixel's centre), the radius, and the
 /// brightest pixel and the sum of a square around it, from the raw frame.</summary>
 public readonly record struct Spot(double X, double Y, double Radius, int Area, int Max, long Sum);
 
 /// <summary>
-/// Finds the largest bright spot on a frame, as OpenCV would with GaussianBlur (11 x 11, sigma 0, border reflect 101), threshold, findContours and the
-/// moments of the largest contour (the area here counts pixels, not the polygon's area), in plain C# with SIMD and no allocations per frame. The blur
+/// Finds the largest bright spot on a frame as OpenCV would with GaussianBlur (11 x 11, sigma 0, border reflect 101), threshold and findContours (the
+/// area here counts pixels, not the polygon's area), and its centre weighted by how far each of its blurred pixels is above the threshold (not the
+/// moments of the outline), in plain C# with SIMD and no allocations per frame. The blur
 /// runs on 16-bit lanes, twice as many as floats: a frame of at most 8 significant bits in fixed point with weights summing to 256 (as OpenCV rounds
 /// an 8-bit blur, exact), a deeper one scaled to 14 bits (a 12-bit value times 4; a 16-bit one loses its lowest 2 bits) with weights as fractions of
 /// 2^15 and a multiplication that rounds (SQRDMULH on ARM, PMULHRSW on x86): steps of a quarter count, far below a camera's noise, and the same
@@ -36,7 +37,7 @@ public sealed class SpotFinder
 	// padded frame (R reflected pixels on every side), the horizontal pass, the blurred frame (8-bit values, or 14-bit ones of a deeper frame)
 	private readonly ushort[] _padI, _horI, _blurI;
 	private readonly int[] _label, _parent, _count;
-	private readonly long[] _sx, _sy;
+	private readonly long[] _sw, _sx, _sy; // per spot: the sum of its weights and of weight x position
 
 	/// <summary>Why the SIMD instructions are not used (they gave other results than the scalar code on a test frame), or null: the tracker
 	/// then runs on the scalar code, correct but several times slower.</summary>
@@ -62,12 +63,12 @@ public sealed class SpotFinder
 		(_padI, _horI, _blurI) = (new ushort[pw * ph + Vector<ushort>.Count], new ushort[_w * ph], new ushort[_w * _h]);
 		_label = new int[_w * _h];
 		var most = _w * _h / 2 + 2; // a labelled pixel per two at most, with 8 neighbours
-		(_parent, _count, _sx, _sy) = (new int[most], new int[most], new long[most], new long[most]);
+		(_parent, _count, _sw, _sx, _sy) = (new int[most], new int[most], new long[most], new long[most], new long[most]);
 	}
 
 	/// <summary>The largest spot whose blurred pixels are above <paramref name="threshold"/> (counts of the frame) and whose area is between
 	/// <paramref name="minArea"/> and <paramref name="maxArea"/> pixels (both excluded), or null. The radius is that of a disc of its area, at least
-	/// <paramref name="minRadius"/>; max and sum are taken over a square of ±(radius + 2) pixels around the centroid.</summary>
+	/// <paramref name="minRadius"/>; max and sum are taken over a square of ±(radius + 2) pixels around the centre.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
 	public Spot? Find(ReadOnlySpan<ushort> frame, double threshold, double minArea, double maxArea, double minRadius)
 	{
@@ -103,21 +104,26 @@ public sealed class SpotFinder
 				_label[p] = l;
 			}
 		if (next == 1) return null;
-		for (var i = 1; i < next; i++) (_count[i], _sx[i], _sy[i]) = (0, 0, 0);
+		for (var i = 1; i < next; i++) (_count[i], _sw[i], _sx[i], _sy[i]) = (0, 0, 0, 0);
+		// each pixel weighs how far its blurred value is above the threshold: the weight goes to zero at the spot's edge, so a pixel that crosses the
+		// threshold moves the centre by almost nothing, and the centre follows the particle below a pixel (an unweighted centre, or the moments of the
+		// outline as cv2.moments of a contour, moves only when a pixel enters or leaves the spot: a still particle gave a constant position)
 		for (var y = 0; y < _h; y++)
 			for (var x = 0; x < _w; x++)
 				if (_label[y * _w + x] is var l and not 0)
 				{
 					var root = Root(l);
+					long weight = _blurI[y * _w + x] - aboveI;
 					_count[root]++;
-					_sx[root] += x;
-					_sy[root] += y;
+					_sw[root] += weight;
+					_sx[root] += weight * x;
+					_sy[root] += weight * y;
 				}
 		var best = 1;
 		for (var i = 2; i < next; i++) if (_count[i] > _count[best]) best = i;
 		var area = _count[best];
 		if (!(minArea < area && area < maxArea)) return null;
-		double cx = (double)_sx[best] / area, cy = (double)_sy[best] / area;
+		double cx = (double)_sx[best] / _sw[best], cy = (double)_sy[best] / _sw[best];
 		var radius = Math.Max(Math.Sqrt(area / Math.PI), minRadius);
 		var reach = Math.Max(2, (int)Math.Round(radius) + 2);
 		int y0 = Math.Max(0, (int)cy - reach), y1 = Math.Min(_h, (int)cy + reach + 1), x0 = Math.Max(0, (int)cx - reach), x1 = Math.Min(_w, (int)cx + reach + 1);
