@@ -39,6 +39,8 @@ public sealed class DeviceEntry
 	public bool FileMissing { get; set; }
 	/// <summary>Dependencies the device's environment could not get (not on PyPI, not in vendor/); null once it was built.</summary>
 	public IReadOnlyList<string>? MissingPackages { get; set; }
+	/// <summary>Set while the worker uses much memory or keeps a core busy (see WorkerResources): memory_mb, cpu_cores, cpu_share, high_memory, high_cpu.</summary>
+	public IReadOnlyDictionary<string, object?>? Resources { get; set; }
 	/// <summary>The device runs in somebody's editor (a debugger), not in a worker of the server: see EditorSessions.</summary>
 	public bool Held { get; set; }
 	/// <summary>"service" when the device is configured from the services folder: known before the worker has registered a schema, so a service that fails to start is still listed as one.</summary>
@@ -67,6 +69,8 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 	public void SetFileMissing(string id, bool missing) => Mutate(id, false, e => { if (e.FileMissing == missing) return false; e.FileMissing = missing; return true; });
 	public void SetMissingPackages(string id, IReadOnlyList<string>? packages) =>
 		Mutate(id, false, e => { if ((e.MissingPackages ?? []).SequenceEqual(packages ?? [])) return false; e.MissingPackages = packages is { Count: > 0 } ? packages : null; return true; });
+	public void SetResources(string id, IReadOnlyDictionary<string, object?>? resources) =>
+		Mutate(id, false, e => { if (e.Resources is null && resources is null) return false; e.Resources = resources; return true; });
 	public void SetChanged(string id, bool changed) => Mutate(id, false, e => { if (e.Changed == changed) return false; e.Changed = changed; return true; });
 
 	/// <summary>A device that can be used: connected, and either fine ("ready") or working with problems ("degraded").</summary>
@@ -302,6 +306,7 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 		["changed"] = e.Changed,
 		["file_missing"] = e.FileMissing,
 		["missing_packages"] = e.MissingPackages,
+		["resources"] = e.Resources,
 		["in_editor"] = e.Held,
 		["kind"] = (e.Schema as Dictionary<string, object?>)?.GetValueOrDefault("kind") as string ?? e.KindHint,
 		["version"] = e.Version,

@@ -1025,7 +1025,11 @@ export function Dashboard() {
 	const view = drafts[id] ?? selected?.view ?? emptyView();
 	const noViews = parsed.list.length === 0 && !drafts[id] && Object.keys(parsed.broken).length === 0;
 
-	function persist(saveId: string, next: View): Promise<boolean> {
+	// views deleted in this page: nothing may save them again (a widget's late write with the id it had would bring the file back, and the name could not be used again)
+	const deleted = useRef(new Set<string>());
+	function persist(saveId: string, next: View, create = false): Promise<boolean> {
+		if (create) deleted.current.delete(saveId);
+		else if (deleted.current.has(saveId)) return Promise.resolve(false);
 		setDrafts((d) => ({ ...d, [saveId]: next }));
 		inFlight.current += 1;
 		return saveView(saveId, next)
@@ -1056,7 +1060,7 @@ export function Dashboard() {
 			setError(newId ? `A view "${newId}" exists already.` : 'Use letters or digits in the name.');
 			return;
 		}
-		persist(newId, { ...emptyView(title), order: parsed.list.length });
+		persist(newId, { ...emptyView(title), order: parsed.list.length }, true);
 		navigate(`/views/${newId}`);
 		setEditing(true);
 	}
@@ -1064,7 +1068,7 @@ export function Dashboard() {
 	function duplicateView() {
 		let copy = `${id}_copy`;
 		for (let n = 2; views[copy]; n++) copy = `${id}_copy${n}`;
-		persist(copy, { ...view, title: `${view.title} (copy)`, order: parsed.list.length });
+		persist(copy, { ...view, title: `${view.title} (copy)`, order: parsed.list.length }, true);
 		navigate(`/views/${copy}`);
 	}
 
@@ -1089,12 +1093,17 @@ export function Dashboard() {
 
 	function removeView() {
 		if (!selected || !window.confirm(`Delete the view "${selected.view.title}"?`)) return;
-		deleteView(selected.id).catch((e: Error) => setError(e.message));
+		const gone = selected.id;
+		deleted.current.add(gone);
+		deleteView(gone).catch((e: Error) => {
+			deleted.current.delete(gone); // it is still there
+			setError(`The view was not deleted: ${e.message}`);
+		});
 		navigate('/');
 	}
 
 	function createFirstView() {
-		persist(AUTO_ID, defaultView(getStore().devices));
+		persist(AUTO_ID, defaultView(getStore().devices), true);
 		setEditing(true);
 	}
 

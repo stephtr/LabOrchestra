@@ -240,12 +240,16 @@ public sealed partial class ViewStore : IDisposable
 	{
 		lock (_gate)
 		{
-			if (!_views.ContainsKey(id)) throw new ArgumentException($"there is no view '{id}'");
+			// a file that cannot be read is listed to clients, so it can be deleted (it is only never saved over)
+			if (!_views.ContainsKey(id) && !_broken.ContainsKey(id)) throw new ArgumentException($"there is no view '{id}'");
 			File.Delete(Path.Combine(_folder, id + ".json"));
 			WriteGeometry(id, []);
 			var next = new Dictionary<string, JsonNode>(_views);
 			next.Remove(id);
 			_views = next;
+			var broken = new Dictionary<string, string>(_broken);
+			broken.Remove(id);
+			_broken = broken;
 			Changed?.Invoke();
 		}
 	}

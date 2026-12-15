@@ -249,6 +249,18 @@ public sealed class App : Application
 				File.AppendAllLines(big, Enumerable.Range(0, 300).Select(i => Entry(52, "INFO", "pressure", $"More {i}")));
 				await Task.Delay(2500);
 				if (!window.FooterText.Contains("newest only, back to")) throw new InvalidOperationException($"The footer does not say that older entries are left out: {window.FooterText}");
+				// scrolled to the middle of a log that is full: new lines must not move what is on the screen (the oldest ones drop out at the top)
+				window.ScrollToMiddle();
+				await Task.Delay(500);
+				var top = window.FirstVisible();
+				for (var round = 0; round < 3; round++)
+				{
+					File.AppendAllLines(big, Enumerable.Range(0, 20).Select(i => Entry(53, "INFO", "pressure", $"Full {round}.{i}", i % 5 == 0 ? "Traceback (most recent call last):\n  File \"x.py\", line 1\nError: example" : null)));
+					await Task.Delay(1800);
+				}
+				var after = window.FirstVisible();
+				if (top.Message == "" || after.Message != top.Message || Math.Abs(after.Above - top.Above) > 2)
+					throw new InvalidOperationException($"The log window moved while lines were added and it was scrolled to the middle: '{top.Message}' ({top.Above:F0}) became '{after.Message}' ({after.Above:F0})");
 				File.WriteAllLines(Path.Combine(logs, "2026-12-11.jsonl"), small);
 				window.Use(LogKind.Server, 0, "");
 				await Task.Delay(300);

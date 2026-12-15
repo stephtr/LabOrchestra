@@ -120,7 +120,7 @@ public sealed class ControlHub(
 	public void DeleteView(string id)
 	{
 		try { views.Delete(id); }
-		catch (Exception e) when (e is ArgumentException or IOException) { throw Fail(e, "OSError"); }
+		catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException) { throw Fail(e, "OSError"); }
 	}
 
 	[HubMethodName("get_recording_directory")]

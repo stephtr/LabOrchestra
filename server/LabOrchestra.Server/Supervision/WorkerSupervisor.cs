@@ -25,6 +25,7 @@ public sealed class WorkerSupervisor(
 	TokenService tokens,
 	Recording.RecordingService recordings,
 	WorkerGuard guard,
+	WorkerResources resources,
 	ServerInfo info,
 	ILogger<WorkerSupervisor> log) : BackgroundService
 {
@@ -409,6 +410,7 @@ public sealed class WorkerSupervisor(
 				// log records are left out: the worker sends them over the hub (and if it never registers, they are added from the tail below)
 				output = new WorkerOutput(e => { if (!e.Record) logs.Add($"device:{id}", e.Level, "process", e.Message, e.Trace); });
 				process = Start(id, device, python, tokens.IssueDeviceToken(id), tail, output);
+				resources.Watch(id, process);
 				log.LogInformation("Started the worker of {Device} (pid {Pid})", id, process.Id);
 				logs.Add($"device:{id}", "INFO", "supervisor", $"Started the worker (pid {process.Id})");
 				await process.WaitForExitAsync(stop);
@@ -450,6 +452,7 @@ public sealed class WorkerSupervisor(
 			finally
 			{
 				tokens.RevokeDeviceTokens(id);
+				if (process is not null) resources.Forget(id, process);
 				output?.Dispose();
 			}
 			if (DateTime.UtcNow - started > TimeSpan.FromSeconds(30)) delay = TimeSpan.FromMilliseconds(250);

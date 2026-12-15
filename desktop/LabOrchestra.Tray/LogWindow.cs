@@ -418,6 +418,15 @@ public sealed class LogWindow : Window
 			_clearFilters.IsVisible = filtered && Filtered;
 		}
 		var atEnd = follow || IsAtEnd || _list.Scroll is null;
+		// scrolled away from the end, in a log that is full (3000 entries, the usual case on a busy day): every new line pushes the oldest out at the top, which
+		// would rebuild the list and put the view somewhere else (entries of unequal height: the offset in pixels no longer means the same entry). So the list
+		// only gets the new lines at its end and keeps the old head until the view is at the end again or a filter changes.
+		if (!rebuild && !follow && !atEnd && Continues() is { } from)
+		{
+			for (var i = from; i < _shown.Count; i++) _items.Add(_shown[i]);
+			_latest.IsVisible = true;
+			return;
+		}
 		var same = !rebuild && !follow && _items.Count <= _shown.Count && _items.Count > 0 && _items[0] == _shown[0] && _items[^1] == _shown[_items.Count - 1];
 		if (same)
 		{
@@ -436,6 +445,22 @@ public sealed class LogWindow : Window
 		else _latest.IsVisible = _items.Count > 0;
 	}
 
+	/// <summary>Where the new lines start in what is shown, when the list shows the same log as before with some lines at its head gone and some at its end
+	/// added (null when it is another log: a filter changed, older entries came, the log was emptied).</summary>
+	private int? Continues()
+	{
+		var n = _items.Count;
+		if (n == 0 || _shown.Count == 0) return null;
+		var last = _shown.LastIndexOf(_items[n - 1]);
+		if (last < 0) return null;
+		var gone = n - 1 - last; // lines the list still has at its head that are no longer in the log
+		if (gone < 0) return null;
+		// the part both have must be the same; the ends and the middle are enough to tell another selection from the same one
+		foreach (var i in new[] { 0, last / 2 })
+			if (_shown[i] != _items[gone + i]) return null;
+		return last + 1;
+	}
+
 	private string EmptyText() => Kind switch
 	{
 		LogKind.Output => "The server has printed nothing since this app started it. It may have been started by something else; its own log is under Server and devices.",
@@ -449,6 +474,23 @@ public sealed class LogWindow : Window
 
 	/// <summary>For the window test: whether the list shows its last entry (it follows the log while it does).</summary>
 	internal bool IsAtEnd => _list.Scroll is ScrollViewer scroll && scroll.Offset.Y + scroll.Viewport.Height >= scroll.Extent.Height - 6;
+
+	/// <summary>For the window test: scrolls to the middle of the list.</summary>
+	internal void ScrollToMiddle() { var scroll = (ScrollViewer)_list.Scroll!; scroll.Offset = new Vector(0, Math.Max(0, (scroll.Extent.Height - scroll.Viewport.Height) / 2)); }
+
+	/// <summary>For the window test: the message of the entry at the top of the view (the first one that shows) and how far its top is above the view's.</summary>
+	internal (string Message, double Above) FirstVisible()
+	{
+		var scroll = (ScrollViewer)_list.Scroll!;
+		(string, double)? best = null;
+		foreach (var container in _list.GetRealizedContainers())
+		{
+			if (container.DataContext is not LogLine line || container.TranslatePoint(default, scroll) is not { } at) continue;
+			if (at.Y + container.Bounds.Height <= 1) continue; // above the view
+			if (best is null || at.Y < best.Value.Item2) best = (line.Message, -at.Y);
+		}
+		return best ?? ("", 0);
+	}
 
 	/// <summary>For the window test: scrolls to the top.</summary>
 	internal void ScrollToTop() => ((ScrollViewer)_list.Scroll!).Offset = default;

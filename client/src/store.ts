@@ -46,6 +46,8 @@ export type DeviceInfo = {
 	file_missing?: boolean;
 	/** Dependencies its environment could not get (not on PyPI, not in the workspace's vendor folder). */
 	missing_packages?: string[] | null;
+	/** Set while the worker uses much memory or keeps a processor core busy (not an error: the device runs). */
+	resources?: { memory_mb: number; cpu_cores: number; cpu_share: number; high_memory: boolean; high_cpu: boolean } | null;
 	/** The device runs in somebody's editor (laborchestra dev), not in a worker of the server. */
 	in_editor?: boolean;
 	/** Counts every change on the server; a snapshot that is older than what we have is ignored. */

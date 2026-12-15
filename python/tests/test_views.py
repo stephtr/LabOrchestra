@@ -50,6 +50,9 @@ def test_views_are_stored_in_files_shared_and_hot_reloaded(tmp_path):
 
             invoke("delete_view", "second")
             assert not (workspace / "views" / "second.json").exists()
+            # a file that cannot be read is listed to clients, so it can be deleted too (and its name is free again)
+            invoke("delete_view", "from_the_future")
+            assert not (workspace / "views" / "from_the_future.json").exists() and "from_the_future" not in invoke("list_views")
             with pytest.raises(RemoteError, match="no view"):
                 invoke("delete_view", "second")
     finally:

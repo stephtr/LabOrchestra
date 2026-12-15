@@ -140,12 +140,31 @@ def _load_entry_point(name: str) -> type[Device]:
     return cls
 
 
+def _warn_without_numpy(path: str) -> None:
+    """A file that asks another device for an array (get_fft, get_image) needs numpy in its own environment: say so at the start, not at the first call
+    (which would fail with an ImportError only after the whole result had come over the network)."""
+    if importlib.util.find_spec("numpy") is not None:
+        return
+    import ast
+
+    try:
+        tree = ast.parse(Path(path).read_text("utf-8", errors="replace"))
+    except (OSError, SyntaxError):
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("get_fft", "get_image"):
+            log.warning("%s() returns a numpy array, and numpy is not installed in this device's environment: every such call will fail with an ImportError "
+                        'after the data has arrived. Add it to the header of %s: # dependencies = ["numpy"]', node.func.attr, Path(path).name)
+            return
+
+
 def load_class(target: str) -> type[Device]:
     if target.startswith("entry:"):  # a device that an installed package offers: entry:<name>
         return _load_entry_point(target[len("entry:"):])
     path = target
     if path.endswith(".py") or os.path.isfile(path):
         module = load_file(path, f"lab_device_{Path(path).stem}")
+        _warn_without_numpy(path)
     else:
         module = importlib.import_module(path)
     found = {

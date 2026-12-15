@@ -6,7 +6,7 @@ import { NewDeviceDialog } from './NewDeviceDialog';
 import { PluginsPanel } from './PluginsPanel';
 import { Header } from './Header';
 import { Section, TABLE } from './Section';
-import { Button, Dialog, DialogBody, DialogFooter, ErrorText, IconButton, MenuButton, StatusBadge } from './ui';
+import { Button, Dialog, DialogBody, DialogFooter, ErrorText, Icon, IconButton, MenuButton, StatusBadge } from './ui';
 import { isService, useStoreFields } from './store';
 
 /** Add, change, restart and remove the devices, services and drivers of the workspace (devices.json). What is set up once (recordings, network, Python, secrets) is on the settings page. */
@@ -79,6 +79,18 @@ export function DevicesPage() {
 													>
 														needs {info.missing_packages!.join(', ')}
 													</button>
+												)}
+												{info.resources?.high_memory && (
+													<div data-testid={`row-memory-${id}`} className="flex items-center gap-1 text-xs text-warn"
+														title={`The worker uses ${(info.resources.memory_mb / 1024).toFixed(1)} GB of memory. If it keeps growing, something in the device's code holds on to data (a list that is never emptied, a cache). Nothing is stopped.`}>
+														<Icon name="chip" size={12} />{info.resources.memory_mb >= 10240 ? Math.round(info.resources.memory_mb / 1024) : (info.resources.memory_mb / 1024).toFixed(1)} GB
+													</div>
+												)}
+												{info.resources?.high_cpu && (
+													<div data-testid={`row-cpu-${id}`} className="flex items-center gap-1 text-xs text-warn"
+														title={`The worker keeps ${Math.round(info.resources.cpu_cores * 100)} % of a processor core busy (${(info.resources.cpu_share * 100).toFixed(0)} % of this computer's processor). A loop in run() without a pause (self.sleep) does that. Nothing is stopped.`}>
+														<Icon name="chip" size={12} />{(info.resources.cpu_share * 100).toFixed(0)} % CPU
+													</div>
 												)}
 												{info.in_editor && <div data-testid={`row-in-editor-${id}`} className="text-xs text-accent">running in an editor</div>}
 												{info.error && <div className="max-w-64 truncate text-xs text-bad" title={info.error}>{info.error.split('\n').filter(Boolean).at(-1)}</div>}

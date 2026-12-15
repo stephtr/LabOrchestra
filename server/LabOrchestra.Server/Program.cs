@@ -160,6 +160,8 @@ builder.Services.AddSingleton(sp => new RecordingDirectory(Path.GetFullPath(reco
 	dataDir, sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Recordings")));
 builder.Services.AddSingleton(sp => new RecordingService(sp.GetRequiredService<RecordingDirectory>(), sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()) { ContinuousInterval = TimeSpan.FromSeconds(floatInterval) });
 builder.Services.AddSingleton(sp => new WorkerGuard(dataDir, sp.GetRequiredService<ILogger<WorkerGuard>>()));
+builder.Services.AddSingleton<WorkerResources>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkerResources>());
 builder.Services.AddSingleton<WorkerSupervisor>();
 builder.Services.AddSingleton<EditorSessions>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EditorSessions>());
