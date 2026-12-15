@@ -1,0 +1,222 @@
+---
+title: Track a particle on a camera
+description: "A C# plugin that finds a bright particle on every frame of a camera and shows its position as an oscilloscope: spectrum, recording and a mark on the picture. In plain C#, then with OpenCV."
+sources:
+  - server/LabOrchestra.Sdk/Imaging/CameraScope.cs
+  - server/LabOrchestra.Sdk/Imaging/FrameAnalysis.cs
+  - server/LabOrchestra.Sdk/Imaging/Frame.cs
+  - server/LabOrchestra.Server/Drivers/DriverCatalog.cs
+  - templates/plugin/
+  - server/Plugins/Tracking/ParticleTracker.cs
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+This guide builds a particle tracker of your own. On every frame of a camera it finds a bright particle and its centre. The position becomes an oscilloscope with one sample per frame, so you get its spectrum (how the particle moves in a trap, say), its time trace and its recording, and the camera's picture shows a cross on the particle. The first version is plain C#, about 20 lines for the measurement; the second does the same with [OpenCV](https://opencv.org), for blurring, outlines and everything else `cv2` has.
+
+LabOrchestra has a built-in tracker (the driver **Particle tracker**, see [Cameras](/docs/guides/cameras/#tracking-a-particle)). Write your own when you want another method: a centre weighted by brightness (as below), several particles, a fit.
+
+<Aside>
+It is a C# plugin, not a Python device. A camera can deliver hundreds of megabytes a second, so its frames stay inside the server, and only code that runs there (a plugin) sees every frame. A Python device can take the newest frame now and then (the camera's `get_image` action), not each one.
+</Aside>
+
+## Make the project
+
+<Steps>
+
+1. On the lab PC, open the **Devices** page and click **New C# plugin…** in the section **Drivers**, with the name `ParticleTracking`. Or, on the command line in the workspace:
+
+   ```sh
+   laborchestra new plugin ParticleTracking
+   ```
+
+   This makes `plugin_src/ParticleTracking/` in the workspace. You need the [.NET SDK](https://dotnet.microsoft.com/download) (version 11) to build it; see [C# plugins](/docs/guides/plugins/).
+
+2. Delete `ParticleTrackingDevice.cs` (the example driver) and add `SpotTracker.cs` with the code below.
+
+3. Build, in `plugin_src/ParticleTracking`:
+
+   ```sh
+   dotnet build
+   ```
+
+   The plugin goes to the workspace's `plugins` folder, and the server loads it while it runs.
+
+</Steps>
+
+## The code
+
+```csharp
+using LabOrchestra.Sdk;
+using LabOrchestra.Sdk.Imaging;
+
+namespace ParticleTrackingPlugin;
+
+public sealed class SpotOptions : CameraScopeOptions
+{
+	public SpotOptions() => ChannelNames = ["x", "y", "found"];
+
+	/// <summary>Pixels above this count belong to the particle.</summary>
+	public double Threshold { get; set; } = 400;
+	/// <summary>How far the particle reaches from its brightest pixel (pixels).</summary>
+	public int Window { get; set; } = 10;
+}
+
+/// <summary>Tracks a bright particle on a camera's frames: its position as an oscilloscope.</summary>
+[Driver("spot_tracker", Title = "Spot tracker", Category = "imaging")]
+public sealed class SpotTracker : CameraScopeBase<SpotOptions>
+{
+	protected override IReadOnlyList<string> ChannelUnits { get; } = ["px", "px", "1"];
+
+	protected override (double Offset, double Range) Scale(int channel, FrameFormat format) => channel switch
+	{
+		0 => (format.Width / 2.0, format.Width / 2.0),
+		1 => (format.Height / 2.0, format.Height / 2.0),
+		_ => (0.5, 1),
+	};
+
+	protected override IFrameSignal CreateSignal(FrameFormat format) => new Tracker(Options.Threshold, Options.Window);
+
+	private sealed class Tracker(double threshold, int window) : IFrameSignal
+	{
+		private (double X, double Y)? _last;
+
+		public void Measure(Frame frame, Span<float> values)
+		{
+			var pixels = frame.Pixels;
+			var brightest = 0;
+			for (var i = 1; i < pixels.Length; i++) if (pixels[i] > pixels[brightest]) brightest = i;
+			_last = null;
+			values[2] = 0;
+			if (pixels[brightest] <= threshold) return; // no particle on this frame: x and y stay NaN
+
+			// the centre of the pixels above the threshold around the brightest one, each weighted by how far it is above
+			int cx = brightest % frame.Width, cy = brightest / frame.Width;
+			double sum = 0, sx = 0, sy = 0;
+			for (var y = Math.Max(0, cy - window); y <= Math.Min(frame.Height - 1, cy + window); y++)
+				for (var x = Math.Max(0, cx - window); x <= Math.Min(frame.Width - 1, cx + window); x++)
+				{
+					var weight = pixels[y * frame.Width + x] - threshold;
+					if (weight <= 0) continue;
+					(sum, sx, sy) = (sum + weight, sx + weight * x, sy + weight * y);
+				}
+			_last = (sx / sum, sy / sum);
+			(values[0], values[1], values[2]) = ((float)_last.Value.X, (float)_last.Value.Y, 1);
+		}
+
+		public string OverlayTitle => "Particle";
+
+		public IReadOnlyList<Shape> Overlay() => _last is { } p ? [Shape.Crosshair(p.X + 0.5, p.Y + 0.5, 12)] : [];
+	}
+}
+```
+
+What each part does:
+
+- **`CameraScopeBase`** makes the device an oscilloscope whose samples come from a camera's frames, one per frame: the camera's frame rate is the sample rate. Its options already have **camera** (the dialog offers the lab's cameras) and **max_lost**; yours add **threshold** and **window**. Everything an oscilloscope has comes with it: the oscilloscope widget, spectra, the level meters, recordings.
+- **`ChannelUnits`** says how many channels there are and their units: `x` and `y` in pixels, `found` as a plain number. `ChannelNames` in the options gives their names.
+- **`Scale`** says where each channel's axis is for frames of a format: the position axes span the camera's region, so a new region gives them its size.
+- **`CreateSignal`** makes the measurement at the first frame of every run of the camera (and again after a new region or frame rate). It is also called once while the device connects, to measure a blank frame: whatever the measurement loads (OpenCV, below) is loaded then, not at the camera's first frame. `Measure` gets every frame in order, on a thread of its own, and writes one value per channel. A value left as `NaN` means "nothing here": with no particle, `x` and `y` are NaN in the recording and `found` is 0.
+- **`frame.Pixels`** are the frame's 16-bit values, row after row (a 12-bit camera uses the lower 12 bits). The frame is valid only during the call: keep no reference to its pixels.
+- **The centre** is weighted by brightness, so it follows the particle below a pixel: a small shift changes the weights of the pixels at its edge a little, not a pixel in or out of a shape.
+- **`OverlayTitle`** and **`Overlay`** draw the cross on the camera's picture, in pixels of the frame (`+ 0.5`: the picture's coordinates count from the corner of a pixel, the frame's from its centre).
+
+It looks at every pixel once to find the brightest, which takes a few milliseconds for a full frame of a few megapixels: fine up to a few hundred frames a second, more with a smaller region of interest on the camera. A single hot pixel brighter than the particle wins the search; blur the frame first (as the OpenCV version does) if your camera has them.
+
+## Use it
+
+<Steps>
+
+1. Add the device: on the **Devices** page, **Add device…**, the driver **Spot tracker** under *Cameras and spectrometers*, the camera, and a threshold. Or in `devices.json`:
+
+   ```json
+   "tracker": {"driver": "spot_tracker", "config": {"camera": "camera", "threshold": 400}}
+   ```
+
+2. Set a **fixed frame rate** on the camera: it is the tracker's sample rate. A camera that runs freely works only if it reports the rate it reaches; otherwise **Start** says to set one.
+
+3. Put the tracker's oscilloscope widget and the camera widget on a dashboard. **Start** on the tracker starts the camera too. The camera widget has a switch **Particle** in its toolbar for the cross.
+
+</Steps>
+
+The threshold is in counts of the camera: for a 12-bit camera with a background of 100 to 200 counts and a particle that peaks at 3600, start at 400. Only what is above it counts, so a threshold well above the background keeps the background out of the centre.
+
+When a frame does not reach the tracker (the camera lost it, or `Measure` took longer than the camera needs for a frame), the recording has a NaN at its place and the spectrum holds the value before. Too many of them within a second (more than **max_lost**, 1 %), and the tracker stops and says why above its plot. The camera's *buffer* tooltip lists the tracker as a stage with the frames it skipped.
+
+## With OpenCV
+
+[OpenCvSharp](https://github.com/shimat/opencvsharp) brings OpenCV to C#, with the same functions as Python's `cv2` in a class called `Cv2`. This version blurs the frame (so a hot pixel does not count), takes the outlines of everything above the threshold, and the centre of the largest one.
+
+<Steps>
+
+1. Add OpenCvSharp and the OpenCV library of the computer the server runs on (only one of the three), in `plugin_src/ParticleTracking`:
+
+   ```sh
+   dotnet add package OpenCvSharp4
+   dotnet add package OpenCvSharp4.runtime.win                 # Windows
+   dotnet add package OpenCvSharp4.runtime.osx.arm64           # Mac with Apple silicon
+   dotnet add package OpenCvSharp4.official.runtime.linux-x64  # Linux
+   ```
+
+   The runtime package brings OpenCV itself, about 60 MB. If you build on one computer for another (on a Mac for the lab's Windows PC), add the package of the computer that runs the server.
+
+2. Add `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` to the `PropertyGroup` of `ParticleTracking.csproj`: the frame's pixels are handed to OpenCV by their address, without a copy.
+
+3. In `SpotTracker.cs`, add `using OpenCvSharp;` at the top, replace the option `Window` by
+
+   ```csharp
+   	/// <summary>Spots smaller than this many pixels are noise.</summary>
+   	public double MinArea { get; set; } = 5;
+   ```
+
+   `CreateSignal` by
+
+   ```csharp
+   	protected override IFrameSignal CreateSignal(FrameFormat format) => new Tracker(Options.Threshold, Options.MinArea);
+   ```
+
+   and the class `Tracker` by this one:
+
+   ```csharp
+   	private sealed unsafe class Tracker(double threshold, double minArea) : IFrameSignal, IDisposable
+   	{
+   		private readonly Mat _blurred = new(), _mask = new();
+   		private Point2d? _last;
+
+   		public void Measure(Frame frame, Span<float> values)
+   		{
+   			using var image = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_16UC1, (IntPtr)frame.Pointer);
+   			Cv2.GaussianBlur(image, _blurred, new Size(11, 11), 0);
+   			Cv2.Compare(_blurred, new Scalar(threshold), _mask, CmpTypes.GT);
+   			Cv2.FindContours(_mask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+   			var largest = contours.Where(c => Cv2.ContourArea(c) > minArea).OrderByDescending(c => Cv2.ContourArea(c)).FirstOrDefault();
+   			_last = null;
+   			if (largest is not null)
+   			{
+   				var m = Cv2.Moments(largest);
+   				_last = new Point2d(m.M10 / m.M00, m.M01 / m.M00);
+   				(values[0], values[1]) = ((float)_last.Value.X, (float)_last.Value.Y);
+   			}
+   			values[2] = _last is null ? 0 : 1;
+   		}
+
+   		public string OverlayTitle => "Particle";
+
+   		public IReadOnlyList<Shape> Overlay() => _last is { } p ? [Shape.Crosshair(p.X + 0.5, p.Y + 0.5, 12)] : [];
+
+   		public void Dispose() { _blurred.Dispose(); _mask.Dispose(); }
+   	}
+   ```
+
+4. Build again. The plugin and OpenCV go to the `plugins` folder together.
+
+</Steps>
+
+- **`Mat.FromPixelData`** puts an OpenCV image over the frame's pixels without a copy; like the pixels, it is valid only during the call. The blurred image and the mask are kept from frame to frame (and disposed with the measurement), so nothing is allocated per frame.
+- **`Cv2.Compare`** gives the mask (255 where the blurred value is above the threshold), **`FindContours`** the outlines of the bright spots, and **`Moments`** of the largest one its centre. That centre is the centre of the outline: it moves only when the outline changes, so it follows small motion less finely than the weighted centre above. For both, weight the pixels inside the outline: fill it into a mask of its own (`Cv2.DrawContours` with thickness -1) and take `Cv2.Moments` of the blurred picture minus the threshold inside it.
+- **Replacing the plugin while the server runs** (`"plugin_reload": true`): OpenCV is a native library and stays loaded until the server ends. If a replaced plugin fails to load OpenCV again, restart the server.
+
+## Going further
+
+- **Change the threshold while it runs:** an `[Action] public void SetThreshold(double threshold)` that sets a field the measurement reads at every frame (`volatile`, or a record that is replaced as a whole). The built-in tracker does this; its source is `server/Plugins/Tracking/ParticleTracker.cs`.
+- **A picture of its own** in the camera widget (the mask, say): implement `IFrameView` on a device that links to the camera itself. See the guide for coding agents, skill `laborchestra-plugin`, "Analyses on a camera's frames".

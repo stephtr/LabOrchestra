@@ -152,4 +152,4 @@ On every frame it blurs the picture (11 x 11 pixels, as OpenCV's `GaussianBlur`)
 
 Spectra start at 2048 points: at a few hundred frames a second, 8192 take half a minute to fill.
 
-A tracker of your own (another measurement on each frame, such as the brightness of a region) derives from `CameraScopeBase` in a C# plugin and only says what it measures on a frame; the rest comes with it (see the guide for coding agents, skill `laborchestra-plugin`).
+A tracker of your own (another method, or another measurement on each frame, such as the brightness of a region) is a C# plugin that only says what it measures on a frame; the rest comes with it. [Track a particle on a camera](/docs/guides/camera-tracking-plugin/) builds one step by step, in plain C# and with OpenCV.

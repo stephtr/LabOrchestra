@@ -51,6 +51,7 @@ export default defineConfig({
 						'guides/environments-and-secrets',
 						'guides/device-packages',
 						'guides/cameras',
+						'guides/camera-tracking-plugin',
 						'guides/plugins',
 						'guides/remote-workers',
 						'guides/network-access',

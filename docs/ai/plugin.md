@@ -377,7 +377,7 @@ When the analysis gives **one number per frame per channel** (a position, a brig
 - `Scale(channel, format)` (optional): the middle of the channel's axis and how far it reaches, in its unit, for frames of that format (a position: the middle of the region and half its size). Asked again for a new region or bit depth.
 - `CreateSignal(format)`: an `IFrameSignal` whose `Measure(Frame frame, Span<float> values)` writes one value per channel for the frame; leave `NaN` where there is none (nothing found). It runs on the analysis thread, like `Analyse`. Give it an `OverlayTitle` and `Overlay()` to draw over the camera's picture.
 
-What comes with it: **Start** starts the camera if it is stopped, **Stop** leaves it running, the camera stopping stops the scope. Missing frames (lost by the camera, or skipped because `Measure` was slower than the camera) are `NaN` samples, so every sample stays at its time; the spectrum and the trace hold the last value. It stops by itself, saying why in the state's `stop_reason` (shown by the widget) and a warning, when more than `MaxLost` of the frames within a second are missing, when it falls behind, when the frames do not come at the rate set, or when the rate changes during a recording. The camera needs a known rate: a fixed one, or the rate a free-running camera reports; otherwise Start is refused with the reason. `set_sample_rate` is refused (set the rate on the camera). Coupling means nothing here (always DC). Spectra start at 2048 points.
+What comes with it: **Start** starts the camera if it is stopped, **Stop** leaves it running, the camera stopping stops the scope. Missing frames (lost by the camera, or skipped because `Measure` was slower than the camera) are `NaN` samples, so every sample stays at its time; the spectrum and the trace hold the last value. It stops by itself, saying why in the state's `stop_reason` (shown by the widget) and a warning, when more than `MaxLost` of the frames within a second are missing, when it falls behind, when the frames do not come at the rate set, or when the rate changes during a recording. The camera needs a known rate: a fixed one, or the rate a free-running camera reports; otherwise Start is refused with the reason. `set_sample_rate` is refused (set the rate on the camera). Coupling means nothing here (always DC). Spectra start at 2048 points. While the device connects, `CreateSignal` and `Measure` run once on a blank 64 x 64 frame (its values are thrown away, an exception there only logged at DEBUG), so libraries load and code compiles before the camera's first frame: `Measure` must cope with a frame without a particle.
 
 ```csharp
 using LabOrchestra.Sdk;
@@ -417,6 +417,10 @@ public sealed class FrameBrightness : CameraScopeBase<BrightnessOptions>
 ```
 
 `particle_tracker` (plugin Tracking) is a complete example: a blob finder, actions that change its limits while it runs, an overlay.
+
+## Libraries from NuGet
+
+`dotnet add package <name>` in the project. The template sets `<EnableDynamicLoading>true</EnableDynamicLoading>`, so the build copies the package next to the plugin (native libraries under `runtimes/<platform>/native/`, found by the server through the plugin's `.deps.json`); a project without it builds and then fails at run time (`DllNotFoundException`, or a `TypeInitializationException` of the library). A package with native code needs its runtime package for the platform of the server (OpenCvSharp: `OpenCvSharp4.runtime.win`, `OpenCvSharp4.runtime.osx.arm64`, `OpenCvSharp4.official.runtime.linux-x64`). Native libraries stay loaded until the server ends.
 
 ## Check your work
 
