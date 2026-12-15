@@ -93,7 +93,10 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 	private void Set32(int at, uint value) => BitConverter.GetBytes(value).CopyTo(_memory, at);
 	private uint Get32(int at) => BitConverter.ToUInt32(_memory, at);
 
-	public string Xml => DescriptionXml;
+	public string Xml => FlirNames ? DescriptionXml.Replace("AcquisitionFrameRateEnable<", "AcquisitionFrameRateEnabled<").Replace("\"AcquisitionFrameRateEnable\"", "\"AcquisitionFrameRateEnabled\"") : DescriptionXml;
+
+	/// <summary>FLIR's name of the frame rate switch, AcquisitionFrameRateEnabled.</summary>
+	internal bool FlirNames { get; set; }
 	public IPort Port => this;
 	public string Description => "fake";
 
@@ -142,6 +145,7 @@ internal sealed class FakeGenTlSource : IGenTlSource, IPort
 		private readonly Queue<(IntPtr Handle, IntPtr Memory)> _free = new();
 		private readonly List<IntPtr> _all = [];
 		private readonly long _payload;
+		public long BufferSize => _payload;
 		private long _frame;
 		private long _next;
 		private long _due, _id, _underruns; // frames that were due (the clock), the camera's number of the frame (every frame due takes one, unless skipped before numbering), those lost for want of a free buffer

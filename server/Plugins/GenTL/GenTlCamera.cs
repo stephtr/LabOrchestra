@@ -53,21 +53,32 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 		var sensorWidth = (int)(Try("WidthMax") ?? map.Read("Width"));
 		var sensorHeight = (int)(Try("HeightMax") ?? map.Read("Height"));
 		SetRoiRegisters(new Roi { X = 0, Y = 0, Width = sensorWidth, Height = sensorHeight });
+		(_sensorWidth, _sensorHeight) = (sensorWidth, sensorHeight);
+		return CurrentInfo();
+	}
+
+	private int _sensorWidth, _sensorHeight;
+
+	/// <summary>What the camera is set to now; read at the start and again after a feature was written (a new pixel format, a rate).</summary>
+	private CameraInfo CurrentInfo()
+	{
+		var map = Map;
 		var exposureName = map.Has("ExposureTime") ? "ExposureTime" : map.Has("ExposureTimeAbs") ? "ExposureTimeAbs" : throw new NotSupportedException("The camera has no ExposureTime feature");
 		var exposure = map.Describe(exposureName);
 		var width = map.Describe("Width");
 		var height = map.Describe("Height");
 		return new CameraInfo
 		{
-			SensorWidth = sensorWidth, SensorHeight = sensorHeight, BitDepth = PixelFormats.BitDepth(_pixelFormat),
+			SensorWidth = _sensorWidth, SensorHeight = _sensorHeight,
+			BitDepth = PixelFormats.BitDepth(map.Get("PixelFormat") as string ?? _pixelFormat) is var bits and > 0 ? bits : 16, // one it cannot read fails at the start
 			Exposure = Microseconds(exposure.Value) / 1000, ExposureMin = (exposure.Min ?? 1) / 1000, ExposureMax = (exposure.Max ?? 1e6) / 1000,
 			// each of the four has its own increment (a camera may want widths in 16s and offsets in 4s); a size counts from its minimum
 			RoiStepWidth = Step(width), RoiStepHeight = Step(height),
 			RoiStepX = map.Has("OffsetX") ? Step(map.Describe("OffsetX")) : 1, RoiStepY = map.Has("OffsetY") ? Step(map.Describe("OffsetY")) : 1,
 			RoiMinWidth = (int)(width.Min ?? 1), RoiMinHeight = (int)(height.Min ?? 1),
-			// free running = AcquisitionFrameRateEnable off; a camera without that switch always runs at AcquisitionFrameRate
-			CanSetFrameRate = map.Has("AcquisitionFrameRate"), CanRunFree = map.Has("AcquisitionFrameRateEnable"),
-			FrameRate = map.Has("AcquisitionFrameRateEnable") && map.Read("AcquisitionFrameRateEnable") == 0 ? 0 : Try("AcquisitionFrameRate") ?? 0,
+			// free running = the rate switch off; a camera without that switch always runs at AcquisitionFrameRate
+			CanSetFrameRate = map.Has("AcquisitionFrameRate"), CanRunFree = RateSwitch is not null,
+			FrameRate = RunsFree() ? 0 : Try("AcquisitionFrameRate") ?? 0,
 		};
 	}
 
@@ -92,13 +103,19 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 		try { Map.Set(feature, JsonSerializer.SerializeToElement(value)); } catch (Exception e) { Log.LogDebug(e, "Could not set {Feature} to {Value}", feature, value); }
 	}
 
-	/// <summary>The most bits that a monochrome format offers (Mono16, Mono14, Mono12, Mono10, Mono8); an unpacked one before a packed one.</summary>
+	/// <summary>The camera's pixel format as it is set, when it is a monochrome one the driver reads (8 to 16 bits, packed ones too); else the most bits
+	/// that a monochrome format offers (Mono16, Mono14, Mono12, Mono10, Mono8), an unpacked one before a packed one.</summary>
 	private void ChoosePixelFormat()
 	{
 		if (!Map.Has("PixelFormat")) throw new NotSupportedException("The camera has no PixelFormat feature");
 		var info = Map.Describe("PixelFormat");
 		var choices = info.Choices ?? [];
 		var current = info.Value as string ?? "";
+		if (PixelFormats.BitDepth(current) > 0)
+		{
+			_pixelFormat = current;
+			return;
+		}
 		foreach (var wanted in new[] { "Mono16", "Mono14", "Mono12", "Mono10", "Mono8", "Mono12p", "Mono12Packed", "Mono10p" })
 			if (choices.Contains(wanted))
 			{
@@ -141,10 +158,12 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 		Interlocked.Increment(ref _timingChanges);
 		if (hertz == 0)
 		{
-			Map.Set("AcquisitionFrameRateEnable", JsonSerializer.SerializeToElement(false));
+			Map.Set(RateSwitch ?? throw new NotSupportedException("The camera has no switch for its frame rate: it always runs at the rate set"), JsonSerializer.SerializeToElement(false));
 			return 0;
 		}
-		if (Map.Has("AcquisitionFrameRateEnable")) Map.Set("AcquisitionFrameRateEnable", JsonSerializer.SerializeToElement(true));
+		// FLIR: a rate set by hand needs AcquisitionFrameRateAuto off, or the camera chooses its own
+		if (Map.Has("AcquisitionFrameRateAuto")) TrySet("AcquisitionFrameRateAuto", "Off");
+		if (RateSwitch is { } enable) Map.Set(enable, JsonSerializer.SerializeToElement(true));
 		Map.Set("AcquisitionFrameRate", JsonSerializer.SerializeToElement(hertz));
 		return Map.Read("AcquisitionFrameRate");
 	}
@@ -156,6 +175,8 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 		Interlocked.Increment(ref _timingChanges);
 		Map.Set(name, value);
 	}
+
+	protected override CameraInfo? ReadInfo() => _map is null ? null : CurrentInfo();
 
 	protected override Task AcquireAsync(FrameSink sink, CancellationToken cancel) => Task.Run(() => Acquire(sink, cancel), CancellationToken.None);
 
@@ -169,6 +190,7 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 		var expected = PixelFormats.Bytes(format, (long)width * height);
 		var payload = map.Has("PayloadSize") ? (long)map.Read("PayloadSize") : expected;
 		using var stream = _source!.OpenStream(Math.Max(payload, expected), Math.Clamp(Options.StreamBuffers, 2, 256));
+		if (stream.BufferSize > Math.Max(payload, expected)) Log.LogInformation("The producer takes buffers of {Size} bytes (the camera's payload: {Payload})", stream.BufferSize, Math.Max(payload, expected));
 		if (map.Has("TLParamsLocked")) try { map.Set("TLParamsLocked", JsonSerializer.SerializeToElement(true)); } catch (Exception e) { Log.LogDebug(e, "Could not lock the transport parameters"); }
 		try
 		{
@@ -240,20 +262,42 @@ public abstract class GenTlCameraBase<TOptions> : CameraBase<TOptions> where TOp
 	// the rate a free-running camera says it reaches, under its vendor's name (FLIR/Spinnaker; Basler; older Basler)
 	private static readonly string[] ResultingFrameRate = ["AcquisitionResultingFrameRate", "ResultingFrameRate", "ResultingFrameRateAbs"];
 
+	/// <summary>The switch between a fixed rate (on) and running freely (off): SFNC's AcquisitionFrameRateEnable, FLIR's AcquisitionFrameRateEnabled;
+	/// null for a camera that always runs at the rate set.</summary>
+	private string? RateSwitch => Map.Has("AcquisitionFrameRateEnable") ? "AcquisitionFrameRateEnable" : Map.Has("AcquisitionFrameRateEnabled") ? "AcquisitionFrameRateEnabled" : null;
+
+	/// <summary>Whether the camera chooses its rate itself: the rate switch off, or (FLIR) AcquisitionFrameRateAuto on.</summary>
+	private bool RunsFree()
+	{
+		if (RateSwitch is { } enable && Map.Read(enable) == 0) return true;
+		return Map.Has("AcquisitionFrameRateAuto") && Map.Get("AcquisitionFrameRateAuto") is string auto && !auto.Equals("Off", StringComparison.OrdinalIgnoreCase);
+	}
+
 	/// <summary>The period frames should come at, and where it comes from: the fixed rate as the camera reads it back, or while it runs freely
-	/// (AcquisitionFrameRateEnable off) the rate it says it reaches; null when neither is known.</summary>
+	/// (the rate switch off) the rate it says it reaches; null when neither is known.</summary>
 	private (double? Period, string From) ExpectedPeriod()
 	{
 		try
 		{
-			var free = Map.Has("AcquisitionFrameRateEnable") && Map.Get("AcquisitionFrameRateEnable") is false;
-			if (!free && Try("AcquisitionFrameRate") is { } rate and > 0) return (1 / rate, "the rate set");
-			foreach (var name in ResultingFrameRate)
-				if (Try(name) is { } reached and > 0) return (1 / reached, $"the rate the camera says it reaches ({name})");
+			if (!RunsFree() && Try("AcquisitionFrameRate") is { } rate and > 0) return (1 / rate, "the rate set");
+			if (Reached() is { } reached) return (1 / reached.Rate, $"the rate the camera says it reaches ({reached.From})");
 		}
 		catch (Exception) { }
 		return (null, "");
 	}
+
+	/// <summary>The rate a free-running camera says it reaches: a feature for it (FLIR, Basler), or AcquisitionFrameRate while it cannot be written
+	/// (FLIR shows the rate reached there while the switch is off; a writable one is a setting the camera does not follow now).</summary>
+	private (double Rate, string From)? Reached()
+	{
+		foreach (var name in ResultingFrameRate)
+			if (Try(name) is { } rate and > 0) return (rate, name);
+		if (Map.Has("AcquisitionFrameRate") && Map.Describe("AcquisitionFrameRate") is { Access: "r", Value: { } value } && Convert.ToDouble(value) is var read and > 0)
+			return (read, "AcquisitionFrameRate, read-only while running freely");
+		return null;
+	}
+
+	protected override double? ReachedFrameRate() => RunsFree() ? Reached()?.Rate : null;
 
 	/// <summary>Frames are taken on a trigger: their intervals are the trigger's, with no period to find gaps in.</summary>
 	private bool Triggered()
@@ -293,13 +337,16 @@ public sealed class GenTlTestOptions : GenTlOptions
 
 	/// <summary>The time stamps of two frames out of every n are 0.35 periods early and late, with nothing lost: such jitter must not count as a loss (0: none).</summary>
 	public int JitterEvery { get; set; }
+
+	/// <summary>The switch of the frame rate is called AcquisitionFrameRateEnabled, as on FLIR cameras (SFNC: AcquisitionFrameRateEnable).</summary>
+	public bool FlirNames { get; set; }
 }
 
 /// <summary>A camera with a GenICam description and a data stream, in memory: for trying the generic features and the acquisition without a producer or hardware.</summary>
 [Driver("genicam_test_unit", Title = "GenICam test unit", Category = "example", Description = "A camera in memory that has the features and the data stream of a GigE Vision camera.", Widget = "camera")]
 public sealed class GenicamTestUnit : GenTlCameraBase<GenTlTestOptions>
 {
-	internal override IGenTlSource OpenSource() => new FakeGenTlSource(Options.Width, Options.Height, Options.FrameRate) { LoseEvery = Options.LoseEvery, SkipEvery = Options.SkipEvery, JitterEvery = Options.JitterEvery };
+	internal override IGenTlSource OpenSource() => new FakeGenTlSource(Options.Width, Options.Height, Options.FrameRate) { LoseEvery = Options.LoseEvery, SkipEvery = Options.SkipEvery, JitterEvery = Options.JitterEvery, FlirNames = Options.FlirNames };
 }
 
 public sealed class GenTlProducerOptions : GenTlOptions

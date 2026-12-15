@@ -33,6 +33,8 @@ internal interface IGenTlStream : IDisposable
 	void Requeue(GenTlBuffer buffer);
 	/// <summary>Frames the producer lost because no buffer was free for them (since the acquisition started), or -1 when it does not say.</summary>
 	long Underruns();
+	/// <summary>The size of each buffer (bytes): the payload, or the producer's own larger size, rounded up to its alignment.</summary>
+	long BufferSize { get; }
 }
 
 /// <summary>An error that a GenTL producer reported.</summary>
@@ -375,9 +377,18 @@ internal sealed unsafe class GenTlProducer
 				IntPtr hEvent;
 				producer.Check(producer._gcRegisterEvent(stream, 1 /* EVENT_NEW_BUFFER */, &hEvent));
 				_event = hEvent;
+				// the producer's own size of a buffer, which may be larger than the camera's PayloadSize: a USB3 Vision producer reads the last
+				// part of a frame in whole packets of 1024 bytes, and Spinnaker refused to start (GC_ERR_NO_DATA, -1008) with buffers of a
+				// region whose bytes were no multiple of 1024 (GenTL.h v1.5: STREAM_INFO_PAYLOAD_SIZE 7, SIZET; STREAM_INFO_BUF_ALIGNMENT 13,
+				// SIZET; STREAM_INFO_BUF_ANNOUNCE_MIN 12, SIZET). A buffer larger than needed is harmless: the filled size says what is in it.
+				payload = Math.Max(payload, Info(7));
+				var alignment = Info(13) is var a and > 4096 && (a & (a - 1)) == 0 ? a : 4096;
+				payload = (payload + alignment - 1) / alignment * alignment;
+				count = (int)Math.Max(count, Math.Min(Info(12), 4096));
+				BufferSize = payload;
 				for (var i = 0; i < count; i++)
 				{
-					var memory = (IntPtr)NativeMemory.AlignedAlloc((nuint)payload, 4096);
+					var memory = (IntPtr)NativeMemory.AlignedAlloc((nuint)payload, (nuint)alignment);
 					IntPtr handle;
 					var code = producer._dsAnnounceBuffer(stream, memory, (nuint)payload, IntPtr.Zero, &handle);
 					if (code != Success) { NativeMemory.AlignedFree((void*)memory); producer.Check(code); }
@@ -392,6 +403,17 @@ internal sealed unsafe class GenTlProducer
 				throw;
 			}
 		}
+
+		/// <summary>A SIZET of DSGetInfo, or 0 when the producer does not give it.</summary>
+		private long Info(int command)
+		{
+			int type;
+			nuint value = 0;
+			var length = (nuint)sizeof(nuint);
+			return _p._dsGetInfo(_stream, command, &type, (byte*)&value, &length) == Success && length == (nuint)sizeof(nuint) ? (long)value : 0;
+		}
+
+		public long BufferSize { get; private set; }
 
 		public void Start() => _p.Check(_p._dsStartAcquisition(_stream, 0, ulong.MaxValue));
 		public void Stop() { _p._dsStopAcquisition(_stream, 0 /* ACQ_STOP_FLAGS_DEFAULT */); _p._dsFlushQueue(_stream, 4 /* ACQ_QUEUE_ALL_DISCARD */); }

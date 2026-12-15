@@ -375,6 +375,7 @@ def gen_server(tmp_path_factory):
     workspace, data = tmp_path_factory.mktemp("workspace"), tmp_path_factory.mktemp("data")
     devices = {
         "gen": {"driver": "genicam_test_unit", "config": {"width": 320, "height": 240, "frame_rate": 100}},
+        "gen_flir": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 100, "flir_names": True}},
         "gen_lossy": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 200, "lose_every": 7}},
         "gen_skipping": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 200, "skip_every": 9}},
         "gen_half": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 200, "skip_every": 2}},
@@ -406,13 +407,13 @@ def gen(gen_server):
 
 def test_a_camera_with_a_genicam_description_is_read_through_its_features(gen):
     state = gen.gen.state
-    assert (state["sensor_width"], state["sensor_height"], state["bit_depth"]) == (320, 240, 16)  # the widest monochrome format the camera offers
+    assert (state["sensor_width"], state["sensor_height"], state["bit_depth"]) == (320, 240, 12)  # the camera's own format is kept: one the driver reads
     assert state["exposure"] == 10.0 and (state["exposure_min"], state["exposure_max"]) == (0.01, 1000.0)
     features = {f["name"]: f for f in gen.gen.list_features()}
     assert {"DeviceModelName", "Width", "Height", "OffsetX", "PixelFormat", "ExposureTime", "Gain", "AcquisitionStart", "PayloadSize"} <= set(features)
     assert features["DeviceModelName"]["value"] == "Fake GenICam 320x240" and features["DeviceModelName"]["access"] == "r"
     assert features["PixelFormat"]["type"] == "enum" and features["PixelFormat"]["choices"] == ["Mono8", "Mono12", "Mono16"]
-    assert features["PixelFormat"]["value"] == "Mono16"
+    assert features["PixelFormat"]["value"] == "Mono12"
     assert features["ExposureTime"]["unit"] == "us" and features["ExposureTime"]["value"] == 10000.0
     assert features["Width"]["increment"] == 12 and features["Width"]["min"] == 20 and features["Width"]["max"] == 320 and features["Width"]["category"] == "ImageFormatControl"
     assert features["AcquisitionStart"]["type"] == "command" and features["PayloadSize"]["value"] == 320 * 240 * 2
@@ -432,6 +433,15 @@ def test_features_are_checked_and_set_through_the_description(gen):
         gen.gen.set_feature("Width", 101)
     with pytest.raises(laborchestra.RemoteError, match="one of"):
         gen.gen.set_feature("PixelFormat", "Mono13")
+    gen.gen.set_feature("PixelFormat", "Mono16")  # the state follows a feature that changes the camera's settings
+    assert gen.gen.state["bit_depth"] == 16
+    gen.gen.set_feature("AcquisitionFrameRate", 50.0)
+    assert gen.gen.state["frame_rate_target"] == 50.0
+    gen.gen.set_feature("AcquisitionFrameRateEnable", False)
+    assert gen.gen.state["frame_rate_target"] == 0
+    gen.gen.set_frame_rate(100.0)
+    gen.gen.set_feature("PixelFormat", "Mono12")
+    assert gen.gen.state["bit_depth"] == 12
     with pytest.raises(laborchestra.RemoteError, match="cannot be changed"):
         gen.gen.set_feature("WidthMax", 10)
     gen.gen.set_exposure(5.0)  # milliseconds for LabOrchestra, microseconds for the camera: a converter node in between
@@ -551,12 +561,15 @@ def test_a_fixed_frame_rate_and_free_running_are_two_settings_and_the_measured_r
 
 
 def test_a_genicam_camera_runs_freely_with_acquisition_frame_rate_enable_off(gen):
-    assert gen.gen.state["can_run_free"] and gen.gen.state["frame_rate_target"] == 100.0
-    gen.gen.set_frame_rate(0)
-    assert gen.gen.state["frame_rate_target"] == 0 and gen.gen.get_feature("AcquisitionFrameRateEnable")["value"] is False
-    gen.gen.set_frame_rate(40.0)
-    assert gen.gen.state["frame_rate_target"] == 40.0 and gen.gen.get_feature("AcquisitionFrameRateEnable")["value"] is True
-    gen.gen.set_frame_rate(100.0)
+    """Also under FLIR's name of the switch, AcquisitionFrameRateEnabled."""
+    for camera, switch in ((gen.gen, "AcquisitionFrameRateEnable"), (gen.gen_flir, "AcquisitionFrameRateEnabled")):
+        camera.wait_ready(30)
+        assert camera.state["can_run_free"] and camera.state["frame_rate_target"] == 100.0
+        camera.set_frame_rate(0)
+        assert camera.state["frame_rate_target"] == 0 and camera.get_feature(switch)["value"] is False
+        camera.set_frame_rate(40.0)
+        assert camera.state["frame_rate_target"] == 40.0 and camera.get_feature(switch)["value"] is True
+        camera.set_frame_rate(100.0)
 
 
 def test_a_camera_that_delivers_fewer_frames_than_set_loses_them_and_jitter_of_its_clock_is_no_loss(gen_server):
