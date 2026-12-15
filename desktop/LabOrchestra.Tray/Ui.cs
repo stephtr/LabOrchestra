@@ -170,13 +170,15 @@ public static class Ui
 		}
 		window.Opened += (_, _) => Fill();
 		// the content covers the title bar (macOS), which would leave nothing to move the window with: every place that is not a control or a card moves it.
-		// Controls take their own clicks, so these never arrive here.
+		// Not every control takes its own press: a ComboBox lets it pass and opens at the release, and on Windows BeginMoveDrag starts the system's
+		// move loop, which takes that release, so the list never opened (the log window's lists). Hence a press inside a control is never a move.
 		surface.PointerPressed += (_, e) =>
 		{
 			if (!e.GetCurrentPoint(surface).Properties.IsLeftButtonPressed) return;
-			// only the background moves the window: a card (its text, its rows) never does
+			// only the background moves the window: a card (its text, its rows) or a control never does
 			for (var at = e.Source as Visual; at is not null && !ReferenceEquals(at, surface); at = at.GetVisualParent())
-				if (at is StyledElement { Classes: var classes } && classes.Contains("lo-card")) return;
+				if (at is StyledElement { Classes: var classes } && classes.Contains("lo-card")
+					|| at is ComboBox or TextBox or Button or ListBox or Avalonia.Controls.Primitives.RangeBase) return;
 			window.BeginMoveDrag(e);
 		};
 		Fill();
