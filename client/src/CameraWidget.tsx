@@ -8,7 +8,11 @@ import { StreamFrame, subscribeStream, StreamSubscription } from './stream';
 import { Button, Checkbox, Dialog, DialogBody, Icon, Input, Segmented, Select, Slider, StatusBadge, useCloseOnOutside } from './ui';
 
 type Region = { x: number; y: number; w: number; h: number };
-type View = 'raw' | 'average' | 'differential' | 'referenced' | 'reference';
+/** A built-in image, or the name of a view an analysis of another device offers (the camera's state `views`). */
+type View = 'raw' | 'average' | 'differential' | 'referenced' | 'reference' | (string & {});
+/** A view or an overlay that another device's analysis offers on this camera (the camera's state `views`, `overlays`). */
+type Offered = { name: string; title: string; device: string; unit?: string };
+const NONE: string[] = [];
 type Feature = { name: string; type: string; access: string; value: unknown; min?: number | null; max?: number | null; increment?: number | null; unit?: string | null; category?: string | null; description?: string | null; choices?: string[] | null };
 /** The images the column offers, with what each one is. */
 const VIEWS: { value: View; label: string; title: string }[] = [
@@ -41,9 +45,16 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 	const bufferTitle = ["How full the camera's buffer was at most since the last update", ...stages.map((s) => `${s.name}: up to ${Math.round(s.peak * s.limit)} of its ${s.limit} frames${s.skipped ? `, ${s.skipped} skipped` : ''}`)].join('\n');
 	const ready = info.status === 'ready' || info.status === 'degraded';
 	const running = state.is_running === true;
+	// what analyses of other devices offer on this camera: views (pictures of their own) and overlays (shapes over the picture); the overlays a person
+	// switched off are kept in the view (by name, so that an overlay that appears later is shown)
+	const offeredViews = (Array.isArray(state.views) ? state.views : []) as Offered[];
+	const offeredOverlays = (Array.isArray(state.overlays) ? state.overlays : []) as Offered[];
+	const [hiddenOverlays, setHiddenOverlays] = useOwnProp<string[]>(instanceId, props, 'hidden_overlays', NONE);
+	const shownOverlays = offeredOverlays.map((o) => o.name).filter((n) => !hiddenOverlays.includes(n));
 	const sensor = { w: Number(state.roi?.width ?? state.sensor_width ?? 0), h: Number(state.roi?.height ?? state.sensor_height ?? 0) };
 	const box = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
+	const shapes = useRef<HTMLCanvasElement>(null);
 	const histogram = useRef<HTMLCanvasElement>(null);
 	const axis = useRef<{ from: number; to: number } | null>(null);
 	const readout = useRef<HTMLSpanElement>(null);
@@ -83,6 +94,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 		max_width: size.w, max_height: size.h,
 		...(auto ? {} : { levels }),
 		mark_saturated: marked && view === 'raw',
+		...(shownOverlays.length ? { overlays: shownOverlays } : {}),
 	});
 	const paramsRef = useRef(params);
 	paramsRef.current = params;
@@ -95,7 +107,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 			const r = element.getBoundingClientRect();
 			const ratio = window.devicePixelRatio || 1;
 			setSize({ w: Math.max(16, Math.round(r.width * ratio)), h: Math.max(16, Math.round(r.height * ratio)) });
-			if (last.current) draw(canvas.current, box.current, last.current);
+			if (last.current) paint(last.current);
 		});
 		observer.observe(element);
 		return () => observer.disconnect();
@@ -105,7 +117,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 		if (!ready) return;
 		stream.current = subscribeStream(id, 'image', paramsRef.current(), (frame) => {
 			last.current = frame;
-			draw(canvas.current, box.current, frame);
+			paint(frame);
 			axis.current = drawHistogram(histogram.current, frame);
 			if (levelText.current) levelText.current.textContent = `${short(Number(frame.meta.low))} – ${short(Number(frame.meta.high))}`;
 			count.current.n++;
@@ -117,15 +129,26 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 		});
 		return () => stream.current?.close();
 	}, [id, ready]);
-	useEffect(() => { stream.current?.update(params()); }, [view, region, manual, marked, size]); // eslint-disable-line react-hooks/exhaustive-deps
+	const overlayKey = shownOverlays.join(',');
+	useEffect(() => { stream.current?.update(params()); }, [view, region, manual, marked, size, overlayKey]); // eslint-disable-line react-hooks/exhaustive-deps
+	// a view whose device went away: back to the raw picture
+	const viewKey = offeredViews.map((v) => v.name).join(',');
+	useEffect(() => {
+		if (!VIEWS.some((v) => v.value === view) && view !== 'reference' && !offeredViews.some((v) => v.name === view)) setView('raw');
+	}, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// a changed readout region of the camera changes the image's coordinates: show everything again
 	useEffect(() => setRegion(null), [state.roi?.width, state.roi?.height]);
 
+	function paint(frame: StreamFrame) {
+		draw(canvas.current, box.current, frame);
+		drawShapes(shapes.current, canvas.current, frame);
+	}
+
 	/** Switches the image; a processed one switches the processing stage to it (a contrast first takes a reference if there is none). */
 	async function choose(next: View) {
 		setView(next);
-		if (next === 'raw' || next === 'reference' || processing.mode === next) return;
+		if (!VIEWS.some((v) => v.value === next) || next === 'raw' || processing.mode === next) return;
 		setBusy(true);
 		try {
 			if (next === 'referenced' && !state.has_reference) await callAction(id, 'take_reference', [100]);
@@ -244,7 +267,7 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 
 	const zoom = region && sensor.w ? Math.round((Math.max(sensor.w / size.w, sensor.h / size.h) / scaleOf(region)) * 10) / 10 : 1;
 	const segment: View = view === 'reference' ? 'referenced' : view;
-	const processedSegment = segment !== 'raw';
+	const processedSegment = VIEWS.some((v) => v.value === segment) && segment !== 'raw';
 	return (
 		<section data-testid={`camera-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
 			{/* the column: the camera itself (run, exposure, frame rate, sensor) */}
@@ -298,10 +321,10 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 					</button>
 					<span className="relative inline-flex items-center">
 						<Segmented tall label="Image" disabled={!ready || busy} value={segment} onChange={(v) => { if (v !== segment) setPanel(false); void choose(v); }}
-							options={VIEWS.map((v) => ({
+							options={[...VIEWS, ...offeredViews.map((v) => ({ value: v.name, label: v.title, title: `${v.title}: a view of ${v.device} on this camera's frames${v.unit ? ` (${v.unit})` : ''}` }))].map((v) => ({
 								value: v.value, label: v.label, title: v.title, testId: `camera-view-${v.value}`,
 								// the arrow to the settings of a processed image belongs to its button, as "FFT ▾" of the oscilloscope
-								addon: v.value !== 'raw' && segment === v.value && (
+								addon: VIEWS.some((b) => b.value === v.value) && v.value !== 'raw' && segment === v.value && (
 									<button type="button" data-testid="camera-processing-settings" aria-label={`${v.label} settings`} title={`${v.label} settings`} aria-expanded={panel} disabled={!ready}
 										className={`flex h-9 w-7 items-center justify-center rounded-r border-l border-line text-muted hover:text-ink disabled:opacity-40 ${panel ? 'text-ink' : ''}`}
 										onClick={() => setPanel(!panel)}>
@@ -310,12 +333,27 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 								),
 							}))} />
 						{panel && processedSegment && (
-							<ProcessingSettings title={VIEWS.find((v) => v.value === segment)!.label} segment={segment} processing={processing} mode={mode} running={running} busy={busy}
+							<ProcessingSettings title={VIEWS.find((v) => v.value === segment)?.label ?? segment} segment={segment} processing={processing} mode={mode} running={running} busy={busy}
 								hasReference={state.has_reference === true} showingReference={view === 'reference'} call={call}
 								takeReference={() => { setBusy(true); void call('take_reference', 100).finally(() => setBusy(false)); }}
 								showReference={(show) => setView(show ? 'reference' : 'referenced')} onClose={() => setPanel(false)} />
 						)}
 					</span>
+					{offeredOverlays.length > 0 && (
+						<span data-testid="camera-overlays" className="flex items-center gap-1">
+							{offeredOverlays.map((o) => {
+								const on = !hiddenOverlays.includes(o.name);
+								return (
+									<button key={o.name} type="button" data-testid={`camera-overlay-${o.name}`} aria-pressed={on}
+										title={`${on ? 'Hide' : 'Show'} what ${o.device} draws over the picture`}
+										className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${on ? 'bg-accent/15 text-accent' : 'bg-raised text-muted hover:bg-hover hover:text-ink'}`}
+										onClick={() => setHiddenOverlays(on ? [...hiddenOverlays, o.name] : hiddenOverlays.filter((n) => n !== o.name))}>
+										<Icon name="layers" size={14} />{o.title}
+									</button>
+								);
+							})}
+						</span>
+					)}
 					<StatusBadge status={info.status} hidden={ready} />
 					<span className="flex-1" />
 					<span className="flex flex-wrap items-center gap-x-3 text-xs tabular-nums text-muted">
@@ -356,6 +394,8 @@ export function CameraWidget({ id, instanceId, info, pinned = [], props = {}, co
 						onPointerLeave={() => { if (readout.current) readout.current.hidden = true; }}
 						onDoubleClick={() => setRegion(null)}
 					/>
+					{/* the overlays of other devices' analyses: over the picture, at the screen's resolution, so that thin lines stay thin when zoomed */}
+					<canvas ref={shapes} data-testid="camera-overlay-canvas" className="pointer-events-none absolute inset-0 m-auto" />
 					{roiMode && (() => {
 						const chosen = roiRect && roiOf(roiRect), at = chosen && onScreen(chosen.drawn), usable = !!roiRect && Math.abs(roiRect.x1 - roiRect.x0) >= 4 && Math.abs(roiRect.y1 - roiRect.y0) >= 4;
 						return (
@@ -465,10 +505,15 @@ function PinnedFeatures({ id, names, ready, unpin }: { id: string; names: string
 	// what the camera said to a change it refused: stays until the next change of that feature (the next read would replace it)
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const key = names.join('\n');
-	const read = (name: string) => callAction(id, 'get_feature', [name]).then(
-		(f) => setValues((v) => ({ ...v, [name]: f as Feature })),
-		(e: Error) => setValues((v) => ({ ...v, [name]: /has no feature|not (found|known)|unknown feature/i.test(e.message) ? 'not on this camera' : e.message })),
-	);
+	// counts changes (their start and their end): a read that was on its way while a value was set may bring the old value and is dropped
+	const changes = useRef(0);
+	const read = (name: string) => {
+		const at = changes.current;
+		return callAction(id, 'get_feature', [name]).then(
+			(f) => { if (changes.current === at) setValues((v) => ({ ...v, [name]: f as Feature })); },
+			(e: Error) => { if (changes.current === at) setValues((v) => ({ ...v, [name]: /has no feature|not (found|known)|unknown feature/i.test(e.message) ? 'not on this camera' : e.message })); },
+		);
+	};
 	useEffect(() => {
 		if (!ready) return;
 		const all = () => { if (!document.hidden) for (const n of names) void read(n); };
@@ -478,8 +523,9 @@ function PinnedFeatures({ id, names, ready, unpin }: { id: string; names: string
 	}, [id, key, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 	// the new value is shown at once (no flash of the old one), then what the camera made of it; a refusal reads the old one back
 	const set = (name: string, value: unknown) => {
+		changes.current++;
 		setValues((v) => { const f = v[name]; return typeof f === 'object' && f.type !== 'command' ? { ...v, [name]: { ...f, value } } : v; });
-		return callAction(id, 'set_feature', [name, value]).then(
+		return callAction(id, 'set_feature', [name, value]).finally(() => changes.current++).then(
 			(f) => { setErrors(({ [name]: _, ...rest }) => rest); setValues((v) => ({ ...v, [name]: f as Feature })); for (const n of names) if (n !== name) void read(n); }, // others may change with it
 			(e: Error) => { setErrors((x) => ({ ...x, [name]: e.message.replace(/^\w+(Error|Exception): /, '') })); return read(name); },
 		);
@@ -762,6 +808,66 @@ function draw(el: HTMLCanvasElement | null, room: HTMLElement | null, frame: Str
 		out[o + 3] = 255;
 	}
 	context.putImageData(image, 0, 0);
+}
+
+/** The colour of a tone of shapes, from the theme's tokens (resolved on the canvas itself, so that `light-dark` is resolved too). */
+function toneColour(el: HTMLElement, tone: string): string {
+	el.style.color = `var(--color-${tone === 'warn' || tone === 'bad' || tone === 'good' ? tone : 'accent'})`;
+	return getComputedStyle(el).color || '#4ade80';
+}
+
+/** The shapes of the overlays in the frame's meta, over the picture: in pixels of the frame (0, 0 the upper left corner of the region the camera
+ *  reads), mapped through the region the image shows, so they follow zoom and binning. Each line has a dark edge, so it shows on a bright picture. */
+function drawShapes(el: HTMLCanvasElement | null, image: HTMLCanvasElement | null, frame: StreamFrame) {
+	if (!el || !image) return;
+	const ratio = window.devicePixelRatio || 1;
+	const cssW = image.clientWidth, cssH = image.clientHeight;
+	const width = Math.max(1, Math.round(cssW * ratio)), height = Math.max(1, Math.round(cssH * ratio));
+	if (el.width !== width || el.height !== height) { el.width = width; el.height = height; }
+	el.style.width = `${cssW}px`;
+	el.style.height = `${cssH}px`;
+	const context = el.getContext('2d');
+	if (!context) return;
+	context.clearRect(0, 0, width, height);
+	const overlays = frame.meta.overlays as { name: string; shapes: Record<string, any>[] }[] | undefined;
+	if (!overlays?.length) return;
+	const [rx, ry, rw, rh] = regionOf(frame.meta);
+	const sx = width / rw, sy = height / rh;
+	const X = (x: number) => (x - rx) * sx, Y = (y: number) => (y - ry) * sy;
+	const colours = new Map<string, string>();
+	context.lineJoin = 'round';
+	context.font = `${12 * ratio}px ui-sans-serif, system-ui, sans-serif`;
+	context.textBaseline = 'top';
+	for (const overlay of overlays)
+		for (const shape of overlay.shapes ?? []) {
+			const tone = String(shape.tone ?? 'accent');
+			if (!colours.has(tone)) colours.set(tone, toneColour(el, tone));
+			const colour = colours.get(tone)!;
+			if (shape.kind === 'text') {
+				context.lineWidth = 3 * ratio;
+				context.strokeStyle = 'rgba(0, 0, 0, 0.7)';
+				context.strokeText(String(shape.text), X(shape.x), Y(shape.y));
+				context.fillStyle = colour;
+				context.fillText(String(shape.text), X(shape.x), Y(shape.y));
+				continue;
+			}
+			context.beginPath();
+			if (shape.kind === 'line') { context.moveTo(X(shape.x1), Y(shape.y1)); context.lineTo(X(shape.x2), Y(shape.y2)); }
+			else if (shape.kind === 'ellipse') context.ellipse(X(shape.x), Y(shape.y), Math.max(0, shape.radius_x * sx), Math.max(0, shape.radius_y * sy), 0, 0, 2 * Math.PI);
+			else if (shape.kind === 'rectangle') context.rect(X(shape.x), Y(shape.y), shape.width * sx, shape.height * sy);
+			else if (shape.kind === 'crosshair') {
+				// at least 12 screen pixels across, so that it shows on a picture shown small
+				const h = Math.max(shape.size * sx, 12 * ratio) / 2, v = Math.max(shape.size * sy, 12 * ratio) / 2;
+				context.moveTo(X(shape.x) - h, Y(shape.y)); context.lineTo(X(shape.x) + h, Y(shape.y));
+				context.moveTo(X(shape.x), Y(shape.y) - v); context.lineTo(X(shape.x), Y(shape.y) + v);
+			} else continue;
+			context.lineWidth = 3.5 * ratio;
+			context.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+			context.stroke();
+			context.lineWidth = 1.5 * ratio;
+			context.strokeStyle = colour;
+			context.stroke();
+		}
 }
 
 /** Every setting of the camera by name (the GenICam features, or what the vendor's driver offers), to read and to change. */

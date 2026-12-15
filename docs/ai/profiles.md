@@ -309,6 +309,7 @@ recordings). Its drivers are written in C# (the data rate does not allow a proce
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
 | `is_running` | `bool` |  |  |
+| `stop_reason` | `str \| None` |  | why the acquisition stopped by itself (its source stopped, too many samples missing); None while running or after a stop by hand |
 | `is_recording` | `bool` |  |  |
 | `record_data` | `bool` |  | whether a recording takes this device's raw data (false: it is only watched); set_record_data, not while a recording runs |
 | `sample_rate` | `float` | Hz | per channel; what the hardware took (set_sample_rate asks); the spectrum goes up to half of it |
@@ -324,8 +325,10 @@ Each entry of `channels` (`OscilloscopeChannel`):
 | `name` | `str` |  | the channel in scripts (lab.<device>.photodiode): made from the label by the host, never set by a driver |
 | `label` | `str` |  | what the lab calls it ("Photodiode"): the option channel_names, else "Channel <index>"; put there by the host |
 | `is_active` | `bool` |  |  |
-| `range` | `int` | mV | the input takes -range to +range (1000: +-1 V) |
+| `range` | `int` | mV | the input takes -range to +range (1000: +-1 V); in thousandths of `unit` for a channel that has one |
 | `coupling` | `Literal['AC', 'DC']` |  |  |
+| `unit` | `NotRequired[str]` |  | a channel whose values are not volts (a position in px measured on a camera's frames); left out: volts |
+| `offset` | `NotRequired[float]` |  | the middle of the channel's axis in its unit (the range counts from it); left out: 0 |
 
 **Actions**
 
@@ -444,6 +447,8 @@ are checked against. Every setting of the camera beyond these is reachable gener
 | `recording_frame_rate` | `float` | Hz | the mean rate during the last recording, set when it ends (frame n is at n / this when the camera has no clock of its own) |
 | `processing` | `CameraProcessing` |  |  |
 | `has_reference` | `bool` |  |  |
+| `views` | list of `CameraView` | | views that analyses of other devices offer on the frames (C# devices of the same server, CameraLink.Attach) |
+| `overlays` | list of `CameraOverlay` | | overlays such analyses draw over the picture |
 
 Each entry of `pipeline` (`CameraPipelineStage`):
 
@@ -454,6 +459,23 @@ Each entry of `pipeline` (`CameraPipelineStage`):
 | `peak` | `float` | 1 | the fullest its queue was since the last update, 0 to 1: at 1 it skips frames |
 | `limit` | `int` |  | the most frames of the buffer it may hold |
 | `skipped` | `int` |  | frames it skipped because its queue was full |
+
+Each entry of `views` (`CameraView`):
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` |  | what the image stream's `view` takes |
+| `title` | `str` |  |  |
+| `unit` | `str` |  | the unit of its values |
+| `device` | `str` |  | the device whose analysis makes it |
+
+Each entry of `overlays` (`CameraOverlay`):
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` |  | what the image stream's `overlays` takes |
+| `title` | `str` |  |  |
+| `device` | `str` |  |  |
 
 **Actions**
 
@@ -470,27 +492,28 @@ A camera that has it says what it is set to in `frame_rate_target` (0: free runn
 
 **The `image` stream**
 
-The picture of the camera for a display: a region of the frame, binned to the size of the client's canvas and mapped to 8-bit grey by the levels it asks for (no compression), or the exact values of a small region. The raw frames, a processed view or the reference. A widget reads it with `useStream(device, 'image', parameters)` (`data` is a typed array of the frame's `dtype`); scripts take data from the device's actions instead. Parameters a client may give (all optional):
+The picture of the camera for a display: a region of the frame, binned to the size of the client's canvas and mapped to 8-bit grey by the levels it asks for (no compression), or the exact values of a small region. The raw frames, a processed view, the reference, or the view of an analysis another device attached to the camera (its picture in real values, mapped to grey the same way), with the shapes of the overlays asked for. A widget reads it with `useStream(device, 'image', parameters)` (`data` is a typed array of the frame's `dtype`); scripts take data from the device's actions instead. Parameters a client may give (all optional):
 
 | Parameter | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `view` | `str` |  | "raw" (default), "average", "differential", "referenced" (the processing stage's result, while it is in that mode) or "reference" |
+| `view` | `str` |  | "raw" (default), "average", "differential", "referenced" (the processing stage's result, while it is in that mode), "reference", or the `name` of an entry of the state's `views` |
 | `region` | `CameraRoi` |  | `{x, y, width, height}` (the shape of the state's `roi`), in pixels of the frame (the readout region starts at 0, 0); default: all of it |
 | `max_width` | `int` |  | the most pixels the client shows across (default 1280); the server bins to fit |
 | `max_height` | `int` |  | and down (default 1024) |
 | `levels` | `list[float]` |  | [low, high]: the values that become black and white (in the view's units); default: automatic, following the picture over about 0.5 s |
 | `mark_saturated` | `bool` |  | raw view: saturated pixels (or bins with one) become 255, everything else at most 254 |
-| `depth` | `int` |  | 8 (default) or 16: the exact values of the region (at most 1M pixels, cut at the bottom), not binned |
+| `depth` | `int` |  | 8 (default) or 16: the exact values of the region (at most 1M pixels, cut at the bottom), not binned; an analysis's view gives them as 32-bit floats |
+| `overlays` | `list[str]` |  | `name`s of entries of the state's `overlays` whose shapes go with every image (meta `overlays`) |
 
 What every frame's `meta` says:
 
 | Meta | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `dtype` | `str` |  | `"\|u1"` (8-bit grey) or `"<u2"` (depth 16: the values) |
+| `dtype` | `str` |  | `"\|u1"` (8-bit grey), `"<u2"` (depth 16: the values) or `"<f4"` (depth 16 of an analysis's view) |
 | `shape` | `list[int]` |  | `[height, width]` |
 | `width` | `int` |  | of the image sent |
 | `height` | `int` |  |  |
-| `depth` | `int` |  | 8 or 16 |
+| `depth` | `int` |  | 8, 16, or 32 (the floats of an analysis's view) |
 | `view` | `str` |  | as asked for (a processed view that is not running gives the raw view) |
 | `region` | `CameraRoi` |  | `{x, y, width, height}`: the part of the frame shown, in pixels of the frame |
 | `binning` | `int` |  | frame pixels per image pixel, in each direction |
@@ -513,4 +536,8 @@ What every frame's `meta` says:
 | `histogram_max` | `float` |  |  |
 | `offset` | `float` |  | differential and referenced views: a stored value is offset + value x scale (a difference in raw steps, a contrast as a fraction) |
 | `scale` | `float` |  |  |
+| `title` | `str` |  | an analysis's view: its title |
+| `unit` | `str` |  | an analysis's view: the unit of its values |
+| `symmetric` | `bool` |  | an analysis's view: values around zero (automatic levels are symmetric) |
+| `overlays` | `list[dict]` |  | the overlays asked for: `{name, sequence, shapes}`, sequence = the frame they belong to; a shape is `{kind, tone, ...}` in pixels of the frame: line `x1, y1, x2, y2`, ellipse `x, y, radius_x, radius_y`, rectangle `x, y, width, height`, crosshair `x, y, size`, text `x, y, text`; tone accent, good, warn or bad |
 

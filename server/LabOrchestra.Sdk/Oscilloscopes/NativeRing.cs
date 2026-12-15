@@ -57,8 +57,9 @@ internal sealed unsafe class NativeRing : IDisposable
 	}
 
 	/// <summary>Reads <c>window.Length</c> samples multiplied by the window straight into <paramref name="destination"/> (no intermediate copy;
-	/// the wrap-around makes two segments). Requires that many samples to be available.</summary>
-	public void ReadWindowed(Span<float> destination, ReadOnlySpan<float> window)
+	/// the wrap-around makes two segments). Requires that many samples to be available. Removes <paramref name="advance"/> of them (all by default;
+	/// fewer: the next read overlaps this one).</summary>
+	public void ReadWindowed(Span<float> destination, ReadOnlySpan<float> window, int advance = -1)
 	{
 		var count = window.Length;
 		if (Available < count) throw new InvalidOperationException("Not enough samples in the ring");
@@ -67,7 +68,7 @@ internal sealed unsafe class NativeRing : IDisposable
 		var first = Math.Min(count, Capacity - start);
 		Multiply(new ReadOnlySpan<float>(_data + start, first), window[..first], destination[..first]);
 		Multiply(new ReadOnlySpan<float>(_data, count - first), window[first..count], destination[first..count]);
-		Volatile.Write(ref _read, read + count);
+		Volatile.Write(ref _read, read + (advance is >= 0 and var a && a < count ? a : count));
 	}
 
 	private static void Multiply(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> result)

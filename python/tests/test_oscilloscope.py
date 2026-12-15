@@ -175,6 +175,15 @@ def test_the_fft_agrees_with_a_plain_dft_and_get_fft_returns_the_spectrum(lab):
     lab.osc.set_fft_length(8192)
 
 
+def test_blocks_overlap_by_half(lab):
+    # 2 MS/s in blocks of 8192: 244 spectra a second one after the other, twice as many overlapping by half (Welch: the window's edges count)
+    lab.osc.set_fft_length(8192)
+    on = sum(c["is_active"] for c in lab.osc.state["channels"])
+    whole = on * lab.osc.state["sample_rate"] / 8192
+    time.sleep(2.2)  # the rate is measured over a second: one wholly at this length
+    assert 1.6 * whole < lab.osc.state["ffts_per_second"] < 2.4 * whole
+
+
 def test_stopping_stops_the_frames_and_starting_resumes_them(lab):
     with lab._stream("osc", "display", NO_DECIMATION) as frames:
         frames.next(5)

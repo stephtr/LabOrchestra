@@ -8,6 +8,9 @@ sources:
   - server/LabOrchestra.Sdk/Imaging/
   - server/Plugins/GenTL/GenTlCamera.cs
   - server/Plugins/Camera/SimulatedCamera.cs
+  - server/Plugins/Demo/DemoDifferenceView.cs
+  - server/Plugins/Demo/DemoSpotMarker.cs
+  - server/Plugins/Tracking/ParticleTracker.cs
   - python/src/laborchestra/recording.py
   - python/src/laborchestra/stream.py
 ---
@@ -126,3 +129,27 @@ It is the newest frame when you ask: for a picture now and then (an alignment, a
 ## Your own camera driver
 
 A camera that is not GenICam (an Andor, a frame grabber) needs a driver of its own: a [C# plugin](/docs/guides/plugins/) that derives from `CameraBase<TOptions>`. It only opens the camera, delivers frames and applies exposure, region and features; the widget, the processing, the streams and the recording come with it.
+
+## Analyses from other devices
+
+A device of its own can work on every frame of a camera: track a spot, compute a contrast, count particles. It is a [C# plugin](/docs/guides/plugins/) that links to the camera by its device id (an option that offers the lab's cameras) and attaches an analysis to the frames; the camera stays as it is. Such an analysis can offer a **view** (a picture of its own, in its own unit) and an **overlay** (lines, circles, crosses and text over the camera's picture). The camera lists them in its state (`views`, `overlays`), and the `image` stream takes a view's name as `view` and overlay names as `overlays`. The camera widget shows each view as one more button next to *Raw*, *Average*, *Difference* and *Contrast*, and each overlay as a switch in its toolbar; the shapes follow zoom and binning. Which overlays are switched off is saved with the widget in the view.
+
+An analysis that is slower than the camera skips frames; the camera never waits for it and loses no frame because of it. The camera's *pipeline* (the tooltip of *buffer*) lists every analysis with what it skipped. When the camera is stopped, it waits up to 2 s for the analyses to finish the frames they have. If the camera delivers frames at a rate that differs from the rate set by more than 1 %, the analysing device's log says so once: times computed from the rate set would be wrong.
+
+`demo_difference_view` (a view: the newest frames minus the ones before) and `demo_spot_marker` (an overlay on the brightest pixel) show both; the guide for coding agents (skill `laborchestra-plugin`, section "Analyses on a camera's frames") has the details.
+
+## Tracking a particle
+
+The driver **Particle tracker** (`particle_tracker`) follows a bright particle on a camera's frames and is an oscilloscope of it: one sample per frame, so its spectrum shows how the particle moves (in an optical trap, say) and a recording holds every frame's values. It has five channels: `x` and `y` (pixels of the camera's region, counted from the centre of its upper left pixel), `max` (the brightest pixel near the particle), `sum` (of the pixels around it) and `found` (1 or 0). It marks the particle on the camera's picture (the overlay *Particle*).
+
+On every frame it blurs the picture (11 x 11 pixels, as OpenCV's `GaussianBlur`), takes the pixels above **threshold** (in counts of the camera, so for a 12-bit camera a value between 0 and 4095), and takes the largest connected area of them between **min_area** and **max_area** pixels as the particle. Set the threshold between the background and the particle: with a background of 100 to 200 counts and a particle that peaks at 3600, 400 is a good start. When the threshold is below the background the whole frame is one area, larger than *max_area*, and nothing is found. The position is the mean of the coordinates of that area's pixels, each counted alike whatever its brightness: it changes only when a pixel at the edge of the area crosses the threshold, so a particle that stays still gives a constant value.
+
+- The camera needs a **known frame rate**, since the frame rate is the sample rate: a fixed rate set on the camera, or the rate a camera running freely says it reaches. Without one the tracker does not start and says why.
+- **Start** on the tracker starts the camera if it is stopped; **Stop** leaves the camera running; a camera that stops stops the tracker. When it stops by itself, its widget says why until the next start.
+- A frame that did not reach the tracker is a gap: `NaN` in the recording, so that every sample stays at its time; the spectrum and the trace hold the value before. It stops (with a warning, not an error) when the camera loses more than **max_lost** of its frames within a second (default 0.01), when it falls behind the camera, or when the frames do not come at the rate the camera says.
+- A new frame rate while it runs is a new sample rate: the spectra start again. During a recording it stops instead, since a recording has one sample rate. A new region gives the axes of `x` and `y` the new size.
+- `set_threshold`, `set_area` and `set_radius` change the limits while it runs, from the next frame on, and they are kept across a restart. A limit you change later in the device's options replaces the one set by the action.
+
+Spectra start at 2048 points: at a few hundred frames a second, 8192 take half a minute to fill.
+
+A tracker of your own (another measurement on each frame, such as the brightness of a region) derives from `CameraScopeBase` in a C# plugin and only says what it measures on a frame; the rest comes with it (see the guide for coding agents, skill `laborchestra-plugin`).

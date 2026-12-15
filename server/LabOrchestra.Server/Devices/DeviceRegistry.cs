@@ -213,6 +213,12 @@ public sealed class DeviceRegistry(IHubContext<ControlHub> control, EventBus bus
 	}
 
 	/// <summary>The devices that run inside the server and are ready.</summary>
+	/// <summary>The device of this server with that id while it is up, or null.</summary>
+	public LabOrchestra.Sdk.Device? LocalDevice(string id)
+	{
+		lock (_lock) return _devices.TryGetValue(id, out var e) && e.LocalDevice is not null && IsUp(e.Status) ? e.LocalDevice : null;
+	}
+
 	public List<(string Id, LabOrchestra.Sdk.Device Device, Func<Task> Flush)> LocalDevices()
 	{
 		lock (_lock) return _devices.Values.Where(e => e is { LocalDevice: not null } && IsUp(e.Status)).Select(e => (e.Id, e.LocalDevice!, e.LocalFlush ?? (() => Task.CompletedTask))).ToList();

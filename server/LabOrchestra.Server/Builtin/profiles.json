@@ -313,6 +313,27 @@
     "is_running": {
      "type": "bool"
     },
+    "overlays": {
+     "items": {
+      "fields": {
+       "device": {
+        "required": true,
+        "type": "str"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "title": {
+        "required": true,
+        "type": "str"
+       }
+      },
+      "type": "object"
+     },
+     "optional": true,
+     "type": "list"
+    },
     "pipeline": {
      "items": {
       "fields": {
@@ -447,6 +468,31 @@
     },
     "sensor_width": {
      "type": "int"
+    },
+    "views": {
+     "items": {
+      "fields": {
+       "device": {
+        "required": true,
+        "type": "str"
+       },
+       "name": {
+        "required": true,
+        "type": "str"
+       },
+       "title": {
+        "required": true,
+        "type": "str"
+       },
+       "unit": {
+        "required": true,
+        "type": "str"
+       }
+      },
+      "type": "object"
+     },
+     "optional": true,
+     "type": "list"
     }
    },
    "units": {
@@ -1265,10 +1311,18 @@
         "required": true,
         "type": "str"
        },
+       "offset": {
+        "required": false,
+        "type": "float"
+       },
        "range": {
         "required": true,
         "type": "int",
         "unit": "mV"
+       },
+       "unit": {
+        "required": false,
+        "type": "str"
        }
       },
       "type": "object"
@@ -1304,6 +1358,11 @@
     "sample_rate": {
      "type": "float",
      "unit": "Hz"
+    },
+    "stop_reason": {
+     "nullable": true,
+     "optional": true,
+     "type": "str"
     }
    },
    "units": {

@@ -35,6 +35,18 @@ public static partial class DriverSchema
 		return "json";
 	}
 
+	/// <summary>The built-in widget of the SDK's base class the driver derives from (an oscilloscope, a camera), so that a driver need not say it.</summary>
+	private static string? BaseWidget(Type driver)
+	{
+		for (var t = driver.BaseType; t is not null; t = t.BaseType)
+			if (t.IsGenericType && t.GetGenericTypeDefinition() is var g && g.Assembly == typeof(Device).Assembly)
+			{
+				if (g == typeof(Sdk.Oscilloscopes.OscilloscopeBase<>) || g == typeof(Sdk.Oscilloscopes.OscilloscopeBase<,>)) return "oscilloscope";
+				if (g == typeof(Sdk.Imaging.CameraBase<>) || g == typeof(Sdk.Imaging.CameraBase<,>)) return "camera";
+			}
+		return null;
+	}
+
 	[System.Text.RegularExpressions.GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
 	private static partial System.Text.RegularExpressions.Regex SnakeCase();
 
@@ -204,7 +216,9 @@ public static partial class DriverSchema
 		var stateType = TypesOf(driver).State;
 		if (HasChannels(stateType) || stateType.GetProperties().Any(p => p.PropertyType.IsClass && p.PropertyType != typeof(string) && HasChannels(p.PropertyType))) // also under a mounted profile
 		{
-			config.Add(new Dictionary<string, object?> { ["name"] = ChannelNames.Option, ["type"] = "json", ["default"] = new List<object?>(), ["required"] = false });
+			// a driver may give its channels default labels as a property ChannelNames of its options (as a Python driver's class attribute channel_names)
+			if (!config.Any(o => o is Dictionary<string, object?> d && Equals(d["name"], ChannelNames.Option)))
+				config.Add(new Dictionary<string, object?> { ["name"] = ChannelNames.Option, ["type"] = "json", ["default"] = new List<object?>(), ["required"] = false });
 			if (Profiles(driver).Any(p => p.Profile.Name == "positioner")) // a positioner's channel can be turned round on the screen
 				config.Add(new Dictionary<string, object?> { ["name"] = ChannelNames.InvertedOption, ["type"] = "json", ["default"] = new List<object?>(), ["required"] = false });
 		}
@@ -226,7 +240,7 @@ public static partial class DriverSchema
 			["id"] = id,
 			["class"] = driver.Name,
 			["doc"] = driver.GetCustomAttribute<DriverAttribute>()?.Description ?? XmlDocs.Type(driver),
-			["widget"] = driver.GetCustomAttribute<DriverAttribute>()?.Widget,
+			["widget"] = driver.GetCustomAttribute<DriverAttribute>()?.Widget ?? BaseWidget(driver),
 			["kind"] = "device",
 			["laborchestra_version"] = typeof(Device).Assembly.GetName().Version?.ToString(3),
 			["config"] = config,

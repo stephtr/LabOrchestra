@@ -16,9 +16,17 @@ public class OscilloscopeOptions
 public sealed class ChannelState
 {
 	public bool IsActive { get; set; }
+	/// <summary>How far the axis reaches from its middle (<see cref="Offset"/>), in thousandths of the channel's unit: mV for volts.</summary>
 	[Unit("mV")]
 	public int Range { get; set; } = 1000;
 	public string Coupling { get; set; } = "AC";
+	/// <summary>The unit of the channel's values when they are not volts (a position in <c>px</c>, a count): its range is in thousandths of it and its
+	/// spectrum in dB of it. Null: volts.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public string? Unit { get; set; }
+	/// <summary>The value at the middle of the channel's axis, in its unit; the range and the level meter count from it. Null: 0.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double? Offset { get; set; }
 }
 
 public sealed class GeneratorChannelState
@@ -49,6 +57,9 @@ public sealed class GeneratorState
 public class OscilloscopeState
 {
 	public bool IsRunning { get; set; }
+	/// <summary>Why the acquisition stopped by itself (the instrument or its source stopped, too many samples missing): null while it runs, after a
+	/// stop by hand and before a first start.</summary>
+	public string? StopReason { get; set; }
 	public string DisplayMode { get; set; } = "fft";
 	public int FftLength { get; set; } = 8192;
 	/// <summary>"pffft" (native) or "managed" (slower fallback).</summary>
@@ -70,6 +81,8 @@ public class OscilloscopeState
 	/// <summary>Whether a recording takes this device's data (raw files); false for a device that is only watched. Its state is recorded either way.
 	/// Changed with <c>set_record_data</c>, kept across restarts, not while a recording runs.</summary>
 	public bool RecordData { get; set; } = true;
+	/// <summary>Spectra computed per second, all channels together. Blocks overlap by half: about 2 x channels x sample_rate / fft_length while
+	/// the FFT keeps up (fewer: it fell behind and takes whole blocks until it has caught up); at a low sample rate 20 a second per channel.</summary>
 	public double FftsPerSecond { get; set; }
 	public long Overruns { get; set; }
 	public long RecordingOverruns { get; set; }
@@ -125,6 +138,9 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	// when the signal last reached the range (clipped), per channel (Stopwatch ticks, 0 = never since the start): the meter stays red a while
 	private long[] _clippedAt = [];
 	private float[] _rangeVolts = [];
+	private float[] _offsets = []; // the middle of each channel's axis (ChannelState.Offset): the level meter counts from it
+	private float[] _held = []; // the last value that was a number, per channel: what a gap (NaN) is filled with for the spectrum and the display
+	private float[] _filled = [];
 	private const double ClipThreshold = 0.99;
 	private volatile bool[] _active = [];
 	private readonly object _storeLock = new();
@@ -260,6 +276,8 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		_peakSamples = new long[channels];
 		_clippedAt = new long[channels];
 		_rangeVolts = new float[channels];
+		_offsets = new float[channels];
+		_held = new float[channels];
 		_acquired = new int[channels];
 		_active = new bool[channels];
 		Update(s =>
@@ -276,7 +294,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		await OpenHardwareAsync(cancel);
 		RebuildFft(Read(s => s.FftLength), Read(s => s.FftWindowFunction));
 		_averagingMs = Read(s => s.FftAveragingDuration);
-		for (var c = 0; c < ChannelCount; c++) (_active[c], _rangeVolts[c]) = Read(s => (s.Channels[c].IsActive, s.Channels[c].Range / 1000f));
+		for (var c = 0; c < ChannelCount; c++) (_active[c], _rangeVolts[c], _offsets[c]) = Read(s => (s.Channels[c].IsActive, s.Channels[c].Range / 1000f, (float)(s.Channels[c].Offset ?? 0)));
 		Streams.Register("display", new DisplaySource(this));
 	}
 
@@ -367,6 +385,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	public async Task Start()
 	{
 		if (!AnyChannelActive) throw new ArgumentException("No channel is switched on: switch on at least one channel to start the acquisition");
+		Task acquisition;
 		lock (_runLock)
 		{
 			if (_run is not null) return;
@@ -376,20 +395,64 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			if (!Restarting) ResetStore(); // a restart for a channel change keeps the averages of the other channels (the new channel was reset by SetChannelActive)
 			var token = _run.Token;
 			var sink = new AcquisitionSink(Begin, WriteSamples);
-			_acquisition = Task.Run(() => AcquireAsync(sink, token), CancellationToken.None);
+			acquisition = _acquisition = Task.Run(() => AcquireAsync(sink, token), CancellationToken.None);
+			// an acquisition that ends by itself (not cancelled, no error) has stopped: the state says so
+			_ = acquisition.ContinueWith(t => { if (t.IsCompletedSuccessfully && !token.IsCancellationRequested) _ = StopIfCurrent(t); }, TaskScheduler.Default);
 		}
-		var ready = await Task.WhenAny(_began.Task, _acquisition!, Task.Delay(TimeSpan.FromSeconds(15)));
+		var ready = await Task.WhenAny(_began.Task, acquisition, Task.Delay(TimeSpan.FromSeconds(15)));
 		if (ready != _began.Task)
 		{
 			await StopInternal();
-			throw new InvalidOperationException(_acquisition!.IsFaulted ? $"The acquisition could not start: {_acquisition.Exception!.InnerException!.Message}" : "The acquisition did not start within 15 s");
+			lock (_runLock) if (ReferenceEquals(_acquisition, acquisition)) _acquisition = null; // refused by Start, not a failure of the device
+			throw new InvalidOperationException(acquisition.IsFaulted ? $"The acquisition could not start: {acquisition.Exception!.InnerException!.Message}"
+				: acquisition.IsCompleted ? "The acquisition ended before it began" : "The acquisition did not start within 15 s");
 		}
 		lock (_runLock) _fftTask = Task.Run(() => FftLoop(_run!.Token), CancellationToken.None);
-		Update(s => s.IsRunning = true);
+		Update(s => (s.IsRunning, s.StopReason) = (true, null));
 	}
 
 	[Action]
-	public Task Stop() => StopInternal();
+	public Task Stop()
+	{
+		Update(s => s.StopReason = null);
+		return StopInternal();
+	}
+
+	/// <summary>Says why the acquisition stops by itself (call it before <see cref="AcquireAsync"/> returns): the state's <c>stop_reason</c>, which the
+	/// widget shows until the next start, and a warning in the log.</summary>
+	protected void StoppedBecause(string reason)
+	{
+		Log.LogWarning("The acquisition stopped: {Reason}", reason);
+		Update(s => s.StopReason = reason);
+	}
+
+	private async Task StopIfCurrent(Task acquisition)
+	{
+		lock (_runLock) if (_run is null || !ReferenceEquals(_acquisition, acquisition)) return;
+		await StopInternal();
+	}
+
+	/// <summary>Not null: <c>set_sample_rate</c> is refused with this reason (the rate comes from somewhere else, such as a camera's frame rate).</summary>
+	protected virtual string? SampleRateRefused => null;
+
+	/// <summary>Whether a recording takes this oscilloscope's samples now (its sample rate must not change then).</summary>
+	protected bool RecordsData => _recordsThis;
+
+	/// <summary>Whether a driver's samples may be NaN for a missing value (a gap): the spectrum and the display then hold the last number instead, the
+	/// recording keeps the NaN. Off by default, since it costs a look at every sample.</summary>
+	protected virtual bool SamplesMayBeMissing => false;
+
+	/// <summary>Sets where a channel's axis is: its middle (<paramref name="offset"/>) and how far it reaches from there (<paramref name="range"/>), in
+	/// the channel's unit; the range becomes the nearest of <c>ranges</c> that is not smaller (else the largest).</summary>
+	protected void SetScale(int channel, double offset, double range)
+	{
+		CheckChannel(channel);
+		var ranges = Read(s => s.Ranges.ToArray());
+		var wanted = range * 1000;
+		var chosen = ranges.Length == 0 ? (int)Math.Ceiling(wanted) : ranges.Where(r => r >= wanted).DefaultIfEmpty(ranges.Max()).Min();
+		Update(s => (s.Channels[channel].Offset, s.Channels[channel].Range) = (offset == 0 ? null : offset, chosen));
+		(_offsets[channel], _rangeVolts[channel], _clippedAt[channel]) = ((float)offset, chosen / 1000f, 0);
+	}
 
 	private async Task StopInternal()
 	{
@@ -471,6 +534,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	[Action]
 	public async Task SetSampleRate(double sampleRate)
 	{
+		if (SampleRateRefused is { } why) throw new NotSupportedException(why);
 		if (!(sampleRate > 0) || double.IsInfinity(sampleRate)) throw new ArgumentException("The sample rate must be positive");
 		if (_recordsThis) throw new InvalidOperationException("Not while a recording takes this oscilloscope's data: a recording has one sample rate");
 		var wasRunning = Read(s => s.IsRunning);
@@ -565,6 +629,11 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	// --- the pipeline --------------------------------------------------------------------------------------------
 	private void Begin(double sampleIntervalSeconds)
 	{
+		if (_began.Task.IsCompleted && sampleIntervalSeconds != _dt) // a new rate within a run: what was averaged and buffered at the old one goes
+		{
+			ResetStore();
+			foreach (var ring in _rings) ring.RequestReset();
+		}
 		_dt = sampleIntervalSeconds;
 		Array.Clear(_peakNow);
 		Array.Clear(_peakLast);
@@ -579,6 +648,8 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	private void WriteSamples(int channel, ReadOnlySpan<float> samples)
 	{
 		if (channel < 0 || channel >= _active.Length || !_active[channel]) return;
+		var raw = samples;
+		if (SamplesMayBeMissing) samples = Filled(channel, samples);
 		if (!_rings[channel].Write(samples))
 		{
 			_rings[channel].RequestReset(); // the FFT lags: it drops what has piled up and goes on with the newest
@@ -595,7 +666,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			samples[first..].CopyTo(trace.AsSpan(0, samples.Length - first));
 			_traceWritten[channel] += samples.Length;
 		}
-		if (_recording && !_recordingRings[channel].Write(samples))
+		if (_recording && !_recordingRings[channel].Write(raw))
 		{
 			Update(s => s.RecordingOverruns++); // data is lost: say so, loudly, but not for every block
 			if (DateTime.UtcNow - _lastOverrunLog > TimeSpan.FromSeconds(5))
@@ -605,6 +676,28 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			}
 		}
 		Interlocked.Increment(ref _version);
+	}
+
+	/// <summary>The samples with each NaN replaced by the number before it (the spectrum and the display take no NaN); the samples themselves when
+	/// there is none. Called on the acquisition's thread only.</summary>
+	private ReadOnlySpan<float> Filled(int channel, ReadOnlySpan<float> samples)
+	{
+		var gap = -1;
+		for (var i = 0; i < samples.Length; i++) if (float.IsNaN(samples[i])) { gap = i; break; }
+		if (gap < 0)
+		{
+			if (samples.Length > 0) _held[channel] = samples[^1];
+			return samples;
+		}
+		if (_filled.Length < samples.Length) _filled = new float[samples.Length];
+		var filled = _filled.AsSpan(0, samples.Length);
+		samples.CopyTo(filled);
+		var last = gap == 0 ? _held[channel] : samples[gap - 1];
+		for (var i = gap; i < filled.Length; i++)
+			if (float.IsNaN(filled[i])) filled[i] = last;
+			else last = filled[i];
+		_held[channel] = last;
+		return filled;
 	}
 
 	private void RebuildFft(int length, string window)
@@ -651,12 +744,15 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		Interlocked.Increment(ref _version);
 	}
 
+	private const int SpectraPerSecond = 20;
+	private const int CatchUpBlocks = 4; // more samples than this many blocks waiting: whole blocks, no overlap
+
 	private void FftLoop(CancellationToken cancel)
 	{
 		var power = new float[0];
 		while (!cancel.IsCancellationRequested)
 		{
-			var worked = false;
+			var worked = 0;
 			_parameters.EnterReadLock();
 			try
 			{
@@ -664,16 +760,24 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 				if (power.Length != n / 2 + 1) power = new float[n / 2 + 1];
 				// V rms²: a sine of amplitude A gives |X| = A/2 x sum(w) at its bin, so 2 |X|² / sum(w)² = A²/2 (DC and Nyquist have no mirror: halved)
 				var factor = (float)(2 / (_windowSum * _windowSum));
+				// Blocks overlap by half (Welch): the window weights the samples near a block's edges almost to zero, so whole blocks after each
+				// other leave much of the signal out, and an averaged spectrum gets about twice the averages from the same data. At a low sample rate
+				// (a camera's frames: 8192 samples at 400 Hz take 20 s) more: a new spectrum every 1/20 s from the newest n samples. A channel
+				// whose samples pile up (the FFT does not keep up) takes whole blocks until it has caught up, as before.
+				var hop = Math.Max(1, n / 2);
+				if (_dt > 0) hop = (int)Math.Clamp(Math.Round(1 / (_dt * SpectraPerSecond)), 1, hop);
 				for (var c = 0; c < _active.Length; c++)
 				{
-					if (!_active[c] || _rings[c].Available < n) continue;
-					_rings[c].ReadWindowed(_fft.Input, _window);
+					var available = _active[c] ? _rings[c].Available : 0;
+					if (available < n) continue;
+					var step = available > (long)CatchUpBlocks * n ? n : hop;
+					_rings[c].ReadWindowed(_fft.Input, _window, step);
 					_fft.Power(power, factor);
 					power[0] *= 0.5f;
 					power[n / 2] *= 0.5f;
 					var weight = 1.0 / (_acquired[c] + 1);
 					if (_averagingMs == 0) weight = 1;
-					else if (_averagingMs > 0) weight = Math.Max(weight, 1 - Math.Exp(-_dt * n / (_averagingMs / 1000.0)));
+					else if (_averagingMs > 0) weight = Math.Max(weight, 1 - Math.Exp(-_dt * step / (_averagingMs / 1000.0)));
 					lock (_storeLock)
 					{
 						var store = _store[c];
@@ -683,11 +787,11 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 						}
 						_acquired[c]++;
 					}
-					worked = true;
+					worked++;
 				}
 			}
 			finally { _parameters.ExitReadLock(); }
-			if (worked) { Interlocked.Increment(ref _version); Interlocked.Increment(ref _ffts); }
+			if (worked > 0) { Interlocked.Increment(ref _version); Interlocked.Add(ref _ffts, worked); }
 			else Thread.Sleep(1);
 		}
 	}
@@ -716,15 +820,17 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	{
 		var max = 0f;
 		var i = 0;
+		var offset = _offsets[channel]; // the meter counts from the middle of the axis
 		if (Vector.IsHardwareAccelerated && samples.Length >= Vector<float>.Count)
 		{
 			var acc = Vector<float>.Zero;
+			var middle = new Vector<float>(offset);
 			var vectors = MemoryMarshal.Cast<float, Vector<float>>(samples);
-			foreach (var v in vectors) acc = Vector.Max(acc, Vector.Abs(v));
+			foreach (var v in vectors) acc = Vector.Max(acc, Vector.Abs(v - middle));
 			for (var k = 0; k < Vector<float>.Count; k++) max = Math.Max(max, acc[k]);
 			i = vectors.Length * Vector<float>.Count;
 		}
-		for (; i < samples.Length; i++) max = Math.Max(max, Math.Abs(samples[i]));
+		for (; i < samples.Length; i++) max = Math.Max(max, Math.Abs(samples[i] - offset));
 		_peakNow[channel] = Math.Max(_peakNow[channel], max);
 		if (max >= ClipThreshold * _rangeVolts[channel]) _clippedAt[channel] = Stopwatch.GetTimestamp();
 		_peakSamples[channel] += samples.Length;
@@ -771,18 +877,20 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			var length = Read(s => s.FftLength);
 			(xMin, xMax) = (0, (length - 1) * _dt);
 			(from, to) = (parameters.Number("x_min", xMin), parameters.Number("x_max", xMax));
-			foreach (var c in channels.ToList())
+			// only what was acquired (the newest at the right end): a trace longer than the time since the start is not padded with zeros, the
+			// meta's x_min says where the data begins (at 200 samples a second, the 8192 of a trace take 41 s to fill)
+			int count;
+			lock (_traceLock) count = channels.Count == 0 ? 0 : (int)Math.Min(channels.Min(c => _traceWritten[c]), length);
+			if (count < 2) return null;
+			foreach (var c in channels)
 			{
-				float[] signal;
+				var signal = new float[count];
 				lock (_traceLock)
 				{
-					var count = (int)Math.Min(_traceWritten[c], length);
-					if (count < 2) { channels.Remove(c); continue; }
-					signal = new float[length];
 					var start = _traceWritten[c] - count;
-					for (var i = 0; i < count; i++) signal[length - count + i] = _trace[c][(start + i) % TraceCapacity];
+					for (var i = 0; i < count; i++) signal[i] = _trace[c][(start + i) % TraceCapacity];
 				}
-				var (data, lo, hi, env) = Decimation.Decimate(signal, xMin, xMax, from, to, maxPoints);
+				var (data, lo, hi, env) = Decimation.Decimate(signal, xMin + (length - count) * _dt, xMax, from, to, maxPoints);
 				columns.Add(data);
 				(decimatedMin, decimatedMax, envelope) = (lo, hi, env);
 			}

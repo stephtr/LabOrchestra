@@ -47,6 +47,8 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	{
 		_device = (Device)Activator.CreateInstance(driver)!;
 		_device.Attach(id, new DeviceLogger(id, logs));
+		_device.FindDevice = registry.LocalDevice; // camera links (LinkCamera) find their camera
+		_device.Faulted += e => _failed.TrySetException(e);
 		_device.SetOptions(ParseOptions());
 		_actions = DriverSchema.Actions(driver);
 		_parts = [.. DriverSchema.Parts(driver).Select(p => (p.Mount, p.Property.GetValue(_device) as Part)).Where(p => p.Item2 is not null).Select(p => (p.Mount, p.Item2!))];
@@ -67,12 +69,24 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		var publisher = Task.Run(() => PublishLoopAsync(publishing.Token), CancellationToken.None);
 		try
 		{
-			var run = _device.RunAsync(stop);
+			using var running = CancellationTokenSource.CreateLinkedTokenSource(stop);
+			var run = _device.RunAsync(running.Token);
 			var stopped = Task.Delay(Timeout.Infinite, stop);
-			await Task.WhenAny(run, stopped);
+			var failed = _failed.Task; // an analysis it attached to a camera failed: as if RunAsync had thrown
+			await Task.WhenAny(run, stopped, failed);
 			if (run.IsFaulted) ExceptionDispatchInfo.Capture(run.Exception!.InnerException!).Throw();
-			if (!run.IsCompleted) await run.ConfigureAwait(false);
-			else await (await Task.WhenAny(stopped, _lost.Task)).ConfigureAwait(false); // RunAsync had nothing to do: the device stays until it is stopped, or an action finds the instrument gone
+			if (!run.IsCompleted)
+			{
+				await Task.WhenAny(run, failed);
+				if (failed.IsFaulted)
+				{
+					running.Cancel();
+					try { await run.WaitAsync(TimeSpan.FromSeconds(5)); } catch { } // its own end is not the error
+					ExceptionDispatchInfo.Capture(failed.Exception!.InnerException!).Throw();
+				}
+				await run.ConfigureAwait(false);
+			}
+			else await (await Task.WhenAny(stopped, _lost.Task, failed)).ConfigureAwait(false); // RunAsync had nothing to do: the device stays until it is stopped, an action finds the instrument gone, or an analysis fails
 		}
 		catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
 		finally
@@ -81,9 +95,18 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 			_device.ConnectionChanged -= OnConnectionChanged;
 			publishing.Cancel();
 			try { await publisher; } catch (OperationCanceledException) { }
+			_device.EndLinks(); // analyses attached to cameras end before the device closes
 			try { await _device.CloseAsync(); }
 			catch (Exception e) { logs.Add($"device:{id}", "ERROR", "supervisor", $"CloseAsync failed: {e.Message}", e.ToString()); }
 		}
+	}
+
+	/// <summary>The labels the driver gives its channels when devices.json names none: the property ChannelNames of its options (the default of the
+	/// option channel_names, which the host takes out of what the driver is given).</summary>
+	private JsonElement? DriverLabels()
+	{
+		if (_device.OptionsObject.GetType().GetProperty("ChannelNames") is not { } property) return null;
+		return property.GetValue(_device.OptionsObject) is { } labels ? JsonSerializer.SerializeToElement(labels, property.PropertyType) : null;
 	}
 
 	private object ParseOptions()
@@ -118,7 +141,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 		}
 		var state = (Dictionary<string, object?>)Plain.FromJson(element)!;
 		foreach (var (mount, partState) in parts) state[mount] = Plain.FromJson(partState); // the part's own state, at its mount
-		var problems = ChannelNames.Apply(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.Option, out var names) ? names : null, _actions.Keys);
+		var problems = ChannelNames.Apply(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.Option, out var names) ? names : DriverLabels(), _actions.Keys);
 		ChannelNames.MarkInverted(state, config.Config is not null && config.Config.TryGetValue(ChannelNames.InvertedOption, out var inverted) ? inverted : null);
 		lock (_nameProblems)
 		{
@@ -305,6 +328,7 @@ public sealed class InProcessDevice(string id, DeviceConfig config, Type driver,
 	private sealed class ArgumentMismatch(string message) : Exception(message);
 
 	private readonly TaskCompletionSource _lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	private readonly TaskCompletionSource _failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	/// <summary>An action found the instrument gone. A device with its own RunAsync finds out there too; one without ends here, so that the
 	/// supervisor shows it offline and connects it again (the Python worker does the same, <c>_lost_in_action</c>).</summary>

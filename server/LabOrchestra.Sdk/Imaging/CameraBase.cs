@@ -74,7 +74,7 @@ internal interface IFrameConsumer
 /// </code>
 /// </summary>
 [Profile("camera", 1)]
-public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> where TOptions : CameraOptions, new() where TState : CameraState, new()
+public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState>, ILinkedCamera where TOptions : CameraOptions, new() where TState : CameraState, new()
 {
 	private readonly SemaphoreSlim _gate = new(1, 1);
 	private readonly object _latestLock = new();
@@ -99,6 +99,12 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	private double _recordShift;
 	private long _tickAt;
 	private double _frameRate;
+	// analyses of other devices (CameraLink.Attach): their format while a run goes on (null between runs), and how often the camera was stopped
+	private readonly object _analysesLock = new();
+	private readonly List<Attachment> _analyses = [];
+	private FrameFormat? _runFormat;
+	private int _runBuffer;
+	private long _stopCount;
 
 	protected CameraBase() => Streams.Register("image", new ImageSource(this));
 
@@ -122,6 +128,16 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	protected virtual double ApplyFrameRate(double hertz) => throw new NotSupportedException("This camera's frame rate cannot be set");
 
 	/// <summary>All settings of the camera that are offered generically (a GenICam feature tree, or the settings a vendor's SDK has).</summary>
+	/// <summary>While the camera runs freely (no frame rate set): the rate it says it reaches with its present settings, in hertz, or null when it does
+	/// not say. Analyses get it as <see cref="FrameFormat.FrameRate"/>, so a camera that tells its rate can be their time base while running freely; read
+	/// again after a new exposure or feature.</summary>
+	protected virtual double? ReachedFrameRate() => null;
+
+	/// <summary>What the camera is set to now, read again after a feature was written (it may have changed the pixel format, the exposure or the frame
+	/// rate): the bit depth, exposure, frame rate and whether it can be set are taken from it (sensor size and region steps are not). Null: nothing
+	/// changes with a feature.</summary>
+	protected virtual CameraInfo? ReadInfo() => null;
+
 	protected virtual IReadOnlyList<FeatureInfo> ReadFeatures() => [];
 
 	protected virtual FeatureInfo ReadFeature(string name) =>
@@ -209,6 +225,7 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	{
 		if (_recorder is { } recorder) yield return recorder.Queue;
 		if (_processor is { } processor) yield return processor.Queue;
+		foreach (var analysis in Analyses()) if (analysis.Queue is { IsDone: false } queue) yield return queue;
 	}
 
 	// what the log was told about lost frames: the totals at the last message, and when it was
@@ -342,6 +359,11 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 		_acquisitionFault = null;
 		_clock.Restart();
 		RebuildProcessor(roi);
+		lock (_analysesLock)
+		{
+			(_runFormat, _runBuffer) = (RunFormat(roi), pool.Count);
+			foreach (var analysis in _analyses) analysis.RunStarted(_runFormat, _runBuffer);
+		}
 		var sink = new FrameSink(roi.Width, roi.Height, _info.BitDepth, pool.Rent, Dispatch, Lose, Elapsed);
 		var cancel = _acquisition = new CancellationTokenSource();
 		_acquiring = Task.Run(async () =>
@@ -361,7 +383,12 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	private async Task StopAsync()
 	{
 		await _gate.WaitAsync();
-		try { await StopLockedAsync(); }
+		try
+		{
+			var was = _acquiring is not null;
+			await StopLockedAsync();
+			if (was) Interlocked.Increment(ref _stopCount); // a stop, not a restart for a new region: CameraLink.WaitStoppedAsync returns
+		}
 		finally { _gate.Release(); }
 	}
 
@@ -371,6 +398,7 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 		_acquisition!.Cancel();
 		try { await _acquiring.WaitAsync(TimeSpan.FromSeconds(10)); }
 		catch (TimeoutException) { Log.LogWarning("The acquisition did not stop within 10 s"); }
+		await EndAnalysesAsync();
 		_acquiring = null;
 		_acquisition.Dispose();
 		_acquisition = null;
@@ -558,6 +586,7 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 			throw new ArgumentException($"The exposure must be between {_info.ExposureMin} and {_info.ExposureMax} ms");
 		var actual = ApplyExposure(exposure);
 		Update(s => s.Exposure = actual);
+		FollowRate(); // a camera that runs freely may run at another rate now
 	}
 
 	/// <summary>Sets the region of the sensor that is read out, in sensor pixels. A running acquisition is restarted (a few frames are lost); the camera may round to its steps.</summary>
@@ -588,6 +617,161 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 		if (frameRate == 0 && !_info.CanRunFree) throw new ArgumentException("This camera cannot run freely: it always runs at the frame rate set");
 		var actual = ApplyFrameRate(frameRate);
 		Update(s => s.FrameRateTarget = frameRate == 0 ? 0 : actual);
+		lock (_analysesLock)
+		{
+			if (_runFormat is null) return;
+			_runFormat = RunFormat(_runFormat.Region); // the analyses get a new instance for the new rate at their next frame
+			foreach (var analysis in _analyses) analysis.RunStarted(_runFormat, _runBuffer);
+		}
+	}
+
+	// --- analyses of other devices ------------------------------------------------------------------------------------------
+
+	private FrameFormat RunFormat(Roi roi)
+	{
+		var rate = Read(s => s.FrameRateTarget);
+		double? reached = null;
+		if (rate <= 0)
+			try { reached = ReachedFrameRate() is { } r and > 0 && double.IsFinite(r) ? r : null; }
+			catch (Exception e) { Log.LogDebug("The rate the camera reaches could not be read: {Message}", e.Message); }
+		return new FrameFormat(roi.Width, roi.Height, _info.BitDepth, rate > 0 ? rate : reached, roi.Clone());
+	}
+
+	/// <summary>After a feature was written: the state says what the camera is set to now (a new pixel format is a new bit depth, the frame rate may
+	/// have been set or switched to free running through its features).</summary>
+	private void FollowSettings()
+	{
+		CameraInfo? info;
+		try { info = ReadInfo(); }
+		catch (Exception e) { Log.LogWarning("The camera's settings could not be read again after a feature was written: {Message}", e.Message); return; }
+		if (info is null) return;
+		_info = info;
+		Update(s =>
+		{
+			s.BitDepth = info.BitDepth;
+			s.Exposure = info.Exposure;
+			s.ExposureMin = info.ExposureMin;
+			s.ExposureMax = info.ExposureMax;
+			s.CanSetFrameRate = info.CanSetFrameRate;
+			s.CanRunFree = info.CanSetFrameRate && info.CanRunFree;
+			s.FrameRateTarget = info.FrameRate;
+		});
+	}
+
+	/// <summary>After a setting that may change the rate (an exposure, a feature): the analyses get a new format when the rate differs by more than
+	/// 0.1 % (a rate the camera reports may wobble in its last digits).</summary>
+	private void FollowRate()
+	{
+		lock (_analysesLock)
+		{
+			if (_runFormat is null) return;
+			var next = RunFormat(_runFormat.Region);
+			var (before, now) = (_runFormat.FrameRate, next.FrameRate);
+			if (before == now || (before is { } b && now is { } n && Math.Abs(n / b - 1) <= 0.001)) return;
+			_runFormat = next;
+			foreach (var analysis in _analyses) analysis.RunStarted(_runFormat, _runBuffer);
+		}
+	}
+
+	private Attachment[] Analyses()
+	{
+		lock (_analysesLock) return [.. _analyses];
+	}
+
+	/// <summary>The acquisition has stopped: every analysis finishes the frames it has (2 s at most each), renders its last picture and overlay and is
+	/// completed, before the stop returns.</summary>
+	private async Task EndAnalysesAsync()
+	{
+		Task[] ends;
+		lock (_analysesLock)
+		{
+			_runFormat = null;
+			ends = [.. _analyses.Select(a => a.RunEndedAsync())];
+		}
+		if (ends.Length == 0) return;
+		try { await Task.WhenAll(ends).WaitAsync(TimeSpan.FromSeconds(5)); }
+		catch (TimeoutException) { Log.LogWarning("An analysis of another device did not finish its frames within 5 s of the stop"); }
+	}
+
+	bool ILinkedCamera.IsAcquiring => _acquiring is not null;
+	long ILinkedCamera.StopCount => Interlocked.Read(ref _stopCount);
+	long ILinkedCamera.LatestSequence => LatestSequence;
+	Task ILinkedCamera.StartForLinkAsync() => StartAsync();
+
+	void ILinkedCamera.AddAnalysis(Attachment attachment)
+	{
+		lock (_analysesLock)
+		{
+			if (_analyses.Contains(attachment)) return;
+			var name = attachment.DeviceId;
+			for (var n = 2; _analyses.Any(a => a.Name == name); n++) name = $"{attachment.DeviceId}_{n}";
+			attachment.Name = name;
+			_analyses.Add(attachment);
+			if (_runFormat is not null) attachment.RunStarted(_runFormat, _runBuffer);
+			AddConsumer(attachment);
+		}
+		PublishAnalyses();
+	}
+
+	void ILinkedCamera.RemoveAnalysis(Attachment attachment)
+	{
+		lock (_analysesLock)
+		{
+			if (!_analyses.Remove(attachment)) return;
+			RemoveConsumer(attachment);
+		}
+		PublishAnalyses();
+	}
+
+	void ILinkedCamera.AnalysesChanged() => PublishAnalyses();
+
+	private void PublishAnalyses()
+	{
+		var all = Analyses();
+		var views = all.Where(a => a.ViewInfo is not null).Select(a => new CameraView { Name = a.Name, Title = a.ViewInfo!.Title, Unit = a.ViewInfo.Unit, Device = a.DeviceId }).ToList();
+		var overlays = all.Where(a => a.OverlayTitle is not null).Select(a => new CameraOverlay { Name = a.Name, Title = a.OverlayTitle!, Device = a.DeviceId }).ToList();
+		Update(s => (s.Views, s.Overlays) = (views, overlays));
+	}
+
+	private Attachment? AnalysisNamed(string name)
+	{
+		lock (_analysesLock) return _analyses.FirstOrDefault(a => a.Name == name);
+	}
+
+	/// <summary>The picture of an analysis's view (<see cref="IFrameView"/>): real values mapped to grey, levels symmetric around zero for a difference.</summary>
+	private StreamFrame? RenderView(Attachment analysis, ImageRequest request, long after)
+	{
+		var picture = analysis.Picture(after);
+		if (picture is null) return null;
+		try
+		{
+			var values = picture.Values.AsSpan(0, picture.Width * picture.Height);
+			var req = request;
+			if (request.Levels is null && request.Depth != 16)
+			{
+				var (min, max) = ImageRenderer.RangeFloat(values, picture.Width, picture.Height, request);
+				var (low, high) = AutoLevels(LevelKey(request), min, max, picture.Info.Symmetric, 1e-6);
+				req = request.WithLevels(low, high);
+			}
+			var image = ImageRenderer.RenderFloat(values, picture.Width, picture.Height, req, picture.Info.Symmetric);
+			Stamp(image.Meta, picture.Sequence, picture.Timestamp, picture.CameraTime);
+			(image.Meta["title"], image.Meta["unit"], image.Meta["symmetric"]) = (picture.Info.Title, picture.Info.Unit, picture.Info.Symmetric);
+			return new StreamFrame(picture.Sequence, image.Meta, image.Data);
+		}
+		finally { picture.Release(); }
+	}
+
+	/// <summary>The shapes of the overlays a client asked for, as the image stream's meta <c>overlays</c>.</summary>
+	private void AddOverlays(StreamFrame frame, ImageRequest request)
+	{
+		if (request.Overlays.Count == 0) return;
+		var list = new List<object?>();
+		foreach (var name in request.Overlays)
+		{
+			if (AnalysisNamed(name) is not { OverlayTitle: not null } analysis || analysis.Overlay() is not { } overlay) continue;
+			list.Add(new Dictionary<string, object?> { ["name"] = name, ["sequence"] = overlay.Sequence, ["shapes"] = overlay.Shapes });
+		}
+		frame.Meta["overlays"] = list;
 	}
 
 	// --- all features -------------------------------------------------------------------------------------------------------
@@ -604,6 +788,8 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 	public FeatureInfo SetFeature(string name, JsonElement value)
 	{
 		WriteFeature(name, value);
+		FollowSettings();
+		FollowRate();
 		return ReadFeature(name);
 	}
 
@@ -721,6 +907,15 @@ public abstract class CameraBase<TOptions, TState> : Device<TOptions, TState> wh
 		public StreamFrame? Render(StreamParameters parameters, long afterSequence)
 		{
 			var wanted = ImageRequest.From(parameters);
+			var frame = RenderImage(wanted, afterSequence);
+			if (frame is not null) camera.AddOverlays(frame, wanted);
+			return frame;
+		}
+
+		private StreamFrame? RenderImage(ImageRequest wanted, long afterSequence)
+		{
+			if (wanted.View is not ("raw" or "reference" or "average" or "differential" or "referenced") && camera.AnalysisNamed(wanted.View) is { ViewInfo: not null } analysis)
+				return camera.RenderView(analysis, wanted, afterSequence);
 			if (wanted.View == "reference") return camera.RenderReference(wanted, afterSequence);
 			if (wanted.View is "average" or "differential" or "referenced" && camera._processor is { } processor && processor.Mode == wanted.View)
 				return camera.RenderProcessed(processor, wanted, afterSequence);

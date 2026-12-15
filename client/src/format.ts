@@ -58,6 +58,15 @@ export function formatSI(value: number, unit: string, digits = 4): string {
 	return `${Number(scaled.toPrecision(digits))} ${prefixes[exponent + 4]}${unit}`;
 }
 
+/** A value in a unit of its own: with an SI prefix where the unit takes one (V, Hz, s, A, W), else the number (with k, M, G from 10 000 on) and the
+ * unit after it (`64 px`, `1.05M counts`); the unit `1` is a plain number. */
+export function formatValue(value: number, unit: string | undefined, digits = 4): string {
+	if (!unit || ['V', 'Hz', 's', 'A', 'W'].includes(unit)) return formatSI(value, unit ?? 'V', digits);
+	const size = Math.abs(value);
+	const [scaled, suffix] = size >= 1e9 ? [value / 1e9, 'G'] : size >= 1e6 ? [value / 1e6, 'M'] : size >= 1e4 ? [value / 1e3, 'k'] : [value, ''];
+	return `${Number(scaled.toPrecision(digits))}${suffix}${unit === '1' ? '' : ` ${unit}`}`;
+}
+
 /** How a channel's name (snake_case, as scripts use it: `fore_vacuum`) is shown: "Fore vacuum". */
 export const channelTitle = (name: string) => name.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 /** What a channel is called on screen: its label ("RF out", from the option channel_names), else its name in words ("rf_out" -> "Rf out"). */

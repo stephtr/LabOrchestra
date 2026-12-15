@@ -190,4 +190,28 @@ public class CameraState
 	[Unit("Hz")] public double RecordingFrameRate { get; set; }
 	public ProcessingState Processing { get; set; } = new();
 	public bool HasReference { get; set; }
+	/// <summary>Views that analyses of other devices offer on this camera's frames (the <c>image</c> stream's <c>view</c> takes their names).</summary>
+	public List<CameraView> Views { get; set; } = [];
+	/// <summary>Overlays that analyses of other devices draw over this camera's picture (the <c>image</c> stream's <c>overlays</c> takes their names).</summary>
+	public List<CameraOverlay> Overlays { get; set; } = [];
+}
+
+/// <summary>A view of an analysis attached to a camera (<see cref="IFrameView"/>).</summary>
+public sealed class CameraView
+{
+	/// <summary>What the <c>image</c> stream's <c>view</c> takes: the id of the attaching device.</summary>
+	public string Name { get; set; } = "";
+	public string Title { get; set; } = "";
+	/// <summary>The unit of the values.</summary>
+	public string Unit { get; set; } = "";
+	/// <summary>The device that attached it.</summary>
+	public string Device { get; set; } = "";
+}
+
+/// <summary>An overlay of an analysis attached to a camera (<see cref="IFrameOverlay"/>).</summary>
+public sealed class CameraOverlay
+{
+	public string Name { get; set; } = "";
+	public string Title { get; set; } = "";
+	public string Device { get; set; } = "";
 }

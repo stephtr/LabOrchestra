@@ -10,14 +10,14 @@
 		<!-- The SDK has a version of its own (not LabOrchestra's), and it changes only when the SDK does. Plugins built against it carry this
 		     number, and a server refuses what does not fit (see PluginFile.WhyNot). Within a major version only additions that keep built
 		     plugins working: raise the minor version for them. Anything else needs a new major version, which makes users rebuild their plugins. -->
-		<Version>0.2.0</Version>
+		<Version>0.2.1</Version>
 	</PropertyGroup>
 
 	<!-- the NuGet package (dotnet pack): what an author of a plugin builds against -->
 	<PropertyGroup>
 		<PackageId>LabOrchestra.Sdk</PackageId>
 		<!-- the number on NuGet; the assembly keeps <Version> above (the suffix is a pre-release mark, plugins compare it). 0.x is before the SDK 1.0 review: until 1.0 any minor may break plugins, and the server loads only plugins of its own 0.minor (PluginFile.WhyNot). The suffix is gone since 0.1.0. -->
-		<PackageVersion>0.2.0</PackageVersion>
+		<PackageVersion>0.2.1</PackageVersion>
 		<InformationalVersion>$(PackageVersion)</InformationalVersion>
 		<Description>The SDK of LabOrchestra: write devices (drivers) in C# that run inside the LabOrchestra server, as plugins.</Description>
 		<Authors>LabOrchestra contributors</Authors>

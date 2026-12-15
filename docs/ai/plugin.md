@@ -295,6 +295,129 @@ public sealed class Spectrometer : Device<Options, State>
 
 A widget reads it with `const frame = useStream(device, 'spectrum', {})` (`frame?.data` is a `Float32Array`). Scripts do not subscribe to streams: give them an action that returns the newest data (`get_spectrum()` above; the oscilloscope's `get_fft`, the camera's `get_image`). Return arrays of numbers as `NdArray` (`NdArray.Of<float>(values)`, `NdArray.Of<ushort>(pixels, height, width)` for a shape; also as a value of a returned `Dictionary<string, object?>`): the bytes go as they are, and a Python script gets a numpy array of that shape. An array holds at most `NdArray.MaxBytes` (16 MB; a message carries 16 MiB): refuse a larger part with an `ArgumentException` that gives its size and says what to ask for instead. A `double[]` or a list is sent number by number.
 
+## Analyses on a camera's frames
+
+A device that works on every frame of a camera (a tracker, a contrast, a count) is a **C# device of its own** that links to the camera, not a camera driver and not a Python device (frames do not cross a process boundary). `LinkCamera(Options.Camera)` (the option with `[DeviceRef(Profiles.Camera)]`, the camera's device id; only cameras of the same server) gives a `CameraLink`: `IsRunning`, `StartAsync(cancel)` (starts the camera if it is stopped and returns when its frames arrive; waits up to 30 s for the camera device), `WaitStoppedAsync(cancel)` (returns when the camera was stopped, after your analyses have finished its frames; not for a restart with a new region or rate), and `Attach(format => new MyAnalysis(format))`, which returns an `Attachment` (dispose it to detach; everything attached ends when your device stops).
+
+- **The factory is called for every run of the camera** (at its first frame, and again after a new region or frame rate) with a `FrameFormat(Width, Height, BitDepth, FrameRate, Region)`: `FrameRate` is the rate **set**, null when the camera runs freely (then there is no time base but the frames' `Timestamp`). The instance gets `Analyse(Frame frame)` for every frame (valid during the call only: copy what you keep; `frame.Sequence` has a gap for frames it did not get, `frame.Timestamp` is in seconds, the camera's own clock when `frame.CameraTime`), then `Complete()` after the last frame of the run, then `Dispose()` if it is `IDisposable`. `attachment.Renew()` makes a new instance between two frames.
+- **Everything of an instance runs on one thread of its own**, never two calls at once: the factory, `Analyse`, `Render`, `Overlay`, `Complete`, `Dispose`. No locks needed inside it; share results with your device through fields it reads (`Interlocked`, `Volatile`) or `Update(...)`. **An exception there fails your device** (logged, restarted with backoff, as an exception in `RunAsync`); the camera goes on.
+- **A slow analysis skips frames, the camera never waits:** each attachment has a queue of half the camera's buffer that drops the oldest frame when full. `attachment.Skipped`, `Backlog` (0 to 1) and `FrameRate` (measured over its frames) say how it keeps up; the camera's `pipeline` state lists it as a stage under its name.
+- **The rate check:** when the frame rate measured over two seconds (by the camera's clock when it has one) differs from the rate set by more than 1 %, `attachment.RateProblem` says so and your device's log gets one warning: times computed as n / rate would be wrong. Use `frame.Timestamp` when that matters.
+- **A stop waits for you** (2 s at most, the rest is skipped with a warning): the frames queued, then a last `Render`/`Overlay`, then `Complete()`, then `WaitStoppedAsync` returns. So a result handed over in `Complete` is there when your device sees the stop.
+- **A view:** implement `IFrameView` (`View => new ViewInfo(title, unit, Symmetric)`, `bool Render(Span<float> into)`: the picture of the frame analysed last, `Width x Height` real values row by row, false while there is none). The camera lists it in its state `views` (name = your device id) and the image stream shows it with `view: "<your device id>"`, mapped to grey like the camera's own views (automatic levels, symmetric around zero with `Symmetric: true`; `depth: 16` gives the floats as `<f4`). `Render` is called only while a client watches, at most at its rate.
+- **An overlay:** implement `IFrameOverlay` (`OverlayTitle`, `IReadOnlyList<Shape> Overlay()`: `Shape.Line`, `Ellipse`, `Rectangle`, `Crosshair`, `Text`, in pixels of the frame, `with { Tone = Tone.Warn }` for a colour (`Accent`, `Good`, `Warn`, `Bad`)). The camera lists it in `overlays`; a client asks for it with the image stream's `overlays: ["<your device id>"]` and gets the shapes in the meta, with the `sequence` of the frame they belong to.
+
+```csharp
+using LabOrchestra.Sdk;
+using LabOrchestra.Sdk.Imaging;
+
+namespace SpotTrackerPlugin;
+
+public sealed class Options
+{
+	/// <summary>The camera whose frames are analysed.</summary>
+	[DeviceRef(Profiles.Camera)] public string Camera { get; set; } = "";
+}
+
+public sealed class State
+{
+	public double X { get; set; }
+	public double Y { get; set; }
+	public long Skipped { get; set; }
+	public string? RateProblem { get; set; }
+}
+
+[Driver("spot_tracker")]
+public sealed class SpotTracker : Device<Options, State>
+{
+	private (double X, double Y) _spot;   // written by the analysis thread, read by RunAsync
+
+	public override async Task RunAsync(CancellationToken cancel)
+	{
+		using var attachment = LinkCamera(Options.Camera).Attach(format => new Tracker(this));
+		while (!cancel.IsCancellationRequested)
+		{
+			await Task.Delay(200, cancel);
+			var spot = _spot;
+			Update(s => (s.X, s.Y, s.Skipped, s.RateProblem) = (spot.X, spot.Y, attachment.Skipped, attachment.RateProblem));
+		}
+	}
+
+	/// <summary>The centre of mass of the pixels above half the brightest, drawn as a cross.</summary>
+	private sealed class Tracker(SpotTracker device) : IFrameOverlay
+	{
+		private double _x, _y;
+
+		public string OverlayTitle => "Spot";
+
+		public void Analyse(Frame frame)
+		{
+			var pixels = frame.Pixels;
+			var top = 0;
+			foreach (var p in pixels) if (p > top) top = p;
+			double sum = 0, sx = 0, sy = 0;
+			for (var i = 0; i < pixels.Length; i++)
+				if (pixels[i] > top / 2) { sum += pixels[i]; sx += pixels[i] * (i % frame.Width); sy += pixels[i] * (i / frame.Width); }
+			if (sum > 0) (_x, _y) = (sx / sum, sy / sum);
+			device._spot = (_x, _y);
+		}
+
+		public IReadOnlyList<Shape> Overlay() => [Shape.Crosshair(_x + 0.5, _y + 0.5, 24)];
+	}
+}
+```
+
+The server's `demo_difference_view` (a view) and `demo_spot_marker` (an overlay) are complete examples.
+
+### A value per frame as an oscilloscope: `CameraScopeBase`
+
+When the analysis gives **one number per frame per channel** (a position, a brightness) and the lab wants its spectrum and its recording at the camera's rate, derive from `CameraScopeBase<TOptions>` (options derived from `CameraScopeOptions`, which has `Camera`, `MaxLost` and `ChannelNames`) instead of linking by hand. It is an oscilloscope (the built-in oscilloscope widget, spectra, recordings of the raw channels) whose sample rate is the camera's frame rate. You say three things:
+
+- `ChannelUnits`: one unit per channel (`px`, `counts`, `1` for a plain number); their number is the number of channels. Give the channels their labels in the options' constructor (`ChannelNames = ["x", "y"]`).
+- `Scale(channel, format)` (optional): the middle of the channel's axis and how far it reaches, in its unit, for frames of that format (a position: the middle of the region and half its size). Asked again for a new region or bit depth.
+- `CreateSignal(format)`: an `IFrameSignal` whose `Measure(Frame frame, Span<float> values)` writes one value per channel for the frame; leave `NaN` where there is none (nothing found). It runs on the analysis thread, like `Analyse`. Give it an `OverlayTitle` and `Overlay()` to draw over the camera's picture.
+
+What comes with it: **Start** starts the camera if it is stopped, **Stop** leaves it running, the camera stopping stops the scope. Missing frames (lost by the camera, or skipped because `Measure` was slower than the camera) are `NaN` samples, so every sample stays at its time; the spectrum and the trace hold the last value. It stops by itself, saying why in the state's `stop_reason` (shown by the widget) and a warning, when more than `MaxLost` of the frames within a second are missing, when it falls behind, when the frames do not come at the rate set, or when the rate changes during a recording. The camera needs a known rate: a fixed one, or the rate a free-running camera reports; otherwise Start is refused with the reason. `set_sample_rate` is refused (set the rate on the camera). Coupling means nothing here (always DC). Spectra start at 2048 points.
+
+```csharp
+using LabOrchestra.Sdk;
+using LabOrchestra.Sdk.Imaging;
+
+namespace BrightnessPlugin;
+
+public sealed class BrightnessOptions : CameraScopeOptions
+{
+	public BrightnessOptions() => ChannelNames = ["mean"];
+}
+
+/// <summary>The mean brightness of every frame, as an oscilloscope.</summary>
+[Driver("frame_brightness", Title = "Frame brightness", Category = "imaging")]
+public sealed class FrameBrightness : CameraScopeBase<BrightnessOptions>
+{
+	protected override IReadOnlyList<string> ChannelUnits { get; } = ["counts"];
+
+	protected override (double Offset, double Range) Scale(int channel, FrameFormat format)
+	{
+		var full = Math.Pow(2, format.BitDepth);
+		return (full / 2, full / 2);
+	}
+
+	protected override IFrameSignal CreateSignal(FrameFormat format) => new Mean();
+
+	private sealed class Mean : IFrameSignal
+	{
+		public void Measure(Frame frame, Span<float> values)
+		{
+			long sum = 0;
+			foreach (var p in frame.Pixels) sum += p;
+			values[0] = (float)sum / frame.Pixels.Length;
+		}
+	}
+}
+```
+
+`particle_tracker` (plugin Tracking) is a complete example: a blob finder, actions that change its limits while it runs, an overlay.
+
 ## Check your work
 
 `dotnet build` first (compile errors are yours to fix). Then: the server log says `Loaded the plugin <name>.dll: <driver>` (or `was replaced`), `describe_device` shows options, actions (with the descriptions from your doc comments) and units, `get_problems` and `get_logs` show failures. A plugin built against a SDK version the server cannot use is refused with the reason.

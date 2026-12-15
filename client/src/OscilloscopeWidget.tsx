@@ -2,7 +2,7 @@ import { THEME_EVENT } from './theme';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DockContext, useOwnProp } from './dock';
-import { formatSI } from './format';
+import { formatSI, formatValue } from './format';
 import { StartStop } from './StartStop';
 import { callAction, DeviceInfo, useStoreSelect } from './store';
 import { Button, Icon, IconButton, Segmented, Select, Slider, StatusBadge, useCloseOnOutside } from './ui';
@@ -58,11 +58,20 @@ function plotLayout(width: number, height: number, isFft: boolean, channelCount:
 /** What a vertical zoom has made of the axes: the visible part of each (volts per channel, dB for the spectrum), by key (`fft` or the channel). */
 type YViews = Record<string, { min: number; max: number }>;
 
-/** `ranges`: the range of each channel in volts. The vertical axes are fixed (as in the old version), never fitted to the data: a spectrum
+/** The vertical axis of each channel: its range and middle in its unit, and the unit (undefined: volts). */
+type Axes = { ranges: number[]; offsets: number[]; units: (string | undefined)[] };
+
+/** The unit of a spectrum's axis: dB of the channels' unit (dBV for volts; dB when they differ or are plain numbers). */
+function spectrumUnit(units: (string | undefined)[]): string {
+	const unit = units[0] ?? 'V';
+	return units.every((u) => (u ?? 'V') === unit) && unit !== '1' ? `dB${unit.length > 2 ? ` ${unit}` : unit}` : 'dB';
+}
+
+/** `ranges`: the range of each channel in its unit (volts unless `units` says another), counted from its `offsets` (the middle of its axis). The vertical axes are fixed (as in the old version), never fitted to the data: a spectrum
  * whose peak grows or shrinks would otherwise make the whole plot jump. Spectrum: one axis in dB. Time trace: every channel has its own axis
  * of its own range (as on a real oscilloscope: the same divisions, each channel scaled to its range), labelled in the channel's colour;
  * the first two axes are on the left, the others on the right. */
-function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number; max: number } | null, ranges: number[], gl: GlTraces | null, yViews: YViews, offset = 0) {
+function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number; max: number } | null, { ranges, offsets, units }: Axes, gl: GlTraces | null, yViews: YViews, offset = 0) {
 	const ratio = window.devicePixelRatio || 1;
 	const width = canvas.clientWidth;
 	const height = canvas.clientHeight;
@@ -87,8 +96,8 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 	const yRange = (row: number): [number, number] => {
 		if (isFft) return yViews.fft ? [yViews.fft.min, yViews.fft.max] : FFT_DB;
 		const channel = channels[row]!;
-		const full = ranges[channel] || 1;
-		return yViews[channel] ? [yViews[channel]!.min, yViews[channel]!.max] : [-full, full];
+		const full = ranges[channel] || 1, middle = offsets[channel] ?? 0;
+		return yViews[channel] ? [yViews[channel]!.min, yViews[channel]!.max] : [middle - full, middle + full];
 	};
 	/** the vertical position of a value of the row-th channel in the frame */
 	const yOf = (value: number, row: number) => {
@@ -113,7 +122,7 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 			const y = yOf(t, 0);
 			context.beginPath(); context.moveTo(left, y); context.lineTo(left + plotW, y); context.stroke();
 			context.textAlign = 'right';
-			context.fillText(`${Number(t.toPrecision(4))} dBV`, left - 6, y + 4);
+			context.fillText(`${Number(t.toPrecision(4))} ${spectrumUnit(channels.map((c) => units[c]))}`, left - 6, y + 4);
 		}
 	} else {
 		// the same horizontal lines for all channels (a quarter of the height apart), each axis says what they mean for its channel
@@ -129,7 +138,7 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 			context.fillStyle = COLORS[channel % COLORS.length]!;
 			context.textAlign = onLeft ? 'right' : 'left';
 			const x = onLeft ? left - 6 - AXIS_WIDTH * side : left + plotW + 6 + AXIS_WIDTH * side;
-			for (const f of fractions) context.fillText(formatSI(lo + f * (hi - lo), 'V'), x, top + plotH - f * plotH + 4);
+			for (const f of fractions) context.fillText(formatValue(lo + f * (hi - lo), units[channel]), x, top + plotH - f * plotH + 4);
 		});
 	}
 	const dx = (meta.x_max - meta.x_min) / Math.max(1, length - 1);
@@ -196,7 +205,12 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 	const holds = useRef<(HTMLSpanElement | null)[]>([]);
 	const held = useRef<{ level: number; at: number }[]>([]);
 	const rangesRef = useRef<number[]>([]);
-	rangesRef.current = ((state.channels ?? []) as { range: number }[]).map((c) => c.range / 1000);
+	const axesRef = useRef<Axes>({ ranges: [], offsets: [], units: [] });
+	{
+		const list = (state.channels ?? []) as { range: number; offset?: number; unit?: string }[];
+		rangesRef.current = list.map((c) => c.range / 1000);
+		axesRef.current = { ranges: rangesRef.current, offsets: list.map((c) => c.offset ?? 0), units: list.map((c) => c.unit) };
+	}
 	const call = (action: string, ...args: unknown[]) => callAction(id, action, args).then(() => setError(null), (e: Error) => setError(e.message));
 	/** An action of one channel (an input, `set_range`, `set_active`, `set_coupling`): the channel goes apart from the arguments. */
 	const callOn = (channel: number, action: string, ...args: unknown[]) => callAction(id, action, args, channel).then(() => setError(null), (e: Error) => setError(e.message));
@@ -242,7 +256,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 			frames.current += 1;
 			const el = canvas.current;
 			if (!el) return;
-			draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current, offsetRef.current);
+			draw(el, frame, viewRef.current, axesRef.current, gl.current, yViews.current, offsetRef.current);
 			showLevels(frame.meta.channels, frame.meta.peaks, frame.meta.clipped_ago);
 			el.dataset.mode = frame.meta.mode;
 			el.dataset.channels = frame.meta.channels.join(',');
@@ -265,7 +279,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		if (!el) return;
 		const repaint = () => {
 			const frame = lastFrame.current;
-			if (frame) draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current, offsetRef.current);
+			if (frame) draw(el, frame, viewRef.current, axesRef.current, gl.current, yViews.current, offsetRef.current);
 		};
 		const observer = new ResizeObserver(repaint);
 		observer.observe(el);
@@ -286,7 +300,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 
 	useEffect(() => { setView(null); yViews.current = {}; setZoomedY(false); }, [state.display_mode]);
 	// a new range of a channel: what was zoomed on its axis (in volts) no longer fits
-	const rangeKey = rangesRef.current.join(',');
+	const rangeKey = rangesRef.current.map((r, c) => `${r}@${axesRef.current.offsets[c]}`).join(',');
 	const lastRanges = useRef(rangeKey);
 	useEffect(() => {
 		const before = lastRanges.current.split(','), now = rangeKey.split(',');
@@ -299,7 +313,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 
 	const redraw = () => {
 		const el = canvas.current, frame = lastFrame.current;
-		if (el && frame) draw(el, frame, viewRef.current, rangesRef.current, gl.current, yViews.current, offsetRef.current);
+		if (el && frame) draw(el, frame, viewRef.current, axesRef.current, gl.current, yViews.current, offsetRef.current);
 		if (el) el.dataset.yZoomed = Object.keys(yViews.current).join(',');
 	};
 	useEffect(redraw, [frequencyOffset]); // also while stopped
@@ -318,8 +332,8 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		const k = x < left ? Math.floor((left - 1 - x) / AXIS_WIDTH) : 2 + Math.floor((x - (left + plotW)) / AXIS_WIDTH);
 		const channel = channels[k];
 		if (channel === undefined || (x < left && k >= layout.leftAxes) || (x >= left + plotW && k < 2)) return null;
-		const full = rangesRef.current[channel] || 1;
-		return { key: String(channel), row: k, full: [-full, full] };
+		const full = rangesRef.current[channel] || 1, middle = axesRef.current.offsets[channel] ?? 0;
+		return { key: String(channel), row: k, full: [middle - full, middle + full] };
 	}
 	/** Stores the visible part of an axis; the whole range, unshifted, is no view at all. */
 	function setYView(key: string, full: [number, number], lo: number, hi: number) {
@@ -386,7 +400,10 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		const isFft = frame.meta.mode === 'fft';
 		const all: { key: string; full: [number, number] }[] = isFft
 			? [{ key: 'fft', full: FFT_DB }]
-			: frame.meta.channels.map((c: number) => ({ key: String(c), full: [-(rangesRef.current[c] || 1), rangesRef.current[c] || 1] as [number, number] }));
+			: frame.meta.channels.map((c: number) => {
+				const full = rangesRef.current[c] || 1, middle = axesRef.current.offsets[c] ?? 0;
+				return { key: String(c), full: [middle - full, middle + full] as [number, number] };
+			});
 		const moved = (axis ? all.filter((a) => a.key === axis.key) : all).map((a) => {
 			const current = yViews.current[a.key];
 			return { ...a, lo: current?.min ?? a.full[0], hi: current?.max ?? a.full[1] };
@@ -410,11 +427,13 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		redraw();
 	}
 
-	const channels: { is_active: boolean; range: number; coupling?: string }[] = state.channels ?? [];
+	const channels: { is_active: boolean; range: number; coupling?: string; unit?: string }[] = state.channels ?? [];
 	const [channelPanel, setChannelPanel] = useState<{ channel: number; anchor: DOMRect } | null>(null);
 	const [settings, setSettings] = useState(false);
 	const active = channels.filter((c) => c.is_active).length;
 	const volts = (mV: number) => (mV >= 1000 ? `${mV / 1000} V` : `${mV} mV`);
+	/** A range in thousandths of the channel's unit (mV for volts), as text. */
+	const rangeText = (c: number) => (milli: number) => (channels[c]?.unit ? formatValue(milli / 1000, channels[c]!.unit) : volts(milli));
 	return (
 		<section data-testid={`device-${id}`} className="flex h-full min-h-0 gap-1.5 bg-ground p-1.5">
 			{columnShut ? (
@@ -426,7 +445,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 							<button key={i} data-testid={`osc-channel-${i}`} aria-pressed={ch.is_active} disabled={!ready} onClick={() => void callOn(i, 'set_active', !ch.is_active)}
 								className={`relative h-10 w-full flex-none overflow-hidden rounded-lg border-l-[5px] bg-raised text-xs font-medium transition-colors hover:bg-hover disabled:opacity-40 ${ch.is_active ? 'text-ink' : 'text-faint'}`}
 								style={{ borderLeftColor: ch.is_active ? color : `${color}40` }}
-								title={`C${i + 1}, ±${volts(ch.range)}: ${ch.is_active ? 'switch off' : 'switch on'}`}>
+								title={`C${i + 1}, ±${rangeText(i)(ch.range)}: ${ch.is_active ? 'switch off' : 'switch on'}`}>
 								C{i + 1}
 								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.is_active && state.is_running ? '' : 'opacity-0'}`}>
 									<span ref={(el) => { meters.current[i] = el; }} className="lo-meter absolute inset-y-0 left-0" style={{ width: 0 }} />
@@ -458,7 +477,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 								{/* one line: the channel, and its range at the right end (without the ±, which the panel shows: so that 500 mV fits) */}
 								<span className="flex w-full items-baseline justify-between gap-1 px-2">
 									<span className="font-medium">C{i + 1}</span>
-									<span className={`truncate text-xs tabular-nums ${ch.is_active ? 'text-muted' : 'text-faint'}`} title={`Range ±${volts(ch.range)}`}>{volts(ch.range)}</span>
+									<span className={`truncate text-xs tabular-nums ${ch.is_active ? 'text-muted' : 'text-faint'}`} title={`Range ±${rangeText(i)(ch.range)}`}>{rangeText(i)(ch.range)}</span>
 								</span>
 								{/* the level meter along the bottom: how much of the range the signal uses */}
 								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.is_active && state.is_running ? '' : 'opacity-0'}`}>
@@ -475,7 +494,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					);
 				})}
 				{channelPanel && channels[channelPanel.channel] && (
-					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} offered={Array.isArray(state.ranges) && state.ranges.length > 0 ? (state.ranges as number[]) : RANGES} anchor={channelPanel.anchor} ready={ready} call={(action, ...args) => callOn(channelPanel.channel, action, ...args)} volts={volts} onClose={() => setChannelPanel(null)} />
+					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} offered={Array.isArray(state.ranges) && state.ranges.length > 0 ? (state.ranges as number[]) : RANGES} anchor={channelPanel.anchor} ready={ready} call={(action, ...args) => callOn(channelPanel.channel, action, ...args)} volts={rangeText(channelPanel.channel)} onClose={() => setChannelPanel(null)} />
 				)}
 				{instanceId && dock?.render(instanceId)}
 			</div>
@@ -538,9 +557,17 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					/>
 					{ready && (!state.is_running || active === 0) && (
 						<span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-							<span data-testid="osc-state" className="rounded-full border border-line bg-panel/80 px-3 py-1 text-sm text-muted shadow-sm">
-								{active === 0 ? 'Switch on a channel to start' : 'Stopped · press Start'}
-							</span>
+							{active > 0 && !state.is_running && state.stop_reason ? (
+								// it stopped by itself (its camera stopped, too many frames missing): why, until the next start
+								<span data-testid="osc-stop-reason" role="alert" className="mx-6 flex max-w-xl items-start gap-2 rounded-lg border border-warn/40 bg-panel/90 px-3 py-2 text-sm text-ink shadow-sm">
+									<span className="mt-0.5 flex-none text-warn"><Icon name="warning" size={16} /></span>
+									<span>Stopped: {String(state.stop_reason)} <span className="text-muted">· press Start</span></span>
+								</span>
+							) : (
+								<span data-testid="osc-state" className="rounded-full border border-line bg-panel/80 px-3 py-1 text-sm text-muted shadow-sm">
+									{active === 0 ? 'Switch on a channel to start' : 'Stopped · press Start'}
+								</span>
+							)}
 						</span>
 					)}
 				</div>

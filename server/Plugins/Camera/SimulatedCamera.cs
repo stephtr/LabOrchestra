@@ -32,6 +32,9 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 		public bool CameraClock { get; set; }
 		/// <summary>Reports every n-th frame as lost by the camera (as a camera whose frame counter jumps), to see how the pipeline and the consumers cope; 0: none.</summary>
 		public int LoseEvery { get; set; }
+		/// <summary>Delivers frames this fraction faster (or, negative, slower) than the rate it says it is set to, as a camera whose rate setting is not exact
+		/// (0.02: 2 % fast): to see the warning of analyses whose times come from the rate set.</summary>
+		public double RateError { get; set; }
 	}
 
 	private const double ReferenceExposure = 10; // ms, at gain 0 dB: the pattern uses about half of the range
@@ -113,6 +116,9 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 	/// <summary>The rate frames come at: the one set, or free running: one frame per exposure (as a camera whose readout overlaps the exposure), at most the maximum.</summary>
 	private double Rate => _frameRate > 0 ? _frameRate : Math.Min(Options.MaxFrameRate, 1000 / Math.Max(0.05, _exposure));
 
+	/// <summary>Running freely it says the rate it reaches, as many cameras do (FLIR, Basler).</summary>
+	protected override double? ReachedFrameRate() => Rate;
+
 	protected override Task AcquireAsync(FrameSink sink, CancellationToken cancel) =>
 		Task.Factory.StartNew(() => Generate(sink, cancel), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
@@ -124,11 +130,11 @@ public sealed class SimulatedCamera : CameraBase<SimulatedCamera.Settings>
 		var clock = Stopwatch.StartNew();
 		var origin = sink.Now; // where the camera's clock starts on the pipeline's
 		long frames = 0;
-		var period = 1.0 / Rate;
+		var period = 1.0 / (Rate * (1 + Options.RateError));
 		var seconds = 0.0;
 		while (!cancel.IsCancellationRequested)
 		{
-			var rate = Rate;
+			var rate = Rate * (1 + Options.RateError);
 			if (Math.Abs(1.0 / rate - period) > 1e-12) { period = 1.0 / rate; seconds = clock.Elapsed.TotalSeconds; frames = 0; } // a new rate: the schedule starts again from now
 			var due = seconds + frames * period;
 			while (true)

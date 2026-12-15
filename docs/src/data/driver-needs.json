@@ -39,6 +39,9 @@
 		"simulated_camera": "nothing",
 		"simulated_oscilloscope": "nothing",
 		"demo_counter": "nothing",
-		"demo_stream": "nothing"
+		"demo_stream": "nothing",
+		"demo_difference_view": "a camera of the same server",
+		"demo_spot_marker": "a camera of the same server",
+		"particle_tracker": "a camera of the same server (option **camera**) with a known frame rate: a fixed one, or the rate a free-running camera reports"
 	}
 }

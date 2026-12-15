@@ -237,6 +237,34 @@ public abstract class Device
 	protected void NotifyChanged() => StateChanged?.Invoke();
 
 	internal void RaiseChanged() => NotifyChanged();
+
+	/// <summary>Finds another device of this server by its id (set by the server; null for one that is not up).</summary>
+	internal Func<string, Device?>? FindDevice { get; set; }
+
+	/// <summary>Raised when something the device started outside <see cref="RunAsync"/> failed (an analysis attached to a camera): the server fails the
+	/// device as if <see cref="RunAsync"/> had thrown.</summary>
+	internal event Action<Exception>? Faulted;
+
+	internal void Fail(Exception e) => Faulted?.Invoke(e);
+
+	private readonly List<Imaging.CameraLink> _links = [];
+
+	/// <summary>A link to a camera of this server, by its device id (usually an option with <c>[DeviceRef(Profiles.Camera)]</c>): start it, wait for it
+	/// to stop, and attach analyses to its frames (<see cref="Imaging.CameraLink.Attach"/>). Everything attached through it ends when this device stops.</summary>
+	protected Imaging.CameraLink LinkCamera(string deviceId)
+	{
+		var link = new Imaging.CameraLink(this, deviceId);
+		lock (_links) _links.Add(link);
+		return link;
+	}
+
+	/// <summary>The device stops: every attachment of its camera links ends (called by the server before <see cref="CloseAsync"/>).</summary>
+	internal void EndLinks()
+	{
+		List<Imaging.CameraLink> links;
+		lock (_links) { links = [.. _links]; _links.Clear(); }
+		foreach (var link in links) link.End();
+	}
 }
 
 /// <summary>The instrument cannot be reached. Throw it from <see cref="Device.ConnectAsync"/>, <see cref="Device.RunAsync"/> or an action when the

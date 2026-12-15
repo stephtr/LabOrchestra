@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace LabOrchestra.Sdk.Imaging;
 
 /// <summary>What one client asked for (the parameters of its subscription to the <c>image</c> stream).</summary>
@@ -15,15 +17,17 @@ internal sealed class ImageRequest
 	/// <summary>16: the exact values of the region as unsigned 16-bit numbers (a small region: pixel values, scripts) instead of 8-bit grey.</summary>
 	public int Depth { get; init; } = 8;
 	public string View { get; init; } = "raw";
+	/// <summary>The overlays drawn over the picture (names of analyses attached to the camera, the parameter <c>overlays</c>): their shapes go into the meta.</summary>
+	public IReadOnlyList<string> Overlays { get; init; } = [];
 
 	public ImageRequest WithView(string view) => new()
 	{
-		Region = Region, MaxWidth = MaxWidth, MaxHeight = MaxHeight, Levels = Levels, MarkSaturated = MarkSaturated, Depth = Depth, View = view,
+		Region = Region, MaxWidth = MaxWidth, MaxHeight = MaxHeight, Levels = Levels, MarkSaturated = MarkSaturated, Depth = Depth, View = view, Overlays = Overlays,
 	};
 
 	public ImageRequest WithLevels(double low, double high) => new()
 	{
-		Region = Region, MaxWidth = MaxWidth, MaxHeight = MaxHeight, Levels = (low, high), MarkSaturated = MarkSaturated, Depth = Depth, View = View,
+		Region = Region, MaxWidth = MaxWidth, MaxHeight = MaxHeight, Levels = (low, high), MarkSaturated = MarkSaturated, Depth = Depth, View = View, Overlays = Overlays,
 	};
 
 	public static ImageRequest From(StreamParameters p)
@@ -40,6 +44,7 @@ internal sealed class ImageRequest
 			MarkSaturated = p.Flag("mark_saturated"),
 			Depth = p.Integer("depth", 8) >= 16 ? 16 : 8,
 			View = p.Text("view", "raw")!,
+			Overlays = p.Values.GetValueOrDefault("overlays") is IEnumerable<object?> names ? [.. names.OfType<string>()] : [],
 		};
 	}
 }
@@ -133,6 +138,143 @@ internal static unsafe class ImageRenderer
 		meta["dtype"] = "|u1"; meta["shape"] = new List<object?> { oh, ow };
 		meta["low"] = low; meta["high"] = high; meta["depth"] = 8;
 		return new RenderedImage(data, meta);
+	}
+
+	/// <summary>Renders real values (a view of an analysis, <see cref="IFrameView"/>) as the request says: binned by the mean, mapped to grey between the
+	/// levels with SIMD (no table: the values are not integers). <c>depth: 16</c> gives the exact values of the region as 32-bit floats (<c>&lt;f4</c>).
+	/// Values that are not numbers (NaN) are black. Without levels: the smallest and largest value (symmetric around zero with <paramref name="symmetric"/>).</summary>
+	public static RenderedImage RenderFloat(ReadOnlySpan<float> values, int width, int height, ImageRequest request, bool symmetric)
+	{
+		var (x0, y0, w, h) = Clip(request.Region, width, height);
+		var (min, max, mean) = MeasureFloat(values, width, x0, y0, w, h);
+		var span = Math.Max(Math.Abs(min), Math.Abs(max));
+		var (from, to) = symmetric ? (-span, span) : (min, max);
+		if (!(to > from)) to = from + 1;
+		var meta = new Dictionary<string, object?>
+		{
+			["view"] = request.View, ["min"] = min, ["max"] = max, ["mean"] = mean, ["saturated"] = 0, ["sensor_width"] = width, ["sensor_height"] = height,
+			["histogram"] = HistogramFloat(values, width, x0, y0, w, h, from, to), ["histogram_min"] = from, ["histogram_max"] = to,
+		};
+		if (request.Depth == 16)
+		{
+			if ((long)w * h > MaxExactPixels) h = (int)(MaxExactPixels / w);
+			var exact = new byte[w * h * sizeof(float)];
+			for (var y = 0; y < h; y++)
+				System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.Slice((y0 + y) * width + x0, w)).CopyTo(exact.AsSpan(y * w * sizeof(float)));
+			meta["width"] = w; meta["height"] = h; meta["region"] = Region(x0, y0, w, h); meta["binning"] = 1; meta["depth"] = 32;
+			meta["dtype"] = "<f4"; meta["shape"] = new List<object?> { h, w };
+			return new RenderedImage(exact, meta);
+		}
+		var bin = Math.Max(1, Math.Max((w + request.MaxWidth - 1) / request.MaxWidth, (h + request.MaxHeight - 1) / request.MaxHeight));
+		var ow = Math.Max(1, w / bin);
+		var oh = Math.Max(1, h / bin);
+		var (low, high) = request.Levels ?? (from, to);
+		if (!(high > low)) high = low + 1;
+		var data = new byte[ow * oh];
+		var scale = (float)(255.0 / (high - low));
+		if (bin == 1)
+		{
+			for (var y = 0; y < oh; y++) MapToGrey(values.Slice((y0 + y) * width + x0, ow), data.AsSpan(y * ow, ow), (float)low, scale);
+		}
+		else
+		{
+			var means = new float[ow];
+			var inverse = 1f / (bin * bin);
+			for (var y = 0; y < oh; y++)
+			{
+				Array.Clear(means);
+				for (var j = 0; j < bin; j++)
+				{
+					var row = values.Slice((y0 + y * bin + j) * width + x0, ow * bin);
+					for (var x = 0; x < ow; x++)
+					{
+						var cell = row.Slice(x * bin, bin);
+						var sum = 0f;
+						foreach (var v in cell) sum += v;
+						means[x] += sum;
+					}
+				}
+				for (var x = 0; x < ow; x++) means[x] *= inverse;
+				MapToGrey(means, data.AsSpan(y * ow, ow), (float)low, scale);
+			}
+		}
+		meta["width"] = ow; meta["height"] = oh; meta["region"] = Region(x0, y0, ow * bin, oh * bin); meta["binning"] = bin;
+		meta["dtype"] = "|u1"; meta["shape"] = new List<object?> { oh, ow };
+		meta["low"] = low; meta["high"] = high; meta["depth"] = 8;
+		return new RenderedImage(data, meta);
+	}
+
+	/// <summary>The smallest and largest value of a region of real values (NaN left out), for automatic levels.</summary>
+	public static (double Min, double Max) RangeFloat(ReadOnlySpan<float> values, int width, int height, ImageRequest request)
+	{
+		var (x0, y0, w, h) = Clip(request.Region, width, height);
+		var (min, max, _) = MeasureFloat(values, width, x0, y0, w, h);
+		return (min, max);
+	}
+
+	/// <summary>grey = clamp((value - low) * scale + 0.5, 0, 255), NaN = 0: <see cref="Vector{T}"/> wide, four float vectors narrowed into one byte vector.</summary>
+	internal static void MapToGrey(ReadOnlySpan<float> source, Span<byte> target, float low, float scale)
+	{
+		var n = Vector<float>.Count;
+		var i = 0;
+		if (Vector.IsHardwareAccelerated && source.Length >= 4 * n)
+		{
+			var vLow = new Vector<float>(low);
+			var vScale = new Vector<float>(scale);
+			var half = new Vector<float>(0.5f);
+			var top = new Vector<float>(255f);
+			for (; i <= source.Length - 4 * n; i += 4 * n)
+			{
+				var a = Grey(new Vector<float>(source.Slice(i)), vLow, vScale, half, top);
+				var b = Grey(new Vector<float>(source.Slice(i + n)), vLow, vScale, half, top);
+				var c = Grey(new Vector<float>(source.Slice(i + 2 * n)), vLow, vScale, half, top);
+				var d = Grey(new Vector<float>(source.Slice(i + 3 * n)), vLow, vScale, half, top);
+				var bytes = Vector.Narrow(Vector.Narrow(a, b), Vector.Narrow(c, d));
+				bytes.CopyTo(target.Slice(i));
+			}
+		}
+		for (; i < source.Length; i++)
+		{
+			var g = (source[i] - low) * scale + 0.5f;
+			target[i] = float.IsNaN(g) ? (byte)0 : (byte)Math.Clamp(g, 0f, 255f);
+		}
+	}
+
+	private static Vector<uint> Grey(Vector<float> v, Vector<float> low, Vector<float> scale, Vector<float> half, Vector<float> top)
+	{
+		var g = (v - low) * scale + half;
+		g = Vector.ConditionalSelect(Vector.Equals(g, g), g, Vector<float>.Zero); // NaN -> 0
+		g = Vector.Min(Vector.Max(g, Vector<float>.Zero), top);
+		return Vector.AsVectorUInt32(Vector.ConvertToInt32(g));
+	}
+
+	private static (double Min, double Max, double Mean) MeasureFloat(ReadOnlySpan<float> values, int stride, int x0, int y0, int w, int h)
+	{
+		float min = float.PositiveInfinity, max = float.NegativeInfinity;
+		double sum = 0;
+		long count = 0;
+		for (var y = 0; y < h; y++)
+		{
+			foreach (var v in values.Slice((y0 + y) * stride + x0, w))
+			{
+				if (float.IsNaN(v)) continue;
+				if (v < min) min = v;
+				if (v > max) max = v;
+				sum += v;
+				count++;
+			}
+		}
+		return count == 0 ? (0, 0, 0) : (min, max, sum / count);
+	}
+
+	private static List<object?> HistogramFloat(ReadOnlySpan<float> values, int stride, int x0, int y0, int w, int h, double from, double to)
+	{
+		var counts = new int[256];
+		var factor = 256 / (to - from);
+		for (var y = 0; y < h; y++)
+			foreach (var v in values.Slice((y0 + y) * stride + x0, w))
+				if (!float.IsNaN(v)) counts[Math.Clamp((int)((v - from) * factor), 0, 255)]++;
+		return [.. counts.Select(c => (object?)c)];
 	}
 
 	private static Dictionary<string, object?> Region(int x, int y, int width, int height) => new() { ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height };
