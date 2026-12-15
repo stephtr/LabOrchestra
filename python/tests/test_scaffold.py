@@ -1,6 +1,7 @@
 """'New device': a device file is made from a template, registered, and runs simulated at once."""
 
 import json
+import re
 
 import pytest
 
@@ -84,6 +85,8 @@ def test_the_connection_decides_the_options_and_none_gives_a_clean_file(server):
         assert "TODO: open the connection" not in text and "def close(self)" in text
         assert "# dependencies = [" + dependencies.get(connection, "") + "]" in text
         compile(text, f"via_{connection}.py", "exec")
+        if connection == "serial":  # the option's type is imported (Python 3.14 does not evaluate the annotation, so the device runs without it)
+            assert re.search(r"(?m)^from laborchestra import .*\bSerialPort\b", text), text
     assert "\n\n\n    " not in (workspace / "devices" / "via_none.py").read_text()  # no gap inside the class where the options would be
 
 

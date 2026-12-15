@@ -155,7 +155,6 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 				: $"# dependencies = [{string.Join(", ", code.Dependencies.Select(d => $"\"{d}\""))}]  # libraries this file imports: LabOrchestra installs them for it\n")
 			+ "# ///\n";
 		text = text.Replace("{{header}}\n", header).Replace("{{imports}}\n", code.Import).Replace("{{close}}\n", code.Close.Length == 0 ? "" : "\n" + code.Close);
-		if (text.Contains("port: SerialPort")) text = ImportFromLaborchestra(text, "SerialPort");
 		return code.Connect.Length == 0
 			? text.Replace("{{connection_hint}}\n", "")
 			: Regex.Replace(text, @"\{\{connection_hint\}\}\n[ ]*raise NotImplementedError\(""TODO: open the connection[^\n]*\n", _ => code.Connect);
@@ -209,6 +208,7 @@ public sealed partial class Scaffolder(Workspace workspace, DeviceCatalog catalo
 		var code = ConnectionCodes[connection];
 		text = ApplyConnection(text, code);
 		text = text.Replace("{{options}}", options.TrimEnd('\n')).Replace("{{class_name}}", ClassName(id)).Replace("{{title}}", title).Replace("{{name}}", id);
+		if (text.Contains("port: SerialPort")) text = ImportFromLaborchestra(text, "SerialPort"); // after the options, which bring it
 		text = Regex.Replace(text, @"\n{3,}(?=    (simulate|poll_s|channel_count))", "\n\n"); // no empty option block: no blank-line gap
 
 		Directory.CreateDirectory(Path.GetDirectoryName(full)!);
