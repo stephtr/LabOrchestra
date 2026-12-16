@@ -1,17 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './api';
 import { channelLists, checkLabels, humanize, type Inverted, type Labels } from './channelNames';
-import { formatNumber, formatSI, unitFor } from './format';
+import { formatNumber, formatValue, unitFor } from './format';
 import { Button, Checkbox, Input } from './ui';
 
-/** A short reading of a channel, so that a person can tell which socket is which ("pressure 3.2e-7 mbar"). */
+const SI_UNITS = ['V', 'Hz', 's', 'A', 'W'];
+
+/** A short reading of a channel, so that a person can tell which socket is which ("pressure 3.2e-7 mbar"): up to two numbers with their unit
+ *  (a unit that has a prefix already, mV or mbar, is not given another one), and a switch that is on by its name ("active"). */
 function reading(channel: Record<string, unknown>, path: string, units: Record<string, string> | undefined): string {
 	const parts: string[] = [];
 	for (const [key, value] of Object.entries(channel)) {
-		if (key === 'name' || key === 'label' || key === 'status' || key === 'is_inverted' || parts.length >= 2) continue;
-		const unit = unitFor(units, `${path}.*.${key}`);
-		if (typeof value === 'number') parts.push(`${key.replace(/_/g, ' ')} ${unit ? formatSI(value, unit) : formatNumber(value)}`);
-		else if (typeof value === 'boolean') parts.push(`${key.replace(/_/g, ' ')} ${value ? 'yes' : 'no'}`);
+		if (['name', 'label', 'status', 'index', 'is_inverted'].includes(key) || parts.length >= 2) continue;
+		const words = key.replace(/^(is|has|can)_/, '').replace(/_/g, ' ');
+		if (typeof value === 'number') {
+			const unit = unitFor(units, `${path}.*.${key}`);
+			// a unit with a prefix of its own (mV, mbar) gets no other: the number as it is, in exponent form where it is small
+			parts.push(`${key.replace(/_/g, ' ')} ${!unit ? formatNumber(value) : SI_UNITS.includes(unit) ? formatValue(value, unit) : `${formatNumber(value)} ${unit}`}`);
+		}
+		else if (value === true) parts.push(words);
 	}
 	if (typeof channel.status === 'string' && channel.status !== 'ok') parts.push(channel.status);
 	return parts.join(' · ');
@@ -79,8 +86,7 @@ export function ChannelLabels({ device, state, units, actions, labels, fallback,
 	};
 
 	return (
-		<fieldset className="flex flex-col gap-3 rounded-lg border border-line p-4" data-testid="channel-labels">
-			<legend className="px-1.5 text-xs text-muted">Channel labels</legend>
+		<section className="flex flex-col gap-3" data-testid="channel-labels">
 			<p className="text-xs text-muted">
 				{known ? 'What each channel is called on the dashboard. Scripts use the name under it, made from the label: when cables are swapped, swap the labels too, and scripts follow the signal.'
 					: 'How many channels the device has is known once it runs: until then the labels are used in order. Scripts use the name under each label.'}
@@ -121,7 +127,7 @@ export function ChannelLabels({ device, state, units, actions, labels, fallback,
 				</div>
 			))}
 			{!known && <Button type="button" className="self-start" data-testid="channel-label-add" onClick={() => setFree(free + 1)}>Add a label</Button>}
-		</fieldset>
+		</section>
 	);
 }
 

@@ -353,6 +353,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	assert.equal(await dialog.locator('#opt-noise').inputValue(), '0'); // shows what devices.json has
 	await dialog.locator('#opt-noise').fill('0.25');
 	await dialog.getByLabel('Description (optional)').fill('second one');
+	await dialog.getByTestId('tab-channels').click(); // the channels have a tab of their own
 	await dialog.getByTestId('channel-label-input-channels-0').fill('Fore vacuum'); // a new label changes the name in scripts: said before it is saved
 	await dialog.getByTestId('channel-label-renamed').getByText('lab.second_gauge.turbo_side becomes lab.second_gauge.fore_vacuum').waitFor();
 	await dialog.getByTestId('save-device').click();

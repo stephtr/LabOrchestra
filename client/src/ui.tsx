@@ -225,6 +225,16 @@ export function FormRow({ label, htmlFor, hint, error, children, testId, mono }:
 	);
 }
 
+/** A switch (a track with a thumb) for a setting that is on or off; `id` lets a label elsewhere name it. */
+export function Switch({ checked, onChange, id, label, disabled, testId }: { checked: boolean; onChange: (checked: boolean) => void; id?: string; label?: string; disabled?: boolean; testId?: string }) {
+	return (
+		<button id={id} type="button" role="switch" aria-checked={checked} aria-label={label} data-testid={testId} disabled={disabled} onClick={() => onChange(!checked)}
+			className={`relative h-5 w-9 flex-none rounded-full transition-colors disabled:opacity-40 ${checked ? 'bg-accent' : 'bg-faint/40'}`}>
+			<span className={`absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow-sm transition-transform ${checked ? 'translate-x-4' : ''}`} />
+		</button>
+	);
+}
+
 /** A checkbox (16 px): the box, or the box with its label. Places with their own layout around it (a hint under the label) put it in their own label. */
 export function Checkbox({ checked, onChange, label, disabled, testId, id, className = '' }: { checked: boolean; onChange: (checked: boolean) => void; label?: ReactNode; disabled?: boolean; testId?: string; id?: string; className?: string }) {
 	const box = <input id={id} type="checkbox" data-testid={testId} className={`size-4 flex-none ${className}`} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />;

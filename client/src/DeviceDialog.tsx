@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Button, Checkbox, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, IconButton, Input, Segmented, Select } from './ui';
+import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, Segmented, Select, Switch } from './ui';
 import { CATEGORY_ICONS, type DriverGroup, DriverName, DriverPicker, fullName, groupDrivers, subtitle } from './DriverPicker';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { type DeviceInfo, getStore, isService, Param, Schema, useDeviceInfo } from './store';
 import { ChannelLabels, labelsProblem } from './ChannelLabels';
+import { defaultText, helpText, isChanged, optionLabel, reset, splitOptions } from './optionForm';
 import { channelLists, type Inverted, invertedFrom, invertedToOption, type Labels, labelsFrom, labelsToOption, withFallback } from './channelNames';
 
 type OptionValue = { text: string; checked: boolean; touched: boolean; secret: string | null };
@@ -129,57 +130,96 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 	);
 }
 
-function OptionField({ param, source, value, secrets, onChange, depends }: { param: Param; source: ChoiceSource | null; value: OptionValue; secrets: string[]; onChange: (v: OptionValue) => void; depends?: Record<string, string> }) {
+/** A help text: what is between backticks reads as code. */
+function Help({ text }: { text: string }) {
+	return (
+		<p className="text-xs leading-snug text-faint">
+			{text.split('`').map((part, i) => (i % 2 ? <code key={i} className="rounded bg-raised px-1 py-px font-mono text-[11px] text-muted">{part}</code> : part))}
+		</p>
+	);
+}
+
+/** A row of the form: what it is on the left (with a note under it), the field and its help on the right. */
+function Row({ label, htmlFor, title, strong, required, note, help, error, children, testId }: { label: string; htmlFor?: string; title?: string; strong?: boolean; required?: boolean; note?: ReactNode; help?: string | null; error?: string | null; children: ReactNode; testId?: string }) {
+	return (
+		<div className="grid min-w-0 gap-x-4 gap-y-1 sm:grid-cols-[9.5rem_minmax(0,1fr)]" data-testid={testId}>
+			<div className="flex min-w-0 flex-col sm:pt-1.5">
+				<label className={`text-sm leading-5 ${strong ? 'font-medium text-ink' : 'text-muted'}`} htmlFor={htmlFor} title={title}>
+					{label}
+					{required && <span className="text-bad" title="required"> *</span>}
+				</label>
+				{note}
+			</div>
+			<div className="flex min-w-0 flex-col gap-1.5">
+				<div className="flex min-h-8 items-center">{children}</div>
+				{help && <Help text={help} />}
+				{error && <span role="alert" className="text-xs text-bad">{error}</span>}
+			</div>
+		</div>
+	);
+}
+
+const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+
+/** `within`: the prefix the options around it share (`simulate_` under the simulation's switch), left out of the label. */
+function OptionField({ param, source, value, secrets, onChange, depends, within }: { param: Param; source: ChoiceSource | null; value: OptionValue; secrets: string[]; onChange: (v: OptionValue) => void; depends?: Record<string, string>; within?: string }) {
 	// A text option that looks like a serial port, in a file that does not say so (port: str, not SerialPort): the file is not changed, but the list can be used here
 	const [portList, setPortList] = useState(false);
 	const looksLikePort = !param.choices && param.type === 'str' && /^(port|serial_port|com_port)$/.test(param.name) && source !== null && !('driver' in source && !source.shipped); // C# drivers list their units themselves
 	if (portList) param = { ...param, choices: 'serial_ports' };
-	const placeholder = param.required ? 'required' : param.default === null || param.default === undefined ? 'default' : `default: ${JSON.stringify(param.default)}`;
+	const placeholder = defaultText(param);
 	const inputId = `opt-${param.name}`;
-	if (param.type === 'bool')
-		return (
-			<label className="flex items-center gap-2 h-8 self-end font-mono text-xs" data-testid={`option-${param.name}`}>
-				<Checkbox id={inputId} checked={value.checked} onChange={(v) => onChange({ ...value, checked: v, touched: true })} />
-				{param.name}
-			</label>
+	const { label, unit } = optionLabel(param.name, within);
+	const changed = isChanged(param, value);
+	const number = param.type === 'int' || param.type === 'float';
+	const control =
+		param.type === 'bool' ? (
+			<Switch id={inputId} checked={value.checked} onChange={(v) => onChange({ ...value, checked: v, touched: true })} />
+		) : value.secret !== null ? (
+			<Select id={inputId} className="w-full" value={value.secret} onChange={(e) => onChange({ ...value, secret: e.target.value })}>
+				<option value="">choose a secret…</option>
+				{secrets.map((s) => <option key={s}>{s}</option>)}
+			</Select>
+		) : param.values ? (
+			<Select id={inputId} data-testid={`choice-${param.name}`} className="min-w-40 max-w-full" value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })}>
+				<option value="">{param.required ? 'choose…' : param.labels && param.values.includes(param.default) ? `${param.labels[param.values.indexOf(param.default)]} (default)` : `${placeholder} (default)`}</option>
+				{param.values.map((v, i) => {
+					const text = param.type === 'json' ? JSON.stringify(v) : String(v);
+					return <option key={text} value={text}>{param.labels?.[i] ?? String(v)}</option>;
+				})}
+			</Select>
+		) : param.choices && (source || param.choices === 'serial_ports' || param.choices === 'ip_addresses' || isDeviceKind(param.choices)) ? (
+			<div className="min-w-0 flex-1"><ChoiceSelect source={source} param={param} inputId={inputId} value={value} onChange={onChange} depends={depends} /></div>
+		) : number ? (
+			// a number is short: a field of its size, the unit inside it
+			<span className="relative w-40 max-w-full">
+				<Input id={inputId} className={`w-full tabular-nums ${NO_SPINNER} ${unit ? 'pr-8' : ''}`} type="number" step="any" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
+				{unit && <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-faint">{unit}</span>}
+			</span>
+		) : (
+			<Input id={inputId} className={`w-full ${param.type === 'json' ? 'font-mono text-xs' : ''}`} type="text" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
 		);
-	return (
-		<div className="flex min-w-0 flex-col gap-1" data-testid={`option-${param.name}`}>
-			<div className="flex items-baseline justify-between gap-2 text-xs">
-				<label className="truncate font-mono text-muted" htmlFor={inputId}>
-					{param.name}
-					{param.required && <span className="text-bad" title="required"> *</span>}
-				</label>
-				{looksLikePort && value.secret === null && (
-					<button type="button" data-testid={`choice-ports-${param.name}`} className="flex-none text-faint hover:text-ink" onClick={() => setPortList(!portList)}>
-						{portList ? 'type it' : 'pick a serial port'}
-					</button>
-				)}
-				{(secrets.length > 0 || value.secret !== null) && (
-					<button type="button" className="flex-none text-faint hover:text-ink" onClick={() => onChange({ ...value, secret: value.secret === null ? '' : null })}>
-						{value.secret === null ? 'use a secret' : 'use a value'}
-					</button>
-				)}
-			</div>
-			{value.secret !== null ? (
-				<Select id={inputId} value={value.secret} onChange={(e) => onChange({ ...value, secret: e.target.value })}>
-					<option value="">choose a secret…</option>
-					{secrets.map((s) => <option key={s}>{s}</option>)}
-				</Select>
-			) : param.values ? (
-				<Select id={inputId} data-testid={`choice-${param.name}`} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })}>
-					<option value="">{param.required ? 'choose…' : param.labels && param.values.includes(param.default) ? `default: ${param.labels[param.values.indexOf(param.default)]}` : placeholder}</option>
-					{param.values.map((v, i) => {
-						const text = param.type === 'json' ? JSON.stringify(v) : String(v);
-						return <option key={text} value={text}>{param.labels?.[i] ?? String(v)}</option>;
-					})}
-				</Select>
-			) : param.choices && (source || param.choices === 'serial_ports' || param.choices === 'ip_addresses' || isDeviceKind(param.choices)) ? (
-				<ChoiceSelect source={source} param={param} inputId={inputId} value={value} onChange={onChange} depends={depends} />
-			) : (
-				<Input id={inputId} type={param.type === 'int' || param.type === 'float' ? 'number' : 'text'} step="any" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
+	const links = (
+		<>
+			{changed && !param.required && (
+				<button type="button" data-testid={`option-reset-${param.name}`} className="self-start text-[11px] text-accent hover:underline" title={`Back to the default (${placeholder})`} onClick={() => onChange(reset(param))}>reset</button>
 			)}
-		</div>
+			{looksLikePort && value.secret === null && (
+				<button type="button" data-testid={`choice-ports-${param.name}`} className="self-start text-[11px] text-faint hover:text-ink" onClick={() => setPortList(!portList)}>
+					{portList ? 'type it' : 'pick a serial port'}
+				</button>
+			)}
+			{param.type !== 'bool' && (secrets.length > 0 || value.secret !== null) && (
+				<button type="button" className="self-start text-[11px] text-faint hover:text-ink" onClick={() => onChange({ ...value, secret: value.secret === null ? '' : null })}>
+					{value.secret === null ? 'use a secret' : 'use a value'}
+				</button>
+			)}
+		</>
+	);
+	return (
+		<Row label={label} htmlFor={inputId} title={param.name} strong={changed} required={param.required} note={links} help={helpText(param.doc)} testId={`option-${param.name}`}>
+			{control}
+		</Row>
 	);
 }
 
@@ -237,6 +277,21 @@ function NamingStep({ id, entry, fallback, actions, close }: { id: string; entry
 				{count >= 2 && <Button variant="primary" data-testid="channel-naming-save" disabled={saving}>Save labels</Button>}
 			</DialogFooter>
 		</form>
+	);
+}
+
+/** A part of the form that is rarely needed, folded away under a line; `open`: how it starts. */
+function Fold({ title, note, open: start = false, testId, children }: { title: string; note?: string; open?: boolean; testId: string; children: ReactNode }) {
+	const [open, setOpen] = useState(start);
+	return (
+		<details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid={testId} className="group border-t border-line pt-3">
+			<summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm text-muted hover:text-ink">
+				<Icon name="chevron-right" size={14} className="transition-transform group-open:rotate-90" />
+				{title}
+				{note && <span className="text-xs text-faint">{note}</span>}
+			</summary>
+			<div className="mt-4 flex flex-col gap-4">{children}</div>
+		</details>
 	);
 }
 
@@ -435,6 +490,16 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 		else { setKind('file'); setFile(name); setDriver(''); }
 		setSchema(null);
 	}
+	// the options: which come first, which are folded away (see splitOptions); the channels have a tab of their own when the device has some
+	const [tab, setTab] = useState<'options' | 'channels'>('options');
+	const hasChannelTab = from !== null && (schema?.config.some((p) => p.name === 'channel_names') ?? false);
+	const simulating = values.simulate?.checked ?? false;
+	const split = schema ? splitOptions(schema.config, simulating, (q) => isChanged(q, values[q.name])) : null;
+	const channelCount = channelLists(live?.state).reduce((n, l) => n + l.channels.length, 0);
+	const renderOption = (p: Param, within?: string) => (
+		<OptionField key={p.name} param={p} within={within} source={choiceSource} secrets={secrets} depends={p.choices_depend_on?.length ? Object.fromEntries(p.choices_depend_on.map((n) => [n, values[n]?.text ?? ''])) : undefined}
+			value={values[p.name] ?? { text: '', checked: false, touched: false, secret: null }} onChange={(v) => setValues((all) => ({ ...all, [p.name]: v }))} />
+	);
 	// a Python device: where its Python comes from is the file's business; the person may override it here
 	const isPython = kind === 'file' || kind === 'package' || shippedPython;
 	return (
@@ -446,9 +511,9 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 					<DialogBody>
 						{!editing && <Segmented label="Kind of device" value={shownKind} options={[...KINDS]} onChange={(k) => { setKind(k === 'device' ? (driver && !file ? 'driver' : 'file') : k); setSchema(null); }} />}
 						{!editing && (
-							<FormRow label="Id" htmlFor="device-id" error={idProblem}>
-								<Input id="device-id" data-testid="field-id" value={id} placeholder="e.g. vacuum_pressure" onChange={(e) => { setId(e.target.value); setIdProblem(null); }} />
-							</FormRow>
+							<Row label="Id" htmlFor="device-id" error={idProblem} help={idProblem ? null : 'How scripts and the dashboard call the device: lab.<id>.'}>
+								<Input id="device-id" data-testid="field-id" className="w-full font-mono" value={id} placeholder="e.g. vacuum_pressure" onChange={(e) => { setId(e.target.value); setIdProblem(null); }} />
+							</Row>
 						)}
 						{kind === 'remote' && <p className="text-sm text-muted">The device runs in a worker on another machine. After adding it, create a token for it under “Remote workers”.</p>}
 						{(kind === 'file' || kind === 'driver') && (
@@ -505,45 +570,60 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 						)}
 						{describing && <p className="text-sm text-muted" data-testid="describing">Loading what {kind === 'package' ? 'the package' : 'the file'} offers… (the first time it may need to set up an environment)</p>}
 						{schema && !picking && (
-							<fieldset className="flex flex-col gap-3 rounded-lg border border-line p-4">
-								<legend className="px-1.5 text-xs text-muted">Options</legend>
-								{schema.doc && <p className="text-sm text-muted">{schema.doc}</p>}
-								{schema.config.length === 0 && <p className="text-sm text-faint">This device has no options.</p>}
-								<div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-									{schema.config.filter((p) => p.name !== 'channel_names' && p.name !== 'inverted_channels').map((p) => (
-										<OptionField key={p.name} param={p} source={choiceSource} secrets={secrets} depends={p.choices_depend_on?.length ? Object.fromEntries(p.choices_depend_on.map((n) => [n, values[n]?.text ?? ''])) : undefined} value={values[p.name] ?? { text: '', checked: false, touched: false, secret: null }} onChange={(v) => setValues({ ...values, [p.name]: v })} />
-									))}
-								</div>
-								{Object.keys(kept).length > 0 && <p className="text-xs text-warn">Not offered by this file, kept as they are: {Object.keys(kept).join(', ')}</p>}
-								{schema.config.some((p) => p.name === 'channel_names') && from === null && (
-									<p className="text-xs text-muted" data-testid="channel-labels-later">Its channels are labelled once it runs, when it says how many it has: this dialog asks after Add device.</p>
+							<section className="flex flex-col gap-4" data-testid="options">
+								{hasChannelTab && (
+									<Segmented label="Show" value={tab} options={[{ value: 'options', label: 'Options', testId: 'tab-options' }, { value: 'channels', label: channelCount > 0 ? `Channels (${channelCount})` : 'Channels', testId: 'tab-channels' }]} onChange={(t) => setTab(t as 'options' | 'channels')} />
 								)}
-							</fieldset>
+								{tab === 'options' && (
+									<>
+										{kind === 'package' && schema.doc && <p className="text-sm text-muted">{schema.doc}</p>}
+										{schema.config.length === 0 && <p className="text-sm text-faint">This device has no options.</p>}
+										{split?.simulate && (
+											// the simulation and its own options, set apart: amber while the device runs without its instrument
+											<div className={`-mx-3 flex flex-col gap-4 rounded-lg px-3 py-3 transition-colors ${simulating ? 'bg-warn/10' : 'bg-raised/60'}`} data-testid="simulation">
+												{renderOption(split.simulate)}
+												{split.simulation.map((q) => renderOption(q, 'simulate_'))}
+											</div>
+										)}
+										{split?.main.map((q) => renderOption(q))}
+										{Object.keys(kept).length > 0 && <p className="text-xs text-warn">Not offered by this file, kept as they are: {Object.keys(kept).join(', ')}</p>}
+										{schema.config.some((p) => p.name === 'channel_names') && from === null && (
+											<p className="text-xs text-muted" data-testid="channel-labels-later">Its channels are labelled once it runs, when it says how many it has: this dialog asks after Add device.</p>
+										)}
+									</>
+								)}
+							</section>
 						)}
-						{schema && !picking && from !== null && schema.config.some((p) => p.name === 'channel_names') && (
+						{schema && !picking && from !== null && hasChannelTab && tab === 'channels' && (
 							<ChannelLabels device={id} state={live?.state ?? null} units={live?.schema?.units ?? schema.units} actions={schema.actions?.map((a) => a.name) ?? []}
 								labels={labels} fallback={labelsFrom(schema.config.find((p) => p.name === 'channel_names')?.default)} onChange={setLabels}
 								before={editing && live?.state ? Object.fromEntries(channelLists(live.state).map((l) => [l.path, l.channels.map((c) => String(c.name ?? ''))])) : undefined}
 								inverted={schema.config.some((p) => p.name === 'inverted_channels') ? inverted : undefined} onInvert={setInverted} />
 						)}
-						<FormRow label="Description (optional)" htmlFor="device-description" hint="A note for this lab: what the device is for or what is connected to it. AI assistants read it too.">
-							<Input id="device-description" value={description} onChange={(e) => setDescription(e.target.value)} />
-						</FormRow>
-						{isPython && (schema || editing) && !picking && (
-							<details data-testid="advanced" className="group rounded-lg border border-line">
-								<summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm text-muted hover:text-ink">
-									<Icon name="chevron-right" size={14} className="transition-transform group-open:rotate-90" />
-									Advanced
-								</summary>
-								<div className="flex flex-col gap-3 border-t border-line px-3 py-3">
-									<FormRow label="Python (optional)" htmlFor="device-python" hint={kind === 'package' ? 'Empty: any Python the package runs on.' : 'Empty: the file decides (requires-python in its “# /// script” header), else Python 3.11 or newer. Use this for another version, or the path of a particular interpreter (a 32-bit one for a 32-bit vendor library).'}>
+						{(kind === 'remote' || (schema && !picking && tab === 'options')) && (
+							<>
+								<Row label="Description" htmlFor="device-description" help="A note for this lab: what the device is for or what is connected to it. AI assistants read it too.">
+									<Input id="device-description" aria-label="Description (optional)" className="w-full" placeholder="optional" value={description} onChange={(e) => setDescription(e.target.value)} />
+								</Row>
+								{schema && !picking && split && split.more.length > 0 && (() => {
+									const changedMore = split.more.filter((q) => isChanged(q, values[q.name])).length;
+									return (
+										<Fold key={chosen || pkgEntry} testId="more-options" title="More options" open={changedMore > 0} note={changedMore > 0 ? `${split.more.length}, ${changedMore} changed` : `${split.more.length}, all at their defaults`}>
+											{split.more.map((q) => renderOption(q))}
+										</Fold>
+									);
+								})()}
+								{isPython && (schema || editing) && !picking && (
+									<Fold testId="advanced" title="Advanced">
+										<FormRow label="Python (optional)" htmlFor="device-python" hint={kind === 'package' ? 'Empty: any Python the package runs on.' : 'Empty: the file decides (requires-python in its “# /// script” header), else Python 3.11 or newer. Use this for another version, or the path of a particular interpreter (a 32-bit one for a 32-bit vendor library).'}>
 										<Input id="device-python" list="pythons" value={python} placeholder='a version such as "3.12", or a path to an interpreter' onChange={(e) => setPython(e.target.value)} />
 										<datalist id="pythons">
 											{pythons.map((p) => <option key={p.path} value={p.path}>{`${p.implementation ?? 'Python'} ${p.version}`}</option>)}
 										</datalist>
 									</FormRow>
-								</div>
-							</details>
+									</Fold>
+								)}
+							</>
 						)}
 						{error && <ErrorText testId="dialog-error">{error}</ErrorText>}
 					</DialogBody>

@@ -13,6 +13,9 @@ public static class XmlDocs
 
 	public static string? Method(MethodInfo method) => Find("M:" + TypeName(method.DeclaringType!) + "." + method.Name, method.DeclaringType!.Assembly, prefix: true);
 
+	/// <summary>The comment of a property (an option of a driver): the help text under it in the dialog.</summary>
+	public static string? Property(PropertyInfo property) => Find("P:" + TypeName(property.DeclaringType!) + "." + property.Name, property.DeclaringType!.Assembly, prefix: false);
+
 	public static string? Type(Type type) => Find("T:" + TypeName(type), type.Assembly, prefix: false);
 
 	/// <summary>The name of a type in a documentation id: a closed generic type by its definition (<c>OscilloscopeBase`2</c>, also for a type

@@ -76,7 +76,7 @@ class PowerMeter(Device):
                 self.meter.write(f"WAV {nanometers}\n".encode())
 ```
 
-**Options** are class attributes. One with a type but no default is required; one with a default is optional. Give a port or address a default of `""`, so that a simulated device needs nothing set. The Devices page makes a form of them, with checks, and the values go into [`devices.json`](/docs/reference/devices-json/).
+**Options** are class attributes. One with a type but no default is required; one with a default is optional. Give a port or address a default of `""`, so that a simulated device needs nothing set. The Devices page makes a form of them, with checks, and the values go into [`devices.json`](/docs/reference/devices-json/). The comment behind an option (`# e.g. "COM3"`) is its help text: the Change… dialog shows it under the field, so write it for the person who fills in the form, not for yourself. The option's name is turned into a label (`poll_s` is "Poll", with `s` after the field: an option that ends in `_s` is seconds). Required options and those picked from a list come first, and the rest is under "More options"; with `simulate` on, the dialog shows the options named `simulate_...` and folds the connection away.
 
 **`state`** is a dictionary. Whatever you change in it, also nested (`self.state["channels"][0]["power"] = 3`), is sent to every dashboard and script, recorded when it changes, and kept in the history for traces. You never send anything yourself. Keys are `snake_case`.
 

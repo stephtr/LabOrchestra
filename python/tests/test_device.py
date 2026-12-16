@@ -424,3 +424,25 @@ def test_async_hooks_and_actions_are_refused_with_what_to_write():
 
     with pytest.raises(SchemaError, match="Waiting.measure is an async def"):
         build_schema("waiting", Waiting, action_methods(Waiting))
+
+
+def test_the_comment_behind_an_option_is_its_help_text():
+    from laborchestra import Device
+    from laborchestra._schema import config_options
+
+    class Meter(Device):
+        port: str = ""  # e.g. "COM3"
+        poll_s = 1.0  # how often it is read
+        retries = 3
+        limits: dict = {  # a value over several lines
+            "a": 1,
+        }  # the comment at the end counts
+
+    class Fancy(Meter):
+        poll_s = 2.0  # slower here
+
+    docs = {o["name"]: o.get("doc") for o in config_options(Fancy, Device)}
+    assert docs["port"] == 'e.g. "COM3"'
+    assert docs["poll_s"] == "slower here"  # the subclass's comment wins
+    assert docs["retries"] is None  # no comment, no help text
+    assert docs["limits"] == "the comment at the end counts"

@@ -209,6 +209,7 @@ public static partial class DriverSchema
 				// a list LabOrchestra makes by its name, else "lookup": the driver's own method finds it (list_choices); as a Python device says it
 				["choices"] = lists.TryGetValue(Wire.Name(p.Name), out var list) ? IsChoiceKind(list.Source) ? list.Source : "lookup" : null,
 				["choices_depend_on"] = list.DependsOn is { Count: > 0 } depends ? depends : null,
+				["doc"] = XmlDocs.Property(p),
 			};
 		}).ToList();
 		// a device with channels can name them (the host puts the names into the state): offered as an option, nothing to declare in a driver

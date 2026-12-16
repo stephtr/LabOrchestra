@@ -41,7 +41,7 @@ The new device runs on simulated values until you switch `simulate` off. You can
 
 Go back to the **Dashboard**: the gauge is there (if you already have a view, add it with **Edit** → **Add widget**), with its two pressures changing slowly. The two channels are numbered **0** and **1**: channels (and everything else in LabOrchestra that is a list) are counted from zero, in the dashboard, in actions, in scripts and in recordings. (Oscilloscope channels are labelled from 1 in their widget and files, as on the instrument: `acq_C1.npy` is channel 0.)
 
-To give the channels the names your lab uses, open **Change…** in the menu **⋯** of the device: under **Channel labels** there is one field per channel, next to what that channel reads now, so you can tell them apart. Type "Chamber" and the dashboard shows "Chamber"; scripts reach it as `lab.vacuum_gauge.chamber`, the name shown under the field. When you add a device through **Add device…**, the dialog asks for the labels by itself as soon as the device runs and says how many channels it has.
+To give the channels the names your lab uses, open **Change…** in the menu **⋯** of the device: on the tab **Channels** there is one field per channel, next to what that channel reads now, so you can tell them apart. Type "Chamber" and the dashboard shows "Chamber"; scripts reach it as `lab.vacuum_gauge.chamber`, the name shown under the field. When you add a device through **Add device…**, the dialog asks for the labels by itself as soon as the device runs and says how many channels it has.
 
 <Shot name="dashboard-first" alt="The dashboard showing the vacuum_gauge device as a card with two pressure channels." />
 

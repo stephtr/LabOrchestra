@@ -117,6 +117,35 @@ def _json_default(value: Any) -> Any:
         return None
 
 
+def option_docs(cls: type) -> dict[str, str]:
+    """The comment behind each option of a device class (``port: SerialPort = ""  # e.g. "COM4"``), by option name: the help text under the
+    option in the dialog. Read from the source, own class last so that a subclass's comment wins; no source or no comment, no text."""
+    import ast
+    import io
+    import textwrap
+    import tokenize
+
+    docs: dict[str, str] = {}
+    for klass in reversed(cls.__mro__):
+        if klass is object:
+            continue
+        try:
+            source = textwrap.dedent(inspect.getsource(klass))
+            tree = ast.parse(source)
+            comments = {t.start[0]: t.string.lstrip("#").strip() for t in tokenize.generate_tokens(io.StringIO(source).readline) if t.type == tokenize.COMMENT}
+        except (OSError, TypeError, SyntaxError, tokenize.TokenError, IndentationError):
+            continue
+        body = next((n.body for n in ast.walk(tree) if isinstance(n, ast.ClassDef)), [])
+        for node in body:
+            targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets if isinstance(node, ast.Assign) else []
+            comment = comments.get(node.end_lineno or node.lineno) if targets else None
+            if comment:
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        docs[target.id] = comment
+    return docs
+
+
 def config_options(cls: type, base: type, infos: dict | None = None) -> list[dict]:
     """Options are class attributes: annotated without default = required, with default = optional. ``infos`` (if given) gets each option's
     :func:`type_info`, for checking a configuration."""
@@ -150,6 +179,7 @@ def config_options(cls: type, base: type, infos: dict | None = None) -> list[dic
     if getattr(cls, "kind", "device") not in ("device", "service"):
         raise SchemaError(f"'kind' is the framework's (\"device\", or \"service\" for a Service), not {getattr(cls, 'kind')!r}: give the option another name")
     choices = option_sources(cls, annotations, owners)
+    docs = option_docs(cls)
     options = []
     for name in {**annotations, **defaults}:
         if name.startswith("_") or name in RESERVED:
@@ -169,6 +199,8 @@ def config_options(cls: type, base: type, infos: dict | None = None) -> list[dic
             infos[name] = info
         if name in choices:
             option["choices"] = choices[name] if is_kind(choices[name]) else "lookup"  # "lookup": the driver finds them (list_choices)
+        if name in docs:
+            option["doc"] = docs[name]  # the comment behind the option: its help text
         options.append(option)
     # a device with channels can name them (the framework puts the names into the state, see Device.channel_names): no driver has to say so
     from .device import parts
