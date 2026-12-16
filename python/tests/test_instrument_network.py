@@ -48,7 +48,11 @@ def test_only_allowed_devices_get_an_answer_and_every_request_is_written_down(tm
     # a device whose options hold an address (its file need not exist: only the entry is read)
     (workspace / "devices.json").write_text(json.dumps({"devices": {"generator": {"file": "devices/none.py", "config": {"host": "127.0.0.21"}}}}))
     port, url = free_port(), f"http://127.0.0.1:{free_port()}"
-    env = {"LABORCHESTRA_DHCP_TEST_ADAPTER": "127.0.0.1/255.255.255.0", "LABORCHESTRA_DHCP_PORT": str(port), "LABORCHESTRA_DHCP_REPLY_TO_SENDER": "1"}
+    web = socket.socket()  # a device with a web page: the probe for port 80 is pointed at this listener (loopback addresses other than 127.0.0.1 do not exist everywhere)
+    web.bind(("127.0.0.1", 0))
+    web.listen()
+    env = {"LABORCHESTRA_DHCP_TEST_ADAPTER": "127.0.0.1/255.255.255.0", "LABORCHESTRA_DHCP_PORT": str(port), "LABORCHESTRA_DHCP_REPLY_TO_SENDER": "1",
+           "LABORCHESTRA_WEB_PROBE_TEST": f"127.0.0.1:{web.getsockname()[1]}"}
     process, log = launch(workspace, data, url, env=env)
     try:
         with laborchestra.connect(url, PASSPHRASE) as lab:
@@ -68,6 +72,7 @@ def test_only_allowed_devices_get_an_answer_and_every_request_is_written_down(tm
             # allowed: it gets the next free address, its name, and the network's mask
             device = call("allow_network_device", MAC, "picoscope", None)
             assert device["ip"] == "127.0.0.20" and status()["unknown"] == []
+            wait_for(lambda: status()["devices"][0]["web"] is True, 10, "the probe finds a web page on port 80")  # the page shows a button to open it
             offer = ask(port, discover())
             assert offer["type"] == 2 and offer["yiaddr"] == "127.0.0.20"
             assert offer["options"][12] == b"picoscope" and socket.inet_ntoa(offer["options"][1]) == "255.255.255.0" and struct.unpack("!I", offer["options"][51])[0] == 3600
@@ -119,6 +124,7 @@ def test_only_allowed_devices_get_an_answer_and_every_request_is_written_down(tm
             wait_for(lambda: ask(port, discover(), 0.3) is None, 15, "the server to stop answering")
     finally:
         print(stop_server(process, log, workspace, url))
+        web.close()
     saved = json.loads((data / "instrument-network.json").read_text())
     assert saved["devices"][MAC]["name"] == "pico_scope" and saved["devices"][MAC]["ip"] == "127.0.0.21"
 

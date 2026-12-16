@@ -408,6 +408,7 @@ const ICONS = {
 	pin: 'M5.5 2.5h5M6.5 2.5v4L4 9.5h8L9.5 6.5v-4M8 9.5V14',
 	hash: 'M6.5 2.5L5 13.5M11 2.5L9.5 13.5M3 6h10.5M2.5 10h10.5',
 	sidebar: 'M2.5 3.5h11v9h-11zM6.5 3.5v9',
+	globe: 'M8 1.8a6.2 6.2 0 1 0 0 12.4 6.2 6.2 0 0 0 0-12.4zM1.8 8h12.4M8 1.8c-2 1.7-2.8 3.8-2.8 6.2S6 12.5 8 14.2c2-1.7 2.8-3.8 2.8-6.2S10 3.5 8 1.8z',
 	// what asks for administrator rights (Windows' UAC shield: quartered)
 	shield: 'M8 1.8l5 1.9v4.1c0 3.1-2.1 5.4-5 6.4-2.9-1-5-3.3-5-6.4V3.7zM8 1.8v12.4M3 7.8h10',
 	// kinds of instruments (the device dialog)

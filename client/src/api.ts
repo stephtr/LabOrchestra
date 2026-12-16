@@ -33,6 +33,8 @@ export type AllowedDevice = {
 	problem: string | null;
 	/** the devices of devices.json whose options hold this address */
 	used_by: string[];
+	/** whether it listens on port 80 (a web page to open), null while that is not known yet */
+	web: boolean | null;
 };
 export type InstrumentNetworkInfo = {
 	experimental: boolean;

@@ -136,6 +136,7 @@ export function InstrumentNetworkSection() {
 										</>
 									) : (
 										<>
+											{d.web && <IconButton icon="globe" label={`Open the web page of ${d.name} (http://${d.ip})`} data-testid={`network-web-${d.name}`} onClick={() => window.open(`http://${d.ip}`, '_blank', 'noopener')} />}
 											<IconButton icon="edit" label={`Edit ${d.name}`} data-testid={`network-edit-${d.name}`} onClick={() => setEditing({ mac: d.mac, name: d.name, ip: d.ip })} />
 											<IconButton icon="trash" label={`Forget ${d.name}: it gets no answer any more`} data-testid={`network-forget-${d.name}`} onClick={() => { if (window.confirm(`Stop answering ${d.name} (${d.mac})? It keeps its address until its lease runs out, and shows up as new when it asks again.`)) void run(api.forgetNetworkDevice(d.mac)); }} />
 										</>

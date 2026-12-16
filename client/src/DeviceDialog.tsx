@@ -110,8 +110,7 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 				{typed(ports ? 'no serial port found; type one, e.g. "COM3"' : addresses ? 'type the address, e.g. 192.168.50.20' : param.required ? 'type it' : 'type it, or leave it empty', false)}
 				{problem ? <p className="text-xs text-warn">{problem}</p>
 					: devices ? <p className="text-xs text-faint">{param.choices === 'devices' ? 'There is no other device yet.' : `No device with the profile ${(param.choices as string).slice('devices:'.length)} yet: add it first, or type its id.`}</p>
-					: addresses ? <p className="text-xs text-faint">No instrument gets its address from LabOrchestra’s DHCP server for instruments (Settings, Access): type the address.</p>
-					: !ports && <p className="text-xs text-faint">Nothing found. A unit that another program or a running device has open is not listed.</p>}
+					: !ports && !addresses && <p className="text-xs text-faint">Nothing found. A unit that another program or a running device has open is not listed.</p>}
 			</div>
 		);
 	return (

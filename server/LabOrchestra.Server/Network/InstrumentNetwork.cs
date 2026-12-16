@@ -363,6 +363,7 @@ public sealed partial class InstrumentNetwork
 					["mac"] = d.Key, ["name"] = d.Value.Name, ["ip"] = d.Value.Ip, ["last_seen"] = d.Value.LastSeen is null ? null : Text(d.Value.LastSeen),
 					["vendor_class"] = _seen.GetValueOrDefault(d.Key)?.VendorClass, ["hostname"] = _seen.GetValueOrDefault(d.Key)?.Hostname,
 					["problem"] = DeviceProblem(d.Value, current, DateTime.UtcNow),
+					["web"] = d.Value.Ip is { Length: > 0 } ip ? WebOpen(ip) : null, // a web page on port 80: the page offers a button to open it
 				}).ToList(),
 				["unknown"] = _seen.Where(s => !_devices.ContainsKey(s.Key) && !_ignored.Contains(s.Key)).OrderByDescending(s => s.Value.Last).Select(s => Row(s.Key, s.Value)).ToList(),
 				["ignored"] = _seen.Where(s => _ignored.Contains(s.Key)).OrderByDescending(s => s.Value.Last).Select(s => Row(s.Key, s.Value)).ToList(),
