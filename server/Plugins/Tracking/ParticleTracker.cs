@@ -9,8 +9,8 @@ namespace LabOrchestra.Plugins.Tracking;
 /// optical trap, say) and a recording has every frame's values. Channels: <c>x</c> and <c>y</c> (pixels of the camera's region, from the upper left
 /// pixel's centre), <c>max</c> (the brightest pixel near it), <c>sum</c> (of the pixels around it) and <c>found</c> (1 or 0; the others are NaN in a
 /// recording for a frame without the particle). It marks the particle on the camera's picture.
-/// <para>The spot is found as with OpenCV's GaussianBlur (11 x 11), threshold and the largest contour: the blurred frame above <c>threshold</c>, the
-/// largest connected area of it between <c>min_area</c> and <c>max_area</c> pixels, and its centre, each pixel weighted by how far it is above the
+/// <para>The spot is found as with OpenCV's GaussianBlur (11 x 11), threshold and contours: the blurred frame above <c>threshold</c>, the
+/// brightest connected area of it (the highest blurred value; the larger one when equal) between <c>min_area</c> and <c>max_area</c> pixels, and its centre, each pixel weighted by how far it is above the
 /// threshold (so the position follows the particle below a pixel). The camera needs a known frame rate (a fixed one, or
 /// the rate a free-running camera reports): the sample rate.</para>
 /// </summary>

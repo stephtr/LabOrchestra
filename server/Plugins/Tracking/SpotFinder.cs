@@ -12,7 +12,7 @@ namespace LabOrchestra.Plugins.Tracking;
 public readonly record struct Spot(double X, double Y, double Radius, int Area, int Max, long Sum);
 
 /// <summary>
-/// Finds the largest bright spot on a frame as OpenCV would with GaussianBlur (11 x 11, sigma 0, border reflect 101), threshold and findContours (the
+/// Finds the brightest spot on a frame (among those with a fitting area) as OpenCV would with GaussianBlur (11 x 11, sigma 0, border reflect 101), threshold and findContours (the
 /// area here counts pixels, not the polygon's area), and its centre weighted by how far each of its blurred pixels is above the threshold (not the
 /// moments of the outline), in plain C# with SIMD and no allocations per frame. The blur
 /// runs on 16-bit lanes, twice as many as floats: a frame of at most 8 significant bits in fixed point with weights summing to 256 (as OpenCV rounds
@@ -36,7 +36,7 @@ public sealed class SpotFinder
 	private readonly bool _simd;
 	// padded frame (R reflected pixels on every side), the horizontal pass, the blurred frame (8-bit values, or 14-bit ones of a deeper frame)
 	private readonly ushort[] _padI, _horI, _blurI;
-	private readonly int[] _label, _parent, _count;
+	private readonly int[] _label, _parent, _count, _peak;
 	private readonly long[] _sw, _sx, _sy; // per spot: the sum of its weights and of weight x position
 
 	/// <summary>Why the SIMD instructions are not used (they gave other results than the scalar code on a test frame), or null: the tracker
@@ -63,7 +63,7 @@ public sealed class SpotFinder
 		(_padI, _horI, _blurI) = (new ushort[pw * ph + Vector<ushort>.Count], new ushort[_w * ph], new ushort[_w * _h]);
 		_label = new int[_w * _h];
 		var most = _w * _h / 2 + 2; // a labelled pixel per two at most, with 8 neighbours
-		(_parent, _count, _sw, _sx, _sy) = (new int[most], new int[most], new long[most], new long[most], new long[most]);
+		(_parent, _count, _peak, _sw, _sx, _sy) = (new int[most], new int[most], new int[most], new long[most], new long[most], new long[most]);
 	}
 
 	/// <summary>The largest spot whose blurred pixels are above <paramref name="threshold"/> (counts of the frame) and whose area is between
@@ -104,7 +104,7 @@ public sealed class SpotFinder
 				_label[p] = l;
 			}
 		if (next == 1) return null;
-		for (var i = 1; i < next; i++) (_count[i], _sw[i], _sx[i], _sy[i]) = (0, 0, 0, 0);
+		for (var i = 1; i < next; i++) (_count[i], _peak[i], _sw[i], _sx[i], _sy[i]) = (0, 0, 0, 0, 0);
 		// each pixel weighs how far its blurred value is above the threshold: the weight goes to zero at the spot's edge, so a pixel that crosses the
 		// threshold moves the centre by almost nothing, and the centre follows the particle below a pixel (an unweighted centre, or the moments of the
 		// outline as cv2.moments of a contour, moves only when a pixel enters or leaves the spot: a still particle gave a constant position)
@@ -113,16 +113,25 @@ public sealed class SpotFinder
 				if (_label[y * _w + x] is var l and not 0)
 				{
 					var root = Root(l);
-					long weight = _blurI[y * _w + x] - aboveI;
+					int value = _blurI[y * _w + x];
+					long weight = value - aboveI;
 					_count[root]++;
+					if (value > _peak[root]) _peak[root] = value;
 					_sw[root] += weight;
 					_sx[root] += weight * x;
 					_sy[root] += weight * y;
 				}
-		var best = 1;
-		for (var i = 2; i < next; i++) if (_count[i] > _count[best]) best = i;
+		// the spot is the brightest one (the highest blurred value) of those whose area fits, the larger one when two are equally bright: a particle is
+		// the brightest thing on a frame, while the bright fringes of a background in the same frame are larger but not as bright (the largest spot
+		// took a piece of a fringe for the particle, or, when it was larger than maxArea, found nothing at all)
+		var best = 0;
+		for (var i = 1; i < next; i++)
+		{
+			if (_count[i] == 0 || !(minArea < _count[i] && _count[i] < maxArea)) continue;
+			if (best == 0 || _peak[i] > _peak[best] || (_peak[i] == _peak[best] && _count[i] > _count[best])) best = i;
+		}
+		if (best == 0) return null;
 		var area = _count[best];
-		if (!(minArea < area && area < maxArea)) return null;
 		double cx = (double)_sx[best] / _sw[best], cy = (double)_sy[best] / _sw[best];
 		var radius = Math.Max(Math.Sqrt(area / Math.PI), minRadius);
 		var reach = Math.Max(2, (int)Math.Round(radius) + 2);

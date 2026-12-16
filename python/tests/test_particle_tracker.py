@@ -25,6 +25,10 @@ def server(tmp_path_factory):
         "tracker": {"driver": "particle_tracker", "config": {"camera": "pcam", **TRACK}},
         "lcam": {"driver": "simulated_camera", "config": {**camera, "lose_every": 20}},  # 5 %
         "lossy": {"driver": "particle_tracker", "config": {"camera": "lcam", **TRACK}},
+        # a threshold under the brightest fringes of the background (the simulated one reaches 40 % of the range, 1638 here): the blobs of the fringes are
+        # larger than the particle's, which is the brightest thing on the frame
+        "fcam": {"driver": "simulated_camera", "config": camera},
+        "ftrack": {"driver": "particle_tracker", "config": {"camera": "fcam", **{**TRACK, "threshold": 1500}}},
         "gcam": {"driver": "genicam_test_unit", "config": {"width": 32, "height": 16, "frame_rate": 100}},
         "gtrack": {"driver": "particle_tracker", "config": {"camera": "gcam", **TRACK}},
     }
@@ -86,6 +90,24 @@ def test_the_tracker_starts_its_camera_measures_every_frame_and_stops_with_it(se
     assert np.nanmax(x) - np.nanmin(x) > 10  # the spot goes round, a little per frame
     steps = np.abs(np.diff(x))
     assert np.nanmax(steps) < 2
+
+
+def test_the_particle_is_the_brightest_spot_not_the_largest_one(server, lab):
+    lab.fcam.wait_ready(30)
+    lab.ftrack.wait_ready(30)
+    lab.ftrack.start()
+    try:
+        with lab.recording("fringes"):
+            wait_for(lambda: lab.ftrack.state["is_running"], 5, "it runs")
+            time.sleep(2.5)
+    finally:
+        lab.fcam.stop()
+    rec = laborchestra.load_recording(server[1] / "recordings" / "fringes")
+    x, found = rec.channel("ftrack", "x"), rec.channel("ftrack", "found")
+    assert len(x) > 200 and (found == 1).mean() > 0.5
+    assert np.nanmax(x) - np.nanmin(x) > 10  # it follows the spot that goes round; a fringe would hold it near the middle of the picture
+    steps = np.abs(np.diff(x))  # where the particle runs into a fringe above the threshold their spots join and the centre moves by a few pixels, now and then
+    assert (steps > 2).sum() <= 3 and np.nanmax(steps) < 8
 
 
 def test_a_camera_that_loses_too_many_frames_stops_the_tracker(lab):
