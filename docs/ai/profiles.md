@@ -316,7 +316,7 @@ recordings). Its drivers are written in C# (the data rate does not allow a proce
 | `fft_length` | `int` |  |  |
 | `fft_resolution_bandwidth` | `float` | Hz | of one bin of the spectrum (the window's noise bandwidth x sample_rate / fft_length) |
 | `channels` | list of `OscilloscopeChannel` | | one entry per channel |
-| `ranges` | `list[int]` |  | the ranges set_range takes, smallest first (they depend on the model) |
+| `ranges` | `list[int]` |  | the ranges set_range takes, smallest first (they depend on the model); empty: the range cannot be chosen (the axes are the driver's), and widgets offer none; set_range is then refused |
 
 Each entry of `channels` (`OscilloscopeChannel`):
 
@@ -326,7 +326,7 @@ Each entry of `channels` (`OscilloscopeChannel`):
 | `label` | `str` |  | what the lab calls it ("Photodiode"): the option channel_names, else "Channel <index>"; put there by the host |
 | `is_active` | `bool` |  |  |
 | `range` | `int` | mV | the input takes -range to +range (1000: +-1 V); in thousandths of `unit` for a channel that has one |
-| `coupling` | `Literal['AC', 'DC']` |  |  |
+| `coupling` | `NotRequired[Literal['AC', 'DC']]` |  | left out: the channel has none (a value measured on a camera's frames), and widgets offer none; set_coupling is then refused |
 | `unit` | `NotRequired[str]` |  | a channel whose values are not volts (a position in px measured on a camera's frames); left out: volts |
 | `offset` | `NotRequired[float]` |  | the middle of the channel's axis in its unit (the range counts from it); left out: 0 |
 
@@ -334,9 +334,9 @@ Each entry of `channels` (`OscilloscopeChannel`):
 
 - `start()`: Starts the acquisition.
 - `stop()`: Stops it.
-- `set_range(channel: int, range: int)`: The range of an input in millivolts (it takes -range to +range); one of `ranges`.
+- `set_range(channel: int, range: int)` *(optional)*: The range of an input in millivolts (it takes -range to +range); one of `ranges`.
 - `set_active(channel: int, is_active: bool)`: Switches an input on or off.
-- `set_coupling(channel: int, coupling: str)`: AC or DC.
+- `set_coupling(channel: int, coupling: str)` *(optional)*: AC or DC.
 - `set_sample_rate(sample_rate: float)`: Samples per second and channel (the spectrum goes up to half of it); the hardware may take a rate close by, which the state shows.
 - `set_fft_length(length: int)`: The number of samples per FFT (a power of two).
 - `set_record_data(record: bool)` *(optional)*: Whether recordings take this device's raw data; refused while a recording runs.

@@ -19,7 +19,9 @@ public sealed class ChannelState
 	/// <summary>How far the axis reaches from its middle (<see cref="Offset"/>), in thousandths of the channel's unit: mV for volts.</summary>
 	[Unit("mV")]
 	public int Range { get; set; } = 1000;
-	public string Coupling { get; set; } = "AC";
+	/// <summary>AC or DC. Null (left out of the state): the channel has no coupling, as a value measured on a camera's frames; widgets then offer none.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public string? Coupling { get; set; } = "AC";
 	/// <summary>The unit of the channel's values when they are not volts (a position in <c>px</c>, a count): its range is in thousandths of it and its
 	/// spectrum in dB of it. Null: volts.</summary>
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -335,7 +337,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 
 	// --- settings that survive a restart --------------------------------------------------------------------------
 	// (not saved: whether it runs, which is the option auto_start; the generator saves its own, see SignalGenerator)
-	private sealed record SavedChannel(bool IsActive, int Range, string Coupling);
+	private sealed record SavedChannel(bool IsActive, int Range, string? Coupling);
 	private sealed record SavedSettings(string DisplayMode, double SampleRate, int FftLength, string FftWindowFunction,
 		int FftAveragingDuration, SavedChannel[] Channels, bool RecordData = true);
 
@@ -372,8 +374,8 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 			foreach (var item in list.EnumerateArray().Take(_active.Length)) // fewer channels now: the others' settings are left over
 			{
 				var c = channel++;
-				Restore("coupling", item, v => SetCoupling(c, v.GetString()!));
-				Restore("range", item, v => SetRange(c, v.GetInt32()));
+				if (CouplingRefused is null) Restore("coupling", item, v => SetCoupling(c, v.GetString()!));
+				if (RangeRefused is null) Restore("range", item, v => SetRange(c, v.GetInt32()));
 				Restore("is_active", item, v => SetActive(c, v.GetBoolean()));
 			}
 		});
@@ -432,6 +434,13 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 		await StopInternal();
 	}
 
+	/// <summary>Not null: <c>set_range</c> is refused with this reason (a value that is measured has no input range). The driver then also sets an empty
+	/// <c>ranges</c> (see <see cref="NoRanges"/>), which tells widgets that there is nothing to choose.</summary>
+	protected virtual string? RangeRefused => null;
+
+	/// <summary>Not null: <c>set_coupling</c> is refused with this reason. The driver then also leaves the channels' <c>coupling</c> null.</summary>
+	protected virtual string? CouplingRefused => null;
+
 	/// <summary>Not null: <c>set_sample_rate</c> is refused with this reason (the rate comes from somewhere else, such as a camera's frame rate).</summary>
 	protected virtual string? SampleRateRefused => null;
 
@@ -471,6 +480,9 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 
 	/// <summary>The ranges this unit has (millivolts; an input takes -range to +range). A channel whose range is not among them is put on the
 	/// nearest one that is not smaller (else the largest), so that it never clips more than the user asked for.</summary>
+	/// <summary>The ranges cannot be chosen (empty <c>ranges</c> in the state): the axes are set by <see cref="SetScale"/> only. Use it with <see cref="RangeRefused"/>.</summary>
+	protected void NoRanges() => Update(s => s.Ranges = []);
+
 	protected void SetRanges(IEnumerable<int> millivolts)
 	{
 		var ranges = millivolts.Where(r => r > 0).Distinct().Order().ToList();
@@ -499,6 +511,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	[Action]
 	public void SetRange(int channel, int range)
 	{
+		if (RangeRefused is { } why) throw new NotSupportedException(why);
 		if (range <= 0) throw new ArgumentException("The range must be positive");
 		var ranges = Read(s => s.Ranges.ToArray());
 		if (ranges.Length > 0 && !ranges.Contains(range)) throw new ArgumentException($"The range {range} mV does not exist on this oscilloscope; use one of {string.Join(", ", ranges)} (mV)");
@@ -524,6 +537,7 @@ public abstract class OscilloscopeBase<TOptions, TState> : Device<TOptions, TSta
 	[Action]
 	public void SetCoupling(int channel, string coupling)
 	{
+		if (CouplingRefused is { } why) throw new NotSupportedException(why);
 		if (coupling is not ("AC" or "DC")) throw new ArgumentException($"Invalid coupling '{coupling}' (AC or DC)");
 		Update(s => s.Channels[CheckChannel(channel)].Coupling = coupling);
 		ApplyChannel(channel);

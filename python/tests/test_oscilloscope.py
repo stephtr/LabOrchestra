@@ -294,8 +294,10 @@ def test_the_oscilloscope_fits_its_profile_and_names_the_units_of_its_fields(lab
     assert [c["label"] for c in lab.named.state["channels"]][:3] == ["Probe A", "Probe B", "Channel 2"] and lab.named.state["generator"]["channels"][0]["label"] == "Test tone"
     assert [c["name"] for c in lab.named.state["channels"]][:3] == ["probe_a", "probe_b", "channel_2"] and lab.named.state["generator"]["channels"][0]["name"] == "test_tone"
     assert "channel_names" in [o["name"] for o in lab.osc.schema["config"]]  # offered as an option, nothing declared in the driver
-    broken = {**schema, "actions": [a for a in schema["actions"] if a["name"] != "set_coupling"]}
-    assert check_schema(Oscilloscope, broken) == ["the action set_coupling is missing"]
+    broken = {**schema, "actions": [a for a in schema["actions"] if a["name"] != "set_active"]}
+    assert check_schema(Oscilloscope, broken) == ["the action set_active is missing"]
+    without = {**schema, "actions": [a for a in schema["actions"] if a["name"] not in ("set_coupling", "set_range")]}
+    assert check_schema(Oscilloscope, without) == []  # a scope without input settings (a camera's measurement) may leave them out
 
 
 def peak(lab, settle=1.0):

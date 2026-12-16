@@ -93,12 +93,11 @@ public abstract class CameraScopeBase<TOptions, TState> : OscilloscopeBase<TOpti
 	protected override Task OpenHardwareAsync(CancellationToken cancel)
 	{
 		_link = LinkCamera(Options.Camera);
-		// axes from a thousandth to two million of a unit, as 1, 2, 5 steps
-		SetRanges(Enumerable.Range(0, 10).SelectMany(d => new[] { 1, 2, 5 }.Select(m => m * (long)Math.Pow(10, d))).Where(r => r <= int.MaxValue).Select(r => (int)r));
+		NoRanges(); // the axes are the driver's (Scale) and zoomed in the plot: no range to choose, no coupling
 		var units = ChannelUnits;
 		Update(s =>
 		{
-			for (var c = 0; c < s.Channels.Count; c++) (s.Channels[c].IsActive, s.Channels[c].Unit, s.Channels[c].Coupling) = (true, units[c], "DC");
+			for (var c = 0; c < s.Channels.Count; c++) (s.Channels[c].IsActive, s.Channels[c].Unit, s.Channels[c].Coupling) = (true, units[c], null);
 		});
 		WarmUp();
 		return Task.CompletedTask;
@@ -122,8 +121,9 @@ public abstract class CameraScopeBase<TOptions, TState> : OscilloscopeBase<TOpti
 		finally { NativeMemory.Free(pixels); }
 	}
 
-	/// <summary>Coupling has no meaning here (the values are measured, not an input's voltage).</summary>
-	protected override void ApplyChannel(int channel) => Update(s => s.Channels[channel].Coupling = "DC");
+	protected override string? RangeRefused => "The values are measured on the camera's frames, not an input with a range: the axis is zoomed in the plot";
+
+	protected override string? CouplingRefused => "The values are measured on the camera's frames, not an input: there is no coupling";
 
 	protected sealed override async Task AcquireAsync(AcquisitionSink sink, CancellationToken cancel)
 	{

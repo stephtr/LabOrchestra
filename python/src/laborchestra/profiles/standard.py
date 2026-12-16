@@ -372,7 +372,7 @@ class OscilloscopeChannel(TypedDict):
     label: str  # what the lab calls it ("Photodiode"): the option channel_names, else "Channel <index>"; put there by the host
     is_active: bool
     range: Annotated[int, Unit("mV")]  # the input takes -range to +range (1000: +-1 V); in thousandths of `unit` for a channel that has one
-    coupling: Literal["AC", "DC"]
+    coupling: NotRequired[Literal["AC", "DC"]]  # left out: the channel has none (a value measured on a camera's frames), and widgets offer none; set_coupling is then refused
     unit: NotRequired[str]  # a channel whose values are not volts (a position in px measured on a camera's frames); left out: volts
     offset: NotRequired[float]  # the middle of the channel's axis in its unit (the range counts from it); left out: 0
 
@@ -393,7 +393,7 @@ class Oscilloscope(Profile):
     fft_length: int
     fft_resolution_bandwidth: Annotated[float, Unit("Hz")]  # of one bin of the spectrum (the window's noise bandwidth x sample_rate / fft_length)
     channels: list[OscilloscopeChannel]
-    ranges: list[Annotated[int, Unit("mV")]]  # the ranges set_range takes, smallest first (they depend on the model)
+    ranges: list[Annotated[int, Unit("mV")]]  # the ranges set_range takes, smallest first (they depend on the model); empty: the range cannot be chosen (the axes are the driver's), and widgets offer none; set_range is then refused
     streams = {"display": DISPLAY_STREAM}
 
     def start(self):
@@ -402,12 +402,14 @@ class Oscilloscope(Profile):
     def stop(self):
         """Stops it."""
 
+    @optional
     def set_range(self, channel: int, range: int):
         """The range of an input in millivolts (it takes -range to +range); one of ``ranges``."""
 
     def set_active(self, channel: int, is_active: bool):
         """Switches an input on or off."""
 
+    @optional
     def set_coupling(self, channel: int, coupling: str):
         """AC or DC."""
 

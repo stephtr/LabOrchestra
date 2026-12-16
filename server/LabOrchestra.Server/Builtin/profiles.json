@@ -1205,7 +1205,7 @@
     {
      "doc": "AC or DC.",
      "name": "set_coupling",
-     "optional": false,
+     "optional": true,
      "params": [
       {
        "name": "channel",
@@ -1234,7 +1234,7 @@
     {
      "doc": "The range of an input in millivolts (it takes -range to +range); one of ``ranges``.",
      "name": "set_range",
-     "optional": false,
+     "optional": true,
      "params": [
       {
        "name": "channel",
@@ -1292,7 +1292,7 @@
      "items": {
       "fields": {
        "coupling": {
-        "required": true,
+        "required": false,
         "type": "enum",
         "values": [
          "AC",

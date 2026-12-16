@@ -58,12 +58,18 @@ def test_the_tracker_starts_its_camera_measures_every_frame_and_stops_with_it(se
     assert [(c["name"], c["unit"]) for c in state["channels"]] == [("x", "px"), ("y", "px"), ("max", "counts"), ("sum", "counts"), ("found", "1")]
     assert lab.tracker.schema["widget"] == "oscilloscope"  # from its base class, so the dashboard offers the scope widget
     assert not state["is_running"] and not lab.pcam.state["is_running"]
+    # measured values are not an input: no coupling, no range to choose (an empty `ranges`), so widgets offer no settings; the actions refuse
+    assert state["ranges"] == [] and all("coupling" not in c for c in state["channels"])
+    with pytest.raises(NotImplementedError, match="range"):
+        lab.tracker.channels[0].set_range(500)
+    with pytest.raises(NotImplementedError, match="coupling"):
+        lab.tracker.channels[0].set_coupling("AC")
     lab.tracker.start()  # starts the camera too
     try:
         assert lab.tracker.state["is_running"] and lab.tracker.state["sample_rate"] == 200.0
         wait_for(lambda: lab.pcam.state["is_running"], 2, "the camera runs")  # another device's state comes a moment later
         x = lab.tracker.state["channels"][0]
-        assert (x["offset"], x["range"]) == (64.0, 100_000)  # the middle of the region, and the range that holds half of it (64 px)
+        assert (x["offset"], x["range"]) == (64.0, 64_000)  # the middle of the region, and half of its width (64 px; no list of ranges to round up to)
         wait_for(lambda: lab.pcam.state["overlays"] == [{"name": "tracker", "title": "Particle", "device": "tracker"}], 5, "it marks the particle")
         with lab._stream("pcam", "image", {"overlays": ["tracker"], "max_width": 128, "max_height": 96}) as frames:
             for _ in range(100):
