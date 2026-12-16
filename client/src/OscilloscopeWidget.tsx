@@ -57,6 +57,8 @@ function plotLayout(width: number, height: number, isFft: boolean, channelCount:
 
 /** What a vertical zoom has made of the axes: the visible part of each (volts per channel, dB for the spectrum), by key (`fft` or the channel). */
 type YViews = Record<string, { min: number; max: number }>;
+/** How many times the span of an axis the wheel can zoom out to where the range is not a limit of the instrument (see `zoomAxis`). */
+const MOST_ZOOM_OUT = 100;
 
 /** The vertical axis of each channel: its range and middle in its unit, and the unit (undefined: volts). */
 type Axes = { ranges: number[]; offsets: number[]; units: (string | undefined)[] };
@@ -205,6 +207,9 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 	const holds = useRef<(HTMLSpanElement | null)[]>([]);
 	const held = useRef<{ level: number; at: number }[]>([]);
 	const rangesRef = useRef<number[]>([]);
+	// an empty `ranges` says the driver has no range to choose: its axes are its own (a value measured on a camera's frames), so there is no range to show,
+	// no level against it, no input to clip, and the plot may zoom out past the axis it started with
+	const hasRange = !(Array.isArray(state.ranges) && state.ranges.length === 0);
 	const axesRef = useRef<Axes>({ ranges: [], offsets: [], units: [] });
 	{
 		const list = (state.channels ?? []) as { range: number; offset?: number; unit?: string }[];
@@ -349,7 +354,9 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 		const at = lo + fraction * (hi - lo);
 		const factor = event.deltaY < 0 ? 0.7 : 1 / 0.7;
 		const fullSpan = axis.full[1] - axis.full[0];
-		const span = Math.min(fullSpan, (hi - lo) * factor); // zooming out stops at the whole range; where it sits is up to the panning
+		// an input's range is a limit of the instrument: zooming out stops at it (where it sits is up to the panning). A driver without a range to choose
+		// (an empty `ranges`: values measured on a camera's frames) has no such limit, and the plot may show what lies outside the axis it started with
+		const span = Math.min(fullSpan * (hasRange ? 1 : MOST_ZOOM_OUT), (hi - lo) * factor);
 		const next = { min: at - fraction * span, max: at + (1 - fraction) * span };
 		setYView(axis.key, axis.full, next.min, next.max);
 		setZoomedY(Object.keys(yViews.current).length > 0);
@@ -445,12 +452,12 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 							<button key={i} data-testid={`osc-channel-${i}`} aria-pressed={ch.is_active} disabled={!ready} onClick={() => void callOn(i, 'set_active', !ch.is_active)}
 								className={`relative h-10 w-full flex-none overflow-hidden rounded-lg border-l-[5px] bg-raised text-xs font-medium transition-colors hover:bg-hover disabled:opacity-40 ${ch.is_active ? 'text-ink' : 'text-faint'}`}
 								style={{ borderLeftColor: ch.is_active ? color : `${color}40` }}
-								title={`C${i + 1}, ±${rangeText(i)(ch.range)}: ${ch.is_active ? 'switch off' : 'switch on'}`}>
+								title={`C${i + 1}${hasRange ? `, ±${rangeText(i)(ch.range)}` : ''}: ${ch.is_active ? 'switch off' : 'switch on'}`}>
 								C{i + 1}
-								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.is_active && state.is_running ? '' : 'opacity-0'}`}>
+								{hasRange && <span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.is_active && state.is_running ? '' : 'opacity-0'}`}>
 									<span ref={(el) => { meters.current[i] = el; }} className="lo-meter absolute inset-y-0 left-0" style={{ width: 0 }} />
 									<span ref={(el) => { holds.current[i] = el; }} className="absolute inset-y-0 w-[2px] -translate-x-full bg-muted" style={{ left: 0, opacity: 0 }} />
-								</span>
+								</span>}
 							</button>
 						);
 					})}
@@ -469,8 +476,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					const open = channelPanel?.channel === i;
 					// what the driver offers: a range to choose (an empty `ranges` says there is none: the axis is the driver's, zoomed in the plot with the
 					// wheel over it) and a coupling (a channel without one has none); a channel with neither has no settings
-					const choosesRange = !(Array.isArray(state.ranges) && state.ranges.length === 0);
-					const input = choosesRange || !!ch.coupling;
+					const input = hasRange || !!ch.coupling;
 					return (
 						// as in the old version: a button per channel with its colour along the left edge (faint when off), and an arrow to its settings
 						<div key={i} className="flex flex-none gap-px">
@@ -481,13 +487,13 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 								{/* one line: the channel, and its range at the right end (without the ±, which the panel shows: so that 500 mV fits) */}
 								<span className="flex w-full items-baseline justify-between gap-1 px-2">
 									<span className="font-medium">C{i + 1}</span>
-									{choosesRange && <span className={`truncate text-xs tabular-nums ${ch.is_active ? 'text-muted' : 'text-faint'}`} title={`Range ±${rangeText(i)(ch.range)}`}>{rangeText(i)(ch.range)}</span>}
+									{hasRange && <span className={`truncate text-xs tabular-nums ${ch.is_active ? 'text-muted' : 'text-faint'}`} title={`Range ±${rangeText(i)(ch.range)}`}>{rangeText(i)(ch.range)}</span>}
 								</span>
 								{/* the level meter along the bottom: how much of the range the signal uses */}
-								<span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.is_active && state.is_running ? '' : 'opacity-0'}`}>
+								{hasRange && <span data-testid={`osc-meter-${i}`} className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] transition-opacity ${ch.is_active && state.is_running ? '' : 'opacity-0'}`}>
 									<span ref={(el) => { meters.current[i] = el; }} className="lo-meter absolute inset-y-0 left-0" style={{ width: 0 }} />
 									<span ref={(el) => { holds.current[i] = el; }} className="absolute inset-y-0 w-[2px] -translate-x-full bg-muted" style={{ left: 0, opacity: 0 }} />
-								</span>
+								</span>}
 							</button>
 							{input && <button type="button" aria-label={`Settings of channel ${i + 1}`} title={`Settings of channel ${i + 1}`} aria-expanded={open} disabled={!ready} data-channel-settings
 								className={`flex h-10 w-8 flex-none items-center justify-center rounded-r-lg text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 ${open ? 'bg-hover text-ink' : 'bg-raised'}`}
@@ -498,7 +504,7 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 					);
 				})}
 				{channelPanel && channels[channelPanel.channel] && (
-					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} chooseRange={!(Array.isArray(state.ranges) && state.ranges.length === 0)} offered={Array.isArray(state.ranges) && state.ranges.length > 0 ? (state.ranges as number[]) : RANGES} anchor={channelPanel.anchor} ready={ready} call={(action, ...args) => callOn(channelPanel.channel, action, ...args)} volts={rangeText(channelPanel.channel)} onClose={() => setChannelPanel(null)} />
+					<ChannelSettings key={channelPanel.channel} channel={channelPanel.channel} ch={channels[channelPanel.channel]!} chooseRange={hasRange} offered={Array.isArray(state.ranges) && state.ranges.length > 0 ? (state.ranges as number[]) : RANGES} anchor={channelPanel.anchor} ready={ready} call={(action, ...args) => callOn(channelPanel.channel, action, ...args)} volts={rangeText(channelPanel.channel)} onClose={() => setChannelPanel(null)} />
 				)}
 				{instanceId && dock?.render(instanceId)}
 			</div>
