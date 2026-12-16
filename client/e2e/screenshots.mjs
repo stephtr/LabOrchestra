@@ -1,4 +1,5 @@
 // Screenshots of the real app for the website: node e2e/screenshots.mjs [outdir]
+// (without outdir: <temp>/lo-website-shots; the pictures are png, and go into website/site/img/ as webp after cwebp -q 80 -resize 2000 0)
 // (For the documentation: node e2e/docs-screenshots.mjs.) Starts a server on a copy of workspace/ with a few extra services, takes the
 // pictures in light and dark, and stops the server again.
 import fs from 'node:fs';
@@ -8,7 +9,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { PASSPHRASE, demoWorkspace, root, startServer } from './shots-lib.mjs';
 
-const out = path.resolve(process.argv[2] ?? path.join(root, 'docs/website/screenshots'));
+const out = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'lo-website-shots'));
 fs.mkdirSync(out, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lo-shots-'));
 const server = await startServer({ workspace: demoWorkspace(dir), data: path.join(dir, 'data') });
