@@ -155,12 +155,13 @@ export function RecordingControls({ inHeader = false }: { inHeader?: boolean }) 
 			className={inHeader ? `flex items-center gap-1.5 rounded-lg ${error ? 'outline outline-1 outline-warn' : ''}` : `flex h-full items-center gap-1.5 rounded-lg border bg-panel px-1.5 ${error ? 'border-warn' : 'border-line'}`}
 		>
 			{/* the name and its tags are one control: the # is the right end of the name field */}
-			<span className={inHeader ? `inline-flex ${recording.active ? '@max-[400px]:hidden' : '@max-[340px]:hidden'}` : 'inline-flex min-w-24 flex-1'}>
+			{/* the focus outline goes round both, the field and the #: the field's own is switched off (the # keeps its own when it is focused) */}
+			<span className={`rounded-lg has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-1 has-[input:focus-visible]:outline-accent ${inHeader ? `inline-flex ${recording.active ? '@max-[400px]:hidden' : '@max-[340px]:hidden'}` : 'inline-flex min-w-24 flex-1'}`}>
 				<Input
 					data-testid={id('recording-name')}
 					aria-label="Filename"
 					placeholder={numbered ? 'Filename (numbered)' : 'Filename'}
-					className={inHeader ? `${h} w-44 !rounded-l-lg !rounded-r-none` : `${h} min-w-0 flex-1 !rounded-l-lg !rounded-r-none !px-3`}
+					className={`focus-visible:!outline-none ${inHeader ? `${h} w-44 !rounded-l-lg !rounded-r-none` : `${h} min-w-0 flex-1 !rounded-l-lg !rounded-r-none !px-3`}`}
 					value={recording.active ? (recording.name ?? '') : name}
 					disabled={recording.active}
 					title={recording.active ? `Recording “${recording.name}”` : undefined}
