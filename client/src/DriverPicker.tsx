@@ -1,6 +1,7 @@
 // Choosing a driver: the kinds of instrument as tiles, then the drivers of a kind; a search looks through all. Used by the device dialog
 // (client) and by the docs' page of the drivers that come with LabOrchestra (docs/src/components/drivers/), so both show the same list.
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Step } from './steps';
 import { Icon, IconButton, type IconName, Input } from './ui';
 
 /** The short words a driver names as its `category`, in the order of the list, with the name shown. Another word gets a group of its own (its words capitalized). */
@@ -40,7 +41,7 @@ export function subtitle(title: string, doc: string | null): string | null {
 }
 
 /** Choosing a driver in two steps: the kind of instrument (a tile each), then the driver; a search looks through all of them at once. */
-export function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onChoose: (value: string) => void }) {
+export function DriverPicker({ groups, onChoose, step = (update) => update() }: { groups: DriverGroup[]; onChoose: (value: string) => void; /** how to go from the tiles to a kind's list and back (a dialog: as a view transition in which the tile glides to the list's header line); without: at once */ step?: Step }) {
 	const [category, setCategory] = useState<string | null>(null);
 	const [query, setQuery] = useState('');
 	const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -63,7 +64,13 @@ export function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onCh
 		if (open) listRef.current?.querySelector<HTMLElement>('[data-testid="device-back"]')?.focus();
 		else if (grid && left.current) gridRef.current?.querySelector<HTMLElement>(`[data-testid="device-category-${left.current}"]`)?.focus();
 	}, [open, grid]);
-	const back = (e: { detail: number }) => { byKeys.current = e.detail === 0; left.current = category; setCategory(null); };
+	const tile = (key: string | null) => gridRef.current?.querySelector<HTMLElement>(`[data-testid="device-category-${key}"]`) ?? null;
+	const header = () => listRef.current?.querySelector<HTMLElement>('[data-testid="device-back"]') ?? null;
+	const back = (e: { detail: number }) => {
+		byKeys.current = e.detail === 0;
+		left.current = category;
+		step(() => setCategory(null), { name: 'chosen-kind', from: header(), to: () => tile(left.current) });
+	};
 	const row = (d: DriverChoice, group?: DriverGroup) => {
 		const sub = subtitle(d.title, d.doc);
 		return (
@@ -110,7 +117,7 @@ export function DriverPicker({ groups, onChoose }: { groups: DriverGroup[]; onCh
 			) : (
 				<div ref={gridRef} className="grid grid-cols-2 gap-2" data-testid="device-categories">
 					{groups.map((g) => (
-						<button key={g.key} type="button" data-testid={`device-category-${g.key}`} className="flex min-h-14 items-center gap-3 rounded-lg border border-line bg-field px-3 py-2 text-left outline-none transition-colors hover:border-accent/60 hover:bg-hover focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30" onClick={(e) => { byKeys.current = e.detail === 0; setCategory(g.key); }}>
+						<button key={g.key} type="button" data-testid={`device-category-${g.key}`} className="flex min-h-14 items-center gap-3 rounded-lg border border-line bg-field px-3 py-2 text-left outline-none transition-colors hover:border-accent/60 hover:bg-hover focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30" onClick={(e) => { byKeys.current = e.detail === 0; step(() => setCategory(g.key), { name: 'chosen-kind', from: e.currentTarget, to: header }); }}>
 							<span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-raised text-muted"><Icon name={CATEGORY_ICONS[g.key] ?? 'more'} size={20} /></span>
 							<span className="min-w-0 flex-1 text-sm leading-tight text-ink">{g.label}</span>
 							<span className="shrink-0 rounded-full bg-raised px-1.5 text-[11px] text-muted tabular-nums">{g.items.length}</span>

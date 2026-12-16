@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, Segmented, Select, StatusDot, Switch } from './ui';
+import { dialogSettle, dialogStep, type Step } from './steps';
 import { CATEGORY_ICONS, type DriverGroup, DriverName, DriverPicker, fullName, groupDrivers, subtitle } from './DriverPicker';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { type DeviceInfo, getStore, isService, Param, Schema, useDeviceInfo } from './store';
@@ -438,11 +439,14 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 		(kind === 'file' ? api.describeDeviceFile(chosen) : api.describeDriver(chosen)).then(
 			(described) => {
 				if (!current) return;
-				setSchema(described);
-				setValues(initialValues(described, saved.current));
-				setLabels(labelsFrom(saved.current?.channel_names));
-				setInverted(invertedFrom(saved.current?.inverted_channels));
-				setDescribing(false);
+				// the form appears: a step of its own, or part of the one in which the chosen driver still glides to its place
+				settle(() => {
+					setSchema(described);
+					setValues(initialValues(described, saved.current));
+					setLabels(labelsFrom(saved.current?.channel_names));
+					setInverted(invertedFrom(saved.current?.inverted_channels));
+					setDescribing(false);
+				});
 			},
 			(e: Error) => {
 				if (!current) return;
@@ -499,7 +503,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 						};
 			await (editing ? api.updateDevice(id, entry) : api.addDevice(id, entry));
 			// a new device: the dialog stays until it runs (and asks for the labels of its channels), or says why it does not
-			if (!editing && kind !== 'remote') setNaming({ id, entry, labelled: labelParam !== undefined && !copyOf });
+			if (!editing && kind !== 'remote') settle(() => setNaming({ id, entry, labelled: labelParam !== undefined && !copyOf }));
 			else close();
 		} catch (e) {
 			setError((e as Error).message);
@@ -521,7 +525,16 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 	/** The choice in the one list: `file:devices/x.py` or `driver:name`. */
 	const choice = kind === 'file' ? (file ? `file:${file}` : '') : kind === 'driver' ? (driver ? `driver:${driver}` : '') : '';
 	const picked = instrumentGroups.flatMap((g) => g.items.map((d) => ({ ...d, key: g.key }))).find((d) => d.value === choice);
+	// The steps of the dialog are view transitions (steps.ts): the dialog changes its size smoothly, and what was clicked glides to where it
+	// stands afterwards (a tile to the header of its list, the chosen driver's row to the card that then stands for it).
+	const dialogElement = () => document.querySelector<HTMLDialogElement>('dialog[data-testid="device-dialog"]');
+	const step: Step = (update, glide) => dialogStep(dialogElement(), update, glide);
+	const settle = (update: () => void) => dialogSettle(dialogElement(), update);
 	function choose(value: string) {
+		const row = document.querySelector<HTMLElement>(`[data-testid="device-option-${CSS.escape(value)}"]`);
+		step(() => take(value), { name: 'chosen-driver', from: row, to: () => document.getElementById('device-choice') });
+	}
+	function take(value: string) {
 		setPicking(false);
 		if (value === choice) {
 			// the same one again: its options are there already; asked for anew only if they could not be read
@@ -554,7 +567,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 				<form className="flex min-h-0 flex-col" onSubmit={(e) => { e.preventDefault(); void save(close); }}>
 					<DialogBody>
 						{!editing && kind !== 'file' && kind !== 'driver' && (
-							<button type="button" data-testid="kind-device" className="flex items-center gap-1 self-start text-xs text-accent hover:underline" onClick={() => { setKind(driver && !file ? 'driver' : 'file'); setSchema(null); }}>
+							<button type="button" data-testid="kind-device" className="flex items-center gap-1 self-start text-xs text-accent hover:underline" onClick={() => step(() => { setKind(driver && !file ? 'driver' : 'file'); setSchema(null); })}>
 								<Icon name="chevron-left" size={12} />Choose from the drivers instead
 							</button>
 						)}
@@ -568,16 +581,16 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 											<span className="truncate text-sm text-ink">{picked ? <DriverName d={picked} /> : choice.replace(/^(file|driver):/, '')}</span>
 											{picked && subtitle(picked.title, picked.doc) && <span className="truncate text-xs text-muted">{subtitle(picked.title, picked.doc)}</span>}
 										</div>
-										{!editing && <Button type="button" data-testid="device-change" onClick={() => setPicking(true)}>Change…</Button>}
+										{!editing && <Button type="button" data-testid="device-change" onClick={() => step(() => setPicking(true))}>Change…</Button>}
 									</div>
 								) : (
-									<DriverPicker groups={instrumentGroups} onChoose={choose} />
+									<DriverPicker groups={instrumentGroups} onChoose={choose} step={step} />
 								)}
 								{editing && deviceId && shippedPython && (
 									<p className="mt-1 text-xs text-muted">This driver comes with LabOrchestra and is updated with it. <button type="button" data-testid="customize-driver" className="text-accent hover:underline" onClick={() => void api.customizeShippedDriver(deviceId).then(onClose, (e: Error) => setError(e.message))}>Make my own copy to change it…</button></p>
 								)}
 								{!editing && choice && picking && (
-									<button type="button" data-testid="device-keep" className="mt-1 self-start text-xs text-accent hover:underline" onClick={() => setPicking(false)}>
+									<button type="button" data-testid="device-keep" className="mt-1 self-start text-xs text-accent hover:underline" onClick={() => step(() => setPicking(false))}>
 										Keep {picked ? fullName(picked) : choice.replace(/^(file|driver):/, '')}
 									</button>
 								)}
@@ -586,9 +599,9 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 										Your instrument is not listed? A driver for it is a Python file.{' '}
 										{onNewPython && <button type="button" data-testid="new-python-driver" className="text-accent hover:underline" onClick={onNewPython}>Write a new Python driver…</button>}{' '}
 										A device can also come from a{' '}
-										<button type="button" data-testid="kind-package" title="A device that a Python package offers (entry point laborchestra.devices)" className="text-accent hover:underline" onClick={() => { setKind('package'); setPicking(false); setSchema(contents?.schema ?? null); }}>Python package</button>
+										<button type="button" data-testid="kind-package" title="A device that a Python package offers (entry point laborchestra.devices)" className="text-accent hover:underline" onClick={() => step(() => { setKind('package'); setPicking(false); setSchema(contents?.schema ?? null); })}>Python package</button>
 										{' '}or run on{' '}
-										<button type="button" data-testid="kind-remote" title="The device runs in a worker on another machine, which connects with a token" className="text-accent hover:underline" onClick={() => { setKind('remote'); setPicking(false); setSchema(null); }}>another computer</button>.
+										<button type="button" data-testid="kind-remote" title="The device runs in a worker on another machine, which connects with a token" className="text-accent hover:underline" onClick={() => step(() => { setKind('remote'); setPicking(false); setSchema(null); })}>another computer</button>.
 									</p>
 								)}
 							</FormRow>

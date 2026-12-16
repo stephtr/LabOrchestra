@@ -54,5 +54,16 @@ body {
 :root[data-slide='forward']::view-transition-new(page-content) { animation: 240ms cubic-bezier(0.2, 0, 0, 1) both slide-in-from-right; }
 :root[data-slide='back']::view-transition-old(page-content) { animation: 240ms cubic-bezier(0.2, 0, 0, 1) both slide-out-to-right; }
 :root[data-slide='back']::view-transition-new(page-content) { animation: 240ms cubic-bezier(0.2, 0, 0, 1) both slide-in-from-left; }
+/* the steps of a dialog (steps.ts): the dialog changes its size, and what was clicked glides to where it stands afterwards (the device
+   dialog: a tile to the header of its list, the chosen driver's row to the card at the top). The dialog and its backdrop are in the top
+   layer, which is not in the picture of the page: named for that time, they stay */
+dialog[data-glide] { view-transition-name: glide-dialog; }
+dialog[data-glide]::backdrop { view-transition-name: glide-backdrop; }
+::view-transition-group(chosen-driver), ::view-transition-group(chosen-kind), ::view-transition-group(glide-dialog) { animation-duration: 200ms; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+::view-transition-old(chosen-driver), ::view-transition-new(chosen-driver), ::view-transition-old(chosen-kind), ::view-transition-new(chosen-kind), ::view-transition-old(glide-dialog), ::view-transition-new(glide-dialog) { animation-duration: 200ms; }
+/* a tile and the header line it becomes have different shapes: their pictures keep their size (from the upper left) instead of being stretched */
+::view-transition-old(chosen-kind), ::view-transition-new(chosen-kind) { inline-size: auto; }
+::view-transition-old(glide-backdrop), ::view-transition-new(glide-backdrop) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(glide-backdrop) { display: none; }
 /* everything else on the page stays put while the content slides */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
