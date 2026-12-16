@@ -24,6 +24,9 @@ public sealed class DhcpService(InstrumentNetwork network, ILogger<DhcpService> 
 
 	private Socket? _socket;
 	private string? _boundTo, _lastProblem;
+	private DateTime _failedAt;
+	/// <summary>A port that another program holds is tried again now and then: it may have been stopped.</summary>
+	private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
 	private CancellationTokenSource? _listening;
 
 	/// <summary>What is wrong with the socket (the port is taken, ...), shown next to the settings.</summary>
@@ -52,7 +55,7 @@ public sealed class DhcpService(InstrumentNetwork network, ILogger<DhcpService> 
 		var wanted = adapter is null ? null : $"{adapter.Address}/{adapter.Mask}";
 		var problem = network.Enabled ? network.Problem() : null;
 		if (problem != _lastProblem) { _lastProblem = problem; if (problem is not null) log.LogWarning("The instrument network does not answer: {Problem}", problem); }
-		if (wanted == _boundTo && (wanted is null || _socket is not null)) return;
+		if (wanted == _boundTo && (wanted is null || _socket is not null || DateTime.UtcNow - _failedAt < RetryAfter)) return;
 		Close();
 		if (adapter is null) return;
 		Socket? socket = null;
@@ -74,9 +77,11 @@ public sealed class DhcpService(InstrumentNetwork network, ILogger<DhcpService> 
 		catch (SocketException e)
 		{
 			socket?.Dispose();
-			_boundTo = wanted; // not tried again until something changes
-			SocketProblem = Describe(step, e);
-			log.LogWarning("{Problem}", SocketProblem);
+			_boundTo = wanted; // tried again later, or at once when something changes
+			_failedAt = DateTime.UtcNow;
+			var problem2 = Describe(step, e);
+			if (problem2 != SocketProblem) log.LogWarning("{Problem}", problem2);
+			SocketProblem = problem2;
 		}
 	}
 
@@ -88,13 +93,26 @@ public sealed class DhcpService(InstrumentNetwork network, ILogger<DhcpService> 
 	}
 
 	private string Describe(string step, SocketException e) =>
-		e.SocketErrorCode == SocketError.AddressAlreadyInUse
+		OperatingSystem.IsWindows() && step.StartsWith("listen") && e.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied
+			? DescribeWindows(e)
+		: e.SocketErrorCode == SocketError.AddressAlreadyInUse
 			? $"Port {ServerPort} is in use already: another DHCP server runs on this computer (Windows' Internet Connection Sharing, Hyper-V, macOS' Internet Sharing or another program). Switch it off first."
 		: e.SocketErrorCode is SocketError.AccessDenied && OperatingSystem.IsLinux() && step.StartsWith("listen")
 			? $"The server is not allowed to use port {ServerPort}. Allow it once for this computer (it survives updates, but every program may then use ports from {ServerPort} up): echo 'net.ipv4.ip_unprivileged_port_start={ServerPort}' | sudo tee /etc/sysctl.d/90-laborchestra-dhcp.conf && sudo sysctl --system"
 		: e.SocketErrorCode is SocketError.AccessDenied && OperatingSystem.IsLinux()
 			? "Linux before version 5.7 lets only privileged programs tie a socket to a network card. Update the kernel, or start the server as root."
 		: $"The server could not {step}: {e.Message}";
+
+	/// <summary>Windows says "access denied" when another program holds port 67 for itself (the usual case: the DHCP program this one replaces, or Internet Connection Sharing) or when Windows reserves it.</summary>
+	private static string DescribeWindows(SocketException e)
+	{
+		var holders = PortHolders.Find(ServerPort);
+		if (holders.Count > 0)
+			return $"Port {ServerPort} is held by {string.Join(" and ", holders)}: probably the DHCP program that this replaces, or Windows' Internet Connection Sharing (stop it, then this tries again by itself within half a minute).";
+		if (PortHolders.IsReserved(ServerPort))
+			return $"Windows keeps port {ServerPort} for itself (an excluded port range, made by Hyper-V, WinNAT or Docker). In a command prompt as administrator: net stop winnat && net start winnat. Or see the ranges with: netsh int ipv4 show excludedportrange protocol=udp";
+		return $"The server could not listen on port {ServerPort}: {e.Message} No program was found that holds it; a program of another user or a service that keeps the port for itself may. Stop other DHCP servers on this computer (Internet Connection Sharing, a DHCP program) and wait half a minute.";
+	}
 
 	private void Close()
 	{

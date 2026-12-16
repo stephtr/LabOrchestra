@@ -36,3 +36,4 @@ docs/.astro/
 
 # lab PC drivers and widgets not yet ported: local only (the old app is on the legacy branch)
 /legacy/
+.claude/worktrees/
