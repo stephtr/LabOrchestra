@@ -1,0 +1,3510 @@
+{
+	"list_devices": {
+		"acq": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "acq",
+				"class": "SimulatedOscilloscope",
+				"doc": "An oscilloscope without hardware: tones and noise in real time.",
+				"widget": "oscilloscope",
+				"kind": "device",
+				"laborchestra_version": "0.2.1",
+				"config": [
+					{
+						"name": "channel_count",
+						"type": "int",
+						"default": 4,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "noise",
+						"type": "float",
+						"default": 0.001,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "active_channels",
+						"type": "int",
+						"default": 2,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "auto_start",
+						"type": "bool",
+						"default": true,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "channel_names",
+						"type": "json",
+						"default": [],
+						"required": false
+					}
+				],
+				"actions": [
+					{
+						"name": "fft_self_test",
+						"doc": "Checks the FFT against a plain DFT of random data; returns the largest relative deviation.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "length",
+								"type": "int",
+								"default": 256,
+								"required": false
+							}
+						]
+					},
+					{
+						"name": "generator.set_frequency",
+						"doc": "Sets the frequency of an output of the signal generator in Hz.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "frequency",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "generator.set_on",
+						"doc": "Switches an output of the signal generator on or off.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "is_on",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "generator.set_power",
+						"doc": "Sets the power of an output of the signal generator in dBm (a sine into 50 ohm).",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "power",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "get_fft",
+						"doc": "The averaged spectrum of a channel in dBV (rms, the scale of the display stream: a sine of 1 V rms reads 0 dBV, whatever the length, rate and window; noise reads its power in fft_resolution_bandwidth) between two frequencies (Hz; 0 for both: all of it), as an array of two rows: frequencies and values (float32; a Python script gets a numpy array, frequencies, values = scope.get_fft(0, 0, 0)).",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "f_min",
+								"type": "float",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "f_max",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "reset_fft_storage",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "set_active",
+						"doc": null,
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "is_active",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_coupling",
+						"doc": null,
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "coupling",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_display_mode",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "mode",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_fft_averaging_duration",
+						"doc": "How long the spectrum is averaged over, in milliseconds: 0 no averaging, -1 everything since the last reset (reset_fft_storage).",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "duration",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_fft_length",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "length",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_fft_window_function",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "window_function",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_range",
+						"doc": null,
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "range",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_record_data",
+						"doc": "Whether recordings take this oscilloscope's samples and spectra (false: only watched; its state is recorded either way). Applies from the next recording.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "record",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_sample_rate",
+						"doc": "Samples per second and channel (the spectrum goes up to half of it); the hardware may take a rate close by, which the state then shows. A running acquisition restarts with it.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "sample_rate",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "start",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "stop",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					}
+				],
+				"persist": [],
+				"profiles": [
+					{
+						"name": "oscilloscope",
+						"version": 1
+					},
+					{
+						"name": "frequency_generator",
+						"version": 1,
+						"at": "generator"
+					}
+				],
+				"units": {
+					"fft_averaging_duration": "ms",
+					"fft_resolution_bandwidth": "Hz",
+					"sample_rate": "Hz",
+					"channels.*.range": "mV",
+					"ranges.*": "mV",
+					"generator.channels.*.frequency": "Hz",
+					"generator.channels.*.power": "dBm",
+					"generator.channels.*.frequency_min": "Hz",
+					"generator.channels.*.frequency_max": "Hz",
+					"generator.channels.*.power_min": "dBm",
+					"generator.channels.*.power_max": "dBm"
+				},
+				"streams": [
+					"display"
+				]
+			},
+			"state": {
+				"is_running": true,
+				"stop_reason": null,
+				"display_mode": "fft",
+				"fft_length": 8192,
+				"fft_engine": "pffft",
+				"fft_averaging_duration": 200,
+				"fft_window_function": "blackman",
+				"fft_resolution_bandwidth": 421.623091093,
+				"sample_rate": 2000000,
+				"is_recording": false,
+				"record_data": true,
+				"ffts_per_second": 0,
+				"overruns": 0,
+				"recording_overruns": 0,
+				"channels": [
+					{
+						"is_active": true,
+						"range": 1000,
+						"coupling": "AC",
+						"name": "channel_0",
+						"label": "Channel 0"
+					},
+					{
+						"is_active": true,
+						"range": 1000,
+						"coupling": "AC",
+						"name": "channel_1",
+						"label": "Channel 1"
+					},
+					{
+						"is_active": false,
+						"range": 1000,
+						"coupling": "AC",
+						"name": "channel_2",
+						"label": "Channel 2"
+					},
+					{
+						"is_active": false,
+						"range": 1000,
+						"coupling": "AC",
+						"name": "channel_3",
+						"label": "Channel 3"
+					}
+				],
+				"ranges": [
+					50,
+					100,
+					200,
+					500,
+					1000,
+					2000,
+					5000,
+					10000,
+					20000
+				],
+				"generator": {
+					"channels": [
+						{
+							"frequency": 100000,
+							"power": 0,
+							"is_on": true,
+							"name": "generator_0",
+							"label": "Generator 0"
+						}
+					]
+				}
+			},
+			"revision": 2,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "device"
+		},
+		"acq2": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "acq2",
+				"class": "SimulatedOscilloscope",
+				"doc": "An oscilloscope without hardware: tones and noise in real time.",
+				"widget": "oscilloscope",
+				"kind": "device",
+				"laborchestra_version": "0.2.1",
+				"config": [
+					{
+						"name": "channel_count",
+						"type": "int",
+						"default": 4,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "noise",
+						"type": "float",
+						"default": 0.001,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "active_channels",
+						"type": "int",
+						"default": 2,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "auto_start",
+						"type": "bool",
+						"default": true,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "channel_names",
+						"type": "json",
+						"default": [],
+						"required": false
+					}
+				],
+				"actions": [
+					{
+						"name": "fft_self_test",
+						"doc": "Checks the FFT against a plain DFT of random data; returns the largest relative deviation.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "length",
+								"type": "int",
+								"default": 256,
+								"required": false
+							}
+						]
+					},
+					{
+						"name": "generator.set_frequency",
+						"doc": "Sets the frequency of an output of the signal generator in Hz.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "frequency",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "generator.set_on",
+						"doc": "Switches an output of the signal generator on or off.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "is_on",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "generator.set_power",
+						"doc": "Sets the power of an output of the signal generator in dBm (a sine into 50 ohm).",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "power",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "get_fft",
+						"doc": "The averaged spectrum of a channel in dBV (rms, the scale of the display stream: a sine of 1 V rms reads 0 dBV, whatever the length, rate and window; noise reads its power in fft_resolution_bandwidth) between two frequencies (Hz; 0 for both: all of it), as an array of two rows: frequencies and values (float32; a Python script gets a numpy array, frequencies, values = scope.get_fft(0, 0, 0)).",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "f_min",
+								"type": "float",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "f_max",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "reset_fft_storage",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "set_active",
+						"doc": null,
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "is_active",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_coupling",
+						"doc": null,
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "coupling",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_display_mode",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "mode",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_fft_averaging_duration",
+						"doc": "How long the spectrum is averaged over, in milliseconds: 0 no averaging, -1 everything since the last reset (reset_fft_storage).",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "duration",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_fft_length",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "length",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_fft_window_function",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "window_function",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_range",
+						"doc": null,
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "range",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_record_data",
+						"doc": "Whether recordings take this oscilloscope's samples and spectra (false: only watched; its state is recorded either way). Applies from the next recording.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "record",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_sample_rate",
+						"doc": "Samples per second and channel (the spectrum goes up to half of it); the hardware may take a rate close by, which the state then shows. A running acquisition restarts with it.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "sample_rate",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "start",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "stop",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					}
+				],
+				"persist": [],
+				"profiles": [
+					{
+						"name": "oscilloscope",
+						"version": 1
+					},
+					{
+						"name": "frequency_generator",
+						"version": 1,
+						"at": "generator"
+					}
+				],
+				"units": {
+					"fft_averaging_duration": "ms",
+					"fft_resolution_bandwidth": "Hz",
+					"sample_rate": "Hz",
+					"channels.*.range": "mV",
+					"ranges.*": "mV",
+					"generator.channels.*.frequency": "Hz",
+					"generator.channels.*.power": "dBm",
+					"generator.channels.*.frequency_min": "Hz",
+					"generator.channels.*.frequency_max": "Hz",
+					"generator.channels.*.power_min": "dBm",
+					"generator.channels.*.power_max": "dBm"
+				},
+				"streams": [
+					"display"
+				]
+			},
+			"state": {
+				"is_running": true,
+				"stop_reason": null,
+				"display_mode": "fft",
+				"fft_length": 8192,
+				"fft_engine": "pffft",
+				"fft_averaging_duration": 200,
+				"fft_window_function": "blackman",
+				"fft_resolution_bandwidth": 421.623091093,
+				"sample_rate": 2000000,
+				"is_recording": false,
+				"record_data": true,
+				"ffts_per_second": 0,
+				"overruns": 0,
+				"recording_overruns": 0,
+				"channels": [
+					{
+						"is_active": true,
+						"range": 1000,
+						"coupling": "AC",
+						"name": "channel_0",
+						"label": "Channel 0"
+					},
+					{
+						"is_active": true,
+						"range": 1000,
+						"coupling": "AC",
+						"name": "channel_1",
+						"label": "Channel 1"
+					},
+					{
+						"is_active": true,
+						"range": 1000,
+						"coupling": "AC",
+						"name": "channel_2",
+						"label": "Channel 2"
+					},
+					{
+						"is_active": false,
+						"range": 1000,
+						"coupling": "AC",
+						"name": "channel_3",
+						"label": "Channel 3"
+					}
+				],
+				"ranges": [
+					50,
+					100,
+					200,
+					500,
+					1000,
+					2000,
+					5000,
+					10000,
+					20000
+				],
+				"generator": {
+					"channels": [
+						{
+							"frequency": 100000,
+							"power": 0,
+							"is_on": true,
+							"name": "generator_0",
+							"label": "Generator 0"
+						}
+					]
+				}
+			},
+			"revision": 2,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "device"
+		},
+		"camera": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "camera",
+				"class": "SimulatedCamera",
+				"doc": "A camera without hardware: moving spots and noise at the frame rate you set.",
+				"widget": "camera",
+				"kind": "device",
+				"laborchestra_version": "0.2.1",
+				"config": [
+					{
+						"name": "width",
+						"type": "int",
+						"default": 640,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "height",
+						"type": "int",
+						"default": 480,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "bit_depth",
+						"type": "int",
+						"default": 12,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "frame_rate",
+						"type": "float",
+						"default": 60,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "max_frame_rate",
+						"type": "float",
+						"default": 5000,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "noise",
+						"type": "float",
+						"default": 0.004,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "spots",
+						"type": "int",
+						"default": 3,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "seed",
+						"type": "int",
+						"default": 1,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "camera_clock",
+						"type": "bool",
+						"default": false,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "lose_every",
+						"type": "int",
+						"default": 0,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "rate_error",
+						"type": "float",
+						"default": 0,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "buffer_frames",
+						"type": "int",
+						"default": 200,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": "How many frames the buffer between the camera and the pipeline holds. It absorbs the moments in which the display, the recording or the processing is busy; a camera that is faster than the disk for longer than this fills it, and frames are dropped and counted."
+					},
+					{
+						"name": "auto_start",
+						"type": "bool",
+						"default": false,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": "Start acquiring when the device starts."
+					}
+				],
+				"actions": [
+					{
+						"name": "clear_reference",
+						"doc": "Forgets the reference; the referenced mode then becomes differential.",
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "get_feature",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "name",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "get_image",
+						"doc": "The newest frame as the camera delivered it (its raw values, unsigned 16 bit), or a part of it: , , and in pixels of the frame (the region of interest starts at 0, 0; a width or height of 0 reaches to the edge). A Python script gets a numpy array of shape (height, width).",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "x",
+								"type": "int",
+								"default": 0,
+								"required": false
+							},
+							{
+								"name": "y",
+								"type": "int",
+								"default": 0,
+								"required": false
+							},
+							{
+								"name": "width",
+								"type": "int",
+								"default": 0,
+								"required": false
+							},
+							{
+								"name": "height",
+								"type": "int",
+								"default": 0,
+								"required": false
+							}
+						]
+					},
+					{
+						"name": "list_features",
+						"doc": "Every setting of the camera with its type, limits and current value (a GenICam feature tree, or what the vendor's SDK has).",
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "set_exposure",
+						"doc": "Sets the exposure time in milliseconds (also while acquiring); what the camera made of it is the new value.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "exposure",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_feature",
+						"doc": "Sets a feature by its name and returns it as the camera has it afterwards (other features may have changed with it: read the list again for those).",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "name",
+								"type": "str",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "value",
+								"type": "json",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_frame_rate",
+						"doc": "Sets the frame rate in hertz (cameras that can), or 0: run freely, as fast as the exposure and the readout allow (cameras that can, see can_run_free). frame_rate_target says what the camera made of it, frame_rate what it delivers (measured).",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "frame_rate",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_processing",
+						"doc": "Sets what the processing stage makes of the frames besides the raw image: none, average of the newest , differential (the newest minus the before, as in interferometric scattering microscopy) or referenced (the differential image divided by the reference image). With each frame is first scaled to the brightness of the first one. The window is the stage's own memory; a window that does not fit is refused.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "mode",
+								"type": "str",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "frames",
+								"type": "int",
+								"default": 20,
+								"required": false
+							},
+							{
+								"name": "normalize_power",
+								"type": "bool",
+								"default": false,
+								"required": false
+							}
+						]
+					},
+					{
+						"name": "set_record_data",
+						"doc": "Whether recordings take this camera's frames (false: a camera that is only watched; its state is recorded either way). Applies from the next recording.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "record",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_roi",
+						"doc": "Sets the region of the sensor that is read out, in sensor pixels. A running acquisition is restarted (a few frames are lost); the camera may round to its steps.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "x",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "y",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "width",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "height",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "start",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "stop",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "take_reference",
+						"doc": "Takes frames and makes the reference image of them (median per pixel, outliers left out); the camera must be running.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "frames",
+								"type": "int",
+								"default": 100,
+								"required": false
+							}
+						]
+					}
+				],
+				"persist": [],
+				"profiles": [
+					{
+						"name": "camera",
+						"version": 1
+					}
+				],
+				"units": {
+					"exposure": "ms",
+					"exposure_min": "ms",
+					"exposure_max": "ms",
+					"frame_rate": "Hz",
+					"frame_rate_target": "Hz",
+					"buffer_peak": "1",
+					"pipeline.*.usage": "1",
+					"pipeline.*.peak": "1",
+					"recording_rate": "MB/s",
+					"recording_frame_rate": "Hz",
+					"processing.skipped": "1"
+				},
+				"streams": [
+					"image"
+				]
+			},
+			"state": {
+				"is_running": false,
+				"is_recording": false,
+				"record_data": true,
+				"sensor_width": 640,
+				"sensor_height": 480,
+				"bit_depth": 12,
+				"roi": {
+					"x": 0,
+					"y": 0,
+					"width": 640,
+					"height": 480
+				},
+				"roi_limits": {
+					"x_step": 2,
+					"y_step": 2,
+					"width_step": 2,
+					"height_step": 2,
+					"min_width": 16,
+					"min_height": 16
+				},
+				"exposure": 10,
+				"exposure_min": 0.01,
+				"exposure_max": 1000,
+				"frame_rate": 0,
+				"frame_rate_target": 60,
+				"can_set_frame_rate": true,
+				"can_run_free": true,
+				"frames_acquired": 0,
+				"frames_dropped": 0,
+				"frames_lost_by_camera": 0,
+				"buffer_usage": 0,
+				"buffer_peak": 0,
+				"pipeline": [],
+				"recording_frames": 0,
+				"recording_dropped": 0,
+				"recording_rate": 0,
+				"recording_frame_rate": 0,
+				"processing": {
+					"mode": "none",
+					"frames": 20,
+					"normalize_power": false,
+					"skipped": 0
+				},
+				"has_reference": false,
+				"views": [],
+				"overlays": []
+			},
+			"revision": 1,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "device"
+		},
+		"cam_tracker": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "cam_tracker",
+				"class": "ParticleTracker",
+				"doc": "Tracks a bright particle on a camera's frames: its position and brightness as an oscilloscope, one sample per frame.",
+				"widget": "oscilloscope",
+				"kind": "device",
+				"laborchestra_version": "0.2.1",
+				"config": [
+					{
+						"name": "threshold",
+						"type": "float",
+						"default": 40,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "min_area",
+						"type": "float",
+						"default": 5,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "max_area",
+						"type": "float",
+						"default": 2000,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "radius",
+						"type": "float",
+						"default": 3,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					},
+					{
+						"name": "camera",
+						"type": "str",
+						"default": "",
+						"required": false,
+						"choices": "devices:camera",
+						"choices_depend_on": null,
+						"doc": "The camera whose frames are measured (its device id)."
+					},
+					{
+						"name": "max_lost",
+						"type": "float",
+						"default": 0.01,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": "The acquisition stops when the camera loses more than this share of its frames within a second (0.01: one in a hundred); fewer are gaps (NaN in the recording) that keep the time axis right."
+					},
+					{
+						"name": "channel_names",
+						"type": "json",
+						"default": [
+							"x",
+							"y",
+							"max",
+							"sum",
+							"found"
+						],
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": "The labels of the channels (the option channel_names; devices.json may give its own)."
+					},
+					{
+						"name": "auto_start",
+						"type": "bool",
+						"default": false,
+						"required": false,
+						"choices": null,
+						"choices_depend_on": null,
+						"doc": null
+					}
+				],
+				"actions": [
+					{
+						"name": "fft_self_test",
+						"doc": "Checks the FFT against a plain DFT of random data; returns the largest relative deviation.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "length",
+								"type": "int",
+								"default": 256,
+								"required": false
+							}
+						]
+					},
+					{
+						"name": "get_fft",
+						"doc": "The averaged spectrum of a channel in dBV (rms, the scale of the display stream: a sine of 1 V rms reads 0 dBV, whatever the length, rate and window; noise reads its power in fft_resolution_bandwidth) between two frequencies (Hz; 0 for both: all of it), as an array of two rows: frequencies and values (float32; a Python script gets a numpy array, frequencies, values = scope.get_fft(0, 0, 0)).",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "f_min",
+								"type": "float",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "f_max",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "reset_fft_storage",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "set_active",
+						"doc": null,
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "is_active",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_area",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "min_area",
+								"type": "float",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "max_area",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_coupling",
+						"doc": null,
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "coupling",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_display_mode",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "mode",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_fft_averaging_duration",
+						"doc": "How long the spectrum is averaged over, in milliseconds: 0 no averaging, -1 everything since the last reset (reset_fft_storage).",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "duration",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_fft_length",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "length",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_fft_window_function",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "window_function",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_radius",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "radius",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_range",
+						"doc": null,
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "range",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_record_data",
+						"doc": "Whether recordings take this oscilloscope's samples and spectra (false: only watched; its state is recorded either way). Applies from the next recording.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "record",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_sample_rate",
+						"doc": "Samples per second and channel (the spectrum goes up to half of it); the hardware may take a rate close by, which the state then shows. A running acquisition restarts with it.",
+						"of_channel": false,
+						"params": [
+							{
+								"name": "sample_rate",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_threshold",
+						"doc": null,
+						"of_channel": false,
+						"params": [
+							{
+								"name": "threshold",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "start",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					},
+					{
+						"name": "stop",
+						"doc": null,
+						"of_channel": false,
+						"params": []
+					}
+				],
+				"persist": [],
+				"profiles": [
+					{
+						"name": "oscilloscope",
+						"version": 1
+					}
+				],
+				"units": {
+					"radius": "px",
+					"fft_averaging_duration": "ms",
+					"fft_resolution_bandwidth": "Hz",
+					"sample_rate": "Hz",
+					"channels.*.range": "mV",
+					"ranges.*": "mV"
+				},
+				"streams": [
+					"display"
+				]
+			},
+			"state": {
+				"threshold": 1600,
+				"min_area": 5,
+				"max_area": 2000,
+				"radius": 3,
+				"frames_missed": 0,
+				"is_running": false,
+				"stop_reason": null,
+				"display_mode": "time",
+				"fft_length": 2048,
+				"fft_engine": "pffft",
+				"fft_averaging_duration": 200,
+				"fft_window_function": "blackman",
+				"fft_resolution_bandwidth": 1687.11027897,
+				"sample_rate": 2000000,
+				"is_recording": false,
+				"record_data": true,
+				"ffts_per_second": 0,
+				"overruns": 0,
+				"recording_overruns": 0,
+				"channels": [
+					{
+						"is_active": true,
+						"range": 1000,
+						"unit": "px",
+						"name": "x",
+						"label": "X"
+					},
+					{
+						"is_active": true,
+						"range": 1000,
+						"unit": "px",
+						"name": "y",
+						"label": "Y"
+					},
+					{
+						"is_active": true,
+						"range": 1000,
+						"unit": "counts",
+						"name": "max",
+						"label": "Max"
+					},
+					{
+						"is_active": true,
+						"range": 1000,
+						"unit": "counts",
+						"name": "sum",
+						"label": "Sum"
+					},
+					{
+						"is_active": true,
+						"range": 1000,
+						"unit": "1",
+						"name": "found",
+						"label": "Found"
+					}
+				],
+				"ranges": []
+			},
+			"revision": 1,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "device"
+		},
+		"pressure": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "pressure",
+				"class": "PfeifferTpg",
+				"doc": "Pfeiffer gauge controllers (TPG 26x, 36x, MaxiGauge TPG 256 A). Pressures in mbar.",
+				"laborchestra_version": "0.2.0",
+				"widget": null,
+				"kind": "device",
+				"config": [
+					{
+						"name": "port",
+						"type": "str",
+						"default": "",
+						"required": false,
+						"choices": "serial_ports",
+						"doc": "e.g. \"COM4\"; not needed when simulating"
+					},
+					{
+						"name": "controller",
+						"type": "str",
+						"default": "auto",
+						"required": false,
+						"values": [
+							"auto",
+							"TPG 26x",
+							"TPG 36x",
+							"TPG 256 A"
+						],
+						"doc": "auto: asks the controller"
+					},
+					{
+						"name": "baudrate",
+						"type": "int",
+						"default": 9600,
+						"required": false
+					},
+					{
+						"name": "simulate",
+						"type": "bool",
+						"default": false,
+						"required": false,
+						"doc": "no hardware: a fake controller that answers the protocol, with pressures that drift and wiggle"
+					},
+					{
+						"name": "simulate_controller",
+						"type": "str",
+						"default": "TPG 362",
+						"required": false,
+						"doc": "with `simulate`: TPG 261, 262, 361, 362, 366 or 256 A"
+					},
+					{
+						"name": "channel_count",
+						"type": "int",
+						"default": 2,
+						"required": false,
+						"doc": "with `simulate`: how many gauges; with hardware the controller says"
+					},
+					{
+						"name": "simulate_fault",
+						"type": "bool",
+						"default": false,
+						"required": false,
+						"doc": "with `simulate`: gauge 2 reports a sensor error, to see how the dashboard copes"
+					},
+					{
+						"name": "silence_s",
+						"type": "float",
+						"default": 5,
+						"required": false,
+						"doc": "no line for this long: the controller is started again"
+					},
+					{
+						"name": "poll_s",
+						"type": "float",
+						"default": 1,
+						"required": false,
+						"doc": "MaxiGauge: how often the pressures are asked for"
+					},
+					{
+						"name": "refresh_s",
+						"type": "float",
+						"default": 10,
+						"required": false,
+						"doc": "how often unit, gauge types, on/off, relays and errors are read (this interrupts the continuous lines briefly)"
+					},
+					{
+						"name": "channel_names",
+						"type": "json",
+						"default": [],
+						"required": false
+					}
+				],
+				"actions": [
+					{
+						"name": "set_gauge_on",
+						"doc": "Switches a gauge on or off (cold and hot cathode gauges: IKR, PKR, PBR, IMR). A gauge the controller cannot switch, such as\na Pirani, is refused.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "is_on",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					}
+				],
+				"persist": [],
+				"improvements": [],
+				"improvements_skipped": [],
+				"profiles": [
+					{
+						"name": "pressure_sensor",
+						"version": 1
+					}
+				],
+				"units": {
+					"channels.*.pressure": "mbar"
+				}
+			},
+			"state": {
+				"simulated": true,
+				"status": "ok",
+				"controller": "TPG 362",
+				"serial_number": "44990000",
+				"firmware": "010100",
+				"display_unit": "hPa",
+				"errors": [],
+				"relays": [
+					true,
+					false,
+					true,
+					false
+				],
+				"channels": [
+					{
+						"pressure": 1.0098e-06,
+						"status": "ok",
+						"gauge": "PKR",
+						"is_on": true,
+						"name": "prevacuum",
+						"label": "Prevacuum"
+					},
+					{
+						"pressure": 1.8076e-05,
+						"status": "ok",
+						"gauge": "TPR",
+						"is_on": null,
+						"name": "chamber",
+						"label": "Chamber"
+					}
+				]
+			},
+			"revision": 1,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "device"
+		},
+		"waveplates": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "waveplates",
+				"class": "ThorlabsElliptec",
+				"doc": "Elliptec stages on one bus. Positions are degrees (rotation), micrometres (linear, iris) or the slot number (slider).",
+				"laborchestra_version": "0.2.0",
+				"widget": null,
+				"kind": "device",
+				"config": [
+					{
+						"name": "port",
+						"type": "str",
+						"default": "",
+						"required": false,
+						"choices": "serial_ports",
+						"doc": "e.g. \"COM3\"; not needed when simulating"
+					},
+					{
+						"name": "channels",
+						"type": "json",
+						"default": [
+							{
+								"address": "0"
+							}
+						],
+						"required": false,
+						"doc": "one entry per stage: its address (0 to F) and, if you like, its type (\"rotation\", \"linear\", \"slider\", \"iris\"; else taken from the model)"
+					},
+					{
+						"name": "simulate",
+						"type": "bool",
+						"default": false,
+						"required": false,
+						"doc": "no hardware: stages that answer like the real ones"
+					},
+					{
+						"name": "poll_s",
+						"type": "float",
+						"default": 20,
+						"required": false,
+						"doc": "how often the actual positions are read; the bus times out when it is asked too often"
+					},
+					{
+						"name": "attempts",
+						"type": "int",
+						"default": 3,
+						"required": false,
+						"doc": "tries per access before it counts as failed"
+					},
+					{
+						"name": "retry_delay_s",
+						"type": "float",
+						"default": 0.2,
+						"required": false
+					},
+					{
+						"name": "timeout_s",
+						"type": "float",
+						"default": 1,
+						"required": false,
+						"doc": "for the answer to a question"
+					},
+					{
+						"name": "move_timeout_s",
+						"type": "float",
+						"default": 20,
+						"required": false,
+						"doc": "for a move or homing to end"
+					},
+					{
+						"name": "min_interval_s",
+						"type": "float",
+						"default": 0.1,
+						"required": false,
+						"doc": "pause between two accesses"
+					},
+					{
+						"name": "simulate_timeouts",
+						"type": "int",
+						"default": 0,
+						"required": false,
+						"doc": "with `simulate`: every access times out this many times first (to see how the dashboard copes)"
+					},
+					{
+						"name": "channel_names",
+						"type": "json",
+						"default": [],
+						"required": false
+					},
+					{
+						"name": "inverted_channels",
+						"type": "json",
+						"default": [],
+						"required": false
+					}
+				],
+				"actions": [
+					{
+						"name": "home",
+						"doc": "Moves a channel to its home position (0, or slot 1) and returns when it is there.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "move_by",
+						"doc": "Move a channel by a distance (degrees, micrometres, or slots of a slider) from where it is. A relative move of a stage is\ntried once, since repeating it would add up; a slider goes to the slot that many away.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "distance",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_position",
+						"doc": "Move a channel and wait until it got there; the actual position is the one the stage reports back.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "position",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_speed",
+						"doc": "The speed of a channel's moves, in percent of its highest (1 to 100); not every model or firmware has it.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "percent",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "stop",
+						"doc": "Stops the move of a channel (or of all) and returns when it has ended; the interrupted move fails with InterruptedError,\nand the channel's target is where it stopped. A stage that cannot stop (it answers \"command not supported\") finishes its\nmove, and this call says so.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": false,
+								"nullable": true
+							}
+						]
+					},
+					{
+						"name": "update_positions",
+						"doc": "Read the actual positions of all channels (one bus access per channel: do not call this often). A channel that is moving\nis left out: its move reports where it got to.",
+						"of_channel": false,
+						"params": []
+					}
+				],
+				"persist": [],
+				"improvements": [],
+				"improvements_skipped": [],
+				"profiles": [
+					{
+						"name": "positioner",
+						"version": 1
+					}
+				],
+				"units": {
+					"channels.*.speed": "%"
+				}
+			},
+			"state": {
+				"simulated": true,
+				"timeouts": 0,
+				"channels": [
+					{
+						"type": "rotation",
+						"unit": "deg",
+						"target_position": 0,
+						"actual_position": 0,
+						"is_moving": false,
+						"status": "ok",
+						"model": "ELL14",
+						"serial_number": "10600030",
+						"speed": 100,
+						"name": "channel_0",
+						"label": "Channel 0"
+					},
+					{
+						"type": "rotation",
+						"unit": "deg",
+						"target_position": 0,
+						"actual_position": 0,
+						"is_moving": false,
+						"status": "ok",
+						"model": "ELL14",
+						"serial_number": "10600031",
+						"speed": 100,
+						"name": "channel_1",
+						"label": "Channel 1"
+					}
+				]
+			},
+			"revision": 1,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "device"
+		},
+		"turbo": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "turbo",
+				"class": "PfeifferTurboPump",
+				"doc": "Turbo pumps, one channel per entry of `pumps`. Speeds are in Hz.",
+				"laborchestra_version": "0.2.0",
+				"widget": null,
+				"kind": "device",
+				"config": [
+					{
+						"name": "pumps",
+						"type": "json",
+						"default": [
+							{
+								"port": "",
+								"address": 1
+							}
+						],
+						"required": false,
+						"doc": "one entry per pump: serial port (e.g. \"COM7\"; pumps on one bus give the same port) and drive unit address; the names of the pumps are the option channel_names"
+					},
+					{
+						"name": "simulate",
+						"type": "bool",
+						"default": false,
+						"required": false,
+						"doc": "no hardware: pumps that run up and down"
+					},
+					{
+						"name": "max_speed",
+						"type": "int",
+						"default": 1500,
+						"required": false,
+						"doc": "Hz, the highest speed set_speed accepts"
+					},
+					{
+						"name": "poll_s",
+						"type": "float",
+						"default": 0.5,
+						"required": false
+					},
+					{
+						"name": "pause_s",
+						"type": "float",
+						"default": 0.05,
+						"required": false,
+						"doc": "between two requests to a drive unit"
+					},
+					{
+						"name": "attempts",
+						"type": "int",
+						"default": 3,
+						"required": false,
+						"doc": "failed polls in a row before a channel reports an error"
+					},
+					{
+						"name": "reconnect_s",
+						"type": "float",
+						"default": 10,
+						"required": false
+					},
+					{
+						"name": "channel_names",
+						"type": "json",
+						"default": [],
+						"required": false
+					}
+				],
+				"actions": [
+					{
+						"name": "set_speed",
+						"doc": "The speed the pump runs at, in Hz (0 to max_speed).",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "speed",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_standby",
+						"doc": "Switches the reduced-speed mode on or off.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "is_standby",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "start",
+						"doc": "Switches the pump on; the speed follows.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "stop",
+						"doc": "Switches the pump off; it runs down.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					}
+				],
+				"persist": [],
+				"improvements": [],
+				"improvements_skipped": [],
+				"profiles": [
+					{
+						"name": "turbo_pump",
+						"version": 1
+					}
+				],
+				"units": {
+					"channels.*.actual_speed": "Hz",
+					"channels.*.target_speed": "Hz",
+					"channels.*.current": "A",
+					"channels.*.power": "W",
+					"channels.*.voltage": "V",
+					"channels.*.operating_hours": "h"
+				}
+			},
+			"state": {
+				"simulated": true,
+				"channels": [
+					{
+						"status": "ok",
+						"is_running": false,
+						"is_standby": false,
+						"actual_speed": 0,
+						"target_speed": 1000,
+						"current": 0,
+						"power": 0,
+						"voltage": 24,
+						"operating_hours": 1234,
+						"error_code": null,
+						"name": "turbo_1",
+						"label": "Turbo 1"
+					},
+					{
+						"status": "ok",
+						"is_running": false,
+						"is_standby": false,
+						"actual_speed": 0,
+						"target_speed": 1000,
+						"current": 0,
+						"power": 0,
+						"voltage": 24,
+						"operating_hours": 1234,
+						"error_code": null,
+						"name": "turbo_2",
+						"label": "Turbo 2"
+					}
+				]
+			},
+			"revision": 1,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "device"
+		},
+		"positioner": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "positioner",
+				"class": "SmaractMcs2",
+				"doc": null,
+				"laborchestra_version": "0.2.0",
+				"widget": null,
+				"kind": "device",
+				"config": [
+					{
+						"name": "locator",
+						"type": "str",
+						"default": "",
+						"required": false,
+						"choices": "lookup",
+						"doc": "e.g. \"usb:ix:0\" or \"network:sn:MCS2-00001234\"; not needed when simulating"
+					},
+					{
+						"name": "library",
+						"type": "str",
+						"default": "",
+						"required": false,
+						"doc": "path of SmarActCTL.dll (libsmaractctl.so); empty: found on the system's search path"
+					},
+					{
+						"name": "simulate",
+						"type": "bool",
+						"default": false,
+						"required": false,
+						"doc": "no hardware: stages that move at their velocity"
+					},
+					{
+						"name": "channel_count",
+						"type": "int",
+						"default": 2,
+						"required": false,
+						"doc": "with `simulate`: how many channels"
+					},
+					{
+						"name": "poll_s",
+						"type": "float",
+						"default": 0.1,
+						"required": false,
+						"doc": "how often the positions are read"
+					},
+					{
+						"name": "move_timeout_s",
+						"type": "float",
+						"default": 120,
+						"required": false,
+						"doc": "a move that lasts longer is stopped and fails"
+					},
+					{
+						"name": "channel_names",
+						"type": "json",
+						"default": [],
+						"required": false
+					},
+					{
+						"name": "inverted_channels",
+						"type": "json",
+						"default": [],
+						"required": false
+					}
+				],
+				"actions": [
+					{
+						"name": "calibrate",
+						"doc": "The one-time setup of a new positioner (or one moved to another channel): it moves the stage a little. Not needed again.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "home",
+						"doc": "Finds the reference mark of the stage (needs its sensor) and returns when it is done; then is_referenced is true.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "jog",
+						"doc": "Moves while a button is held: speed -1 to 1 of the velocity (the sign is the direction), 0 stops; it stops by itself 0.25 s after\nthe last call (call it every 0.1 s). In step mode the steps it took are estimated from the time and the step frequency.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "speed",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "move_by",
+						"doc": "Moves by a distance from the target (negative: backwards) and returns when the stage is there; step mode: a number of steps.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "distance",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_mode",
+						"doc": "closed_loop (micrometers or degrees, with the sensor), voltage (volts on the piezo) or step (single steps): one of the channel's modes.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "mode",
+								"type": "str",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_position",
+						"doc": "Moves to a position in the unit of the mode and returns when the stage is there (step mode: to a step count since the mode was set).",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "position",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_velocity",
+						"doc": "In the unit of the position per second; in step mode the step frequency (1 to 20000 steps per second).",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "velocity",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "stop",
+						"doc": "Stops one channel, or all of them, at once; a move in progress there fails with 'stopped'.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": false,
+								"nullable": true
+							}
+						]
+					}
+				],
+				"persist": [],
+				"improvements": [],
+				"improvements_skipped": [],
+				"profiles": [
+					{
+						"name": "positioner",
+						"version": 1
+					}
+				],
+				"units": {}
+			},
+			"state": {
+				"simulated": true,
+				"channels": [
+					{
+						"type": "linear",
+						"modes": [
+							"closed_loop",
+							"voltage",
+							"step"
+						],
+						"mode": "closed_loop",
+						"is_moving": false,
+						"status": "ok",
+						"unit": "um",
+						"target_position": 0,
+						"actual_position": 0,
+						"velocity": 1000,
+						"is_referenced": false,
+						"name": "x",
+						"label": "X"
+					},
+					{
+						"type": "rotation",
+						"modes": [
+							"closed_loop",
+							"voltage",
+							"step"
+						],
+						"mode": "closed_loop",
+						"is_moving": false,
+						"status": "ok",
+						"unit": "deg",
+						"target_position": 0,
+						"actual_position": 0,
+						"velocity": 1000,
+						"is_referenced": false,
+						"name": "y",
+						"label": "Y"
+					},
+					{
+						"type": "linear",
+						"modes": [
+							"closed_loop",
+							"voltage",
+							"step"
+						],
+						"mode": "closed_loop",
+						"is_moving": false,
+						"status": "ok",
+						"unit": "um",
+						"target_position": 0,
+						"actual_position": 0,
+						"velocity": 1000,
+						"is_referenced": false,
+						"name": "z",
+						"label": "Z"
+					},
+					{
+						"type": "rotation",
+						"modes": [
+							"closed_loop",
+							"voltage",
+							"step"
+						],
+						"mode": "closed_loop",
+						"is_moving": false,
+						"status": "ok",
+						"unit": "deg",
+						"target_position": 0,
+						"actual_position": 0,
+						"velocity": 1000,
+						"is_referenced": false,
+						"name": "channel_3",
+						"label": "Channel 3"
+					}
+				]
+			},
+			"revision": 1,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "device"
+		},
+		"particle_name": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "particle_name",
+				"class": "ParticleName",
+				"doc": "Names the trapped particle when the pressure drops below the threshold.",
+				"laborchestra_version": "0.2.0",
+				"widget": null,
+				"kind": "service",
+				"config": [
+					{
+						"name": "threshold",
+						"type": "float",
+						"default": 0.01,
+						"required": false,
+						"doc": "mbar"
+					}
+				],
+				"actions": [],
+				"persist": [
+					"name"
+				],
+				"improvements": [],
+				"improvements_skipped": [],
+				"profiles": [],
+				"units": {}
+			},
+			"state": {
+				"name": "Petra Groundwell",
+				"status": "ok"
+			},
+			"revision": 1,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "service"
+		},
+		"rf": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "rf",
+				"class": "RohdeSchwarzSma100b",
+				"doc": null,
+				"laborchestra_version": "0.2.0",
+				"widget": null,
+				"kind": "device",
+				"config": [
+					{
+						"name": "address",
+						"type": "str",
+						"default": "",
+						"required": false,
+						"choices": "ip_addresses",
+						"doc": "IP address or host name, e.g. \"192.168.0.10\"; not needed when simulating"
+					},
+					{
+						"name": "simulate",
+						"type": "bool",
+						"default": false,
+						"required": false,
+						"doc": "no hardware: a generator that remembers what it is told"
+					},
+					{
+						"name": "poll_s",
+						"type": "float",
+						"default": 2,
+						"required": false,
+						"doc": "how often the instrument is read back"
+					},
+					{
+						"name": "channel_names",
+						"type": "json",
+						"default": [],
+						"required": false
+					}
+				],
+				"actions": [
+					{
+						"name": "set_frequency",
+						"doc": "Hz.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "frequency",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_on",
+						"doc": "Switches the RF output on or off.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "is_on",
+								"type": "bool",
+								"default": null,
+								"required": true
+							}
+						]
+					},
+					{
+						"name": "set_power",
+						"doc": "dBm.",
+						"of_channel": true,
+						"params": [
+							{
+								"name": "channel",
+								"type": "int",
+								"default": null,
+								"required": true
+							},
+							{
+								"name": "power",
+								"type": "float",
+								"default": null,
+								"required": true
+							}
+						]
+					}
+				],
+				"persist": [],
+				"improvements": [],
+				"improvements_skipped": [],
+				"profiles": [
+					{
+						"name": "frequency_generator",
+						"version": 1
+					}
+				],
+				"units": {
+					"channels.*.frequency": "Hz",
+					"channels.*.power": "dBm",
+					"channels.*.frequency_min": "Hz",
+					"channels.*.frequency_max": "Hz",
+					"channels.*.power_min": "dBm",
+					"channels.*.power_max": "dBm"
+				}
+			},
+			"state": {
+				"simulated": true,
+				"status": "ok",
+				"channels": [
+					{
+						"frequency": 1000000,
+						"power": -30,
+						"is_on": false,
+						"name": "rf_out",
+						"label": "RF out"
+					}
+				]
+			},
+			"revision": 1,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "device"
+		},
+		"pressure_upload": {
+			"status": "ready",
+			"error": null,
+			"last_error": null,
+			"last_error_at": null,
+			"schema": {
+				"id": "pressure_upload",
+				"class": "PressureUpload",
+				"doc": "Sends the average chamber pressure to the sensor website once a minute.",
+				"laborchestra_version": "0.2.0",
+				"widget": null,
+				"kind": "service",
+				"config": [
+					{
+						"name": "device",
+						"type": "str",
+						"default": "",
+						"required": false
+					},
+					{
+						"name": "path",
+						"type": "str",
+						"default": "",
+						"required": false
+					},
+					{
+						"name": "url",
+						"type": "str",
+						"default": "",
+						"required": false
+					},
+					{
+						"name": "interval_s",
+						"type": "float",
+						"default": 60,
+						"required": false
+					}
+				],
+				"actions": [],
+				"persist": [],
+				"improvements": [],
+				"improvements_skipped": [],
+				"profiles": [],
+				"units": {}
+			},
+			"state": {
+				"status": "ok",
+				"uploads": 42
+			},
+			"revision": 1,
+			"changed": false,
+			"file_missing": false,
+			"missing_packages": null,
+			"in_editor": false,
+			"kind": "service"
+		}
+	},
+	"list_procedures": [
+		{
+			"name": "detuning_scan",
+			"title": "Detuning scan",
+			"doc": "Records at several detunings of the cavity.\n\nFor every offset the generator is set to its starting frequency plus the offset, and the signal is recorded for `duration_s`.\nThe generator is back at its starting frequency when the scan ends, also when it is aborted or fails.",
+			"devices": [
+				"rf"
+			],
+			"on": [],
+			"when": null,
+			"params": [
+				{
+					"name": "offsets_khz",
+					"type": "list",
+					"items": "float",
+					"default": null,
+					"required": true,
+					"doc": "offsets from the starting frequency in kHz, e.g. -500, -250, 0, 250, 500"
+				},
+				{
+					"name": "duration_s",
+					"type": "float",
+					"default": 60,
+					"required": false,
+					"doc": "how long each offset is recorded"
+				},
+				{
+					"name": "name",
+					"type": "str",
+					"default": "scan",
+					"required": false,
+					"doc": "recordings are called \"<name>_000\", \"<name>_001\", ..."
+				},
+				{
+					"name": "channel",
+					"type": "int",
+					"default": 0,
+					"required": false,
+					"doc": "the output of the generator"
+				},
+				{
+					"name": "max_offset_khz",
+					"type": "float",
+					"default": 10000,
+					"required": false,
+					"doc": "offsets beyond this are refused, before anything is changed"
+				}
+			],
+			"file": "procedures/detuning_scan.py",
+			"builtin": false
+		},
+		{
+			"name": "timed_recording",
+			"title": "Timed recording",
+			"doc": "Records for a set time, then stops.\n\nStopping the recording by hand ends it early. Pausing the run stops the clock, while the recording goes on.",
+			"devices": [],
+			"on": [],
+			"when": null,
+			"params": [
+				{
+					"name": "duration_s",
+					"type": "float",
+					"default": null,
+					"required": true,
+					"doc": "how long to record, in seconds"
+				},
+				{
+					"name": "name",
+					"type": "str",
+					"default": "",
+					"required": false,
+					"doc": "the file name; may stay empty while recordings are numbered"
+				},
+				{
+					"name": "tags",
+					"type": "json",
+					"default": null,
+					"required": false,
+					"doc": "tags of the recording, such as {\"measurement\": \"ground_state\"} (the record bar's # gives its tags)"
+				}
+			],
+			"file": "builtin/procedures/timed_recording.py",
+			"builtin": true
+		}
+	],
+	"list_presets": {
+		"problem": null,
+		"presets": [
+			{
+				"id": "record_30_s",
+				"title": "Record 30 s",
+				"procedure": "timed_recording",
+				"builtin": true,
+				"params": {
+					"duration_s": 30
+				},
+				"procedure_title": "Timed recording",
+				"missing": [],
+				"error": null
+			},
+			{
+				"id": "record_1_min",
+				"title": "Record 1 min",
+				"procedure": "timed_recording",
+				"builtin": true,
+				"params": {
+					"duration_s": 60
+				},
+				"procedure_title": "Timed recording",
+				"missing": [],
+				"error": null
+			},
+			{
+				"id": "record_2_5_min",
+				"title": "Record 2.5 min",
+				"procedure": "timed_recording",
+				"builtin": true,
+				"params": {
+					"duration_s": 150
+				},
+				"procedure_title": "Timed recording",
+				"missing": [],
+				"error": null
+			},
+			{
+				"id": "record_5_min",
+				"title": "Record 5 min",
+				"procedure": "timed_recording",
+				"builtin": true,
+				"params": {
+					"duration_s": 300
+				},
+				"procedure_title": "Timed recording",
+				"missing": [],
+				"error": null
+			},
+			{
+				"id": "record_10_min",
+				"title": "Record 10 min",
+				"procedure": "timed_recording",
+				"builtin": true,
+				"params": {
+					"duration_s": 600
+				},
+				"procedure_title": "Timed recording",
+				"missing": [],
+				"error": null
+			},
+			{
+				"id": "record_20_min",
+				"title": "Record 20 min",
+				"procedure": "timed_recording",
+				"builtin": true,
+				"params": {
+					"duration_s": 1200
+				},
+				"procedure_title": "Timed recording",
+				"missing": [],
+				"error": null
+			},
+			{
+				"id": "record_30_min",
+				"title": "Record 30 min",
+				"procedure": "timed_recording",
+				"builtin": true,
+				"params": {
+					"duration_s": 1800
+				},
+				"procedure_title": "Timed recording",
+				"missing": [],
+				"error": null
+			}
+		]
+	},
+	"list_device_entries": {
+		"acq": {
+			"file": null,
+			"driver": "simulated_oscilloscope",
+			"python": null,
+			"description": "Simulated oscilloscope: tones and noise, no hardware needed.",
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": null
+		},
+		"acq2": {
+			"file": null,
+			"driver": "simulated_oscilloscope",
+			"python": null,
+			"description": null,
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": {
+				"active_channels": 3
+			}
+		},
+		"waveplates": {
+			"file": null,
+			"driver": "thorlabs_elliptec",
+			"python": null,
+			"description": null,
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": {
+				"simulate": true,
+				"channels": [
+					{
+						"type": "rotation",
+						"address": "0"
+					},
+					{
+						"type": "rotation",
+						"address": "1"
+					}
+				]
+			}
+		},
+		"rf": {
+			"file": null,
+			"driver": "rohde_schwarz_sma100b",
+			"python": null,
+			"description": null,
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": {
+				"simulate": true, "channel_names": ["RF out"]
+			}
+		},
+		"pressure": {
+			"file": null,
+			"driver": "pfeiffer_tpg",
+			"python": null,
+			"description": null,
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": {
+				"simulate": true,
+				"simulate_fault": false,
+				"channel_names": [
+					"Prevacuum",
+					"Chamber"
+				]
+			}
+		},
+		"turbo": {
+			"file": null,
+			"driver": "pfeiffer_turbo_pump",
+			"python": null,
+			"description": null,
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": {
+				"simulate": true,
+				"pumps": [
+					{},
+					{}
+				],
+				"channel_names": [
+					"Turbo 1",
+					"Turbo 2"
+				]
+			}
+		},
+		"camera": {
+			"file": null,
+			"driver": "simulated_camera",
+			"python": null,
+			"description": null,
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": {
+				"spots": 1
+			}
+		},
+		"positioner": {
+			"file": null,
+			"driver": "smaract_mcs2",
+			"python": null,
+			"description": null,
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": {
+				"simulate": true,
+				"channel_count": 4,
+				"channel_names": [
+					"X",
+					"Y",
+					"Z"
+				]
+			}
+		},
+		"cam_tracker": {
+			"file": null,
+			"driver": "particle_tracker",
+			"python": null,
+			"description": null,
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": {
+				"threshold": 1600,
+				"camera": "camera"
+			}
+		},
+		"particle_name": {
+			"file": "services/particle_name.py",
+			"driver": null,
+			"python": null,
+			"description": "Names the trapped particle when the pressure drops",
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": null
+		},
+		"pressure_upload": {
+			"file": "services/pressure_upload.py",
+			"driver": null,
+			"python": null,
+			"description": null,
+			"remote": false,
+			"package": null,
+			"entry": null,
+			"config": {
+				"device": "pressure",
+				"path": "channels.1.pressure",
+				"url": "https://sensors.example.org/upload",
+				"interval_s": 60
+			}
+		}
+	},
+	"list_plugins": {
+		"plugins": [
+			{
+				"file": "/Users/anna/LabOrchestra/server/LabOrchestra.Server/bin/Release/net11.0/plugins/LabOrchestra.Plugins.Camera.dll",
+				"drivers": [
+					"simulated_camera"
+				],
+				"reloadable": false,
+				"generation": 0,
+				"problem": null,
+				"builtin": true
+			},
+			{
+				"file": "/Users/anna/LabOrchestra/server/LabOrchestra.Server/bin/Release/net11.0/plugins/LabOrchestra.Plugins.Demo.dll",
+				"drivers": [
+					"demo_counter",
+					"demo_difference_view",
+					"demo_spot_marker",
+					"demo_stream"
+				],
+				"reloadable": false,
+				"generation": 0,
+				"problem": null,
+				"builtin": true
+			},
+			{
+				"file": "/Users/anna/LabOrchestra/server/LabOrchestra.Server/bin/Release/net11.0/plugins/LabOrchestra.Plugins.GenTL.dll",
+				"drivers": [
+					"genicam_camera",
+					"genicam_test_unit"
+				],
+				"reloadable": false,
+				"generation": 0,
+				"problem": null,
+				"builtin": true
+			},
+			{
+				"file": "/Users/anna/LabOrchestra/server/LabOrchestra.Server/bin/Release/net11.0/plugins/LabOrchestra.Plugins.Oscilloscope.dll",
+				"drivers": [
+					"simulated_oscilloscope"
+				],
+				"reloadable": false,
+				"generation": 0,
+				"problem": null,
+				"builtin": true
+			},
+			{
+				"file": "/Users/anna/LabOrchestra/server/LabOrchestra.Server/bin/Release/net11.0/plugins/LabOrchestra.Plugins.Picoscope.dll",
+				"drivers": [
+					"picoscope",
+					"picoscope_test_unit"
+				],
+				"reloadable": false,
+				"generation": 0,
+				"problem": null,
+				"builtin": true
+			},
+			{
+				"file": "/Users/anna/LabOrchestra/server/LabOrchestra.Server/bin/Release/net11.0/plugins/LabOrchestra.Plugins.Tracking.dll",
+				"drivers": [
+					"particle_tracker"
+				],
+				"reloadable": false,
+				"generation": 0,
+				"problem": null,
+				"builtin": true
+			}
+		],
+		"still_loaded": 0
+	},
+	"list_device_files": [],
+	"list_shipped_drivers": [
+		{
+			"name": "agilent_xgs600",
+			"doc": "Up to six boards: hot-filament and inverted-magnetron ion gauges, convection gauges; RS-232 or RS-485.",
+			"title": "Agilent XGS-600 gauge controller",
+			"maker": "Agilent",
+			"category": "vacuum"
+		},
+		{
+			"name": "arcus_performax",
+			"doc": "PMX-4EX, PMX-2EX and DMX-J-SA; RS-485, or USB through PerformaxCom.dll.",
+			"title": "Arcus Performax stepper motor controller",
+			"maker": "Arcus",
+			"category": "motion"
+		},
+		{
+			"name": "attocube_anc300",
+			"doc": "ANM150, ANM200 and ANM300 modules, up to seven axes: steps and offset voltage; USB, serial or Ethernet.",
+			"title": "Attocube ANC300 piezo controller",
+			"maker": "Attocube",
+			"category": "motion"
+		},
+		{
+			"name": "attocube_anc350",
+			"doc": "Three axes with /RES or /NUM sensors: closed loop and steps; USB, without Attocube's DLL.",
+			"title": "Attocube ANC350 closed-loop piezo controller",
+			"maker": "Attocube",
+			"category": "motion"
+		},
+		{
+			"name": "ekspla",
+			"doc": "EKSPLA pulsed lasers with a CPU8000 pump controller (and their OPO/OPG), over USB, RS-232 or TCP; needs EKSPLA's REMOTECONTROL library (Windows).",
+			"title": "EKSPLA pulsed laser (REMOTECONTROL; CPU8000 pump controller, OPO/OPG)",
+			"maker": "EKSPLA",
+			"category": "optics"
+		},
+		{
+			"name": "elektro_automatik_ps2000b",
+			"doc": "Single models, and outputs 1 and 2 of the triple models; USB (a virtual COM port).",
+			"title": "Elektro-Automatik PS 2000 B power supply",
+			"maker": "Elektro-Automatik",
+			"category": "power"
+		},
+		{
+			"name": "kjlc_300",
+			"doc": "Convection-enhanced Pirani, 1e-4 to 1000 Torr; RS-232, or several on one RS-485 bus.",
+			"title": "Kurt J. Lesker KJLC 300 convection gauge",
+			"maker": "Kurt J. Lesker",
+			"category": "vacuum"
+		},
+		{
+			"name": "labjack",
+			"doc": "Analog inputs and outputs of a LabJack U6 (USB) or T4, T7, T8 (USB, Ethernet, WiFi); needs LabJack's LJM library or, for the U6, the UD driver / Exodriver.",
+			"title": "LabJack data acquisition (U6, T4, T7, T8)",
+			"maker": "LabJack",
+			"category": "io"
+		},
+		{
+			"name": "leybold_itr",
+			"doc": "Pirani and hot cathode, 5e-10 to 1000 mbar (also sold by Pfeiffer and INFICON); RS-232.",
+			"title": "Leybold ITR 90 gauge",
+			"maker": "Leybold",
+			"category": "vacuum"
+		},
+		{
+			"name": "light_conversion_pharos",
+			"doc": "PHAROS femtosecond lasers over the network, through the PHAROS Supervisor REST API (HTTP, port 20022); no vendor library needed.",
+			"title": "Light Conversion PHAROS femtosecond laser",
+			"maker": "Light Conversion",
+			"category": "optics"
+		},
+		{
+			"name": "mad_city_labs_nanodrive",
+			"doc": "Nano-Drive piezo controllers with one to three axes (and an aux axis), over USB; needs Mad City Labs' Madlib installed.",
+			"title": "Mad City Labs Nano-Drive nanopositioner",
+			"maker": "Mad City Labs",
+			"category": "motion"
+		},
+		{
+			"name": "newport_picomotor",
+			"doc": "Four open-loop axes, positions as counted steps; USB or Ethernet.",
+			"title": "Newport Picomotor 8742 controller",
+			"maker": "Newport",
+			"category": "motion"
+		},
+		{
+			"name": "nkt_koheras",
+			"doc": "Koheras BASIK (K1x2), BASIK MIKRO (K0x2) and the BASIK inside an ADJUSTIK or BOOSTIK; a virtual COM port (USB or RS-485 adapter).",
+			"title": "NKT Photonics Koheras fiber laser",
+			"maker": "NKT Photonics",
+			"category": "optics"
+		},
+		{
+			"name": "pfeiffer_dpg",
+			"doc": "CPT, PPT, RPT, HPT and MPT gauges, alone on RS-485 or behind a DPG 202.",
+			"title": "Pfeiffer DPG 202 / DigiLine gauges (RS-485)",
+			"maker": "Pfeiffer",
+			"category": "vacuum"
+		},
+		{
+			"name": "pfeiffer_tpg",
+			"doc": "TPG 261, 262, 361, 362, 366 and the MaxiGauge TPG 256 A; serial port.",
+			"title": "Pfeiffer TPG 26x / 36x / 256 A gauge controller",
+			"maker": "Pfeiffer",
+			"category": "vacuum"
+		},
+		{
+			"name": "pfeiffer_turbo_pump",
+			"doc": "Run state, speed, current, power and hours; start, stop, standby; several pumps on one RS-485 bus.",
+			"title": "Pfeiffer turbo pumps (TM 700, TC 110)",
+			"maker": "Pfeiffer",
+			"category": "vacuum"
+		},
+		{
+			"name": "physik_instrumente_e515",
+			"doc": "Piezo stages on an E-500 rack, one or three channels; RS-232.",
+			"title": "Physik Instrumente (PI) E-515 piezo display and interface module",
+			"maker": "Physik Instrumente (PI)",
+			"category": "motion"
+		},
+		{
+			"name": "physik_instrumente_gcs",
+			"doc": "C-863, C-884, C-663, E-709, E-727, E-754, E-517 and others with GCS 2.0; serial, USB or Ethernet.",
+			"title": "Physik Instrumente (PI) GCS motion controller",
+			"maker": "Physik Instrumente (PI)",
+			"category": "motion"
+		},
+		{
+			"name": "rohde_schwarz_sma100b",
+			"doc": "Frequency, power in dBm and output, read back from the instrument; network (HiSLIP).",
+			"title": "Rohde & Schwarz SMA100B RF generator",
+			"maker": "Rohde & Schwarz",
+			"category": "source"
+		},
+		{
+			"name": "scpi_frequency_generator",
+			"doc": "Frequency, power and output of any RF generator with plain SCPI; network (port 5025).",
+			"title": "SCPI RF generator (any make)",
+			"maker": null,
+			"category": "source"
+		},
+		{
+			"name": "scpi_function_generator",
+			"doc": "Keysight 33500 and 33200, Rigol DG, Tektronix AFG, GW Instek AFG, Siglent SDG; network, USB or serial.",
+			"title": "SCPI function generator",
+			"maker": null,
+			"category": "source"
+		},
+		{
+			"name": "scpi_power_supply",
+			"doc": "Rigol DP800, Keysight E3631A and E36xxx, R&S HMC804x and NGE100, Siglent SPD3303X, Aim-TTi CPX, QL and MX; network, USB or serial.",
+			"title": "SCPI DC power supply",
+			"maker": null,
+			"category": "power"
+		},
+		{
+			"name": "smaract_mcs2",
+			"doc": "Closed loop, voltage and step mode per channel; needs SmarAct's MCS2 software installed.",
+			"title": "SmarAct MCS2 positioner controller",
+			"maker": "SmarAct",
+			"category": "motion"
+		},
+		{
+			"name": "smaract_scu3d",
+			"doc": "SCU3D (three channels) and SCU1D; needs SmarAct's SCU3DControl library (Windows).",
+			"title": "SmarAct SCU positioner controller",
+			"maker": "SmarAct",
+			"category": "motion"
+		},
+		{
+			"name": "standa_8smc",
+			"doc": "One axis per controller; USB, without libximc.",
+			"title": "Standa 8SMC4 / 8SMC5 stepper motor controller",
+			"maker": "Standa",
+			"category": "motion"
+		},
+		{
+			"name": "thorlabs_elliptec",
+			"doc": "Rotation mounts, linear stages, sliders and the iris (ELLx), several on one serial bus.",
+			"title": "Thorlabs Elliptec stages",
+			"maker": "Thorlabs",
+			"category": "motion"
+		},
+		{
+			"name": "thorlabs_fw102c",
+			"doc": "6 or 12 positions; USB (a virtual COM port).",
+			"title": "Thorlabs FW102C / FW212C motorized filter wheel",
+			"maker": "Thorlabs",
+			"category": "optics"
+		},
+		{
+			"name": "thorlabs_kinesis",
+			"doc": "KDC101, TDC001, KBD101, K10CR1, KST, LTS, BSC racks, KIM101 and the MFF flip mount; USB.",
+			"title": "Thorlabs Kinesis / APT motion controllers",
+			"maker": "Thorlabs",
+			"category": "motion"
+		},
+		{
+			"name": "thorlabs_pax",
+			"doc": "Polarization ellipse, degree of polarization and power; USB (VISA).",
+			"title": "Thorlabs PAX polarimeter",
+			"maker": "Thorlabs",
+			"category": "optics"
+		},
+		{
+			"name": "toptica_ibeam_smart",
+			"doc": "iBeam smart CW diode lasers (all wavelengths and powers); RS-232 or the USB virtual COM port.",
+			"title": "Toptica iBeam smart diode laser",
+			"maker": "Toptica",
+			"category": "optics"
+		},
+		{
+			"name": "trinamic_tmcm",
+			"doc": "TMCM-1110, 3110, 6110 and other TMCL modules; USB or serial.",
+			"title": "Trinamic TMCM stepper motor controller",
+			"maker": "Trinamic",
+			"category": "motion"
+		}
+	],
+	"list_drivers": [
+		{
+			"driver": "demo_counter",
+			"class": "DemoCounter",
+			"doc": "A counter that also ticks by itself (a demonstration of C# devices).",
+			"title": "Demo counter",
+			"maker": null,
+			"category": "example"
+		},
+		{
+			"driver": "demo_difference_view",
+			"class": "DemoDifferenceView",
+			"doc": "A view of a camera's frames from another device: newest N frames minus the N before.",
+			"title": "Demo difference view",
+			"maker": null,
+			"category": "example"
+		},
+		{
+			"driver": "demo_spot_marker",
+			"class": "DemoSpotMarker",
+			"doc": "Marks the brightest pixel of a camera's picture (an overlay from another device).",
+			"title": "Demo spot marker",
+			"maker": null,
+			"category": "example"
+		},
+		{
+			"driver": "demo_stream",
+			"class": "DemoStream",
+			"doc": "Produces frames at a configurable rate (a demonstration of streams).",
+			"title": "Demo stream",
+			"maker": null,
+			"category": "example"
+		},
+		{
+			"driver": "genicam_camera",
+			"class": "GenicamCamera",
+			"doc": "Any GigE Vision or USB3 Vision camera through the .cti file of its vendor.",
+			"title": "GenICam camera (GigE Vision, USB3 Vision)",
+			"maker": null,
+			"category": "imaging"
+		},
+		{
+			"driver": "genicam_test_unit",
+			"class": "GenicamTestUnit",
+			"doc": "A camera in memory that has the features and the data stream of a GigE Vision camera.",
+			"title": "GenICam test unit",
+			"maker": null,
+			"category": "example"
+		},
+		{
+			"driver": "particle_tracker",
+			"class": "ParticleTracker",
+			"doc": "Tracks a bright particle on a camera's frames: its position and brightness as an oscilloscope, one sample per frame.",
+			"title": "Particle tracker",
+			"maker": null,
+			"category": "imaging"
+		},
+		{
+			"driver": "picoscope",
+			"class": "Picoscope",
+			"doc": "Any PicoScope of the series 2000A/B, 3000A/B/D, 3000E, 4000A, 5000A and 6000E: the series is found by itself (needs the PicoSDK installed). The signal generator is offered when the unit has one.",
+			"title": "PicoScope oscilloscope (any series)",
+			"maker": "Pico Technology",
+			"category": "oscilloscope"
+		},
+		{
+			"driver": "picoscope_test_unit",
+			"class": "PicoscopeTestUnit",
+			"doc": "A simulated PicoScope that runs the real PicoScope driver code without the PicoSDK: the model comes from the serial number.",
+			"title": "PicoScope test unit",
+			"maker": null,
+			"category": "example"
+		},
+		{
+			"driver": "simulated_camera",
+			"class": "SimulatedCamera",
+			"doc": "A camera without hardware: moving spots and noise at the frame rate you set.",
+			"title": "Simulated camera",
+			"maker": null,
+			"category": "imaging"
+		},
+		{
+			"driver": "simulated_oscilloscope",
+			"class": "SimulatedOscilloscope",
+			"doc": "An oscilloscope without hardware: tones and noise in real time.",
+			"title": "Simulated oscilloscope",
+			"maker": null,
+			"category": "oscilloscope"
+		}
+	]
+}

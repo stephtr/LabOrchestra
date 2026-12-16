@@ -344,6 +344,25 @@ export function StatusBadge({ status, testId, title, hidden }: { status: string;
 	return <StatusDot small tone={STATUS_TONE[status] ?? 'off'} label={status} testId={testId} title={title} hidden={hidden} />;
 }
 
+const SUPERSCRIPTS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+/** A reading as `formatReading` writes it ("1.73 × 10⁻⁸"), with each power of ten's exponent set as real superscript: the font's superscript
+ *  digits are too small to read. */
+export function Reading({ text }: { text: string }) {
+	return (
+		<>
+			{text.split(/(10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)/).map((part, i) =>
+				i % 2 ? (
+					<span key={i}>
+						10<sup className="ml-px align-[0.32em] text-[0.72em] leading-none">{[...part.slice(2)].map((c) => (c === '⁻' ? '\u2212' : String(SUPERSCRIPTS.indexOf(c)))).join('')}</sup>
+					</span>
+				) : (
+					part
+				),
+			)}
+		</>
+	);
+}
+
 export function ErrorText({ children, testId }: { children: ReactNode; testId?: string }) {
 	// in a dialog it is often below what was just clicked (the end of a long form): brought into sight when it appears or changes; not in
 	// the page itself (a widget's error must not scroll the dashboard)

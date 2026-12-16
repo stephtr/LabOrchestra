@@ -1,13 +1,13 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Flyout, type FlyoutHandle, useFlyout } from './FloatingPanel';
 import { TagsButton, tagsToSend, useDraftTags, withUnits } from './RecordingTags';
-import { channelLabel, formatNumber, formatSI, parseFrequency } from './format';
+import { channelLabel, formatReading, formatSI, parseFrequency, scientificBelow } from './format';
 import { useRecordingTime } from './Header';
 import { RecordingFolderDialog } from './RecordingFolderDialog';
 import { timedPresets, usePresets } from './presets';
 import { api } from './api';
 import { callAction, invokeHub, useStoreFields } from './store';
-import { Button, Checkbox, Field, IconButton, Input, SplitButton, StatusDot, Tile, type Tone } from './ui';
+import { Button, Checkbox, Field, IconButton, Input, Reading, SplitButton, StatusDot, Tile, type Tone } from './ui';
 import { profileAt, profileState, type WidgetProps } from './widgets';
 
 /** The compact widgets: small, for the strip, bound to profiles (so any driver of the profile works) and to one channel each. */
@@ -44,7 +44,7 @@ export function PressureWidget(p: WidgetProps) {
 		<Tile label={labelOf(p, c, channel, channels.length > 1)} testId={`pressure-${p.device}-${channel}`} problem={!c ? `no channel ${channel}` : bad ? c.status : null}>
 			<div className="flex items-baseline gap-1.5 whitespace-nowrap">
 				<span data-testid={`pressure-value-${p.device}-${channel}`} className="text-lg leading-7 tabular-nums">
-					{c && typeof c.pressure === 'number' ? formatNumber(c.pressure) : '—'}
+					{c && typeof c.pressure === 'number' ? <Reading text={formatReading(c.pressure, 3, scientificBelow(unit))} /> : '—'}
 				</span>
 				<span className="text-xs text-faint">{unit}</span>
 				{bad && <span className="text-xs text-warn">{c.status}</span>}

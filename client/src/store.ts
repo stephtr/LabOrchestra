@@ -140,11 +140,22 @@ export function onInstrumentNetworkChanged(listener: () => void): () => void {
 }
 
 const TOKEN_KEY = 'laborchestra.token';
+const DEMO_KEY = 'laborchestra.demo';
+/** The page runs on simulated instruments in the browser, without a server (demo/): `?demo` in the address, or a build with VITE_DEMO=1. */
+export const isDemo = (): boolean => import.meta.env.VITE_DEMO === '1' || sessionStorage.getItem(DEMO_KEY) === '1';
 export const getToken = () => localStorage.getItem(TOKEN_KEY) ?? '';
 let store: Store = { update: null, info: null, connection: 'connecting', devices: {}, logs: {}, views: {}, recording: { active: false }, runs: {}, epoch: 0, loginError: null };
 const subscribedLogs = new Set<string>();
 const listeners = new Set<() => void>();
-let hub: HubConnection | null = null;
+/** What the store needs of a connection to the server: the SignalR connection, or the simulated one of the demo (demo/hub.ts). */
+export type Hub = {
+	state: HubConnectionState;
+	invoke<T = unknown>(method: string, ...args: unknown[]): Promise<T>;
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	on(event: string, handler: (...args: any[]) => void): void;
+	stop(): Promise<void>;
+};
+let hub: Hub | null = null;
 let attempt = 0;
 
 function set(change: Partial<Store>) {
@@ -159,7 +170,7 @@ const isUp = () => hub !== null && hub.state === HubConnectionState.Connected &&
 
 /** Resolves with the connection as soon as it is up and the first sync is done. A page that asks for something right after it was loaded, or
  *  while the server restarts, waits for that instead of failing with "Cannot send data if the connection is not in the 'Connected' State". */
-function whenConnected(timeoutMs = 15_000): Promise<HubConnection> {
+function whenConnected(timeoutMs = 15_000): Promise<Hub> {
 	if (isUp()) return Promise.resolve(hub!);
 	if (store.connection === 'login') return Promise.reject(new RemoteError('Not signed in'));
 	return new Promise((resolve, reject) => {
@@ -225,7 +236,10 @@ async function redeem(code: string): Promise<string | null> {
 }
 
 /** Reads a token (#token=...) or a one-time login code (#login=...) from the address once, then connects with the stored token. */
+let demoConnecting: Promise<void> | undefined;
 export async function start() {
+	if (new URLSearchParams(location.search).has('demo')) sessionStorage.setItem(DEMO_KEY, '1'); // stays through the pages (the address loses its query)
+	if (isDemo()) return demoConnecting ??= connectDemo(); // once: a hashchange (back to a page of the demo) calls start() again
 	const fragment = new URLSearchParams(location.hash.slice(1));
 	const code = fragment.get('login');
 	const fromUrl = fragment.get('token') ?? (code ? await redeem(code) : null);
@@ -283,6 +297,25 @@ async function connect(token: string) {
 		.withHubProtocol(new MessagePackHubProtocol())
 		.withAutomaticReconnect({ nextRetryDelayInMilliseconds: () => 1000 })
 		.build();
+	wire(connection);
+	connection.onreconnecting(() => set({ connection: 'reconnecting' }));
+	// everything may have changed while we were away: fetch it all again
+	connection.onreconnected(() => void syncUntilItWorks(connection));
+	hub = connection;
+	for (;;) {
+		try {
+			await connection.start();
+			break;
+		} catch {
+			if (mine !== attempt) return;
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+		}
+	}
+	await sync(connection);
+}
+
+/** What the server announces: the same for the real connection and the demo's. */
+function wire(connection: Hub) {
 	connection.on('device', (id: string, info: DeviceInfo) => set({ devices: take(store.devices, id, info) }));
 	connection.on('device_patch', (id: string, revision: number, patch: Patch, version?: number) => {
 		const info = store.devices[id];
@@ -313,24 +346,19 @@ async function connect(token: string) {
 		if (!subscribedLogs.has(entry.source)) return;
 		set({ logs: { ...store.logs, [entry.source]: mergeLogs(store.logs[entry.source] ?? [], [entry]) } });
 	});
-	connection.onreconnecting(() => set({ connection: 'reconnecting' }));
-	// everything may have changed while we were away: fetch it all again
-	connection.onreconnected(() => void syncUntilItWorks(connection));
+}
+
+/** The demo: a connection that answers in the browser (its own chunk, loaded only here). */
+async function connectDemo() {
+	const { createDemoHub } = await import('./demo/hub');
+	const connection = createDemoHub();
+	wire(connection);
 	hub = connection;
-	for (;;) {
-		try {
-			await connection.start();
-			break;
-		} catch {
-			if (mine !== attempt) return;
-			await new Promise((resolve) => setTimeout(resolve, 1000));
-		}
-	}
 	await sync(connection);
 }
 
 /** Right after a reconnect the server may not be ready for the call yet: try again until it works or the connection is gone. */
-async function syncUntilItWorks(connection: HubConnection) {
+async function syncUntilItWorks(connection: Hub) {
 	while (connection.state === HubConnectionState.Connected) {
 		try {
 			await sync(connection);
@@ -341,7 +369,7 @@ async function syncUntilItWorks(connection: HubConnection) {
 	}
 }
 
-async function sync(connection: HubConnection) {
+async function sync(connection: Hub) {
 	const [fetched, info, views, recording] = await Promise.all([
 		connection.invoke<Record<string, DeviceInfo>>('list_devices'),
 		connection.invoke<ServerInfo>('get_info'),
@@ -370,7 +398,7 @@ function take(devices: Record<string, DeviceInfo>, id: string, info: DeviceInfo)
 
 const resyncing = new Set<string>();
 
-async function resyncDevice(connection: HubConnection, id: string) {
+async function resyncDevice(connection: Hub, id: string) {
 	if (resyncing.has(id)) return;
 	resyncing.add(id);
 	try {
@@ -386,7 +414,7 @@ function mergeLogs(a: LogEntry[], b: LogEntry[]): LogEntry[] {
 	return [...bySeq.values()].sort((x, y) => x.seq - y.seq).slice(-500);
 }
 
-async function loadLogs(connection: HubConnection, source: string) {
+async function loadLogs(connection: Hub, source: string) {
 	await connection.invoke('subscribe_logs', source);
 	const entries = await connection.invoke<LogEntry[]>('get_logs', source, null, 0, 200);
 	set({ logs: { ...store.logs, [source]: mergeLogs(store.logs[source] ?? [], entries) } });

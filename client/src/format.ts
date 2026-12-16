@@ -12,6 +12,35 @@ export function formatNumber(value: number): string {
 	return String(Number(value.toPrecision(5)));
 }
 
+const SUPERSCRIPT: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+/** "10⁻⁸": a power of ten as it is printed. */
+export const powerOfTen = (exponent: number) => `10${String(exponent).replace(/[-\d]/g, (c) => SUPERSCRIPT[c]!)}`;
+
+/** `abs` (> 0) with `digits` significant digits, a 0 at the end kept: 3.7 -> "3.70", 9.996 -> "10.0", 1003.5 -> "1000". */
+function significant(abs: number, digits: number): string {
+	const rounded = Number(abs.toPrecision(digits));
+	return rounded.toFixed(Math.max(0, digits - 1 - Math.floor(Math.log10(rounded))));
+}
+
+/** A reading as an instrument shows it: `digits` significant digits (3: "0.0354", "4.92", "823", "3.70": a 0 at the end is a digit too), from
+ *  10 000 on in groups of three ("12 300"), and below `small` (0.001) or from 100 000 on in scientific notation ("1.73 × 10⁻⁸"). The minus is
+ *  U+2212. `keepZeros` false drops the zeros at the end (an axis label: "10", not "10.0"). */
+export function formatReading(value: number, digits = 3, small = 1e-3, keepZeros = true): string {
+	if (value === 0 || !Number.isFinite(value)) return String(value);
+	const sign = value < 0 ? '−' : '';
+	const abs = Math.abs(value);
+	if (abs >= 1e5 || abs < small) {
+		const [mantissa, exponent] = abs.toExponential(digits - 1).split('e') as [string, string];
+		return `${sign}${keepZeros ? mantissa : Number(mantissa)}${THIN}×${THIN}${powerOfTen(Number(exponent))}`;
+	}
+	const text = keepZeros ? significant(abs, digits) : String(Number(abs.toPrecision(digits)));
+	return sign + (abs >= 1e4 ? text.replace(/\B(?=(\d{3})+$)/, THIN) : text);
+}
+
+/** Where a reading of this unit turns to scientific notation: a pressure from the hundredths on ("3.66 × 10⁻²" mbar, as a gauge shows it), others
+ *  below 0.001. */
+export const scientificBelow = (unit: string | undefined) => (unit && ['mbar', 'bar', 'hPa', 'kPa', 'Pa', 'Torr', 'mTorr', 'psi'].includes(unit) ? 0.1 : 1e-3);
+
 const SI_PREFIX: Record<string, number> = { '': 0, p: -12, n: -9, 'µ': -6, 'μ': -6, u: -6, m: -3, k: 3, K: 3, M: 6, G: 9, T: 12 };
 
 /** What a person types, with an SI prefix and the unit or without: parseSI("1.5 MHz", "Hz") = 1.5e6, parseSI("200 µs", "s") = 2e-4, parseSI("2e6", "Hz")
@@ -51,11 +80,19 @@ export function formatSizeMb(mb: number): string {
 /** A value with an SI prefix and its unit, as a person reads and types it (parseSI reads it back): formatSI(1.5e6, "Hz") = "1.5 MHz",
  * formatSI(2e-4, "s") = "200 µs". `digits`: significant digits (4). */
 export function formatSI(value: number, unit: string, digits = 4): string {
+	return siText(value, unit, digits, false);
+}
+
+/** formatSI for a reading: a 0 at the end of the significant digits stays ("1.00 kHz"). */
+export const formatSIReading = (value: number, unit: string, digits = 3) => siText(value, unit, digits, true);
+
+function siText(value: number, unit: string, digits: number, keepZeros: boolean): string {
 	if (value === 0 || !Number.isFinite(value)) return `${value} ${unit}`;
 	const prefixes = ['p', 'n', 'µ', 'm', '', 'k', 'M', 'G'];
 	const exponent = Math.max(-4, Math.min(3, Math.floor(Math.log10(Math.abs(value)) / 3)));
 	const scaled = value / 10 ** (exponent * 3);
-	return `${Number(scaled.toPrecision(digits))} ${prefixes[exponent + 4]}${unit}`;
+	const text = keepZeros ? (scaled < 0 ? '-' : '') + significant(Math.abs(scaled), digits) : String(Number(scaled.toPrecision(digits)));
+	return `${text} ${prefixes[exponent + 4]}${unit}`;
 }
 
 /** A value in a unit of its own: with an SI prefix where the unit takes one (V, Hz, s, A, W), else the number (with k, M, G from 10 000 on) and the
@@ -74,6 +111,22 @@ export function channelLabel(channel: unknown): string | undefined {
 	const c = channel as { label?: unknown; name?: unknown } | null | undefined;
 	if (typeof c?.label === 'string' && c.label) return c.label;
 	return typeof c?.name === 'string' && c.name ? channelTitle(c.name) : undefined;
+}
+
+/** A state field in words, with each channel by what it is called: "channels.0.actual_speed" -> "Prevacuum · actual speed",
+ * "generator.channels.0.frequency" -> "generator · RF out · frequency". A list element without a name keeps its place ("values.2"). */
+export function fieldLabel(state: unknown, path: string): string {
+	const words: string[] = [];
+	let at: unknown = state;
+	for (const key of path.split('.')) {
+		const next = Array.isArray(at) ? at[Number(key)] : at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined;
+		const named = Array.isArray(at) ? channelLabel(next) : undefined;
+		if (named) words.splice(-1, 1, named);
+		else if (words.length && /^\d+$/.test(key)) words.push(`${words.pop()}.${key}`);
+		else words.push(key.replaceAll('_', ' '));
+		at = next;
+	}
+	return words.join(' · ');
 }
 
 /**

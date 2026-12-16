@@ -3,8 +3,9 @@ import { useInstrumentNetwork } from './instrumentNetwork';
 import { networkWarning, useNetwork } from './network';
 import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
 import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
-import { navigate, navigatePage, usePath } from './router';
-import { isService, logout, runIsActive, useStoreFields, useStoreSelect } from './store';
+import { navigate, navigatePage, usePath, href } from './router';
+import { TOUR_EVENT } from './demo/tourEvent';
+import { isDemo, isService, logout, runIsActive, useStoreFields, useStoreSelect } from './store';
 import { setTheme, useTheme } from './theme';
 import { Icon, Segmented, SplitButton } from './ui';
 import { UpdateIndicator } from './UpdateIndicator';
@@ -15,7 +16,7 @@ function NavLink({ to, children }: { to: string; children: string }) {
 	if (to === '/' && active) return null; // on the dashboard itself, a button to it says nothing (the tabs of the views are there)
 	return (
 		<a
-			href={to}
+			href={href(to)}
 			data-testid={`nav-${to === '/' ? 'dashboard' : to.slice(1)}`}
 			aria-current={active ? 'page' : undefined}
 			className={`inline-flex h-8 items-center rounded-md px-2.5 text-sm ${active ? 'bg-raised text-ink' : 'text-muted hover:text-ink'}`}
@@ -123,7 +124,14 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 	const theme = useTheme();
 	return (
 		<header className="relative flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-3 py-1.5">
-			<a href="/" data-testid="nav-logo" title={info ? `LabOrchestra ${info.version}: the first dashboard` : 'The first dashboard'} className="flex-none rounded-md" onClick={(e) => { e.preventDefault(); navigatePage('/'); }}>
+			{/* the demo is a guest on the website: its logo leads back there */}
+			<a
+				href={isDemo() ? 'https://laborchestra.com' : href('/')}
+				data-testid="nav-logo"
+				title={isDemo() ? 'laborchestra.com' : info ? `LabOrchestra ${info.version}: the first dashboard` : 'The first dashboard'}
+				className="flex-none rounded-md"
+				onClick={isDemo() ? undefined : (e) => { e.preventDefault(); navigatePage('/'); }}
+			>
 				<img src={logoLight} alt="LabOrchestra" className="h-7 dark:hidden" />
 				<img src={logoDark} alt="LabOrchestra" className="hidden h-7 dark:block" />
 			</a>
@@ -141,7 +149,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 			)}
 			{newDevices > 0 && (
 				<a
-					href="/devices"
+					href={href('/devices')}
 					data-testid="network-new-devices"
 					className="inline-flex items-center gap-1.5 rounded-md bg-accent/10 px-2 py-1 text-sm text-accent hover:bg-accent/20"
 					title="Devices on the instruments’ network card are asking for an IP address and are not allowed yet: see Instrument addresses on the Devices page"
@@ -156,7 +164,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 			)}
 			{failing.length > 0 && (
 				<a
-					href="/devices"
+					href={href('/devices')}
 					data-testid="service-warning"
 					className="inline-flex items-center gap-1.5 rounded-md bg-bad/10 px-2 py-1 text-sm text-bad hover:bg-bad/20"
 					title={failingText}
@@ -171,7 +179,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 			)}
 			{problems.length > 0 && (
 				<a
-					href="/devices"
+					href={href('/devices')}
 					data-testid="workspace-problem-chip"
 					className="inline-flex items-center gap-1.5 rounded-md bg-bad/10 px-2 py-1 text-sm text-bad hover:bg-bad/20"
 					title={problems.map((p) => `${p.file}: ${p.message}`).join('\n')}
@@ -186,7 +194,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 			)}
 			{network && (
 				<a
-					href="/settings/access"
+					href={href('/settings/access')}
 					data-testid="network-warning"
 					className="inline-flex items-center gap-1.5 rounded-md bg-warn/10 px-2 py-1 text-sm text-warn hover:bg-warn/20"
 					onClick={(e) => {
@@ -200,7 +208,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 			)}
 			{running.length > 0 && (
 				<a
-					href="/procedures"
+					href={href('/procedures')}
 					data-testid="run-indicator"
 					className="inline-flex items-center gap-1.5 rounded-md bg-accent/15 px-2 py-1 text-sm text-accent hover:bg-accent/25"
 					title={running.map((r) => r.procedure).join(', ')}
@@ -216,6 +224,18 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 				</a>
 			)}
 			<UpdateIndicator />
+			{isDemo() && (
+				<a href="https://laborchestra.com" target="_blank" rel="noreferrer" data-testid="demo-chip" title="A demo: simulated instruments in your browser, without a server. Open laborchestra.com" aria-label="Simulated demo"
+					className="hidden items-center gap-1.5 rounded-md bg-warn/15 px-2 py-1 text-sm text-warn hover:bg-warn/25 lg:inline-flex">
+					<Icon name="flask" size={13} />
+					<span className="hidden 2xl:inline">Simulated demo</span>
+				</a>
+			)}
+			{isDemo() && (
+				<button type="button" data-testid="demo-tour-start" title="A short walk through the demo" className="hidden h-7 items-center rounded-md border border-line px-2 text-sm text-muted hover:bg-hover hover:text-ink lg:inline-flex" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>
+					Tour
+				</button>
+			)}
 			{actions}
 			{(children || actions) && <span className="h-5 w-px bg-line" />}
 			<nav className="flex gap-0.5" aria-label="Pages">
@@ -248,7 +268,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 							onSelect: () => undefined,
 							custom: (
 								<span data-testid="connection-menu" className="inline-flex items-center gap-2 text-sm text-muted">
-									Server
+									{isDemo() ? 'Demo' : 'Server'}
 									<span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs ${connection === 'connected' ? 'bg-good/15 text-good' : 'bg-warn/15 text-warn'}`}>
 										<span className={`size-1.5 rounded-full ${connection === 'connected' ? 'bg-good' : 'animate-pulse motion-reduce:animate-none bg-warn'}`} />
 										{connection}
@@ -277,7 +297,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 							</div>
 						),
 					},
-					{ key: 'logout', label: 'Sign out', icon: 'logout', testId: 'sign-out', separatorBefore: true, onSelect: logout },
+					...(isDemo() ? [] : [{ key: 'logout', label: 'Sign out', icon: 'logout' as const, testId: 'sign-out', separatorBefore: true, onSelect: logout }]),
 				]}
 			/>
 			{/* the state is the dot on the arrow (amber and pulsing while not connected) and the line in its menu: no chip of its own */}

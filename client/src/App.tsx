@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
 import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
 import { Dashboard } from './Dashboard';
@@ -7,8 +7,11 @@ import { ProceduresPage } from './ProceduresPage';
 import { ReportPopups } from './ReportPopups';
 import { SettingsPage } from './SettingsPage';
 import { usePath } from './router';
-import { login, useStoreFields } from './store';
+import { isDemo, login, useStoreFields } from './store';
 import { Button, ErrorText, FormRow, Input } from './ui';
+
+/** The walkthrough of the demo: its own chunk, which only the demo loads. */
+const DemoTour = lazy(() => import('./demo/Tour'));
 
 function Login({ error }: { error: string | null }) {
 	const [token, setToken] = useState('');
@@ -41,6 +44,7 @@ export default function App() {
 		<div className="flex h-screen flex-col">
 			{path.startsWith('/devices') ? <DevicesPage /> : path.startsWith('/settings') ? <SettingsPage /> : path.startsWith('/procedures') ? <ProceduresPage /> : <Dashboard />}
 			<ReportPopups />
+			{isDemo() && <Suspense fallback={null}><DemoTour /></Suspense>}
 		</div>
 	);
 }

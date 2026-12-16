@@ -1,0 +1,142 @@
+{
+	"camera_test": {
+		"version": 2,
+		"title": "Camera test",
+		"order": 2,
+		"root": {
+			"id": "nmxnza31y998o9",
+			"kind": "split",
+			"dir": "row",
+			"children": [
+				{
+					"id": "nmxnzcjwf4y41q",
+					"kind": "main",
+					"widget": {
+						"id": "wmxnz9ngm14j0h",
+						"type": "camera",
+						"device": "camera",
+						"props": {
+							"hidden_overlays": []
+						}
+					}
+				},
+				{
+					"id": "nmxnz9nz21e65h",
+					"kind": "main",
+					"widget": {
+						"id": "wmxnzciyq2hnj8",
+						"type": "oscilloscope",
+						"device": "cam_tracker"
+					}
+				}
+			]
+		}
+	},
+	"dashboard": {
+		"version": 2,
+		"title": "Dashboard",
+		"order": 0,
+		"root": {
+			"id": "nmwz0hsw2d0py",
+			"kind": "split",
+			"dir": "row",
+			"children": [
+				{
+					"id": "nmwwqlxdr4hs8",
+					"kind": "split",
+					"dir": "column",
+					"children": [
+						{
+							"id": "nmx5zmmyr3z70",
+							"kind": "main",
+							"widget": {
+								"id": "wmwwp076q1uao",
+								"type": "oscilloscope",
+								"device": "acq",
+								"props": {}
+							}
+						},
+						{
+							"id": "amwwqlxdr3mkr",
+							"kind": "area",
+							"widgets": [
+								{
+									"id": "wmwwtw1zv2iz0",
+									"type": "turbo_pump",
+									"device": "turbo",
+									"props": {
+										"channel": 0
+									}
+								},
+								{
+									"id": "wmwwtwd5y43n7",
+									"type": "pressure",
+									"device": "pressure",
+									"props": {
+										"channel": 1
+									}
+								},
+								{
+									"id": "wmxqnbols5wyts",
+									"type": "jog_pad_window",
+									"device": "positioner"
+								},
+								{
+									"id": "wmxqnc273j4cxu",
+									"type": "frequency",
+									"device": "rf",
+									"props": {
+										"channel": 0
+									}
+								},
+								{
+									"id": "wmx67xfsn6bjc3",
+									"type": "procedure",
+									"props": {
+										"procedure": "detuning_scan"
+									}
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "amwz0hsw2crz1",
+					"kind": "area",
+					"widgets": [
+						{
+							"id": "wmwz0hsw2b8t1",
+							"type": "trace",
+							"device": "pressure",
+							"props": {
+								"path": "channels.0.pressure",
+								"scale": "log"
+							}
+						},
+						{
+							"id": "wmwz0i3ozf0na",
+							"type": "trace",
+							"device": "turbo",
+							"props": {
+								"path": "channels.0.actual_speed"
+							}
+						},
+						{
+							"id": "w_trace3",
+							"type": "trace",
+							"device": "pressure",
+							"props": {
+								"path": "channels.1.pressure",
+								"scale": "log"
+							}
+						}
+					]
+				}
+			],
+			"sizes": [
+				80,
+				20
+			]
+		}
+	}
+}

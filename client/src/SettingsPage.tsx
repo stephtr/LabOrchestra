@@ -11,10 +11,10 @@ import { Header } from './Header';
 import { NetworkPanel } from './NetworkPanel';
 import { RecordingsPanel } from './RecordingFolderDialog';
 import { RemoteWorkersPanel } from './RemoteWorkersPanel';
-import { navigate, usePath } from './router';
+import { navigate, usePath, href } from './router';
 import { Section } from './Section';
 import { SecretsPanel } from './SecretsPanel';
-import { useStoreFields, useStoreSelect } from './store';
+import { isDemo, useStoreFields, useStoreSelect } from './store';
 import { Button } from './ui';
 
 /** The tabs of the settings page, in order; the first is the default. The address of a tab is `/settings/<id>`. */
@@ -28,7 +28,7 @@ type TabId = (typeof SETTINGS_TABS)[number]['id'];
 
 const tabOf = (path: string): TabId => SETTINGS_TABS.find((t) => path === `/settings/${t.id}`)?.id ?? SETTINGS_TABS[0].id;
 
-/** What is set up once and rarely touched, in tabs. The devices themselves, the services and the drivers are on the Devices page. */
+/** What is set up once and rarely touched, in tabs. The devices themselves, the services and the drivers are on the Devices page. In the demo the answers are made up (src/demo/server.ts). */
 export function SettingsPage() {
 	const path = usePath();
 	const tab = tabOf(path);
@@ -52,7 +52,7 @@ export function SettingsPage() {
 							{SETTINGS_TABS.map((t) => (
 								<a
 									key={t.id}
-									href={`/settings/${t.id}`}
+									href={href(`/settings/${t.id}`)}
 									role="tab"
 									aria-selected={t.id === tab}
 									data-testid={`settings-tab-${t.id}`}
@@ -109,7 +109,7 @@ export function SettingsPage() {
 									<dt className="text-muted">License</dt>
 									<dd>
 											Server and dashboard GPL-3.0; SDKs and templates Apache-2.0.{' '}
-											<a data-testid="third-party-notices" className="text-accent hover:underline" href="/api/third-party-notices" target="_blank" rel="noreferrer">Third-party licenses</a>
+											<a data-testid="third-party-notices" className="text-accent hover:underline" href={isDemo() ? 'https://github.com/stephtr/LabOrchestra' : '/api/third-party-notices'} target="_blank" rel="noreferrer">Third-party licenses</a>
 										</dd>
 								</dl>
 								<div className="border-t border-line px-4 py-3">

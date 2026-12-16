@@ -157,6 +157,12 @@ const rowMenu = async (device, action) => {
 	await page.getByTestId(action).click();
 };
 const text = (testId) => page.getByTestId(testId).textContent();
+/** The number of a reading as the widgets show it: "1.23 × 10⁻⁵" (the exponent as superscript text, so "10−5" in the text), "12 300", "−0.5". */
+const readingValue = (t) => {
+	const plain = t.replace(/[\u2009 ]/g, '').replace(/\u2212/g, '-').replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]/g, (c) => '0123456789-'['⁰¹²³⁴⁵⁶⁷⁸⁹⁻'.indexOf(c)]);
+	const m = /^(-?[\d.]+)(?:×10(-?\d+))?/.exec(plain);
+	return m ? Number(m[1]) * 10 ** Number(m[2] ?? 0) : NaN;
+};
 	const waitText = (testId, expected) =>
 		page.waitForFunction(
 			([id, exp]) => document.querySelector(`[data-testid="${id}"]`)?.textContent === exp,
@@ -860,7 +866,10 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await addWidget('pressure', 'pressure', 0);
 	await addWidget('recording');
 	await page.getByTestId('pressure-value-pressure-0').waitFor();
-	assert.equal(await text('pressure-value-pressure-0'), await text('state-pressure-channels.0.pressure'));
+	{ // the tile shows a reading with three digits ("1.23 × 10⁻⁵"), the state view the whole number
+		const [tile, state] = [readingValue(await text('pressure-value-pressure-0')), Number(await text('state-pressure-channels.0.pressure'))];
+		assert.ok(Math.abs(tile - state) <= Math.abs(state) * 0.005, `pressure tile ${tile}, state ${state}`);
+	}
 	const pressureId = (await waitView((v) => v.strip.some((w) => w.type === 'pressure'), 'pressure widget')).strip.find((w) => w.type === 'pressure').id;
 	await page.getByTestId('area-' + pressureId).getByLabel('Widget settings').click();
 	const settings = page.getByTestId('widget-settings');
@@ -873,7 +882,7 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await settings.waitFor({ state: 'detached' });
 	await page.getByTestId('pressure-pressure-0').getByText('Fore vacuum').waitFor(); // the channel's own name
 	script('lab.pressure.fore_vacuum.set_pressure(0.0789)');
-	await waitText('pressure-value-pressure-0', '0.0789');
+	await waitText('pressure-value-pressure-0', '7.89\u2009×\u200910\u22122'); // a pressure in scientific notation from the hundredths on
 	ok('pressure widget shows the profile\'s channel, follows it and is named by its channel');
 
 	await page.getByTestId('edit-toggle').click(); // Done
@@ -2040,8 +2049,8 @@ async def occupation(lab):
 	await page.getByTestId('trace-svg-pressure-channels.1.pressure').waitFor({ timeout: 60000 });
 	await page.waitForFunction(() => Number(document.querySelector('[data-testid="trace-svg-pressure-channels.1.pressure"]')?.getAttribute('data-points')) >= 2);
 	assert.match(await text("trace-value-pressure-channels.1.pressure"), /\d.* mbar$/); // the live value, with its unit
-	assert.match(await text('trace-range-pressure-channels.1.pressure'), /^\S+ – \S+$/); // lowest – highest, the unit is next to the value
-	assert.match(await page.getByTestId('trace-range-pressure-channels.1.pressure').getAttribute('title'), /Lowest .* and highest .* mbar/);
+	assert.match(await text('trace-range-pressure-channels.1.pressure'), /^(± .+ mbar|×\/÷ \S+)$/); // how far the values scatter (in powers of ten beside such a value)
+	assert.match(await page.getByTestId('trace-range-pressure-channels.1.pressure').getAttribute('title'), /lowest .*, highest .* mbar/);
 	ok('trace widget: the value now, min and max, and the curve from the history');
 
 	// editing ends by itself after a while without activity
@@ -2162,6 +2171,75 @@ async def occupation(lab):
 	await page.getByTestId('camera-window-panel-cam-close').click();
 	await camPanel.waitFor({ state: 'detached' });
 	ok('camera window: a small tile opens the picture in a window that is moved, folded and pinned, and kept in this browser');
+
+	// the demo: the same page on simulated instruments in the browser, without a server (?demo; demo/)
+	const demo = await (await browser.newContext()).newPage();
+	const toServer = [];
+	demo.on('request', (r) => /\/(hub|api)\//.test(r.url()) && toServer.push(r.url()));
+	await demo.goto(`${url}/?demo&notour`);
+	await demo.waitForFunction(() => document.querySelector('[data-testid="connection"]')?.textContent === 'connected');
+	await demo.locator('canvas[data-mode="fft"]').first().waitFor(); // the oscilloscope draws frames that the browser made
+	await demo.getByTestId('demo-chip').waitFor();
+	await demo.getByRole('button', { name: 'Time trace' }).first().click(); // an action changes the state of the simulated scope, which the plot follows
+	await demo.locator('canvas[data-mode="time"]').first().waitFor();
+	// the settings are the real page, on made-up answers: a change shows at once
+	await demo.getByTestId('nav-settings').click();
+	await demo.getByTestId('settings-data').waitFor();
+	await demo.getByTestId('settings-tab-python').click();
+	await demo.getByTestId('settings-python').waitFor();
+	// a device is added from a driver that ran simulated on a real server, and appears on the page
+	await demo.goto(`${url}/#/devices`);
+	await demo.getByTestId('add-device').click();
+	const demoDialog = demo.locator('dialog[data-testid="device-dialog"]');
+	await chooseDriver(demoDialog, 'driver:scpi_power_supply', 'scpi power supply');
+	await demoDialog.getByTestId('field-id').fill('supply');
+	await demoDialog.getByTestId('save-device').click();
+	await demo.getByTestId('row-supply').waitFor();
+	await demo.getByTestId('row-supply').getByText('ready').waitFor();
+	// the camera's processed views are made in the browser as well
+	await demo.goto(`${url}/`);
+	await demo.getByText('Camera test', { exact: true }).first().click();
+	await demo.getByTestId('camera-start').first().click();
+	await demo.getByTestId('camera-view-differential').click();
+	await demo.waitForFunction(() => /^[-\u2212]/.test(document.querySelector('[data-testid="camera-levels"]')?.textContent ?? ''), null, { timeout: 15000 }); // symmetric around zero
+	assert.deepEqual(toServer, [], 'the demo asks the server for nothing');
+	await demo.context().close();
+
+	// the walkthrough: a welcome card on the first visit, then the steps, each pointing at its part of the page
+	const tour = await (await browser.newContext({ viewport: { width: 1360, height: 860 } })).newPage();
+	await tour.goto(`${url}/?demo`);
+	await tour.getByTestId('tour-card').waitFor();
+	assert.equal(await tour.getByTestId('tour-card').getAttribute('data-step'), '0', 'the first visit opens the welcome card');
+	await tour.getByTestId('tour-start').click();
+	await tour.waitForFunction(() => document.querySelector('[data-testid="tour-card"]')?.getAttribute('data-step') === '1');
+	await tour.getByTestId('tour-try').waitFor();
+	await tour.getByTestId('tour-next').click(); // the turbo pump: stopping it is what the step suggests, and it notices
+	await tour.waitForFunction(() => document.querySelector('[data-testid="tour-card"]')?.getAttribute('data-step') === '2');
+	await tour.getByTestId('turbo-turbo-0').click();
+	await tour.getByTestId('pump-stop').click();
+	await tour.getByTestId('tour-done').waitFor();
+	for (let i = 3; i <= 7; i++) { // the rest by Next (a step that notices what was done moves on by itself first: either way the card gets there)
+		await tour.waitForFunction((n) => Number(document.querySelector('[data-testid="tour-card"]')?.getAttribute('data-step')) >= n - 1, i);
+		const now = Number(await tour.getByTestId('tour-card').getAttribute('data-step'));
+		if (now < i) await tour.getByTestId('tour-next').click();
+		if (i === 5 || i === 6) { // the tour does not change pages: it points at the header's link, the visitor presses it, and then the step's own target is framed
+			await tour.waitForFunction((n) => document.querySelector('[data-testid="tour-card"]')?.getAttribute('data-step') === String(n), i);
+			await tour.getByTestId('tour-go').waitFor();
+			await tour.getByTestId(i === 5 ? 'nav-devices' : 'nav-dashboard').click();
+			await tour.getByTestId('tour-try').waitFor();
+		}
+	}
+	await tour.waitForFunction(() => document.querySelector('[data-testid="tour-card"]')?.getAttribute('data-step') === '7');
+	assert.ok(await tour.getByTestId('tour-get').isVisible(), 'the last card says where to get it');
+	await tour.getByTestId('tour-finish').click();
+	await tour.getByTestId('tour-card').waitFor({ state: 'detached' });
+	await tour.getByTestId('demo-tour-start').click(); // and again from the header
+	await tour.getByTestId('tour-card').waitFor();
+	await tour.keyboard.press('Escape');
+	await tour.getByTestId('tour-card').waitFor({ state: 'detached' });
+	await tour.context().close();
+	ok('demo: the walkthrough opens on the first visit, points at each part, notices what was done, and can be opened again');
+	ok('demo: the dashboard runs on simulated instruments in the browser, and asks the server for nothing');
 
 	assert.deepEqual(pageErrors.filter((m) => /Cannot send data|not in the 'Connected'/.test(m)), [], 'no page error about sending while disconnected');
 	failed = false;

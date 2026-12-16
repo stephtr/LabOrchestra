@@ -7,6 +7,9 @@
 		"gen": "node gen-shims.mjs",
 		"dev": "node gen-shims.mjs && vite",
 		"build": "node gen-shims.mjs && tsc --noEmit && vite build",
+		"publish-demo": "node publish-demo.mjs",
+		"build:demo": "node gen-shims.mjs && tsc --noEmit && vite build --mode demo --outDir dist-demo --emptyOutDir",
+		"fixtures": "node e2e/demo-fixtures.mjs",
 		"test": "node --test src/*.test.ts",
 		"e2e": "node e2e/e2e.mjs"
 	},

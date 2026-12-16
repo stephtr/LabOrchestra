@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
-import { formatNumber, formatSI, unitFor } from './format';
+import { fieldLabel, formatReading, formatSIReading, scientificBelow, unitFor } from './format';
 import { getPath } from './generic';
-import { ago, axisRange, logTicks, niceTicks, Point, RANGES, RangeName, drawSeries, summarize } from './trace';
-import { useStoreSelect } from './store';
+import { ago, axisRange, logTicks, niceTicks, Point, RANGES, RangeName, drawSeries, spreadText, summarize } from './trace';
+import { isDemo, useStoreSelect } from './store';
+import { Reading } from './ui';
 import type { WidgetProps } from './widgets';
 
-const REFRESH_MS = 15_000;
+// in the demo time goes faster in the history (demo/extras.ts), so it is asked for every second and new values flow in
+const REFRESH_MS = isDemo() ? 1000 : 15_000;
 /** A time on the axis: with the date when the span is days, with seconds when it is minutes. */
 const clock = (t: number, span: number) => {
 	const d = new Date(t * 1000);
@@ -63,8 +65,9 @@ export function TraceWidget({ device, info, props }: WidgetProps) {
 
 	const live = getPath(info.state, path);
 	const unit = unitFor(info.schema?.units, path) ?? '';
-	const shown = (v: number, withUnit = true) => (unit === 'Hz' ? formatSI(v, 'Hz') : `${formatNumber(v)}${unit && withUnit ? ` ${unit}` : ''}`);
-	const label = `${device} · ${path.replaceAll('_', ' ')}`;
+	// three digits, as a gauge shows them (the history is a mean of each step anyway); a frequency with its prefix
+	const shown = (v: number, withUnit = true, digits = 3) => (unit === 'Hz' ? formatSIReading(v, 'Hz', digits) : `${formatReading(v, digits, scientificBelow(unit))}${unit && withUnit ? ` ${unit}` : ''}`);
+	const label = `${device} · ${fieldLabel(info.state, path)}`;
 	const { data, from: t0 } = drawSeries(points ?? [], typeof live === 'number' ? live : null, now, RANGES[range], log);
 	const summary = summarize(data, log);
 	const full = size.height >= 170; // a pane: with axes; the strip: a card
@@ -96,7 +99,7 @@ export function TraceWidget({ device, info, props }: WidgetProps) {
 					{full && yTicks.map((v) => (
 						<g key={v}>
 							<line x1={0} x2={width} y1={y(v)} y2={y(v)} className="stroke-line" strokeDasharray="2 4" />
-							<text x={-8} y={y(v) + 4} textAnchor="end" className="fill-faint text-[10px]">{log && Number.isInteger(Math.log10(v)) ? v.toExponential(0).replace('e-', 'e−').replace('e+', 'e') : formatNumber(v)}</text>
+							<text x={-8} y={y(v) + 4} textAnchor="end" className="fill-faint text-[10px]">{log && Number.isInteger(Math.log10(v)) ? <>10<tspan dy="-0.35em" fontSize="0.8em">{String(Math.log10(v)).replace('-', '\u2212')}</tspan></> : formatReading(v, 3, scientificBelow(unit), false)}</text>
 						</g>
 					))}
 					{full && xTicks.map((t) => <text key={t} x={x(t)} y={height + 16} textAnchor={x(t) > width - 36 ? 'end' : x(t) < 36 ? 'start' : 'middle'} className="fill-faint text-[10px]">{clock(t, span)}</text>)}
@@ -108,9 +111,6 @@ export function TraceWidget({ device, info, props }: WidgetProps) {
 		);
 	}
 
-	const trend = summary?.trend;
-	const trendText =
-		trend == null ? null : log ? `× ${trend.toPrecision(2)} / h` : `${trend >= 0 ? '+' : '−'}${formatNumber(Math.abs(trend))}${unit ? ` ${unit}` : ''} / h`;
 	const lastTime = points?.length ? points[points.length - 1]![0] : null;
 	return (
 		<div data-testid={`trace-${device}-${path}`} title={problem ?? undefined} className={`@container flex h-full min-h-0 flex-col gap-1 rounded-lg border bg-panel px-3 py-2 ${problem ? 'border-warn' : 'border-line'}`}>
@@ -119,17 +119,16 @@ export function TraceWidget({ device, info, props }: WidgetProps) {
 				<span className="flex-none text-xs text-faint">{lastTime != null ? ago(now - lastTime) : ''}</span>
 			</div>
 			<div className="flex flex-none items-center gap-x-3">
-				<span data-testid={`trace-value-${device}-${path}`} className="whitespace-nowrap text-2xl leading-8 tabular-nums @max-[340px]:text-xl">
-					{typeof live === 'number' ? shown(live) : summary ? shown(summary.last) : '—'}
+				{/* the unit small beside the number, as the readout tiles have it: room for the spread */}
+				<span data-testid={`trace-value-${device}-${path}`} className="whitespace-nowrap">
+					<span className="text-2xl leading-8 tabular-nums @max-[340px]:text-xl"><Reading text={typeof live === 'number' ? shown(live, false) : summary ? shown(summary.last, false) : '—'} /></span>
+					{unit && unit !== 'Hz' && <span className="text-xs text-faint"> {unit}</span>}
 				</span>
 				<span className="flex-1" />
+				{/* short enough for the narrowest card: the unit is the one of the value beside it; the words are in the tooltip */}
 				{summary && (
-					<span className="flex min-w-0 flex-col items-end whitespace-nowrap text-xs leading-4 tabular-nums">
-						{trendText && <span className="max-w-full truncate text-muted" title="Change in the last hour">{trendText}</span>}
-						{/* short enough for the narrowest card: the unit is the one of the value beside it; the words are in the tooltip */}
-						<span data-testid={`trace-range-${device}-${path}`} className="max-w-full truncate text-faint" title={`Lowest ${shown(summary.min)} and highest ${shown(summary.max)} in the shown range`}>
-							{shown(summary.min, false)} – {shown(summary.max, false)}
-						</span>
+					<span data-testid={`trace-range-${device}-${path}`} className="min-w-0 truncate whitespace-nowrap text-xs leading-4 tabular-nums text-faint" title={`How far the values scatter in the shown range (${log ? 'a factor: the standard deviation of the logarithm' : 'the standard deviation'}); lowest ${shown(summary.min)}, highest ${shown(summary.max)}`}>
+						{unit === 'Hz' && !log ? `± ${formatSIReading(summary.spread, 'Hz', 2)}` : <><Reading text={spreadText(summary.spread, log, shown(typeof live === 'number' ? live : summary.last, false))} />{!log && unit && <span className="@max-[340px]:hidden"> {unit}</span>}</>}
 					</span>
 				)}
 			</div>

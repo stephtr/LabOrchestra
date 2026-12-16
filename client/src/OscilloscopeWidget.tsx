@@ -116,7 +116,10 @@ function draw(canvas: HTMLCanvasElement, frame: StreamFrame, view: { min: number
 		const x = left + ((t - shift - xMin) / (xMax - xMin)) * plotW;
 		context.beginPath(); context.moveTo(x, top); context.lineTo(x, top + plotH); context.stroke();
 		context.textAlign = 'center';
-		context.fillText(formatSI(t, isFft ? 'Hz' : 's'), x, height - 8);
+		// centred under its line, but moved inward where it would stick out of the canvas ("1 MHz" at the right end)
+		const label = formatSI(t, isFft ? 'Hz' : 's');
+		const half = context.measureText(label).width / 2 + 2;
+		context.fillText(label, Math.min(Math.max(x, half), width - half), height - 8);
 	}
 	if (isFft) {
 		const [lo, hi] = yRange(0);
@@ -437,6 +440,8 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 	const channels: { is_active: boolean; range: number; coupling?: string; unit?: string }[] = state.channels ?? [];
 	const [channelPanel, setChannelPanel] = useState<{ channel: number; anchor: DOMRect } | null>(null);
 	const [settings, setSettings] = useState(false);
+	/** where the arrow is: the FFT settings open under it, on the body, so that the pane does not clip them */
+	const [settingsAnchor, setSettingsAnchor] = useState<DOMRect | null>(null);
 	const active = channels.filter((c) => c.is_active).length;
 	const volts = (mV: number) => (mV >= 1000 ? `${mV / 1000} V` : `${mV} mV`);
 	/** A range in thousandths of the channel's unit (mV for volts), as text. */
@@ -532,13 +537,13 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 									addon: state.display_mode === 'fft' && (
 										<button type="button" data-testid="osc-settings" aria-label="FFT settings" title="FFT settings" aria-expanded={settings} disabled={!ready}
 											className={`flex h-9 w-7 items-center justify-center rounded-r border-l border-line text-muted hover:text-ink disabled:opacity-40 ${settings ? 'text-ink' : ''}`}
-											onClick={() => setSettings(!settings)}>
+											onClick={(e) => { setSettingsAnchor(e.currentTarget.getBoundingClientRect()); setSettings(!settings); }}>
 											<Icon name="chevron-down" size={14} />
 										</button>
 									),
 								},
 							]} />
-						{settings && state.display_mode === 'fft' && <FftSettings state={state} ready={ready} call={call} onClose={() => setSettings(false)} />}
+						{settings && settingsAnchor && state.display_mode === 'fft' && <FftSettings anchor={settingsAnchor} state={state} ready={ready} call={call} onClose={() => setSettings(false)} />}
 					</span>
 					<StatusBadge status={info.status} testId={`status-${id}`} hidden={ready} />
 					<span className="flex-1" />
@@ -589,11 +594,14 @@ export function OscilloscopeWidget({ id, instanceId, info, frequencyOffset = 0, 
 }
 
 /** The FFT settings under the arrow next to "FFT": a panel as in the old version (sliders for the steps, the window function below). */
-function FftSettings({ state, ready, call, onClose }: { state: Record<string, any>; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; onClose: () => void }) {
+function FftSettings({ anchor, state, ready, call, onClose }: { anchor: DOMRect; state: Record<string, any>; ready: boolean; call: (action: string, ...args: unknown[]) => Promise<unknown>; onClose: () => void }) {
 	const panel = useRef<HTMLDivElement>(null);
 	useCloseOnOutside(panel, '[data-testid="osc-settings"]', onClose);
-	return (
-		<div ref={panel} role="dialog" aria-label="FFT settings" data-testid="osc-fft-settings" className="absolute left-0 top-full z-30 mt-1 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
+	// under the arrow, right edge at the arrow's; kept inside the window
+	const left = Math.max(8, Math.min(anchor.right - 288, window.innerWidth - 288 - 8));
+	const top = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - 380));
+	return createPortal(
+		<div ref={panel} role="dialog" aria-label="FFT settings" data-testid="osc-fft-settings" style={{ position: 'fixed', left, top }} className="z-50 flex w-72 flex-col gap-4 rounded-lg border border-line bg-panel p-3 shadow-lg">
 			<div className="text-sm font-semibold">FFT settings</div>
 			<Slider showLabel label="Frequency" testId="osc-fft-frequency" disabled={!ready} values={FREQUENCIES} value={nearest(FREQUENCIES, (state.sample_rate ?? 2e6) / 2)} format={(f) => formatSI(f, 'Hz')} marks={[1e3, 1e6]} onCommit={(f) => call('set_sample_rate', 2 * f)} />
 			<Slider showLabel label="Averaging duration" testId="osc-fft-averaging" disabled={!ready} values={AVERAGING} value={state.fft_averaging_duration ?? 200} format={averagingText} marks={[0, 100, 1000, 10000, -1]} onCommit={(ms) => call('set_fft_averaging_duration', ms)} />
@@ -609,7 +617,8 @@ function FftSettings({ state, ready, call, onClose }: { state: Record<string, an
 					Resolution bandwidth {formatSI(state.fft_resolution_bandwidth, 'Hz', 3)}
 				</div>
 			)}
-		</div>
+		</div>,
+		document.body,
 	);
 }
 

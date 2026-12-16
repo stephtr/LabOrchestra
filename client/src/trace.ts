@@ -1,4 +1,5 @@
-/** The numbers behind a trace widget: summary of a history, a trend, nice axis ticks. Pure, so it is tested. */
+import { formatReading } from './format.ts';
+/** The numbers behind a trace widget: summary of a history, its spread, nice axis ticks. Pure, so it is tested. */
 export type Point = [time: number, value: number];
 
 export const RANGES = { '1h': 3600, '6h': 6 * 3600, '24h': 24 * 3600, '7d': 7 * 24 * 3600 } as const;
@@ -9,7 +10,10 @@ export function drawable(points: Point[], log: boolean): Point[] {
 	return points.filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v) && (!log || v > 0));
 }
 
-export type Summary = { min: number; max: number; last: number; /** change per hour (a factor per hour on a log axis), from the last hour; null without enough data */ trend: number | null };
+export type Summary = {
+	min: number; max: number; last: number;
+	/** how far the values scatter: their standard deviation, on a log axis the factor 10^(standard deviation of the logarithm) */ spread: number;
+};
 
 export function summarize(points: Point[], log: boolean): Summary | null {
 	const p = drawable(points, log);
@@ -20,15 +24,28 @@ export function summarize(points: Point[], log: boolean): Summary | null {
 		min = Math.min(min, v);
 		max = Math.max(max, v);
 	}
-	const [tLast, last] = p[p.length - 1]!;
-	// the last hour, or the whole series when it is shorter: the first point at least 5 minutes before the end
-	const from = p.find(([t]) => t >= tLast - 3600);
-	let trend: number | null = null;
-	if (from && tLast - from[0] >= 300) {
-		const hours = (tLast - from[0]) / 3600;
-		trend = log ? Math.pow(last / from[1], 1 / hours) : (last - from[1]) / hours;
+	const last = p[p.length - 1]![1];
+	const xs = p.map(([, v]) => (log ? Math.log10(v) : v));
+	const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+	const sd = Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / xs.length);
+	return { min, max, last, spread: log ? 10 ** sd : sd };
+}
+
+/** The spread as a sensor page shows it: "± 0.12" with as many decimals as the value shown beside it (`shown`, "9.0") but at most two
+ *  significant digits, in scientific notation when the value is ("± 2.5 × 10⁻³" beside "3.57 × 10⁻²"); on a log axis a factor, "×/÷ 1.023"
+ *  (two significant digits after the 1, at most three decimals). */
+export function spreadText(spread: number, log: boolean, shown: string): string {
+	if (log) {
+		if (spread >= 10) return `×/÷ ${Number(spread.toPrecision(2))}`;
+		const excess = spread - 1;
+		const decimals = excess > 0 ? Math.min(3, Math.max(1, 1 - Math.floor(Math.log10(excess)))) : 1;
+		return `×/÷ ${spread.toFixed(decimals)}`;
 	}
-	return { min, max, last, trend };
+	if (/×/.test(shown)) return `± ${formatReading(spread, 2, Infinity)}`;
+	const point = /^[^.]*\.(\d+)$/.exec(shown.replace(/[^\d.]/g, ''));
+	const ofValue = point ? point[1]!.length : 0;
+	const twoDigits = spread > 0 ? Math.max(0, 1 - Math.floor(Math.log10(spread))) : ofValue;
+	return `± ${spread.toFixed(Math.min(ofValue, twoDigits))}`;
 }
 
 /** 10 to the power e, exactly (`10 ** -7` is not exactly 1e-7 on every JavaScript engine). */

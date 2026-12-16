@@ -1,14 +1,22 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
+import { isDemo } from './store';
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 window.addEventListener('popstate', notify);
 
+/** The demo (demo/) keeps the page in the address' fragment (`/#/devices`), not in its path, so a static host without a fallback to index.html serves it at any address. */
+const inFragment = () => isDemo() || new URLSearchParams(location.search).has('demo');
+/** The page the address names: `/`, `/devices`, `/settings/data`, `/views/<id>`. */
+export const currentPath = (): string => (inFragment() ? location.hash.slice(1) || '/' : location.pathname);
+/** What an `href` of a link to `path` is, so that opening it in a new tab works too. */
+export const href = (path: string): string => (inFragment() ? `${location.pathname}${location.search}#${path}` : path);
+
 /** Goes to another page of the app without reloading. */
 export function navigate(path: string) {
-	if (path === location.pathname) return;
-	history.pushState(null, '', path);
+	if (path === currentPath()) return;
+	history.pushState(null, '', href(path));
 	notify();
 }
 
@@ -18,7 +26,7 @@ export function usePath(): string {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
 		},
-		() => location.pathname,
+		currentPath,
 	);
 }
 
@@ -28,7 +36,7 @@ const pageIndex = (path: string) => Math.max(0, PAGES.findIndex((p) => p !== '/'
 
 /** Goes to another page of the navigation bar (the dashboard, procedures, devices, settings): the content slides in from the side where that page lies in the bar. */
 export function navigatePage(path: string) {
-	const here = pageIndex(location.pathname);
+	const here = pageIndex(currentPath());
 	const there = pageIndex(path);
 	if (here === there) return navigate(path);
 	navigateSliding(path, there > here ? 'forward' : 'back');
@@ -39,7 +47,7 @@ export function navigatePage(path: string) {
  * with reduced motion, it just navigates. */
 export function navigateSliding(path: string, direction: 'forward' | 'back') {
 	const doc = document as Document & { startViewTransition?: (update: () => void) => { finished: Promise<void> } };
-	if (path === location.pathname) return;
+	if (path === currentPath()) return;
 	if (!doc.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return navigate(path);
 	const root = document.documentElement;
 	root.dataset.slide = direction;

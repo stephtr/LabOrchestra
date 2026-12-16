@@ -215,6 +215,10 @@ Add it on the **Devices** page: **Add existing**, kind **Python package**, type 
 
 `client/e2e/e2e.mjs` (`pnpm run e2e` in `client/`) runs with reduced motion, as a person who asked their system for less motion would see the page: panels and controls are there or gone at once, and no step depends on how long an animation takes. The steps that test animations switch motion on with `page.emulateMedia({ reducedMotion: 'no-preference' })` and back. `E2E_SHOTS=<folder>` saves pictures of the page at some points (the panel for adding widgets, mid-animation).
 
+## Demo in the browser
+
+The dashboard on simulated instruments, without a server (see CLAUDE.md "Demo in the browser"). Try it with the dev server: `pnpm dev` and open `/?demo`. Build for hosting: `cd client && pnpm build:demo` (output `client/dist-demo`, plain static files: its pages are in the address' fragment (`/#/devices`), so any static host works, at any address, without a fallback to `index.html`). Publish it on the website with `pnpm build:demo && pnpm publish-demo` (copies it to `website/site/demo`, served at laborchestra.com/demo/; then `wrangler deploy` in the website repository). After the answer of a hub list method changed (new widget type, device, procedure), record the fixtures again: `pnpm fixtures` (starts a server on the demo workspace, writes `client/src/demo/fixtures.json`; check that no path of your computer is in it). The demo's views are not recorded: edit `client/src/demo/views.json`. For a new or changed driver: `node e2e/demo-drivers.mjs` (adds every driver simulated to a server in turn and records its schema and first state into `client/src/demo/drivers.json`; takes minutes).
+
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`: Windows, Linux, macOS; server, client, Python tests, browser test) runs on pull requests and on demand, **not on every push**. Start it for the working branch with `gh workflow run ci --ref next` (or the Actions tab), and look at it with `gh run list --workflow ci`. A newer run of the same branch cancels an older one that is still going.

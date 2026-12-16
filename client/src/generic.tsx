@@ -1,5 +1,5 @@
 import { ReactNode, useState } from 'react';
-import { formatNumber, formatSI, parseFrequency, unitFor } from './format';
+import { fieldLabel, formatNumber, formatSI, parseFrequency, unitFor } from './format';
 import { widget, WidgetInstance } from './layout';
 import { ActionSchema, callAction, DeviceInfo } from './store';
 import { useRun } from './compact';
@@ -39,7 +39,7 @@ export function ValueWidget({ device, info, props }: WidgetProps) {
 	const value = getPath(info.state, path);
 	const unit = unitFor(info.schema?.units, path);
 	return (
-		<Tile label={`${device} ${path}`} testId={`value-${device}-${path}`} problem={value === undefined ? `no state field "${path}"` : null}>
+		<Tile label={`${device} · ${fieldLabel(info.state, path)}`} testId={`value-${device}-${path}`} problem={value === undefined ? `no state field "${path}"` : null}>
 			<div className="flex items-baseline gap-1.5 whitespace-nowrap">
 				<span className="text-lg leading-7 tabular-nums" data-testid={`value-text-${device}-${path}`}>{show(value, unit)}</span>
 				{unit && unit !== 'Hz' && <span className="text-xs text-faint">{unit}</span>}
@@ -57,7 +57,7 @@ export function NumberWidget({ device, info, props }: WidgetProps) {
 	const unit = unitFor(info.schema?.units, path);
 	const known = info.schema?.actions.some((a) => a.name === action);
 	return (
-		<Tile label={`${device} ${path}`} testId={`number-${device}-${path}`} problem={error ?? (!known ? `no action "${action}"` : value === undefined ? `no state field "${path}"` : null)}>
+		<Tile label={`${device} · ${fieldLabel(info.state, path)}`} testId={`number-${device}-${path}`} problem={error ?? (!known ? `no action "${action}"` : value === undefined ? `no state field "${path}"` : null)}>
 			<div className="flex items-center gap-1">
 				<Field
 					value={typeof value === 'number' ? value : undefined}

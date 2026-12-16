@@ -1,6 +1,6 @@
 import { HubConnection, HubConnectionBuilder, HubConnectionState } from '@microsoft/signalr';
 import { MessagePackHubProtocol } from '@microsoft/signalr-protocol-msgpack';
-import { getToken, PROTOCOL } from './store';
+import { getToken, isDemo, PROTOCOL } from './store';
 
 /** The numbers of a frame, as a typed array of the frame's `dtype`. */
 export type StreamData = Float32Array | Float64Array | Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array;
@@ -107,6 +107,7 @@ export type StreamSubscription = { update: (params: Record<string, unknown>) => 
 
 /** Frames of a stream of a device (see the display stream of the oscilloscope); one frame per screen refresh at most. */
 export function subscribeStream(device: string, stream: string, params: Record<string, unknown>, onFrame: (frame: StreamFrame) => void): StreamSubscription {
+	if (isDemo()) return subscribeInDemo(device, stream, params, onFrame);
 	const handle: Handle = { id: null, device, stream, params, latest: null, scheduled: false, onFrame, closed: false };
 	handles.add(handle);
 	void connect().then((hub) => (handle.closed ? undefined : subscribe(hub, handle).catch(() => undefined)));
@@ -121,5 +122,14 @@ export function subscribeStream(device: string, stream: string, params: Record<s
 			const id = handle.id;
 			if (id) void connect().then((hub) => hub.invoke('unsubscribe', id)).catch(() => undefined);
 		},
+	};
+}
+
+/** The demo makes its frames in the browser (demo/streams.ts, loaded only there). */
+function subscribeInDemo(device: string, stream: string, params: Record<string, unknown>, onFrame: (frame: StreamFrame) => void): StreamSubscription {
+	const subscription = import('./demo/streams').then((m) => m.subscribeDemoStream(device, stream, params, onFrame));
+	return {
+		update: (next) => void subscription.then((s) => s.update(next)),
+		close: () => void subscription.then((s) => s.close()),
 	};
 }

@@ -35,7 +35,7 @@ import { api } from './api';
 import { NewWidgetDialog } from './NewWidgetDialog';
 import { WidgetSettingsDialog } from './WidgetSettingsDialog';
 import { DockContext, OwnPropsContext } from './dock';
-import { navigate, navigateSliding, usePath } from './router';
+import { navigate, navigateSliding, usePath, href } from './router';
 import { useProcedures } from './presets';
 import { DeviceInfo, deleteView, getStore, isService, saveView, useDeviceInfo, useStoreFields, useStoreSelect } from './store';
 import { DeviceCard } from './DeviceCard';
@@ -1304,7 +1304,7 @@ export function Dashboard() {
 								className={`relative inline-flex h-8 items-center border-b-2 ${active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'} ${dragging && tabOver === v.id && v.id !== dragOrigin.current ? 'rounded bg-accent/15 outline-2 -outline-offset-2 outline-accent' : ''} ${tabDrop?.id === v.id ? (tabDrop.after ? 'after:absolute after:inset-y-1 after:-right-0.5 after:w-0.5 after:rounded after:bg-accent' : 'before:absolute before:inset-y-1 before:-left-0.5 before:w-0.5 before:rounded before:bg-accent') : ''}`}
 							>
 								<a
-									href={`/views/${v.id}`}
+									href={href(`/views/${v.id}`)}
 									data-testid={`view-tab-${v.id}`}
 									aria-current={active ? 'page' : undefined}
 									title={editing ? (active ? 'Rename: the pencil or a double click. Move: drag it, or Alt+← and Alt+→.' : 'Drag to move it, or Alt+← and Alt+→.') : undefined}
@@ -1444,7 +1444,7 @@ export function Dashboard() {
 									<>
 										No devices configured. The workspace is <code className="font-mono">{info?.workspace}</code>
 										{info?.devices_file ? ', and its devices.json lists no devices.' : ', and it has no devices.json yet.'} Add one on the{' '}
-										<a href="/devices" className="underline" onClick={(e) => { e.preventDefault(); navigate('/devices'); }}>Devices</a>{' '}
+										<a href={href('/devices')} className="underline" onClick={(e) => { e.preventDefault(); navigate('/devices'); }}>Devices</a>{' '}
 										page, or start the server with <code className="font-mono">--workspace &lt;folder&gt;</code> to use another workspace.
 										<span className="mt-6 block">
 											<Button data-testid="load-demo" onClick={() => { setDemoError(null); void api.loadDemo().catch((e: Error) => setDemoError(e.message)); }}>Load the demo setup</Button>
