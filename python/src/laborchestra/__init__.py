@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from ._choices import Choices, DeviceRef, SerialPort
+from ._choices import Choices, DeviceRef, IpAddress, SerialPort
 from .device import Device, Part, Service, action
 from .errors import (
     AuthError, DeviceNotReady, DeviceNotResponding, LabOrchestraError, RecordingError, RemoteError, ReservationError, RunFailed, SchemaError,
@@ -25,6 +25,7 @@ __all__ = [
     "Part",
     "Service",
     "action",
+    "IpAddress",
     "SerialPort",
     "DeviceRef",
     "Choices",

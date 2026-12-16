@@ -61,7 +61,7 @@ import re
 import threading
 from typing import Annotated
 
-from laborchestra import Choices, Device, SerialPort, action
+from laborchestra import Choices, Device, IpAddress, SerialPort, action
 from laborchestra.profiles import PowerSupply
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import ConnectionLost, Scpi, Serial, Tcp, TransportTimeout, Visa
@@ -640,7 +640,7 @@ class _FakeDp832:
 class ScpiPowerSupply(Device):
     profiles = [PowerSupply]
 
-    host: str = ""  # address of the supply on the network (raw socket)
+    host: IpAddress = ""  # address of the supply on the network (raw socket)
     tcp_port: int = 0  # 0: the family's port, or 5025, 5555 and 9221 in turn when the family is found from *IDN?
     resource: str = ""  # a VISA resource instead (USB0::0x1AB1::0x0E11::DP8C...::INSTR); needs pyvisa
     port: SerialPort = ""  # a serial port instead

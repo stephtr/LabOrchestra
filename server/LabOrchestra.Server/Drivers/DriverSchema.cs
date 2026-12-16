@@ -147,10 +147,10 @@ public static partial class DriverSchema
 		return found;
 	}
 
-	/// <summary>Whether <paramref name="source"/> names a list LabOrchestra makes (<c>serial_ports</c>, <c>devices</c>, <c>devices:&lt;profile&gt;</c>)
+	/// <summary>Whether <paramref name="source"/> names a list LabOrchestra makes (<c>serial_ports</c>, <c>ip_addresses</c>, <c>devices</c>, <c>devices:&lt;profile&gt;</c>)
 	/// rather than a lookup method of the driver; the same rule as Python's <c>laborchestra._choices.is_kind</c>.</summary>
 	public static bool IsChoiceKind(string source) =>
-		source is "serial_ports" or "devices" || (source.StartsWith("devices:", StringComparison.Ordinal) && ProfileName().IsMatch(source[8..]));
+		source is "serial_ports" or "ip_addresses" or "devices" || (source.StartsWith("devices:", StringComparison.Ordinal) && ProfileName().IsMatch(source[8..]));
 
 	[System.Text.RegularExpressions.GeneratedRegex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
 	private static partial System.Text.RegularExpressions.Regex ProfileName();
@@ -173,7 +173,7 @@ public static partial class DriverSchema
 		foreach (var (option, (source, _)) in found)
 			if (!IsChoiceKind(source) && driver.GetMethods(BindingFlags.Public | BindingFlags.Static).All(m => m.Name != source))
 				throw new InvalidOperationException($"{driver.Name}: the list of the option {option} is \"{source}\": that is neither a list LabOrchestra makes " +
-					$"(serial_ports, devices, devices:<profile>) nor a public static method of {driver.Name}");
+					$"(serial_ports, ip_addresses, devices, devices:<profile>) nor a public static method of {driver.Name}");
 		return found;
 	}
 

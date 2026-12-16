@@ -34,8 +34,8 @@ public sealed class ProfileAttribute(string name, int version = 1) : Attribute
 public sealed record Choice(string Value, string Label);
 
 /// <summary>Says on an option (a property of the options class) that it is picked from a list, not typed: the dialog for adding a device offers
-/// a drop-down with a refresh button. <paramref name="source"/> is a list LabOrchestra makes (<c>"serial_ports"</c>, <c>"devices"</c>,
-/// <c>"devices:&lt;profile&gt;"</c>; <see cref="SerialPortAttribute"/> and <see cref="DeviceRefAttribute"/> are the ready-made forms), or the name
+/// a drop-down with a refresh button. <paramref name="source"/> is a list LabOrchestra makes (<c>"serial_ports"</c>, <c>"ip_addresses"</c>, <c>"devices"</c>,
+/// <c>"devices:&lt;profile&gt;"</c>; <see cref="SerialPortAttribute"/>, <see cref="IpAddressAttribute"/> and <see cref="DeviceRefAttribute"/> are the ready-made forms), or the name
 /// of a public static method of the driver class that returns <c>IEnumerable&lt;Choice&gt;</c>, such as the units that are connected:
 /// <c>[Choices(nameof(MyDriver.FindUnits))]</c>. The method is looked up on the driver that uses the options, so drivers that share an options
 /// class each bring their own. It is called when the dialog asks (the device need not run); throwing an exception shows its message.</summary>
@@ -52,6 +52,11 @@ public class ChoicesAttribute(string source) : Attribute
 /// <summary>An option holding a serial port (<c>COM3</c>, <c>/dev/ttyUSB0</c>): the dialog offers the serial ports of the server's computer.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class SerialPortAttribute() : ChoicesAttribute("serial_ports");
+
+/// <summary>An option holding the network address of an instrument (<c>192.168.50.20</c>): the dialog offers the instruments that LabOrchestra's DHCP
+/// server for instruments gives an address to, by their names, and the address can be typed as well. The driver gets the text as typed.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class IpAddressAttribute() : ChoicesAttribute("ip_addresses");
 
 /// <summary>An option holding the id of another device of this server: the dialog offers the devices with <paramref name="profile"/>
 /// (<c>[DeviceRef(Profiles.Camera)]</c>, or a profile of the lab's own by its name), or every device without one.</summary>

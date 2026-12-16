@@ -44,7 +44,7 @@ import re
 import threading
 import time
 
-from laborchestra import Device, SerialPort, action
+from laborchestra import Device, IpAddress, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import ConnectionLost, Serial, Tcp, TransportTimeout
@@ -204,7 +204,7 @@ class AttocubeAnc300(Device):
 
     port: SerialPort = ""  # USB (a virtual COM port) or serial, e.g. "COM5"; leave empty for Ethernet
     baudrate: int = 38400
-    host: str = ""  # Ethernet: the controller's address (its telnet console)
+    host: IpAddress = ""  # Ethernet: the controller's address (its telnet console)
     tcp_port: int = 7230
     password: str = "123456"  # Ethernet only: the console's authorization code (the factory setting is 123456)
     channels: list = []  # the axes to use, e.g. [{"axis": 1, "type": "linear"}, {"axis": 3, "type": "rotation"}] ("module" to override its kind); empty: every axis found

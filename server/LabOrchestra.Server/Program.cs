@@ -160,6 +160,9 @@ builder.Services.AddSingleton(sp => new RecordingDirectory(Path.GetFullPath(reco
 	dataDir, sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("LabOrchestra.Recordings")));
 builder.Services.AddSingleton(sp => new RecordingService(sp.GetRequiredService<RecordingDirectory>(), sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<IHubContext<ControlHub>>(), sp.GetRequiredService<ILogger<RecordingService>>()) { ContinuousInterval = TimeSpan.FromSeconds(floatInterval) });
 builder.Services.AddSingleton(sp => new WorkerGuard(dataDir, sp.GetRequiredService<ILogger<WorkerGuard>>()));
+builder.Services.AddSingleton(sp => new LabOrchestra.Server.Network.InstrumentNetwork(dataDir, sp.GetRequiredService<ILogger<LabOrchestra.Server.Network.InstrumentNetwork>>()));
+builder.Services.AddSingleton<LabOrchestra.Server.Network.Dhcp.DhcpService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<LabOrchestra.Server.Network.Dhcp.DhcpService>());
 builder.Services.AddSingleton<WorkerResources>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkerResources>());
 builder.Services.AddSingleton<WorkerSupervisor>();
@@ -238,6 +241,7 @@ workspace.ProblemChanged += () => _ = controlHub.Clients.All.SendAsync("info", C
 var views = app.Services.GetRequiredService<ViewStore>();
 views.Watch();
 views.Changed += () => _ = controlHub.Clients.All.SendAsync("views", views.Texts());
+app.Services.GetRequiredService<LabOrchestra.Server.Network.InstrumentNetwork>().Changed += () => _ = controlHub.Clients.All.SendAsync("instrument_network");
 app.Services.GetRequiredService<UpdateNotices>().Changed += notice => _ = controlHub.Clients.All.SendAsync("update_available", notice);
 logStore.Added += entry => _ = controlHub.Clients.Group("logs:" + entry["source"]).SendAsync("log", entry);
 app.MapGet("/api/protocol", () => new { protocol = Protocol.Current, supported = new[] { Protocol.Current } });

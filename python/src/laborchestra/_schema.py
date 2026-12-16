@@ -258,7 +258,7 @@ def option_sources(cls: type, annotations: dict[str, Any] | None = None, owners:
     for name, source in found.items():
         if not is_kind(source) and not _is_lookup(cls, source):
             raise SchemaError(
-                f"The list of the option '{name}' is {source!r}: that is neither a list LabOrchestra makes (serial_ports, devices, devices:<profile>) "
+                f"The list of the option '{name}' is {source!r}: that is neither a list LabOrchestra makes (serial_ports, ip_addresses, devices, devices:<profile>) "
                 f"nor the name of a @staticmethod or @classmethod of {cls.__name__} that returns the choices"
             )
     return found

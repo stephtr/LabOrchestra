@@ -68,7 +68,9 @@ public sealed class ControlHub(
 	Supervision.EnvironmentManager environments,
 	ActionInvoker invoker,
 	Mcp.McpSettings mcpSettings,
-	RecordingDirectory recordingDirectory) : Hub
+	RecordingDirectory recordingDirectory,
+	Network.InstrumentNetwork instrumentNetwork,
+	Network.Dhcp.DhcpService dhcp) : Hub
 {
 	public override Task OnConnectedAsync()
 	{
@@ -778,6 +780,89 @@ public sealed class ControlHub(
 	[Authorize(Roles = Roles.Client)]
 	[HubMethodName("get_network")]
 	public Dictionary<string, object?> GetNetwork() => network.Describe();
+
+	// --- instrument network (a DHCP server for the network card of the instruments) ----------------------------------------
+
+	/// <summary>The settings, the allowed devices with the address each has, and the devices that asked and are not allowed (neither allowed nor ignored).</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("get_instrument_network")]
+	public Dictionary<string, object?> GetInstrumentNetwork()
+	{
+		var description = instrumentNetwork.Describe();
+		// which devices of devices.json use each address (in any text of their options)
+		if (description["devices"] is List<Dictionary<string, object?>> allowed)
+			foreach (var row in allowed) row["used_by"] = row["ip"] is string ip ? Network.AddressUses.Find(ip, workspace.Devices) : new List<string>();
+		description["socket_problem"] = dhcp.SocketProblem;
+		description["local"] = IsLocalCaller(); // the switch is for a browser on this computer
+		description["autostart"] = Network.AutostartCheck.IsEnabled(); // devices only get an address while the server runs
+		description["experimental"] = !OperatingSystem.IsWindows(); // made for Windows; Linux and macOS have not run with real instruments yet
+		description["firewall"] = Network.FirewallRule.Status(); // null without a Windows Firewall
+		return description;
+	}
+
+	/// <summary>Makes the Windows Firewall rule for the DHCP port (and removes the rules that block LabOrchestra there), with one administrator prompt on
+	/// this computer. Returns the firewall's status afterwards.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("allow_dhcp_in_firewall")]
+	public Dictionary<string, object?> AllowDhcpInFirewall()
+	{
+		if (!IsLocalCaller()) throw new HubException(Errors.Json("PermissionError", "The firewall rule is made on the server's own computer only: the administrator prompt appears there"));
+		try { return Network.FirewallRule.Allow(); }
+		catch (OperationCanceledException e) { throw new HubException(Errors.Json("PermissionError", e.Message)); }
+		catch (PlatformNotSupportedException e) { throw new HubException(Errors.Json("NotImplementedError", e.Message)); }
+		catch (Exception e) when (e is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception or IOException)
+		{
+			throw new HubException(Errors.Json("RuntimeError", e.Message));
+		}
+	}
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("set_instrument_network")]
+	public void SetInstrumentNetwork(bool enabled, string? adapter, string? poolStart, string? poolEnd, int? leaseSeconds)
+	{
+		// a DHCP server is started from the computer it runs on, like the editor and the AI setup: not by whoever can reach the page over the network
+		if (!IsLocalCaller()) throw new HubException(Errors.Json("PermissionError", "The instrument network is switched on and off on the server's own computer only"));
+		try { instrumentNetwork.Configure(enabled, adapter, poolStart, poolEnd, leaseSeconds); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw Fail(e, "RuntimeError"); }
+	}
+
+	/// <summary>Allows a device (by its hardware address) and gives it a name and an address (the next free one when none is named).</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("allow_network_device")]
+	public Dictionary<string, object?> AllowNetworkDevice(string mac, string name, string? ip)
+	{
+		try { var device = instrumentNetwork.Allow(mac, name, ip); return new() { ["mac"] = mac.ToLowerInvariant(), ["name"] = device.Name, ["ip"] = device.Ip }; }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw Fail(e, "RuntimeError"); }
+	}
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("ignore_network_device")]
+	public void IgnoreNetworkDevice(string mac) => NetworkChange(() => instrumentNetwork.Ignore(mac));
+
+	/// <summary>Lists an ignored device as new again.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("unignore_network_device")]
+	public void UnignoreNetworkDevice(string mac) => NetworkChange(() => instrumentNetwork.Unignore(mac));
+
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("forget_network_device")]
+	public void ForgetNetworkDevice(string mac) => NetworkChange(() => instrumentNetwork.Forget(mac));
+
+	private void NetworkChange(Action change)
+	{
+		try { change(); }
+		catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw Fail(e, "RuntimeError"); }
+	}
+
+	/// <summary>The addresses that the DHCP server for instruments gives (value: the address, label: the name and the address), for options that are
+	/// picked from them (<c>IpAddress</c>); empty while it is off.</summary>
+	[Authorize(Roles = Roles.Client)]
+	[HubMethodName("list_ip_addresses")]
+	public List<Dictionary<string, string>> ListIpAddresses() =>
+		!instrumentNetwork.Enabled ? []
+		: instrumentNetwork.Describe()["devices"] is List<Dictionary<string, object?>> allowed
+			? allowed.Select(d => new Dictionary<string, string> { ["value"] = (string)d["ip"]!, ["label"] = $"{d["name"]} ({d["ip"]})" }).ToList()
+			: [];
 
 	// --- AI access (MCP) -------------------------------------------------------------------------------------------------
 	/// <summary>The base address under which the caller reached the server ("https://lab-pc:5095"), for the address that an AI client is given.</summary>

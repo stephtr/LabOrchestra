@@ -49,7 +49,7 @@ import math
 import threading
 import time
 
-from laborchestra import Device, SerialPort, action
+from laborchestra import Device, IpAddress, SerialPort, action
 from laborchestra.profiles import Positioner
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import ConnectionLost, Serial, Tcp, Transport, TransportTimeout
@@ -391,7 +391,7 @@ class PhysikInstrumenteGcs(Device):
     port: SerialPort = ""  # RS-232 or USB (a virtual COM port), e.g. "COM3"; not needed for TCP/IP or when simulating
     baudrate: int = 115200  # as set on the controller (older controllers are often at 9600 or 38400)
     rtscts: bool = False  # hardware handshake, for a controller set up for it
-    host: str = ""  # TCP/IP: the controller's address (instead of `port`)
+    host: IpAddress = ""  # TCP/IP: the controller's address (instead of `port`)
     tcp_port: int = 50000  # PI controllers listen on 50000
     axes: list = []  # the axes to use, by their identifiers ("1", "A", "X"); empty: all the controller lists (SAI?)
     axis_units: dict = {}  # the unit of an axis whose controller does not report it (PUN?), e.g. {"A": "um", "C": "urad"}; also overrides it

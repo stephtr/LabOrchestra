@@ -17,8 +17,8 @@ _PROFILE_NAME = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 class Choices:
     """The list an option is picked from: ``serial: Annotated[str, Choices("find_units")] = ""``.
 
-    ``source`` is a list LabOrchestra makes (``"serial_ports"``, ``"devices"``, ``"devices:<profile>"``; ``SerialPort`` and
-    ``DeviceRef`` are ready-made names for them), or the name of a ``@staticmethod`` of the device class that returns the choices: strings,
+    ``source`` is a list LabOrchestra makes (``"serial_ports"``, ``"ip_addresses"``, ``"devices"``, ``"devices:<profile>"``; ``SerialPort``,
+    ``IpAddress`` and ``DeviceRef`` are ready-made names for them), or the name of a ``@staticmethod`` of the device class that returns the choices: strings,
     ``(value, label)`` pairs or dicts with ``value`` and ``label``. Such a lookup runs in the device's own environment when the dialog asks, so it
     can use the vendor's library (the connected units). A list of LabOrchestra's own needs no code of the driver to run.
 
@@ -54,10 +54,14 @@ def normalize(items: Any) -> list[tuple[str, str]]:
 #: ``port: SerialPort = ""``; the driver gets the text as typed.
 SerialPort = Annotated[str, Choices("serial_ports")]
 
+#: An option holding the network address of an instrument (``"192.168.50.20"``): the dialog offers the instruments that LabOrchestra's DHCP server for
+#: instruments gives an address to, by their names, and the address can be typed as well. ``host: IpAddress = ""``; the driver gets the text as typed.
+IpAddress = Annotated[str, Choices("ip_addresses")]
+
 
 def is_kind(source: Any) -> bool:
     """Whether ``source`` names a list LabOrchestra makes (not a lookup of the driver)."""
-    return isinstance(source, str) and (source in ("serial_ports", "devices") or (source.startswith("devices:") and bool(_PROFILE_NAME.match(source[8:]))))
+    return isinstance(source, str) and (source in ("serial_ports", "ip_addresses", "devices") or (source.startswith("devices:") and bool(_PROFILE_NAME.match(source[8:]))))
 
 
 if TYPE_CHECKING:  # for an editor, DeviceRef[Camera] is a str (the id); a profile that is not one is refused

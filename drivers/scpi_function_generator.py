@@ -57,7 +57,7 @@ import math
 import re
 from typing import Annotated
 
-from laborchestra import Choices, Device, SerialPort, action
+from laborchestra import Choices, Device, IpAddress, SerialPort, action
 from laborchestra.profiles import FunctionGenerator
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import Scpi, Tcp, open_transport
@@ -482,7 +482,7 @@ class _SimulatedKeysight:
 class ScpiFunctionGenerator(Device):
     profiles = [FunctionGenerator]
 
-    host: str = ""  # network address of the generator
+    host: IpAddress = ""  # network address of the generator
     tcp_port: int = 5025  # its socket port: 5025 for Keysight and Siglent, 5555 for Rigol; Tektronix: as set at the instrument
     resource: str = ""  # or a VISA address (USB-TMC, GPIB): USB0::0x0957::0x2C07::MY52800000::INSTR
     port: SerialPort = ""  # or a serial port (GW Instek: the virtual COM port of its USB connection)

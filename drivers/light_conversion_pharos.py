@@ -83,7 +83,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from laborchestra import Device, action
+from laborchestra import Device, IpAddress, action
 from laborchestra.profiles import Laser
 from laborchestra.transport import ConnectionLost
 
@@ -189,7 +189,7 @@ class LightConversionPharos(Device):
     profiles = [Laser]
     units = {"amplifier_rate": "Hz", "actual_attenuator": "%"}
 
-    host: str = ""  # address of the computer running the PHAROS software (or of the controller)
+    host: IpAddress = ""  # address of the computer running the PHAROS software (or of the controller)
     port: int = PORT  # the REST server's port (shown on the PHAROS app's "REST API" page)
     api_version: str = ""  # "v1" or "v0"; empty: found by itself
     timeout_s: float = 3.0  # how long to wait for an answer

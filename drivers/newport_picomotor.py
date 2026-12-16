@@ -30,7 +30,7 @@ import re
 import threading
 import time
 
-from laborchestra import Device, action
+from laborchestra import Device, IpAddress, action
 from laborchestra.jog import Jogs
 from laborchestra.profiles import Positioner
 from laborchestra.testing import FakeScpiServer
@@ -196,7 +196,7 @@ class NewportPicomotor(Device):
 
     profiles = [Positioner]
 
-    host: str = ""  # address of the controller on the network; empty: USB
+    host: IpAddress = ""  # address of the controller on the network; empty: USB
     tcp_port: int = 23
     usb_index: int = 0  # with USB: which controller (0, 1, ... with several)
     axes = ["linear", "linear", "linear", "linear"]  # what each axis (1 to 4) moves: "linear" (an actuator) or "rotation" (the tilt of a mount)

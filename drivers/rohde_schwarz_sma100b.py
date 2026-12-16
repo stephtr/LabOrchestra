@@ -11,7 +11,7 @@ Rohde & Schwarz SMA100B RF signal generator over the network (HiSLIP). Frequency
 
 The state is read back from the instrument every `poll_s`, so a change at its front panel shows up too."""
 
-from laborchestra import Device, action
+from laborchestra import Device, IpAddress, action
 from laborchestra.profiles import FrequencyGenerator
 
 
@@ -59,7 +59,7 @@ class _Instrument:
 class RohdeSchwarzSma100b(Device):
     profiles = [FrequencyGenerator]
 
-    address: str = ""  # IP address or host name, e.g. "192.168.0.10"; not needed when simulating
+    address: IpAddress = ""  # IP address or host name, e.g. "192.168.0.10"; not needed when simulating
     simulate = False  # no hardware: a generator that remembers what it is told
     poll_s = 2.0  # how often the instrument is read back
 

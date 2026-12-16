@@ -16,7 +16,7 @@ changes at its front panel show up. Frequency in Hz, power in dBm.
   keep what they were before.
 * `simulate = True` runs a fake instrument on a real socket inside the driver: the same code path as to the hardware.
 """
-from laborchestra import Device, action
+from laborchestra import Device, IpAddress, action
 from laborchestra.profiles import FrequencyGenerator
 from laborchestra.testing import FakeScpiServer
 from laborchestra.transport import Scpi, Tcp
@@ -47,7 +47,7 @@ class _FakeGenerator:
 class ScpiFrequencyGenerator(Device):
     profiles = [FrequencyGenerator]
 
-    host: str = ""  # address of the instrument (not needed when simulating)
+    host: IpAddress = ""  # address of the instrument (not needed when simulating)
     tcp_port: int = 5025
     simulate = False
     poll_s = 2.0
