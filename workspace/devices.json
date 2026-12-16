@@ -55,7 +55,10 @@
 			}
 		},
 		"camera": {
-			"driver": "simulated_camera"
+			"driver": "simulated_camera",
+			"config": {
+				"spots": 1
+			}
 		},
 		"positioner": {
 			"driver": "smaract_mcs2",
@@ -67,6 +70,13 @@
 					"Y",
 					"Z"
 				]
+			}
+		},
+		"cam_tracker": {
+			"driver": "particle_tracker",
+			"config": {
+				"threshold": 1600,
+				"camera": "camera"
 			}
 		}
 	}

@@ -1,0 +1,33 @@
+{
+	"version": 2,
+	"title": "Camera test",
+	"order": 2,
+	"root": {
+		"id": "nmxnza31y998o9",
+		"kind": "split",
+		"dir": "row",
+		"children": [
+			{
+				"id": "nmxnzcjwf4y41q",
+				"kind": "main",
+				"widget": {
+					"id": "wmxnz9ngm14j0h",
+					"type": "camera",
+					"device": "camera",
+					"props": {
+						"hidden_overlays": []
+					}
+				}
+			},
+			{
+				"id": "nmxnz9nz21e65h",
+				"kind": "main",
+				"widget": {
+					"id": "wmxnzciyq2hnj8",
+					"type": "oscilloscope",
+					"device": "cam_tracker"
+				}
+			}
+		]
+	}
+}
