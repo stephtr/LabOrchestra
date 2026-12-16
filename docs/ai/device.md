@@ -75,6 +75,7 @@ class PowerMeter(Device):
 The list is part of the option's type (all from `laborchestra`; the driver gets a plain `str`):
 
 - `port: SerialPort = ""`: the dialog for adding the device offers the serial ports of the server's computer in a drop-down with a Refresh button, and a text field when there are none (a simulated device needs no port).
+- `host: IpAddress = ""` (from `laborchestra`): an instrument on the network; the dialog offers the instruments that LabOrchestra's DHCP server gives an address to, by name, and "Other (type it)…" for any address. The driver gets the text.
 - `camera: DeviceRef[Camera] = ""` (a profile class from `laborchestra.profiles`; `DeviceRef` alone: any device): the ids of the lab's devices with that profile.
 - A fixed list: `connection: Literal["usb", "rs232", "tcp"] = "usb"` (or an `Enum`). Offered as a list, any other value is refused before the driver sees it. The values are shown as they are.
 - A list only code can find (a vendor library's units, Thorlabs serial numbers, VISA resources): `serial: Annotated[str, Choices("find_units")] = ""` with `@staticmethod` above `def find_units(): return [("83812345", "KDC101 · 83812345")]` (strings, `(value, label)` pairs, or dicts with `value` and `label`). It runs in the device's own environment before the device exists, so it can import the vendor's library and must not need an instance; an error in it is shown to the person adding the device, and the option stays a text field.

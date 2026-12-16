@@ -103,7 +103,7 @@ Put into it what a person or a script wants to see or follow: readings, setpoint
 
 ## Pick a port from a list
 
-An option of the type `SerialPort` (`port: SerialPort = ""`, from `laborchestra`) is shown in the dialog for adding the device as a drop-down of the computer's serial ports (with **Refresh**), or a text field when there are none. The driver gets the port as text.
+An option of the type `SerialPort` (`port: SerialPort = ""`, from `laborchestra`) is shown in the dialog for adding the device as a drop-down of the computer's serial ports (with **Refresh**), or a text field when there are none. The driver gets the port as text. An option of the type `IpAddress` (`host: IpAddress = ""`) works the same way for an instrument on the network: the drop-down lists the instruments that the [DHCP server for instruments](/docs/guides/instrument-network/) gives an address to, and any address can be typed.
 
 A list that is always the same is a `Literal`: `connection: Literal["usb", "rs232", "tcp"] = "usb"` is a drop-down too, and another value is refused before the driver sees it. `camera: DeviceRef[Camera] = ""` offers the lab's cameras (any profile from `laborchestra.profiles`).
 

@@ -133,12 +133,16 @@ it out, with exactly the required arguments (`lab.laser.set_power(0.05)`): the c
 ### Options picked from a list
 
 ```python
-from laborchestra import Choices, DeviceRef, SerialPort
+from laborchestra import Choices, DeviceRef, IpAddress, SerialPort
 ```
 
 #### `SerialPort`
 
 An option holding a serial port: `port: SerialPort = ""` offers the serial ports of the server's computer (`COM3`, `/dev/ttyUSB0`); the driver gets the text as a `str`.
+
+#### `IpAddress`
+
+An option holding the network address of an instrument: `host: IpAddress = ""` offers the instruments that LabOrchestra's [DHCP server for instruments](/docs/guides/instrument-network/) gives an address to, by their names, and any address can be typed; the driver gets the text as a `str`.
 
 #### `DeviceRef`
 
@@ -150,8 +154,8 @@ way. The driver gets the id as a `str`.
 
 The list an option is picked from: `serial: Annotated[str, Choices("find_units")] = ""`.
 
-`source` is a list LabOrchestra makes (`"serial_ports"`, `"devices"`, `"devices:<profile>"`; `SerialPort` and
-`DeviceRef` are ready-made names for them), or the name of a `@staticmethod` of the device class that returns the choices: strings,
+`source` is a list LabOrchestra makes (`"serial_ports"`, `"ip_addresses"`, `"devices"`, `"devices:<profile>"`; `SerialPort`,
+`IpAddress` and `DeviceRef` are ready-made names for them), or the name of a `@staticmethod` of the device class that returns the choices: strings,
 `(value, label)` pairs or dicts with `value` and `label`. Such a lookup runs in the device's own environment when the dialog asks, so it
 can use the vendor's library (the connected units). A list of LabOrchestra's own needs no code of the driver to run.
 

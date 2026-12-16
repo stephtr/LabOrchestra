@@ -1,0 +1,56 @@
+---
+title: IP addresses for instruments (DHCP)
+description: "Let LabOrchestra give the instruments on their own network card their IP addresses, and see which devices ask for one."
+sources:
+  - client/src/InstrumentNetworkPanel.tsx
+  - client/src/InstrumentNetworkSection.tsx
+  - server/LabOrchestra.Server/Network/InstrumentNetwork.cs
+  - server/LabOrchestra.Server/Network/Dhcp/
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+Many instruments (positioners, GigE cameras, lasers, …) get their address from a DHCP server when they are plugged in. If they hang on a switch that is connected to a second network card of the lab computer, LabOrchestra can be that DHCP server, so no extra program is needed.
+
+It is deliberately strict: it **writes down every device that asks for an address and answers only the ones you allow**, each with an address of its own that stays the same. It does not hand out a gateway or DNS server and does not touch your normal network.
+
+## Before you switch it on
+
+The network card of the instruments needs a **fixed address** without a gateway, for example `192.168.50.1` with mask `255.255.255.0`. Set it in the operating system's network settings. LabOrchestra refuses a card that has a gateway, and on Windows a card whose address comes from DHCP (also while it shows `169.254.…`, which Windows takes when it finds no server), so it can never answer on your office network by mistake. A fixed address in `169.254.0.0/16` is fine; the addresses given out then lie in `169.254.1.0` to `169.254.254.255`, since the rest is reserved. On Linux and macOS the system cannot tell whether such an address is fixed, so the settings only warn.
+
+## Switch it on
+
+<Steps>
+1. Open **Settings**, tab **Access**, block **DHCP server for instruments**. The switch is only available in a browser on the computer that runs the server.
+2. Choose the network card and, if you want, the range of addresses to give (by default the host numbers 20 to 250 of the card's network).
+3. Click **Switch on**. To change the card or the range later, change them and click **Apply**.
+</Steps>
+
+Devices only get an address while LabOrchestra is running, so let it start with the computer (the tray menu's **Start at Login**). While it does not, the settings show an orange warning as soon as a network card is chosen.
+
+## Allow devices
+
+While the feature is on, the **Devices** page has a section **Instrument addresses (DHCP)**, and the header shows **N devices ask for an address** when something unknown asks for an address. Each new device is listed with its MAC address, what it calls itself (vendor class and name) and when it was last seen.
+
+- **Allow** gives it a name (lowercase letters, digits and single underscores, starting with a letter, at most 63 characters, unique) and an address. Leave the address empty to take the next free one.
+- **Ignore** keeps it from being listed as new. It is still written down, and never answered. Ignored devices are listed at the end of the section; **Show again** lists one as new again.
+
+A device that was just allowed has to be switched off and on again, or it waits until it asks by itself. **Allowed devices** lists name, address, the LabOrchestra devices whose options hold that address (**Used by**) and when each was last seen. **Edit** changes name and address (the device gets the new address when it asks next; the devices that use the old one are named, so that you can change their options too); **Forget** removes one, so that it gets no answer any more.
+
+A device whose address cannot work is not answered, and the list says why under it: an address outside the card's network (after the card's address was changed), the card's own address, or an address that the device itself reported as taken by another device on the network (one with a fixed address, say; it is then not answered for 10 minutes, so give it another address or find the other device).
+
+## Use the addresses in devices
+
+An option of a driver that takes an instrument's IP address (`host` of the SCPI drivers, for example) offers the allowed devices in a list in the device dialog, by name and address; **Other** lets you type any address. Your own drivers get the same list with the type `IpAddress` (Python: `host: IpAddress = ""`; C#: `[IpAddress]` on the option), see [Write a device](/docs/guides/write-a-device/).
+
+To be told about new devices while the dashboard is open in the background, click **Notify me about new devices** in the settings block once and allow notifications in the browser.
+
+## Windows Firewall
+
+Windows puts a network without a gateway into the **Public** profile, and its firewall may then stop the instruments' requests. As soon as a network card is chosen, the settings block says whether a rule lets them through. If not, click **Allow in Windows Firewall** (in a browser on the server's own computer): Windows asks once for administrator rights, and LabOrchestra makes the rule **LabOrchestra DHCP** (incoming UDP on port 67, for any program, so it stays through updates, which install into a new folder each time).
+
+If the firewall's own question about LabOrchestra was once answered with **Cancel**, Windows made a rule that blocks it, and a blocking rule wins over every allowing one. The settings name such a rule, and the same button removes it.
+
+<Aside type="note">
+Windows' Internet Connection Sharing, Hyper-V (and on macOS Internet Sharing) can occupy the DHCP port; the settings then say that the port is in use. On Linux the server needs a permission for port 67, once for the whole computer: `echo 'net.ipv4.ip_unprivileged_port_start=67' | sudo tee /etc/sysctl.d/90-laborchestra-dhcp.conf && sudo sysctl --system` (it survives updates; every program may then use ports from 67 up). The settings say so when it is missing. macOS needs nothing. The DHCP server is new and was made for Windows computers with a second network card; on Linux and macOS it has not been tried with real instruments yet, and the settings block is marked **Experimental** there.
+</Aside>

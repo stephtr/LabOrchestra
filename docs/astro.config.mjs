@@ -55,6 +55,7 @@ export default defineConfig({
 						'guides/plugins',
 						'guides/remote-workers',
 						'guides/network-access',
+						'guides/instrument-network',
 						'guides/ai-access',
 						'guides/updates',
 					],

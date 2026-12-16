@@ -250,8 +250,11 @@ def python_page() -> str:
       "that must not overlap: actions run in parallel threads).\n")
     w(grouped(laborchestra.Device, "self.", DEVICE_GROUPS, skip=("state", "persist", "widget", "profiles", "units", "channel_names", "inverted_channels", "kind")))
     w(f"### `@action`\n\n{clean(laborchestra.action.__doc__)} The type hints of its parameters are checked and make the form in the dashboard.\n")
-    w("### Options picked from a list\n\n```python\nfrom laborchestra import Choices, DeviceRef, SerialPort\n```\n")
+    w("### Options picked from a list\n\n```python\nfrom laborchestra import Choices, DeviceRef, IpAddress, SerialPort\n```\n")
     w("#### `SerialPort`\n\nAn option holding a serial port: `port: SerialPort = \"\"` offers the serial ports of the server's computer (`COM3`, `/dev/ttyUSB0`); "
+      "the driver gets the text as a `str`.\n")
+    w("#### `IpAddress`\n\nAn option holding the network address of an instrument: `host: IpAddress = \"\"` offers the instruments that LabOrchestra's "
+      "[DHCP server for instruments](/docs/guides/instrument-network/) gives an address to, by their names, and any address can be typed; "
       "the driver gets the text as a `str`.\n")
     w(f"#### `DeviceRef`\n\n{clean(laborchestra.DeviceRef.__doc__)}\n")
     w(f"#### `Choices`\n\n{clean(laborchestra.Choices.__doc__)}\n\n"
