@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useInstrumentNetwork } from './instrumentNetwork';
 import { networkWarning, useNetwork } from './network';
 import logoDark from '../../docs/assets/laborchestra-logo-dark.svg';
 import logoLight from '../../docs/assets/laborchestra-logo-light.svg';
@@ -116,6 +117,7 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 	const running = Object.values(runs).filter((r) => runIsActive(r) && !(recordingControls && r.procedure === 'timed_recording'));
 	const time = useRecordingTime();
 	const network = networkWarning(useNetwork());
+	const newDevices = useInstrumentNetwork()?.unknown.length ?? 0;
 	const problems = info?.workspace_problems ?? [];
 	const path = usePath();
 	const theme = useTheme();
@@ -136,6 +138,21 @@ export function Header({ children, actions, recording: recordingControls }: { ch
 				<span data-testid="recording-indicator" className="inline-flex items-center gap-1.5 rounded-md bg-bad/10 px-2 py-1 text-sm tabular-nums text-bad" title={`Recording “${recording.name}”`}>
 					<Icon name="record" size={12} className="animate-pulse motion-reduce:animate-none" /> {time}
 				</span>
+			)}
+			{newDevices > 0 && (
+				<a
+					href="/devices"
+					data-testid="network-new-devices"
+					className="inline-flex items-center gap-1.5 rounded-md bg-accent/10 px-2 py-1 text-sm text-accent hover:bg-accent/20"
+					title="Devices on the instruments’ network card are asking for an IP address and are not allowed yet: see Instrument addresses on the Devices page"
+					onClick={(e) => {
+						e.preventDefault();
+						navigate('/devices');
+					}}
+				>
+					<Icon name="chip" size={13} />
+					{newDevices === 1 ? '1 device asks for an address' : `${newDevices} devices ask for an address`}
+				</a>
 			)}
 			{failing.length > 0 && (
 				<a

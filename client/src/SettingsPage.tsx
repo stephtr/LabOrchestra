@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AiAccessPanel } from './AiAccessPanel';
+import { InstrumentNetworkPanel } from './InstrumentNetworkPanel';
 import { api, DeviceEntry } from './api';
 import { EnvironmentsPanel } from './EnvironmentsPanel';
 import { EventLogPanel } from './EventLogPanel';
@@ -77,6 +78,7 @@ export function SettingsPage() {
 						{tab === 'access' && (
 							<>
 								<NetworkPanel />
+								<InstrumentNetworkPanel />
 								<AiAccessPanel />
 								<RemoteWorkersPanel entries={entries} />
 							</>

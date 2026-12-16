@@ -18,6 +18,42 @@ export type DeviceEntry = {
 	entry?: string | null;
 };
 export type NetworkInfo = { wanted: boolean; active: boolean; problem: string | null; port: number; names: string[]; urls: string[]; fingerprint: string | null; not_after: string | null; days_left: number | null; expires_soon: boolean };
+export type NetworkAdapter = { id: string; name: string; description: string; address: string; mask: string; has_gateway: boolean; unfit: string | null; warning: string | null };
+/** A device that asked for an address and is not allowed (or is ignored). */
+export type SeenDevice = { mac: string; vendor_class: string | null; hostname: string | null; requested_ip: string | null; first_seen: string; last_seen: string; count: number };
+export type AllowedDevice = {
+	mac: string;
+	name: string;
+	ip: string;
+	last_seen: string | null;
+	/** what the device calls itself, when it said so */
+	vendor_class: string | null;
+	hostname: string | null;
+	/** why it gets no answer now (an address outside the card's network, a conflict it reported), or an earlier conflict */
+	problem: string | null;
+	/** the devices of devices.json whose options hold this address */
+	used_by: string[];
+};
+export type InstrumentNetworkInfo = {
+	experimental: boolean;
+	autostart: boolean;
+	/** Windows Firewall: whether a rule lets the DHCP requests in, and the rules that block LabOrchestra there; null without a Windows Firewall. */
+	firewall: { state: 'allowed' | 'missing' | 'unknown'; blocked: string[]; problem: string | null } | null;
+	enabled: boolean;
+	adapter: string | null;
+	address: string | null;
+	pool_start: string;
+	pool_end: string;
+	lease_s: number;
+	problem: string | null;
+	socket_problem: string | null;
+	/** The browser runs on the server's own computer: only there it can be switched on and off. */
+	local: boolean;
+	adapters: NetworkAdapter[];
+	devices: AllowedDevice[];
+	unknown: SeenDevice[];
+	ignored: SeenDevice[];
+};
 export type McpInfo = { mode: 'off' | 'read_only' | 'control'; modes: string[]; url: string; local: boolean; tokens: { id: string; label: string; mode: string | null; created: number }[] };
 export type McpToken = { token: string; id: string; label: string; mode: string; url: string };
 export type Preset = { id: string; title: string; procedure: string; params: Record<string, unknown>; builtin: boolean; missing: string[]; procedure_title: string | null; error: string | null };
@@ -113,6 +149,14 @@ export const api = {
 	endEditorSession: (id: string) => invokeHub('end_editor_session', id),
 	createWorkerToken: (device: string, label: string) => invokeHub<CreatedToken>('create_worker_token', device, label),
 	getNetwork: () => invokeHub<NetworkInfo>('get_network'),
+	getInstrumentNetwork: () => invokeHub<InstrumentNetworkInfo>('get_instrument_network'),
+	setInstrumentNetwork: (enabled: boolean, adapter: string | null, poolStart: string | null, poolEnd: string | null, leaseSeconds: number | null) => invokeHub('set_instrument_network', enabled, adapter, poolStart, poolEnd, leaseSeconds),
+	allowNetworkDevice: (mac: string, name: string, ip: string | null) => invokeHub<{ mac: string; name: string; ip: string }>('allow_network_device', mac, name, ip),
+	ignoreNetworkDevice: (mac: string) => invokeHub('ignore_network_device', mac),
+	forgetNetworkDevice: (mac: string) => invokeHub('forget_network_device', mac),
+	unignoreNetworkDevice: (mac: string) => invokeHub('unignore_network_device', mac),
+	allowDhcpInFirewall: () => invokeHub('allow_dhcp_in_firewall'),
+	listIpAddresses: () => invokeHub<{ value: string; label: string }[]>('list_ip_addresses'),
 	getMcp: () => invokeHub<McpInfo>('get_mcp'),
 	setMcpMode: (mode: string) => invokeHub('set_mcp_mode', mode),
 	createMcpToken: (label: string, mode: string) => invokeHub<McpToken>('create_mcp_token', label, mode),

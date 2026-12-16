@@ -6,7 +6,7 @@ import { applyPatch, Patch } from './patch';
 /** The wire protocol this client speaks; the server refuses a version it does not understand. */
 export const PROTOCOL = 2;
 
-export type Param = { name: string; type: string; default: unknown; required: boolean; /** picked from a list: `"serial_ports"` (the serial ports of the server's computer), `"devices"` / `"devices:<profile>"` (the devices of this server, with that profile), `"lookup"` (the driver's own method finds them: `list_choices`); `null` or missing: typed */ choices?: string | null; /** options the list depends on (a C# driver's `DependsOn`): sent with the request (`list_choices_for`), looked up again when they change */ choices_depend_on?: string[] | null; /** the only values it takes (a `Literal[...]`, an `Enum` or a `Choices([...])` of a Python driver) */ values?: unknown[]; /** what the dialog shows for each of `values`, when it is not the value itself (`Choices([("auto", "From *IDN?")])`) */ labels?: string[]; /** it may be null (`float | None`) */ nullable?: boolean };
+export type Param = { name: string; type: string; default: unknown; required: boolean; /** picked from a list: `"serial_ports"` (the serial ports of the server's computer), `"ip_addresses"` (the instruments that the DHCP server for instruments gives an address to), `"devices"` / `"devices:<profile>"` (the devices of this server, with that profile), `"lookup"` (the driver's own method finds them: `list_choices`); `null` or missing: typed */ choices?: string | null; /** options the list depends on (a C# driver's `DependsOn`): sent with the request (`list_choices_for`), looked up again when they change */ choices_depend_on?: string[] | null; /** the only values it takes (a `Literal[...]`, an `Enum` or a `Choices([...])` of a Python driver) */ values?: unknown[]; /** what the dialog shows for each of `values`, when it is not the value itself (`Choices([("auto", "From *IDN?")])`) */ labels?: string[]; /** it may be null (`float | None`) */ nullable?: boolean };
 /** `of_channel`: an action of one channel (its first parameter is `channel`, given apart from the arguments); missing from an older worker. */
 export type ActionSchema = { name: string; doc: string | null; params: Param[]; of_channel?: boolean };
 export const isChannelAction = (action: ActionSchema): boolean => action.of_channel ?? action.params[0]?.name === 'channel';
@@ -130,6 +130,13 @@ const reportListeners = new Set<(report: ReportEvent) => void>();
 export function onReport(listener: (report: ReportEvent) => void): () => void {
 	reportListeners.add(listener);
 	return () => void reportListeners.delete(listener);
+}
+
+/** Called when the instrument network changed on the server (settings, devices, or a device that asked): see instrumentNetwork.ts. */
+const instrumentNetworkListeners = new Set<() => void>();
+export function onInstrumentNetworkChanged(listener: () => void): () => void {
+	instrumentNetworkListeners.add(listener);
+	return () => void instrumentNetworkListeners.delete(listener);
 }
 
 const TOKEN_KEY = 'laborchestra.token';
@@ -299,6 +306,7 @@ async function connect(token: string) {
 	connection.on('report', (report: ReportEvent) => reportListeners.forEach((l) => l(report)));
 	connection.on('recording', (recording: RecordingStatus) => set({ recording }));
 	connection.on('views', (views: Record<string, string>) => set({ views }));
+	connection.on('instrument_network', () => instrumentNetworkListeners.forEach((l) => l()));
 	connection.on('info', (info: ServerInfo) => set({ info }));
 	connection.on('update_available', (update: UpdateNotice | null) => set({ update }));
 	connection.on('log', (entry: LogEntry) => {

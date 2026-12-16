@@ -6,6 +6,7 @@ import { NewDeviceDialog } from './NewDeviceDialog';
 import { PluginsPanel } from './PluginsPanel';
 import { Header } from './Header';
 import { Section, TABLE } from './Section';
+import { InstrumentNetworkSection } from './InstrumentNetworkSection';
 import { Button, Dialog, DialogBody, DialogFooter, ErrorText, Icon, IconButton, MenuButton, StatusBadge } from './ui';
 import { isService, useStoreFields } from './store';
 
@@ -168,6 +169,7 @@ export function DevicesPage() {
 					>
 						{renderTable(serviceIds, "No services yet. “New service…” makes one from a template.")}
 					</Section>
+					<InstrumentNetworkSection />
 					<PluginsPanel onNewPython={() => setCreating('device')} />
 				</div>
 			</main>

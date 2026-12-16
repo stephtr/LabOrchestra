@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
 
 /** A section of a page: title, a line of explanation, and its content in a panel. */
-export function Section({ title, description, actions, children, testId }: { title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode; testId?: string }) {
+export function Section({ title, description, actions, children, testId }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode; testId?: string }) {
 	return (
 		<section data-testid={testId}>
 			<div className="mb-2 flex flex-wrap items-end gap-x-4 gap-y-2">

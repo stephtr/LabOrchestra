@@ -81,6 +81,7 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 		setFound(null);
 		setProblem(null);
 		(param.choices === 'serial_ports' ? api.listSerialPorts()
+			: param.choices === 'ip_addresses' ? api.listIpAddresses()
 			: isDeviceKind(param.choices) ? Promise.resolve(deviceChoices(param.choices, getStore().devices))
 			: source && 'driver' in source ? api.listChoices({ driver: source.driver, option: param.name, ...(param.choices_depend_on?.length ? { options: depends ?? {} } : {}) })
 			: api.listChoices({ ...(source as Exclude<ChoiceSource, { driver: string }>), option: param.name })).then(setFound, (e: Error) => { setFound([]); setProblem(e.message); });
@@ -93,6 +94,7 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 	}, [JSON.stringify(source), param.name, dependsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 	const listed = found ?? [];
 	const ports = param.choices === 'serial_ports';
+	const addresses = param.choices === 'ip_addresses';
 	const devices = isDeviceKind(param.choices);
 	const typed = (placeholder: string, back: boolean) => (
 		<div className="flex gap-1.5">
@@ -105,9 +107,10 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 	if (found !== null && listed.length === 0)
 		return ( // nothing to choose from (none plugged in, none registered, or a simulated device): it can be typed
 			<div className="flex flex-col gap-1">
-				{typed(ports ? 'no serial port found; type one, e.g. "COM3"' : param.required ? 'type it' : 'type it, or leave it empty', false)}
+				{typed(ports ? 'no serial port found; type one, e.g. "COM3"' : addresses ? 'type the address, e.g. 192.168.50.20' : param.required ? 'type it' : 'type it, or leave it empty', false)}
 				{problem ? <p className="text-xs text-warn">{problem}</p>
 					: devices ? <p className="text-xs text-faint">{param.choices === 'devices' ? 'There is no other device yet.' : `No device with the profile ${(param.choices as string).slice('devices:'.length)} yet: add it first, or type its id.`}</p>
+					: addresses ? <p className="text-xs text-faint">No instrument gets its address from LabOrchestra’s DHCP server for instruments (Settings, Access): type the address.</p>
 					: !ports && <p className="text-xs text-faint">Nothing found. A unit that another program or a running device has open is not listed.</p>}
 			</div>
 		);
@@ -115,7 +118,7 @@ function ChoiceSelect({ source, param, inputId, value, onChange, depends }: { so
 		<div className="flex flex-col gap-1">
 			<div className="flex gap-1.5">
 				<Select id={inputId} data-testid={`choice-${param.name}`} className="min-w-0 flex-1" value={value.text} onChange={(e) => (e.target.value === '\u0000other' ? setTyping(true) : onChange({ ...value, text: e.target.value }))}>
-					<option value="">{found === null ? 'looking…' : param.required || ports || devices ? 'choose…' : 'the first one found'}</option>
+					<option value="">{found === null ? 'looking…' : param.required || ports || devices || addresses ? 'choose…' : 'the first one found'}</option>
 					{value.text && !listed.some((c) => c.value === value.text) && <option value={value.text}>{value.text} (not found now)</option>}
 					{listed.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
 					{found !== null && <option value={'\u0000other'}>Other (type it)…</option>}
@@ -172,7 +175,7 @@ function OptionField({ param, source, value, secrets, onChange, depends }: { par
 						return <option key={text} value={text}>{param.labels?.[i] ?? String(v)}</option>;
 					})}
 				</Select>
-			) : param.choices && (source || param.choices === 'serial_ports' || isDeviceKind(param.choices)) ? (
+			) : param.choices && (source || param.choices === 'serial_ports' || param.choices === 'ip_addresses' || isDeviceKind(param.choices)) ? (
 				<ChoiceSelect source={source} param={param} inputId={inputId} value={value} onChange={onChange} depends={depends} />
 			) : (
 				<Input id={inputId} type={param.type === 'int' || param.type === 'float' ? 'number' : 'text'} step="any" placeholder={placeholder} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
