@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AllowedDevice, api, SeenDevice } from './api';
 import { ago, useInstrumentNetwork } from './instrumentNetwork';
 import { Section, TABLE } from './Section';
-import { Button, ErrorText, Input } from './ui';
+import { Button, ErrorText, IconButton, Input } from './ui';
 import { navigate } from './router';
 
 /** The longest name (a host name's label; the server refuses longer ones). */
@@ -85,7 +85,8 @@ export function InstrumentNetworkSection() {
 				<thead>
 					<tr><th>Device</th><th>Name</th><th>Address</th><th>Used by</th><th>Last seen</th><th /></tr>
 				</thead>
-				<tbody data-testid="network-unknown">
+				{/* the two groups are told apart only while there is something to allow */}
+				{info.unknown.length > 0 && <tbody data-testid="network-unknown">
 					<tr><th colSpan={COLUMNS} className="bg-raised/50">New devices</th></tr>
 					{info.unknown.map((d) => {
 						const name = newName(d);
@@ -104,10 +105,9 @@ export function InstrumentNetworkSection() {
 							</tr>
 						);
 					})}
-					{info.unknown.length === 0 && <tr><td colSpan={COLUMNS} className="text-muted">None. A device that is connected and asks for an address shows up here.</td></tr>}
-				</tbody>
+				</tbody>}
 				<tbody data-testid="network-devices">
-					<tr><th colSpan={COLUMNS} className="bg-raised/50">Allowed devices</th></tr>
+					{info.unknown.length > 0 && <tr><th colSpan={COLUMNS} className="bg-raised/50">Allowed devices</th></tr>}
 					{info.devices.map((d) => {
 						const open = editing?.mac === d.mac ? editing : null;
 						const moved = open !== null && open.ip.trim() !== '' && open.ip.trim() !== d.ip;
@@ -136,8 +136,8 @@ export function InstrumentNetworkSection() {
 										</>
 									) : (
 										<>
-											<Button data-testid={`network-edit-${d.name}`} onClick={() => setEditing({ mac: d.mac, name: d.name, ip: d.ip })}>Edit</Button>{' '}
-											<Button data-testid={`network-forget-${d.name}`} onClick={() => { if (window.confirm(`Stop answering ${d.name} (${d.mac})? It keeps its address until its lease runs out, and shows up as new when it asks again.`)) void run(api.forgetNetworkDevice(d.mac)); }}>Forget</Button>
+											<IconButton icon="edit" label={`Edit ${d.name}`} data-testid={`network-edit-${d.name}`} onClick={() => setEditing({ mac: d.mac, name: d.name, ip: d.ip })} />
+											<IconButton icon="trash" label={`Forget ${d.name}: it gets no answer any more`} data-testid={`network-forget-${d.name}`} onClick={() => { if (window.confirm(`Stop answering ${d.name} (${d.mac})? It keeps its address until its lease runs out, and shows up as new when it asks again.`)) void run(api.forgetNetworkDevice(d.mac)); }} />
 										</>
 									)}
 								</td>
@@ -149,7 +149,7 @@ export function InstrumentNetworkSection() {
 							),
 						];
 					})}
-					{info.devices.length === 0 && <tr><td colSpan={COLUMNS} className="text-muted">None yet.</td></tr>}
+					{info.devices.length === 0 && info.unknown.length === 0 && <tr><td colSpan={COLUMNS} className="text-muted">No devices yet. A device that is connected and asks for an address shows up here.</td></tr>}
 				</tbody>
 			</table>
 			{info.ignored.length > 0 && (
