@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { defaultText, helpText, isChanged, optionLabel, reset, splitOptions } from './optionForm.ts';
+import { defaultText, helpText, isChanged, optionLabel, reset, splitOptions, suggestId } from './optionForm.ts';
 import type { Param } from './store.ts';
 
 const p = (name: string, extra: Partial<Param> = {}): Param => ({ name, type: 'str', default: '', required: false, ...extra });
@@ -57,5 +57,16 @@ describe('splitOptions', () => {
 		const short = splitOptions([p('noise', { type: 'float' }), p('rate', { type: 'float' })], false, () => false);
 		assert.deepEqual(names(short.main), ['noise', 'rate']);
 		assert.deepEqual(short.more, []);
+	});
+});
+
+describe('suggestId', () => {
+	it('starts from the driver or the file, without the maker, and avoids ids that are taken', () => {
+		assert.equal(suggestId('pfeiffer_tpg', 'Pfeiffer', []), 'tpg');
+		assert.equal(suggestId('rohde_schwarz_sma100b', 'Rohde & Schwarz', []), 'sma100b');
+		assert.equal(suggestId('simulated_oscilloscope', null, ['oscilloscope']), 'oscilloscope_2');
+		assert.equal(suggestId('devices/power_meter.py', null, []), 'power_meter');
+		assert.equal(suggestId('picoscope', 'Pico Technology', ['picoscope', 'picoscope_2']), 'picoscope_3');
+		assert.equal(suggestId('thorlabs_8smc', 'Thorlabs', []), 'thorlabs_8smc'); // what is left would start with a digit
 	});
 });

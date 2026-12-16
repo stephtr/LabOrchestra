@@ -1,10 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, Segmented, Select, Switch } from './ui';
+import { Button, Dialog, DialogBody, DialogFooter, ErrorText, FormRow, Icon, Input, Segmented, Select, StatusDot, Switch } from './ui';
 import { CATEGORY_ICONS, type DriverGroup, DriverName, DriverPicker, fullName, groupDrivers, subtitle } from './DriverPicker';
 import { api, DeviceFile, DriverInfo, PackageContents, PythonInfo, ShippedDriver } from './api';
 import { type DeviceInfo, getStore, isService, Param, Schema, useDeviceInfo } from './store';
 import { ChannelLabels, labelsProblem } from './ChannelLabels';
-import { defaultText, helpText, isChanged, optionLabel, reset, splitOptions } from './optionForm';
+import { defaultText, helpText, isChanged, optionLabel, reset, splitOptions, suggestId } from './optionForm';
 import { channelLists, type Inverted, invertedFrom, invertedToOption, type Labels, labelsFrom, labelsToOption, withFallback } from './channelNames';
 
 type OptionValue = { text: string; checked: boolean; touched: boolean; secret: string | null };
@@ -230,19 +230,25 @@ export function copyId(of: string, taken: readonly string[]): string {
 	for (let n = 2; ; n++) if (!taken.includes(`${base}_${n}`)) return `${base}_${n}`;
 }
 
-/** After "Add device": waits until the new device runs and says how many channels it has, then asks for their labels (with what each one
- * reads, so that a person can tell the sockets apart). A device with one channel needs none; one that does not start is labelled later. */
-function NamingStep({ id, entry, fallback, actions, close }: { id: string; entry: Record<string, unknown>; fallback: Labels; actions: string[]; close: () => void }) {
+/** The line of an error that says what went wrong: the last one of a traceback ("ValueError: Set port, or simulate"). */
+const lastLine = (text: string) => text.trim().split('\n').filter((l) => l.trim()).at(-1)?.trim() ?? text;
+
+/** After "Add device": shows whether the new device starts. One that runs closes the dialog, unless it has channels to tell apart: then
+ * their labels are asked for here (with what each one reads). One that does not start says why, and the options can be changed at once. */
+function StartStep({ id, entry, labelled, fallback, actions, close, onEdit }: { id: string; entry: Record<string, unknown>; /** it has channel labels to ask for */ labelled: boolean; fallback: Labels; actions: string[]; close: () => void; onEdit?: (id: string) => void }) {
 	const info = useDeviceInfo(id);
 	const [labels, setLabels] = useState<Labels>({});
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const lists = channelLists(info?.state);
-	const count = lists.reduce((n, l) => n + l.channels.length, 0);
-	const failed = info?.status === 'error' && count === 0;
+	const count = labelled ? lists.reduce((n, l) => n + l.channels.length, 0) : 0;
+	const status = info?.status ?? 'starting';
+	const runs = (status === 'ready' || status === 'degraded') && !!info?.state;
+	// why it does not run: kept while it tries again (the status is then "starting" between the attempts)
+	const reason = runs ? null : (info?.error ?? info?.last_error ?? null);
 	useEffect(() => {
-		if (info?.status === 'ready' && info.state && count < 2) close(); // nothing to tell apart
-	}, [info?.status, count]); // eslint-disable-line react-hooks/exhaustive-deps
+		if (runs && count < 2) close(); // it runs and there is nothing to tell apart
+	}, [runs, count]); // eslint-disable-line react-hooks/exhaustive-deps
 	async function save() {
 		const problem = labelsProblem(info?.state ?? null, labels, fallback, actions);
 		if (problem) return setError(problem);
@@ -259,22 +265,42 @@ function NamingStep({ id, entry, fallback, actions, close }: { id: string; entry
 			setSaving(false);
 		}
 	}
+	const naming = runs && count >= 2;
 	return (
 		<form className="flex min-h-0 flex-col" data-testid="channel-naming" onSubmit={(e) => { e.preventDefault(); void save(); }}>
 			<DialogBody>
-				<p className="text-sm text-ink">{id} was added.</p>
-				{count >= 2 ? (
-					<ChannelLabels device={id} state={info!.state} units={info?.schema?.units} actions={actions} labels={labels} fallback={fallback} onChange={setLabels} />
-				) : failed ? (
-					<p className="text-sm text-muted">It did not start{info?.error ? `: ${info.error}` : ''}. Label its channels later with Change… on the Devices page.</p>
+				{naming ? (
+					<>
+						<StatusDot tone="good" label={`${id} runs. Label its channels:`} />
+						<ChannelLabels device={id} state={info!.state} units={info?.schema?.units} actions={actions} labels={labels} fallback={fallback} onChange={setLabels} />
+					</>
+				) : reason !== null ? (
+					<div className="flex flex-col gap-2" data-testid="start-failed">
+						<StatusDot tone="bad" label={status === 'offline' ? `${id} was added, but does not reach its instrument` : `${id} was added, but does not start`} />
+						{/* what went wrong is the last line of a traceback: that first, the rest on request */}
+						<p className="whitespace-pre-wrap rounded-md bg-bad/10 px-3 py-2 text-sm text-ink" data-testid="start-reason">{lastLine(reason)}</p>
+						{reason.trim().includes('\n') && (
+							<details className="group text-xs text-muted">
+								<summary className="flex cursor-pointer list-none items-center gap-1 hover:text-ink"><Icon name="chevron-right" size={12} className="transition-transform group-open:rotate-90" />The whole error</summary>
+								<pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-raised px-3 py-2 font-mono text-[11px] text-ink">{reason}</pre>
+							</details>
+						)}
+						<p className="text-xs text-muted">It keeps trying by itself. If an option is wrong (the port, the address), change it now.</p>
+					</div>
 				) : (
-					<p className="text-sm text-muted" data-testid="channel-naming-waiting">Starting {id}… Once it runs it says how many channels it has, and you can label them here.</p>
+					<div className="flex flex-col gap-1.5" data-testid="channel-naming-waiting">
+						<StatusDot tone="busy" pulse label={`Starting ${id}…`} />
+						<p className="text-xs text-muted">
+							{labelled ? 'Once it runs it says how many channels it has, and you can label them here.' : 'This closes by itself when it runs. The first start of a Python device can take a minute: its environment is set up.'}
+						</p>
+					</div>
 				)}
 				{error && <ErrorText testId="dialog-error">{error}</ErrorText>}
 			</DialogBody>
 			<DialogFooter>
-				<Button type="button" variant="ghost" data-testid="channel-naming-skip" onClick={close}>{count >= 2 ? 'Skip' : 'Close'}</Button>
-				{count >= 2 && <Button variant="primary" data-testid="channel-naming-save" disabled={saving}>Save labels</Button>}
+				<Button type="button" variant="ghost" data-testid="channel-naming-skip" onClick={close}>{naming ? 'Skip' : 'Close'}</Button>
+				{naming && <Button variant="primary" data-testid="channel-naming-save" disabled={saving}>Save labels</Button>}
+				{!naming && reason !== null && onEdit && <Button type="button" variant="primary" data-testid="start-change-options" onClick={() => onEdit(id)}>Change options…</Button>}
 			</DialogFooter>
 		</form>
 	);
@@ -297,7 +323,7 @@ function Fold({ title, note, open: start = false, testId, children }: { title: s
 
 /** Adds (deviceId null), changes (deviceId) or duplicates a device (copyOf: a new device filled in from that one's entry in devices.json; it is
  * added only when saved, so that a port can be changed first). */
-export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPython }: { deviceId: string | null; copyOf?: string; takenIds?: readonly string[]; onClose: () => void; onNewPython?: () => void }) {
+export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPython, onEdit }: { deviceId: string | null; copyOf?: string; takenIds?: readonly string[]; onClose: () => void; onNewPython?: () => void; /** change the options of a device that was just added and does not start */ onEdit?: (id: string) => void }) {
 	const editing = deviceId !== null;
 	const from = deviceId ?? copyOf ?? null; // whose entry fills the form
 	const saved = useRef<Record<string, unknown> | null>(null); // the options now in devices.json (when changing or duplicating)
@@ -326,7 +352,11 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 	const [inverted, setInverted] = useState<Inverted>({}); // positioners: channels whose plus points the other way on the screen (the option inverted_channels)
 	const live = useDeviceInfo(from ?? undefined); // the device's state: how many channels it has, and what they read
 	// after "Add device": the device starts, and once it says how many channels it has, its channels are labelled
-	const [naming, setNaming] = useState<{ id: string; entry: Record<string, unknown> } | null>(null);
+	const [naming, setNaming] = useState<{ id: string; entry: Record<string, unknown>; labelled: boolean } | null>(null);
+	// the id of a new device is suggested from the driver until the person types one
+	const [idTyped, setIdTyped] = useState(false);
+	const [picking, setPicking] = useState(false); // choosing another driver for a device that has one chosen
+	const [again, setAgain] = useState(0); // asks for the driver's options once more (the same driver chosen after it could not be read)
 	const [contents, setContents] = useState<PackageContents | null>(null);
 	// a driver that comes with LabOrchestra as a Python file (devices.json names it as "driver", like a C# driver)
 	const shippedPython = kind === 'driver' && shipped.some((s) => s.name === driver);
@@ -357,6 +387,22 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 	}, [from]);
 
 	const chosen = kind === 'file' ? file : kind === 'driver' ? driver : '';
+
+	// A new device gets an id to start from, made from what was chosen; typed over at will (it is selected when the form appears)
+	useEffect(() => {
+		if (editing || copyOf || idTyped) return;
+		const name = kind === 'package' ? pkgEntry : chosen;
+		if (!name) return;
+		const maker = kind === 'driver' ? (shipped.find((x) => x.name === driver)?.maker ?? drivers.find((x) => x.driver === driver)?.maker) : null;
+		setId(suggestId(name, maker, takenIds));
+	}, [kind, chosen, pkgEntry, idTyped, shipped, drivers]); // eslint-disable-line react-hooks/exhaustive-deps
+	const formShown = !editing && !copyOf && !picking && (kind === 'remote' || schema !== null);
+	useEffect(() => {
+		if (!formShown) return;
+		const field = document.getElementById('device-id') as HTMLInputElement | null;
+		field?.focus();
+		field?.select();
+	}, [formShown, kind, chosen]);
 
 	/** Looks into the package: builds its environment the first time (that can take a while) and shows what it offers. */
 	async function lookInside(entry: string | null) {
@@ -407,7 +453,7 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 		return () => {
 			current = false;
 		};
-	}, [kind, chosen, editing]);
+	}, [kind, chosen, editing, again]);
 
 	// options in devices.json that the file does not offer are kept as they are
 	const kept = Object.fromEntries(Object.entries(saved.current ?? {}).filter(([k]) => schema && !schema.config.some((p) => p.name === k)));
@@ -452,7 +498,8 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 							description: description.trim() || null,
 						};
 			await (editing ? api.updateDevice(id, entry) : api.addDevice(id, entry));
-			if (!editing && labelParam !== undefined && !copyOf) setNaming({ id, entry });
+			// a new device: the dialog stays until it runs (and asks for the labels of its channels), or says why it does not
+			if (!editing && kind !== 'remote') setNaming({ id, entry, labelled: labelParam !== undefined && !copyOf });
 			else close();
 		} catch (e) {
 			setError((e as Error).message);
@@ -461,12 +508,6 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 		}
 	}
 
-	// Python files and C# drivers are one kind for the person adding a device: they choose from one list, and which one it is follows from the choice
-	const KINDS = [
-		{ value: 'device', label: 'Device', title: 'A Python file of the workspace, or a driver of the server or of a plugin', testId: 'kind-device' },
-		{ value: 'package', label: 'Package', title: 'A device that a Python package offers (entry point laborchestra.devices)', testId: 'kind-package' },
-		{ value: 'remote', label: 'Remote', title: 'The device runs in a worker on another machine, which connects with a token', testId: 'kind-remote' },
-	] as const;
 	/** The drivers that come with LabOrchestra (Python files and C#, one list) grouped by what the instrument is: a person looks for "PicoScope", not for a language. */
 	const instrumentGroups = (() => {
 		const sorted = groupDrivers([
@@ -477,13 +518,16 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 			.map((f) => ({ value: `file:${f.file}`, title: f.file, doc: f.devices.length > 0 ? `Used by ${f.devices.join(', ')}.` : null }));
 		return own.length > 0 ? [{ key: 'workspace', label: 'Your Python files', items: own }, ...sorted] : sorted;
 	})();
-	const shownKind = kind === 'file' || kind === 'driver' ? 'device' : kind;
 	/** The choice in the one list: `file:devices/x.py` or `driver:name`. */
 	const choice = kind === 'file' ? (file ? `file:${file}` : '') : kind === 'driver' ? (driver ? `driver:${driver}` : '') : '';
 	const picked = instrumentGroups.flatMap((g) => g.items.map((d) => ({ ...d, key: g.key }))).find((d) => d.value === choice);
-	const [picking, setPicking] = useState(false);
 	function choose(value: string) {
 		setPicking(false);
+		if (value === choice) {
+			// the same one again: its options are there already; asked for anew only if they could not be read
+			if (!schema) setAgain((n) => n + 1);
+			return;
+		}
 		const [which, ...rest] = value.split(':');
 		const name = rest.join(':');
 		if (which === 'driver') { setKind('driver'); setDriver(name); setFile(''); }
@@ -503,17 +547,16 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 	// a Python device: where its Python comes from is the file's business; the person may override it here
 	const isPython = kind === 'file' || kind === 'package' || shippedPython;
 	return (
-		<Dialog title={editing ? `Change ${deviceId}` : copyOf ? `Duplicate ${copyOf}` : 'Add a device'} testId="device-dialog" onClose={onClose}>
+		<Dialog title={editing ? `Change ${deviceId}` : copyOf ? `Duplicate ${copyOf}` : 'Add a device'} testId="device-dialog" onClose={onClose} top={!editing}>
 			{(close) => naming ? (
-				<NamingStep id={naming.id} entry={naming.entry} fallback={labelsFrom(schema?.config.find((p) => p.name === 'channel_names')?.default)} actions={schema?.actions?.map((a) => a.name) ?? []} close={close} />
+				<StartStep id={naming.id} entry={naming.entry} labelled={naming.labelled} onEdit={onEdit} fallback={labelsFrom(schema?.config.find((p) => p.name === 'channel_names')?.default)} actions={schema?.actions?.map((a) => a.name) ?? []} close={close} />
 			) : (
 				<form className="flex min-h-0 flex-col" onSubmit={(e) => { e.preventDefault(); void save(close); }}>
 					<DialogBody>
-						{!editing && <Segmented label="Kind of device" value={shownKind} options={[...KINDS]} onChange={(k) => { setKind(k === 'device' ? (driver && !file ? 'driver' : 'file') : k); setSchema(null); }} />}
-						{!editing && (
-							<Row label="Id" htmlFor="device-id" error={idProblem} help={idProblem ? null : 'How scripts and the dashboard call the device: lab.<id>.'}>
-								<Input id="device-id" data-testid="field-id" className="w-full font-mono" value={id} placeholder="e.g. vacuum_pressure" onChange={(e) => { setId(e.target.value); setIdProblem(null); }} />
-							</Row>
+						{!editing && kind !== 'file' && kind !== 'driver' && (
+							<button type="button" data-testid="kind-device" className="flex items-center gap-1 self-start text-xs text-accent hover:underline" onClick={() => { setKind(driver && !file ? 'driver' : 'file'); setSchema(null); }}>
+								<Icon name="chevron-left" size={12} />Choose from the drivers instead
+							</button>
 						)}
 						{kind === 'remote' && <p className="text-sm text-muted">The device runs in a worker on another machine. After adding it, create a token for it under “Remote workers”.</p>}
 						{(kind === 'file' || kind === 'driver') && (
@@ -541,7 +584,11 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 								{!editing && (!choice || picking) && (
 									<p className="mt-1 text-xs text-muted">
 										Your instrument is not listed? A driver for it is a Python file.{' '}
-										{onNewPython && <button type="button" data-testid="new-python-driver" className="text-accent hover:underline" onClick={onNewPython}>Write a new Python driver…</button>}
+										{onNewPython && <button type="button" data-testid="new-python-driver" className="text-accent hover:underline" onClick={onNewPython}>Write a new Python driver…</button>}{' '}
+										A device can also come from a{' '}
+										<button type="button" data-testid="kind-package" title="A device that a Python package offers (entry point laborchestra.devices)" className="text-accent hover:underline" onClick={() => { setKind('package'); setPicking(false); setSchema(contents?.schema ?? null); }}>Python package</button>
+										{' '}or run on{' '}
+										<button type="button" data-testid="kind-remote" title="The device runs in a worker on another machine, which connects with a token" className="text-accent hover:underline" onClick={() => { setKind('remote'); setPicking(false); setSchema(null); }}>another computer</button>.
 									</p>
 								)}
 							</FormRow>
@@ -569,6 +616,11 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 							</>
 						)}
 						{describing && <p className="text-sm text-muted" data-testid="describing">Loading what {kind === 'package' ? 'the package' : 'the file'} offers… (the first time it may need to set up an environment)</p>}
+						{!editing && (kind === 'remote' || (schema && !picking)) && (
+							<Row label="Id" htmlFor="device-id" strong error={idProblem} help={idProblem ? null : `What the device is called in scripts (lab.${SNAKE.test(id) ? id : '<id>'}), on the dashboard and in recordings.`}>
+								<Input id="device-id" data-testid="field-id" className="w-full font-mono" value={id} placeholder="e.g. vacuum_pressure" onChange={(e) => { setId(e.target.value); setIdTyped(true); setIdProblem(null); }} />
+							</Row>
+						)}
 						{schema && !picking && (
 							<section className="flex flex-col gap-4" data-testid="options">
 								{hasChannelTab && (
@@ -587,9 +639,6 @@ export function DeviceDialog({ deviceId, copyOf, takenIds = [], onClose, onNewPy
 										)}
 										{split?.main.map((q) => renderOption(q))}
 										{Object.keys(kept).length > 0 && <p className="text-xs text-warn">Not offered by this file, kept as they are: {Object.keys(kept).join(', ')}</p>}
-										{schema.config.some((p) => p.name === 'channel_names') && from === null && (
-											<p className="text-xs text-muted" data-testid="channel-labels-later">Its channels are labelled once it runs, when it says how many it has: this dialog asks after Add device.</p>
-										)}
 									</>
 								)}
 							</section>

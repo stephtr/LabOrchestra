@@ -176,7 +176,7 @@ export function DevicesPage() {
 			{improving && devices[improving] && <ImprovementsDialog id={improving} reasons={(devices[improving]!.schema?.improvements ?? []).map((i) => i.reason)} onClose={() => setImproving(null)} />}
 			{needing && devices[needing] && <MissingPackagesDialog id={needing} packages={devices[needing]!.missing_packages ?? []} onClose={() => setNeeding(null)} />}
 			{creating && <NewDeviceDialog key={creating} kind={creating} onClose={() => setCreating(null)} />}
-			{dialog && <DeviceDialog key={dialog.id ?? dialog.copyOf ?? '+'} deviceId={dialog.id} copyOf={dialog.copyOf} takenIds={ids} onClose={() => setDialog(null)} onNewPython={() => { setDialog(null); setCreating('device'); }} />}
+			{dialog && <DeviceDialog key={dialog.id ?? dialog.copyOf ?? '+'} deviceId={dialog.id} copyOf={dialog.copyOf} takenIds={ids} onClose={() => setDialog(null)} onEdit={(id) => setDialog({ id })} onNewPython={() => { setDialog(null); setCreating('device'); }} />}
 		</>
 	);
 }

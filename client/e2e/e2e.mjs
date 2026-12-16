@@ -287,9 +287,10 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	assert.match(page.url(), /\/devices$/);
 	await page.getByTestId('add-device').click();
 	const dialog = page.getByTestId('device-dialog');
-	await dialog.getByTestId('field-id').waitFor();
-	assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'field-id', 'the focus is in the first field');
-	await dialog.getByTestId('field-id').fill('second_gauge');
+	// first the instrument: the search has the focus, the id is asked for once a driver is chosen
+	await dialog.getByTestId('device-search').waitFor();
+	assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'device-search', 'the focus is in the first field');
+	assert.equal(await dialog.getByTestId('field-id').count(), 0);
 	// a driver is chosen in two steps: the kind of instrument (a tile), then the driver
 	const pickerHeight = async () => (await dialog.getByTestId('device-picker').boundingBox()).height;
 	await dialog.getByTestId('device-category-motion').waitFor(); // the drivers come from the server
@@ -302,12 +303,19 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	await dialog.getByTestId('device-option-file:devices/demo_pressure.py').click();
 	assert.equal(await dialog.getByTestId('field-device').getAttribute('data-value'), 'file:devices/demo_pressure.py');
 	await dialog.getByTestId('option-noise').waitFor(); // the form comes from the options of the file
+	// an id is suggested from the file and selected, so that typing replaces it
+	assert.equal(await dialog.getByTestId('field-id').inputValue(), 'demo_pressure');
+	assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'field-id');
+	// "Change…" and the same driver again: its options are still there
+	await dialog.getByTestId('device-change').click();
+	await chooseDriver(dialog, 'file:devices/demo_pressure.py', 'demo_pressure');
+	await dialog.getByTestId('option-noise').waitFor();
+	await dialog.getByTestId('field-id').fill('second_gauge');
 	// the Python of a Python device is under "Advanced" (closed), not in the way
 	assert.equal(await dialog.locator('#device-python').isVisible(), false);
 	await dialog.getByTestId('advanced').locator('summary').click();
 	await dialog.locator('#device-python').waitFor();
 	await dialog.locator('#opt-noise').fill('0');
-	await dialog.getByTestId('channel-labels-later').waitFor(); // the number of channels is not known before the device runs
 	await dialog.getByTestId('save-device').click();
 	// once it runs, the dialog asks for the labels of its channels, with what each one reads
 	const label0 = dialog.getByTestId('channel-label-input-channels-0');
@@ -324,9 +332,9 @@ const text = (testId) => page.getByTestId(testId).textContent();
 	ok('device added through the dialog: starts, its channels are labelled once it runs, and devices.json has it');
 
 	await page.getByTestId('add-device').click();
-	await dialog.getByTestId('field-id').fill('second_gauge');
 	await chooseDriver(dialog, 'file:devices/demo_pressure.py');
 	await dialog.getByTestId('option-noise').waitFor();
+	await dialog.getByTestId('field-id').fill('second_gauge');
 	await dialog.getByTestId('save-device').click();
 	await dialog.getByTestId('dialog-error').waitFor();
 	assert.match(await dialog.getByTestId('dialog-error').textContent(), /already a device/);

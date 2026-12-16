@@ -61,3 +61,19 @@ export function splitOptions(params: Param[], simulating: boolean, changed: (p: 
 	if (main.length === 0 && more.length <= 4) return { simulate, simulation, main: more, more: [] };
 	return { simulate, simulation, main, more };
 }
+
+/**
+ * An id to start from when a device is added: the driver's name without its maker (`pfeiffer_tpg` -> `tpg`, as people say "the TPG") and
+ * without `simulated_`, or the name of the Python file; with a number when that id is taken (`tpg_2`). The person can type another.
+ */
+export function suggestId(name: string, maker: string | null | undefined, taken: readonly string[]): string {
+	let base = name.replace(/^.*[\\/]/, '').replace(/\.py$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+	const prefix = (maker ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+	for (const lead of [prefix, 'simulated']) {
+		const without = lead && base.startsWith(`${lead}_`) ? base.slice(lead.length + 1) : base;
+		if (/^[a-z]/.test(without)) base = without; // what is left must still be an id
+	}
+	if (!/^[a-z]/.test(base)) base = 'device';
+	if (!taken.includes(base)) return base;
+	for (let n = 2; ; n++) if (!taken.includes(`${base}_${n}`)) return `${base}_${n}`;
+}

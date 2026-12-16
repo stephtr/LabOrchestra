@@ -359,7 +359,7 @@ export function ErrorText({ children, testId }: { children: ReactNode; testId?: 
 }
 
 /** A modal dialog with a title and a close button; `onClose` is called however it is closed. */
-export function Dialog({ title, testId, onClose, children, width = 'max-w-xl' }: { title: ReactNode; testId: string; onClose: () => void; children: (close: () => void) => ReactNode; width?: string }) {
+export function Dialog({ title, testId, onClose, children, width = 'max-w-xl', top = false }: { title: ReactNode; testId: string; onClose: () => void; children: (close: () => void) => ReactNode; width?: string; /** near the top of the window instead of centred: a dialog whose content changes in steps then grows downwards and its title stays where it is */ top?: boolean }) {
 	const ref = useRef<HTMLDialogElement>(null);
 	useEffect(() => {
 		const dialog = ref.current;
@@ -372,7 +372,7 @@ export function Dialog({ title, testId, onClose, children, width = 'max-w-xl' }:
 	}, []);
 	const close = () => ref.current?.close();
 	return (
-		<dialog ref={ref} data-testid={testId} onClose={onClose} className={`m-auto max-h-[90vh] w-[calc(100%-2rem)] ${width} overflow-hidden rounded-xl border border-line bg-panel p-0 shadow-2xl backdrop:bg-black/50 open:flex open:flex-col`}>
+		<dialog ref={ref} data-testid={testId} onClose={onClose} className={`${top ? 'mx-auto mb-auto mt-[7vh] max-h-[86vh]' : 'm-auto max-h-[90vh]'} w-[calc(100%-2rem)] ${width} overflow-hidden rounded-xl border border-line bg-panel p-0 shadow-2xl backdrop:bg-black/50 open:flex open:flex-col`}>
 			<header className="flex flex-none items-center gap-2 border-b border-line py-2 pl-5 pr-2">
 				<h2 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h2>
 				<IconButton icon="close" label="Close dialog" type="button" onClick={close} />
