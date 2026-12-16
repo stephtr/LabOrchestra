@@ -61,17 +61,22 @@
 								}
 							},
 							{
-								"id": "wmxmlw08uugccp",
-								"type": "positioner",
-								"device": "positioner",
-								"props": {
-									"channel": 3
-								}
-							},
-							{
 								"id": "wmxjaqagy2l931",
 								"type": "camera_window",
 								"device": "camera"
+							},
+							{
+								"id": "wmxqnbols5wyts",
+								"type": "jog_pad_window",
+								"device": "positioner"
+							},
+							{
+								"id": "wmxqnc273j4cxu",
+								"type": "frequency",
+								"device": "rf",
+								"props": {
+									"channel": 0
+								}
 							},
 							{
 								"id": "wmx67xfsn6bjc3",
@@ -85,67 +90,23 @@
 				]
 			},
 			{
-				"id": "nmxmlvqkrf9jk9",
-				"kind": "split",
-				"dir": "column",
-				"children": [
+				"id": "amwz0hsw2crz1",
+				"kind": "area",
+				"widgets": [
 					{
-						"id": "amwz0hsw2crz1",
-						"kind": "area",
-						"widgets": [
-							{
-								"id": "wmwz0hsw2b8t1",
-								"type": "trace",
-								"device": "pressure",
-								"props": {
-									"path": "channels.0.pressure"
-								}
-							},
-							{
-								"id": "wmwz0i3ozf0na",
-								"type": "trace",
-								"device": "turbo",
-								"props": {
-									"path": "channels.0.actual_speed"
-								}
-							}
-						]
+						"id": "wmwz0hsw2b8t1",
+						"type": "trace",
+						"device": "pressure",
+						"props": {
+							"path": "channels.0.pressure"
+						}
 					},
 					{
-						"id": "nmxmlvqkrf81bc",
-						"kind": "main",
-						"widget": {
-							"id": "wmxmlvno93x6qy",
-							"type": "jog_pad",
-							"device": "positioner",
-							"props": {
-								"groups": [
-									{
-										"id": "g0",
-										"name": "Stage 1",
-										"controls": [
-											{
-												"kind": "pad",
-												"x": {
-													"device": "positioner",
-													"channel": 0
-												},
-												"y": {
-													"device": "positioner",
-													"channel": 1
-												}
-											},
-											{
-												"kind": "vertical",
-												"y": {
-													"device": "positioner",
-													"channel": 2
-												}
-											}
-										]
-									}
-								]
-							}
+						"id": "wmwz0i3ozf0na",
+						"type": "trace",
+						"device": "turbo",
+						"props": {
+							"path": "channels.0.actual_speed"
 						}
 					}
 				]

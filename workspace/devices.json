@@ -37,7 +37,11 @@
 			"driver": "pfeiffer_tpg",
 			"config": {
 				"simulate": true,
-				"simulate_fault": false
+				"simulate_fault": false,
+				"channel_names": [
+					"Prevacuum",
+					"Chamber"
+				]
 			}
 		},
 		"turbo": {
